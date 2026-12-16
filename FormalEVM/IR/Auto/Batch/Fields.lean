@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.Distinct
+import FormalEVM.IR.Auto.Batch.Pairwise
 import FormalEVM.IR.Auto.Batch.Store
 import FormalEVM.IR.Auto.Genesis.Endow
 
@@ -15,7 +15,7 @@ structure FieldBinding where
 structure Schedule where
   fixed : List Binding
   fields : List FieldBinding
-  distinct : Distinct.Pairs := []
+  distinct : Pairwise.Pairs := []
 
 def FieldBinding.resolve (sender : Nat) (args : List Nat) (b : FieldBinding) : Binding :=
   ⟨Genesis.Endow.key (b.owner.value sender args) b.key, b.src⟩

@@ -15,10 +15,10 @@ structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
     Deployment.run (init ++ data) sender addr value gas access =
       Batch.receipt init rt entry.inputs bindings data sender addr value gas access
   rejects : ∀ sender args, sender < 2^160 → entry.toSignature.accepts args = true →
-    Batch.Distinct.clean bindings.distinct args = false →
+    Batch.Pairwise.clean bindings.distinct sender args = false →
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .failure .empty} DSL.empty
   initializes : ∀ sender addr access args, sender < 2^160 → entry.toSignature.accepts args = true →
-    Batch.Distinct.clean bindings.distinct args = true →
+    Batch.Pairwise.clean bindings.distinct sender args = true →
     let s := Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access)
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0} (state layout s)
       ∧ Good d layout s
@@ -36,7 +36,7 @@ theorem created (v : Constructed raw d entry layout bindings init rt)
     (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
     let args := Batch.decode entry.inputs.length data
     value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
-      Batch.Distinct.clean bindings.distinct args = true ∧ code = rt ∧ s = Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access) := by
+      Batch.Pairwise.clean bindings.distinct sender args = true ∧ code = rt ∧ s = Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access) := by
   rw [v.creation _ _ _ _ _ _ caller] at ok
   simp only [Batch.receipt, Deployment.install, Deployment.reject] at ok
   split at ok
@@ -73,7 +73,7 @@ theorem installed (v : Constructed raw d entry layout bindings init rt)
 theorem progress (v : Constructed raw d entry layout bindings init rt)
     (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
     (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true)
-    (passed : Batch.Distinct.clean bindings.distinct args = true) :
+    (passed : Batch.Pairwise.clean bindings.distinct sender args = true) :
     let s := Deployment.initial addr access
     let data := Batch.encode args
     let base := Deployment.base (init ++ data) + Deployment.accessFee access
@@ -95,11 +95,11 @@ theorem progress (v : Constructed raw d entry layout bindings init rt)
 theorem denied (v : Constructed raw d entry layout bindings init rt)
     (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
     (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true)
-    (failed : Batch.Distinct.clean bindings.distinct args = false) :
+    (failed : Batch.Pairwise.clean bindings.distinct sender args = false) :
     let data := Batch.encode args
     let base := Deployment.base (init ++ data) + Deployment.accessFee access
     let required := base + (29 + Batch.loadFee (rt.length + 32*entry.inputs.length) +
-      Batch.checks entry.inputs args + Batch.Distinct.checks bindings.distinct args + 5)
+      Batch.checks entry.inputs args + Batch.Pairwise.checks sender args bindings.distinct + 5)
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .failure .empty} DSL.empty ∧
     ∀ gas ≥ required, Deployment.run (init ++ data) sender addr 0 gas access = .reverted [] required := by
   have clean : Batch.clean entry.inputs args = true := valid

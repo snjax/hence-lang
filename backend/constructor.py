@@ -19,7 +19,8 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     Fields are (bank tag, kind, value, owner argument). The owner index
     is None for the creator. A bank tag occupies one nonzero byte.
     Validate every address, including unused inputs, before the first SSTORE.
-    Nonzero checks use argument indices, distinct checks use pairs of them.
+    Nonzero checks use argument indices. Distinct checks use pairs of
+    argument indices or None for the creator, in evaluation order.
     Each pair rejects equal words. A deadline (slot, delay)
     stores the block timestamp plus delay only if that sum fits in a word.
     """
@@ -33,12 +34,15 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
             raise ValueError("constructor argument index out of range")
         return push(size+32*index, 2) + b"\x51"
 
+    def operand(index):
+        return b"\x33" if index is None else load(index)
+
     # PC 11 is the common empty REVERT handler.
     guards = b"".join(load(i) + bytes.fromhex("60a01c600b57")
                       for i, ty in enumerate(types) if ty == "address")
     guards += b"".join(load(i) + bytes.fromhex("15600b57") for i in nonzero)
     distinct = tuple(distinct)
-    guards += b"".join(load(i) + load(j) + bytes.fromhex("14600b57") for i, j in distinct)
+    guards += b"".join(operand(i) + operand(j) + bytes.fromhex("14600b57") for i, j in distinct)
     stores = bytearray()
     seen = set()
 
@@ -72,7 +76,7 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
         if any(frozenset((owner, prior)) not in separated for prior in previous):
             raise ValueError("expected distinct owners for a shared constructor bank tag")
         previous.append(owner)
-        who = b"\x33" if owner is None else load(owner)
+        who = operand(owner)
         if owner is not None and types[owner] != "address":
             raise ValueError("expected address argument for field owner")
         stores += source(kind, n) + push(tag, 1) + bytes.fromhex("60a01b") + who + b"\x01\x55"

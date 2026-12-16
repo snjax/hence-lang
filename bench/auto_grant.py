@@ -1,39 +1,47 @@
 """Replay both constructor outcomes and exact gas for a shared entity field."""
 import argparse
+import json
 from pathlib import Path
 
 from inventory import raw
 from run import chain, check_gas_schedule, hexfile, toolchain, word
 
 
-def expected(data, rt, first, second):
+def expected(data, rt, first, second, creator):
     base = 53000 + 2*((len(data)+31)//32) + sum(4 if x == 0 else 16 for x in data)
-    words = (len(rt)+64+31)//32
+    args = (second,) if creator else (first, second)
+    words = (len(rt)+32*len(args)+31)//32
     # Length and payment check, CODECOPY, then address widths and equality.
     fee = base + 29 + 12 + 6*words + words**2//512 + 5
-    for who in (first, second):
+    for who in args:
         fee += 25
         if who >= 2**160:
             return False, fee
-    fee += 28
+    # MLOAD with the argument offset costs six gas. CALLER costs two.
+    loads = 2 + 6 if creator else 6 + 6
+    fee += loads + 16
     if first == second:
         return False, fee
     # Two nonzero grants, each charged a cold store and key computation.
-    return True, fee + 2*(3+9+6+3+22100) + 200*len(rt)
+    return True, fee + loads + 2*(3+9+3+22100) + 200*len(rt)
 
 
 def check(rpc, root):
     init, rt = [hexfile(root/name) for name in ("creation.hex", "runtime.hex")]
     alice, bob, eve = rpc.call("eth_accounts")[:3]
+    inputs = json.loads((root / "abi.json").read_text())[0]["inputs"]
+    assert len(inputs) in (1, 2) and all(x["type"] == "address" for x in inputs)
+    creator = len(inputs) == 1
     owners = (0, int(alice, 16), int(bob, 16), 2**160-1, 2**160)
     selector = rpc.keccak(b"pointsOf(address)")[:10]
     checks = 0
-    for first in owners:
+    senders = ((alice, int(alice, 16)), (bob, int(bob, 16))) if creator else [(alice, x) for x in owners]
+    for caller, first in senders:
         for second in owners:
-            data = init + word(first) + word(second)
-            valid, fee = expected(data, rt, first, second)
+            data = init + (b"" if creator else word(first)) + word(second)
+            valid, fee = expected(data, rt, first, second, creator)
             for short in ((0, 1) if valid else (0,)):
-                tx = {"from": alice, "gas": hex(fee-short), "data": "0x"+data.hex()}
+                tx = {"from": caller, "gas": hex(fee-short), "data": "0x"+data.hex()}
                 if not valid:
                     assert rpc.query(tx) == (False, "0x")
                 receipt = rpc.send(tx)

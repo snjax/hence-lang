@@ -55,6 +55,12 @@ MIXED = (check.ROOT / "examples/auto/Funded.fem").read_bytes()
 def distinct_owners(base):
     raw = (check.ROOT / "examples/auto/Grant.fem").read_bytes()
     trial(base / "grant", "Two grants sharing a field", raw)
+    creator = raw.replace(b"first: address, ", b"").replace(b"first", b"msg.sender")
+    trial(base / "creator", "Grant to creator and ABI recipient", creator)
+    reverse = creator.replace(b"let a =", b"require second != msg.sender\n    let a =")
+    assert auto_batch.distinct(check.parse(reverse)) == [(None, 0)]
+    trial(base / "wrongEnv", "ADDRESS in place of CALLER in the comparison", creator,
+          reject=True, reason="false", creation_fault=change(34, 0x33, 0x30))
     # Change parameter positions, order of checks and field updates. This
     # introduces a third owner and a total depending on an arbitrary word.
     three = (raw.replace(b"invariant sum(Wallet.points) = 100",

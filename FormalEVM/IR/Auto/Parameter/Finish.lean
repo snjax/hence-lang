@@ -6,9 +6,9 @@ open EVM Region
 variable {c m data rt : Bytes} {i : Input} {pc k x sender addr paid : Nat}
     {s : Storage.State} {stack : List Nat} {access : Deployment.AccessList}
 
-theorem abortWithMemory (arm : reject c pc = true) (lim : stack.length ≤ 1022)
-    (path : Path c ⟨[],0⟩ {} paid ⟨pc,stack,m⟩) (small : c.length ≤ 49152)
-    (sender addr gas : Nat) (access : Deployment.AccessList) :
+theorem abortPlain (arm : reject c pc = true) (lim : stack.length ≤ 1022)
+    (path : Storage.Plain c ⟨[],0⟩ {caller := sender,self := addr} {} (Deployment.initial addr access)
+      paid ⟨pc,stack,m⟩ (Deployment.initial addr access)) (small : c.length ≤ 49152) (gas : Nat) :
     Deployment.run c sender addr 0 gas access =
       Deployment.reject gas (Deployment.base c + Deployment.accessFee access)
         (Deployment.base c + Deployment.accessFee access + (paid+5)) [] := by
@@ -22,8 +22,16 @@ theorem abortWithMemory (arm : reject c pc = true) (lim : stack.length ≤ 1022)
     refine Path.first (g := 2) (b := ⟨pc+3,0::0::stack,m⟩) ?_ (by simp; omega) (.refl _)
     simp only [step,d]
   refine Deployment.reversion small (fun budget =>
-    Storage.stop (Storage.Path.ofPure (path.trans pre)) (Storage.step_halt ?_) budget) gas
+    Storage.stop (Storage.join path (Storage.Path.ofPure pre)) (Storage.step_halt ?_) budget) gas
   simp [step,f,expand,slice]
+
+theorem abortWithMemory (arm : reject c pc = true) (lim : stack.length ≤ 1022)
+    (path : Path c ⟨[],0⟩ {} paid ⟨pc,stack,m⟩) (small : c.length ≤ 49152)
+    (sender addr gas : Nat) (access : Deployment.AccessList) :
+    Deployment.run c sender addr 0 gas access =
+      Deployment.reject gas (Deployment.base c + Deployment.accessFee access)
+        (Deployment.base c + Deployment.accessFee access + (paid+5)) [] :=
+  abortPlain arm lim (Storage.Path.ofPure path) small gas
 
 theorem release (op : (c[pc]?.getD 0).toNat = 0xf3) (rt data : Bytes) :
     step c i ⟨pc,[0,rt.length],rt ++ data⟩ = .halt 0 false rt := by
