@@ -9,7 +9,7 @@ import fixed_upgrade
 import fixed_views as views
 
 
-MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairBooks", "IR.Auto.Batch.LocalSeries",
+MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairOrigin",
            "IR.Auto.Batch.Apart")
 
 
@@ -128,6 +128,9 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
         clauses.append(laws[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1) +
                        f" ({combined(laws)})")
         evidence.append(f"tracked{i}")
+        clauses.append(f"Batch.PairHistory.FromHistory {inputs[i]} ({combined(laws)})")
+        evidence.append(f"PairHistory.fromHistory ({{}} : _root_.{names[i]}.State) "
+                        f"{versions[i]}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) tracked{i}")
         statement = proved[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1)
         proofs.append(f"""theorem tracked{i} : {statement} ({combined(proved)}) :=
   PairHistory.tracks {branch}""")
@@ -185,4 +188,4 @@ def link(client, package, peers, out, trust, distinct):
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
     print("Requires installed images and separated keys covering the accessed pairs. "
-          "One initial state per visited provider covers all calls, including parent rollbacks.")
+          "Replays each provider from its initial state or deployment and prior direct calls, including parent rollbacks.")
