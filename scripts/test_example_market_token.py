@@ -111,13 +111,13 @@ end FormalEVM.Request
 
 
 def main():
-    raw = history(certified_token=True)
     lake_build.build("FormalEVM.Market.TokenHistory", stdout=subprocess.DEVNULL)
     init = read_code(ROOT / "backend", "market.creation.hex", 49152)
     runtime = read_code(ROOT / "backend", "market.runtime.hex", 24576)
     intrinsic, total = market_replay.pricing(init, runtime)
     sources = verify_market.read(ROOT / "examples/historical", verify_market.SOURCES)
-    market_replay.check(f"""import FormalEVM.Market.TokenHistory
+    for raw in (history(certified_token=True), history(materialize=True)):
+        market_replay.check(f"""import FormalEVM.Market.TokenHistory
 namespace FormalEVM.Request
 open World World.Execution IR.Auto
 set_option maxRecDepth 32000

@@ -29,7 +29,7 @@ METHODS = ("setup(address)", "tokenAddress()", "getEthToTokenInputPrice(uint256)
            "ethToTokenSwapInput(uint256,uint256)", "tokenToEthSwapInput(uint256,uint256,uint256)")
 
 
-def history(*, certified_token=False) -> bytes:
+def history(*, certified_token=False, materialize=False) -> bytes:
     # Use the same CREATE, storage layout and selectors as the Lean model.
     lake_build.build("FormalEVM.EVM.CreateAddress", "FormalEVM.Token.Reads",
                      stdout=subprocess.DEVNULL)
@@ -42,7 +42,6 @@ def pool := EVM.Create.address {SENDER} {NONCE}
 """)
     pool, reserve, treasury, *selectors = json.loads(inputs.stdout)
     setup, getter, quote, buy, sell = selectors
-    token = read_code(ROOT / "backend", "token.runtime.hex", 24576)
     requests = []
 
     def call(tag, *args, **options):
@@ -61,14 +60,18 @@ def pool := EVM.Create.address {SENDER} {NONCE}
     call(quote, 5, readOnly=True)
 
     allocation = 60
-    accounts = [dict(address=SENDER, balance=1000), dict(address=pool, balance=20),
-                dict(address=TOKEN, nonce=1, code="0x" + token.hex(),
-                     storage=[[reserve, allocation], [treasury, 10**24 - allocation]])]
+    accounts = [dict(address=SENDER, balance=1000), dict(address=pool, balance=20)]
+    if not materialize:
+        token = read_code(ROOT / "backend", "token.runtime.hex", 24576)
+        accounts.append(dict(address=TOKEN, nonce=1, code="0x" + token.hex(),
+                             storage=[[reserve, allocation], [treasury, 10**24 - allocation]]))
     data = dict(sender=SENDER, nonce=NONCE, gas=10000000, fuel=2048,
                 accounts=accounts, requests=requests)
-    if certified_token:
+    if certified_token or materialize:
         data["certifiedTokens"] = [dict(address=TOKEN, creator=TREASURY,
                                         transfers=[dict(to=pool, amount=allocation)])]
+        if materialize:
+            data["certifiedTokens"][0]["materialize"] = True
     raw = json.dumps(data, indent=2).encode()
     market_history.render(raw)
     return raw
@@ -76,6 +79,9 @@ def pool := EVM.Create.address {SENDER} {NONCE}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--certified-token", action="store_true",
-                        help="include the ERC-20 initial allocation and transfer to the pool")
-    print(history(certified_token=parser.parse_args().certified_token).decode())
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--certified-token", action="store_true",
+                      help="check the initial allocation against the supplied ERC-20 ledger")
+    mode.add_argument("--materialize", action="store_true",
+                      help="simulate the ERC-20 ledger from the initial allocation in Lean")
+    print(history(**vars(parser.parse_args())).decode())

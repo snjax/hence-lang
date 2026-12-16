@@ -583,10 +583,13 @@ end FormalEVM.Candidate
                                     requests=len(data["requests"]), verifierFuel=data["fuel"],
                                     source="ledgerBeforeCreate", includesReverts=True)
         if "certifiedTokens" in data:
+            import market_history
+            materialized = market_history.materialized(data)
             coverage["replayed"]["certifiedTokens"] = dict(
                 addresses=[t["address"] for t in data["certifiedTokens"]],
                 runtime="Token.code", model="DSL.Examples.Token", activation="installed",
                 calls="allEnteredStorageOwnerFrames", storage="seedAndReachedKeys",
+                materialized=materialized, transitions="nestedWithRollback",
                 includesDiscarded=True, requiresVisit=True)
     if export:
         files["abi.json"] = abi.encode("utf-8")
