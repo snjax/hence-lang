@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import fixed_views as views
+import fixed_gas
 from test_fixed_pair_certificate import GRANTS, TICKETS
 from test_fixed_views import priced
 
@@ -30,25 +31,28 @@ def check_frames(out, methods, remote):
         owner, spender, dst = rpc.call("eth_accounts")[:3]
         target = create(rpc, owner, hexfile(out/"runtime.hex"), hexfile(out/"creation.hex"))
 
-        def call(name, actor, args, *, revert=False):
+        def call(name, actor, args, *, revert=False, answer=""):
             row = methods[name]
             data = row["selector"] + encode(args)
             tx = bound_transaction(actor, target, data, row["frame"])
-            assert rpc.query(tx) == (not revert, "0x" + (word(1) if name == "approve" else ""))
+            assert rpc.query(tx) == (not revert, "0x" + answer)
             if revert:
                 trace = rpc.call("debug_traceCall", tx, "latest", {})["structLogs"]
                 assert int(str(trace[0]["gas"]), 0) == row["frame"] and trace[-1]["op"] == "REVERT"
             else:
                 check_trace(rpc, name, tx, row["frame"], 0)
-                assert rpc.send(tx)["status"] == "0x1"
+                if not row["view"]:
+                    assert rpc.send(tx)["status"] == "0x1"
 
-        call("grant" if remote else "approve", owner, [spender, 10])
+        call("grant" if remote else "approve", owner, [spender, 10], answer="" if remote else word(1))
         if remote:
             call("spend", spender, [owner, dst, 0])
             call("spend", spender, [owner, dst, 11], revert=True)  # allowance
             call("spend", spender, [owner, dst, 1], revert=True)   # balance
-            assert rpc.query({"to": target, "data": methods["budget"]["selector"] +
-                              encode([owner, spender])}) == (True, "0x" + word(10))
+            call("budget", owner, [owner, spender], answer=word(10))
+            call("budget", owner, [spender, owner], answer=word(0))
+            call("budget", owner, [2**160, spender], revert=True)
+            call("budget", owner, [owner, 2**256 - 1], revert=True)
 
 
 def exercise(folder, name, program, *, remote, cancun):
@@ -65,7 +69,7 @@ def exercise(folder, name, program, *, remote, cancun):
     rows = views.propose(views.prelude(path), name)
     with patch.object(views, "propose", return_value=rows):
         stream = StringIO()
-        with redirect_stdout(stream):
+        with patch.object(fixed_gas, "parse", wraps=fixed_gas.parse) as parse, redirect_stdout(stream):
             files = views.run("build", *args, expected_calls=100, allow_constructor_suffix=remote, gas=True)
         result = json.loads(stream.getvalue().splitlines()[-1])
         assert result.get("allowConstructorSuffix", False) is remote
@@ -76,10 +80,19 @@ def exercise(folder, name, program, *, remote, cancun):
         if remote:
             assert list(methods) == ["spend", "budget", "deposit", "grant"]
             assert methods["deposit"]["prediction"] == "PredictedMoves"
-            assert "two-address" in methods["budget"]["reason"]
+            assert "FormalEVM.FixedGas.pairReads" in gas["basis"]["tables"]
+            assert methods["budget"]["view"] and methods["budget"]["body"] > 2100
+            # A one-unit understatement of the checked frame must not survive export.
+            output, inputs, trust = parse.call_args.args
+            prefix = "FIXED_GAS "
+            line, = (line for line in output.splitlines() if line.startswith(prefix))
+            data = json.loads(line[len(prefix):])
+            data["pairReads"]["bounds"][0]["frame"] -= 1
+            reject("Gas bound does not match", fixed_gas.parse,
+                   output.replace(line, prefix + json.dumps(data)), inputs, trust, shared=False)
         else:
             assert list(methods) == ["approve"] and "token" not in gas
-        wanted = {m["signature"] for k, m in methods.items() if k != "budget"}
+        wanted = {m["signature"] for m in methods.values()}
         assert priced("verify", path, out, wanted, "native") == gas
         if cancun:
             check_frames(out, methods, remote)

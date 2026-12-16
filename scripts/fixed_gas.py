@@ -9,6 +9,10 @@ import fixed_ramp_action_gas
 import fixed_token_gas
 import lake_build
 import verify
+from backend import fixed
+
+
+PAIR_MODULE = "IR.Auto.Batch.PairGas"
 
 
 def modules(shared, arithmetic=False):
@@ -30,6 +34,7 @@ def tables(shared, files=None):
                       for i, _ in fixed_ramp_action_gas.rows(files))
     groups.append(("actions", "actionIds", False))
     if fixed_action_gas.paired(files):
+        groups.append(("pairReads", "pairReadIds", True))
         groups.append(("pairActions", "pairWriteIds", False))
     groups.extend(fixed_token_gas.groups(files))
     return groups
@@ -66,7 +71,7 @@ def source(ns, code, *, shared, paths, files):
         audits.append("#print axioms FormalEVM.FixedGas.tokenEffects")
         output.append('("tokenRuntime", toJson (Token.code.map UInt8.toNat))')
     if paired:
-        output.append('("pairReads", toJson pairReadIds)')
+        imports += "\nimport FormalEVM." + PAIR_MODULE
     for root, indices, _ in tables(shared, files):
         audits.append("#print axioms FormalEVM.FixedGas." + root)
         if root in fixed_token_gas.PREDICTIONS:
@@ -159,16 +164,6 @@ def parse(output, files, trust, *, shared):
         h.update(selector=f"0x{h['selector']:08x}", status="unknown", frame=None, body=None)
     seen = set()
     paired = fixed_action_gas.paired(files)
-    if paired:
-        # ReadMemory.sound establishes execution, without a uniform upper
-        # bound for its fee. Do not transfer a one-address getter estimate.
-        last = -1
-        for i in data["pairReads"]:
-            if type(i) is not int or not last < i < len(methods) or methods[i]["view"] is not True:
-                raise ValueError("Invalid pair read index")
-            seen.add(i)
-            last = i
-            methods[i]["reason"] = "No certified gas bound for the two-address memory read."
     for root, _, view in groups:
         last = -1
         table = data[root]
@@ -225,6 +220,8 @@ def parse(output, files, trust, *, shared):
     }
     if paired:
         report["conditions"].append(
+            "Pair reads include rejection of noncanonical addresses. For a valid pair, DSL "
+            "agreement requires the accessed cell to match and its value to fit one word. "
             "A delegated spend requires the caller's allowance cell for the supplied owner "
             "to match the DSL value and fit one word. Histories require LP.Separate and "
             "PairHistory.Covers over the accessed pairs.")
@@ -239,8 +236,10 @@ def evaluate(folder, ns, files, trust, *, shared):
     paths = "paths"
     if shared:
         paths = "readPaths" if "def readPaths :" in files["Certificate.lean"] else "[]"
-    if fixed_token_gas.enabled(files):
-        fixed_token_gas.build()
+    extra = [module for module, enabled in ((fixed_token_gas.MODULE, fixed_token_gas.enabled(files)),
+                                            (PAIR_MODULE, fixed_action_gas.paired(files))) if enabled]
+    if extra:
+        fixed._lake("build", *("FormalEVM." + m for m in extra))
     text = source(ns, code, shared=shared, paths=paths, files=files)
     path = folder / "FixedGas.lean"
     path.write_text(text)

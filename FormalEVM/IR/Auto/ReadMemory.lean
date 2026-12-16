@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Emit
+import FormalEVM.IR.Auto.Remote.LocalBound
 
 /-! Byte replay for static reads using the same memory words and symbolic
 opcodes as local updates. Only the read-only fragment is accepted. -/
@@ -21,18 +21,29 @@ def eval (w : Nat → Nat) (i : Input) (e : Storage.Env) (Q : WP.Post) :
   | op::ops, xs, t, ws => op.eval w i e 0 (eval w i e Q ops) xs t ws
   | _, _, _, _ => False
 
+/-- A checked word return starts with two allocated words and costs 10.
+Use the shared instruction prices with the current prefix length for MSTORE. -/
+def maxGas : Nat → Emit → Nat
+  | _, [] => 10
+  | n, op::ops => Remote.emitLimit n op + maxGas (Remote.emitWords n op) ops
+
+theorem return_le (n : Nat) (ops : Emit) : 10 ≤ maxGas n ops := by
+  induction ops generalizing n with
+  | nil => exact Nat.le_refl _
+  | cons op ops ih => exact Nat.le_trans (ih _) (Nat.le_add_left _ _)
+
 variable {c : Bytes} {i : Input} {e : Storage.Env} {o : Frame} {s t : Storage.State}
     {labels xs ws : List Nat} {Q : WP.Post} {pc cap : Nat} {ops : Emit}
 
-theorem sound (ok : check c labels ops pc = true)
+theorem priced (ok : check c labels ops pc = true)
     (p : ReachedFrom o c i e s cap ⟨pc,xs,payload ws⟩ t)
     (proof : eval (words i) i e Q ops xs t ws) :
-    ∃ b r d u, Q r d u ∧ FinishedFrom o c i e s b r d u := by
+    ∃ r d u, Q r d u ∧ FinishedFrom o c i e s (cap + maxGas ws.length ops) r d u := by
   induction ops generalizing pc cap xs t ws with
   | nil =>
     rcases xs with _|⟨x,_|⟨_,_⟩⟩ <;> try contradiction
     rcases ws with _|⟨a,_|⟨b,_|⟨_,_⟩⟩⟩ <;> try contradiction
-    refine ⟨_,_,_,_,proof,p.reply (len := 64) (fee := 3) (tail := write 32 b)
+    refine ⟨_,_,_,proof,p.reply (len := 64) (fee := 3) (tail := write 32 b)
       ok (by simp) (by decide) ?_ (Nat.le_refl _)⟩
     simp only [payload,List.flatMap_cons,List.flatMap_nil,List.append_nil]
     rfl
@@ -40,6 +51,7 @@ theorem sound (ok : check c labels ops pc = true)
     simp only [check,Bool.and_eq_true] at ok
     obtain ⟨⟨allowed,seen⟩,rest⟩ := ok
     rw [eval] at proof
+    rw [maxGas, ← Nat.add_assoc]
     cases op <;> try contradiction
     case next op =>
       rw [EmitOp.eval] at proof
@@ -47,8 +59,8 @@ theorem sound (ok : check c labels ops pc = true)
       next ys u eq =>
         split at proof <;> try contradiction
         next lim =>
-          obtain ⟨g,pos,step⟩ := Op.simulateAt (payload ws) (op := op) seen eq
-          exact ih rest (p.fixed (Storage.one step ⟨pos,lim⟩)) proof
+          obtain ⟨g,pos,price,step⟩ := Op.simulateCap (payload ws) (op := op) seen eq
+          exact ih rest (p.trans (Storage.one step ⟨pos,lim⟩) price) proof
     all_goals
       simp only [EmitOp.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at seen
     case bor | shl =>
@@ -76,9 +88,17 @@ theorem sound (ok : check c labels ops pc = true)
       split at proof <;> try contradiction
       next h =>
         obtain ⟨rfl,lim⟩ := h
-        refine ih (ws := ws++[y]) (xs := xs) (t := t) rest (p.fixed (Storage.one
+        have len : (ws ++ [y]).length = Remote.emitWords ws.length .mstore := by simp [Remote.emitWords]
+        rw [← len]
+        refine ih (ws := ws++[y]) (xs := xs) (t := t) rest (p.trans (Storage.one
           (g := 3 + expand (payload ws) (32*ws.length) 32) (Storage.step_next ?_)
-          ⟨by omega,lim⟩)) proof
+          ⟨by omega,lim⟩) (Nat.add_le_add_left (Remote.expand_le _ _) 3)) proof
         simp only [EVM.step,seen,payload_store,EmitOp.after]
+
+theorem sound (ok : check c labels ops pc = true)
+    (p : ReachedFrom o c i e s cap ⟨pc,xs,payload ws⟩ t)
+    (proof : eval (words i) i e Q ops xs t ws) :
+    ∃ b r d u, Q r d u ∧ FinishedFrom o c i e s b r d u := by
+  exact ⟨_, priced ok p proof⟩
 
 end FormalEVM.IR.Auto.FrameProof.ReadMemory

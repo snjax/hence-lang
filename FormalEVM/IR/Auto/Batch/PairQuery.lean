@@ -95,23 +95,34 @@ private theorem agrees (pairs : σ → Nat → Nat → Nat) (name : String) (a :
     rw [ite_eq_right dirty] at ok
     exact Or.inl ⟨rfl,rfl,rfl,ok⟩
 
-theorem link {ops : Emit} {tag : Nat}
+def limit (ops : Emit) := 25 * tests.length + ReadMemory.maxGas 0 ops
+
+/-- Both the ordinary receipt and the gas certificate use this execution of
+the checked read. The frame bound covers rejection of either dirty address. -/
+theorem checkedBody {ops : Emit} {tag : Nat}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
-    (header : d.header ∈ ds.map Endpoint.header) (_ : jumpdests c = labels)
     (wire : FixedEntry.tag d.header = tag)
     (checked : Accounts.PairRead.check c p labels tag d.header ops = true)
-    (body : matchesSource pairs d ops) : Linked pairs c p d := by
+    (body : matchesSource pairs d ops) :
+    ∃ m ∈ p.methods, m.tag = FixedEntry.tag d.header ∧
+      Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p) = true ∧
+      ∀ (a : σ) (s : Storage.State) (ctx : Context) (e : Storage.Env) (i : Input),
+        Surface.Entered c p d.header (Bucket.body m.pc d.header.size) i e s →
+        ∃ rev data t, report pairs d a ctx i s rev data t ∧
+          FinishedFrom Surface.origin c i e s (Surface.entryCost p d.header i + limit ops) rev data t := by
   simp only [Accounts.PairRead.check, ← Offset.gate_eq, ← Offset.widths_eq, ← Offset.readMemory_eq,
     List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at checked
   obtain ⟨m,mem,⟨⟨tagged,gate⟩,widths⟩,path⟩ := checked
-  constructor
-  · exact body.1
-  apply Surface.certifyFor ok header mem (tagged.trans wire.symm) gate
-  intro a s ctx e i _ reached
+  refine ⟨m,mem,tagged.trans wire.symm,gate,?_⟩
+  intro a s ctx e i reached
+  rw [limit, ← Nat.add_assoc]
   have deny := GatedBucket.deny ok.router
   have dest : GatedBucket.rejectPC p ∈ jumpdests c := of_decide_eq_true (Bool.and_eq_true_iff.mp deny).2
   have pathWidth := WidthGuard.path (i := i) (ts := tests) widths dest
-  have q := ReachedFrom.fixed reached (Storage.Path.ofPure pathWidth)
+  have bound : WidthGuard.charge i tests ≤ 25 * tests.length := by
+    simp only [tests, WidthGuard.charge, List.length_cons, List.length_nil]
+    split <;> (first | decide | split <;> decide)
+  have q := ReachedFrom.trans reached (Storage.Path.ofPure pathWidth) bound
   have answer : wanted pairs (endpoint pairs d.header.name) a s i ctx :=
     agrees pairs d.header.name a s i ctx
   rw [body.1] at answer
@@ -119,10 +130,22 @@ theorem link {ops : Emit} {tag : Nat}
     Bool.and_eq_true,decide_eq_true_eq,and_true] at q
   by_cases clean : WP.words i 4 < 2^160 ∧ WP.words i 36 < 2^160
   · rw [ite_eq_left clean] at q
-    exact ReadMemory.sound (ws := []) (Q := report pairs d a ctx i s) path q
+    exact ReadMemory.priced (ws := []) (Q := report pairs d a ctx i s) path q
       (body.2 (WP.words i) i e s (report pairs d a ctx i s) (answer.1 clean))
   · rw [ite_eq_right clean] at q
-    exact ⟨_,_,_,_,answer.2 clean,q.abort deny (by decide) (Nat.le_refl _)⟩
+    exact ⟨_,_,_,answer.2 clean,q.abort deny (by decide)
+      (Nat.add_le_add_left (Nat.le_trans (by decide : 5 ≤ 10) (ReadMemory.return_le 0 ops)) _)⟩
+
+theorem link {ops : Emit} {tag : Nat}
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (header : d.header ∈ ds.map Endpoint.header) (_ : jumpdests c = labels)
+    (wire : FixedEntry.tag d.header = tag)
+    (checked : Accounts.PairRead.check c p labels tag d.header ops = true)
+    (body : matchesSource pairs d ops) : Linked pairs c p d := by
+  obtain ⟨m,mem,tagged,gate,priced⟩ := checkedBody ok wire checked body
+  refine ⟨body.1,Surface.certifyFor ok header mem tagged gate ?_⟩
+  intro a s ctx e i _ reached
+  exact ⟨_,priced a s ctx e i reached⟩
 
 /-- Selection is checked against the original router and method list. Each
 row must have a matching trace and an exact DSL endpoint, including its ABI. -/

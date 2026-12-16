@@ -14,6 +14,10 @@ def pair_source(ns):
     # A delegated spend requires the allowance cell selected by the actual
     # caller and calldata. Reuse the very same pre/post and traces as replay.
     return f"""
+def pairReads := Calls.pairEstimates
+  (ds := _root_.{ns}.methods) (indices := pairReadIds) (ts := pairPaths)
+  pairBase entries destinations wired (by decide +kernel) (by replay_pair_reads)
+
 def pairActions := Calls.widthInputEstimates (Calls.widthInputSchedule
   (ds := _root_.{ns}.methods) (indices := pairWriteIds) (ts := pairChanges)
   (requirement := Batch.PairWrites.premise slots pairBase)
