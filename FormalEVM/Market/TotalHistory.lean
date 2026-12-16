@@ -116,6 +116,32 @@ theorem Checked.verified (h : Checked actions boot body base total w)
     (src : DSL.Service.Translation actions imports p) : w.verified actions boot body base total p :=
   Witness.verifyBatch (fun sep => h.active src sep)
 
+/-- Include parsing in the check. A rejected source cannot discharge an
+    implication by making its translation premise uninhabited. -/
+def Witness.replay (w : Witness) (lp exchange actions : List Nat) (body : EVM.Bytes)
+    (base total : Nat) (b : Batch) (fuel : Nat) :=
+  match DSL.Service.parse actions (dependencies lp exchange) with
+  | .ok p => w.preflight body base total p b fuel
+  | .error _ => false
+
+def Replayed (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (b : Batch) : Prop :=
+  ∃ raw w p, Sources lp exchange actions raw ∧ Checked raw boot body base total w ∧
+    DSL.Service.Translation actions (dependencies lp exchange) p ∧
+    Witness.result w raw boot body total p b
+
+theorem Checked.replay {lp exchange raw b fuel}
+    (h : Checked raw boot body base total w) (sources : Sources lp exchange actions raw)
+    (test : w.replay lp exchange actions body base total b fuel = true) :
+    Replayed lp exchange actions boot body base total b := by
+  unfold Witness.replay at test
+  split at test
+  next p parsed =>
+    have src : DSL.Service.Translation actions (dependencies lp exchange) p :=
+      ⟨by rw [parsed]; rfl⟩
+    exact ⟨raw,w,p,sources,h,src,h.verified (sources.translation.mp src) b fuel test⟩
+  next => contradiction
+
 theorem Required.execution {lp exchange} (h : Required lp exchange actions boot body base total)
     (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
     ∃ raw w, Sources lp exchange actions raw ∧

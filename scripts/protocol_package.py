@@ -102,7 +102,7 @@ def linked_pool(source, folder, create, *, gas=False):
     return report
 
 
-def replay(engine, source, folder, create, *, gas=False):
+def replay(engine, source, folder, create, *, gas=False, history=None):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
@@ -120,15 +120,15 @@ def replay(engine, source, folder, create, *, gas=False):
         report = replay_reference(engine, source, folder, create, gas=gas)
         report["lpRate"] = {"numerator": n, "denominator": d}
         return report
-    return replay_reference(engine, source, folder, create)
+    return replay_reference(engine, source, folder, create, history=history)
 
 
-def replay_reference(engine, source, folder, create, *, gas=False):
+def replay_reference(engine, source, folder, create, *, gas=False, history=None):
     if engine == "three-pool-linked":
         return linked_pool(source, folder, create, gas=gas)
     if engine == "market-slices":
         from verify_market_entry import run
-        return run(source, folder, export=create)
+        return run(source, folder, export=create, history=history)
     if engine == "market":
         from verify_market import run
         files = run(source, folder, create=create)
@@ -144,8 +144,14 @@ def replay_reference(engine, source, folder, create, *, gas=False):
 def perform(args):
     engine = args.engine
     gas = getattr(args, "gas", False)
+    history = getattr(args, "history", None)
+    if history is not None:
+        if engine != "market-slices":
+            raise ValueError("--history requires --engine market-slices")
+        from verify_market import bounded
+        history = bounded(history, 1000000)
     for name, value in vars(args).items():
-        if name not in {"source", "command", "engine", "package", "trust", "gas"} and value is not None and value is not False:
+        if name not in {"source", "command", "engine", "package", "trust", "gas", "history"} and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
     policy = "native" if engine in ("market-slices", "three-pool-linked") else None
     if args.command != "explain" and args.trust != policy:
@@ -170,10 +176,10 @@ def perform(args):
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:
                 out = Path(staging) / "package"
-                report = replay(engine, source, out, True, gas=gas)
+                report = replay(engine, source, out, True, gas=gas, history=history)
                 if target.exists() or target.is_symlink():
                     raise FileExistsError(target)
                 out.rename(target)
         else:
-            report = replay(engine, source, target, False, gas=gas)
+            report = replay(engine, source, target, False, gas=gas, history=history)
     print(json.dumps(report, sort_keys=True))

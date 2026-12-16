@@ -470,8 +470,21 @@ class MarketAudit(auto_trust.Audit):
                     rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=True)
 
 
-def request(files, base, total):
-    # Only bounded lists of bytes and two checked prices enter Expected.
+def request(files, base, total, *, history=None):
+    extra = discharge = ""
+    main = "delivered"
+    if history is not None:
+        import market_history
+        main = "contractCertified"
+        extra = market_history.render(history) + f"""
+def Delivery : Prop :=
+  Required ∧ Market.Replay.Replayed shares base actions boot body {base} {total} replayBatch
+"""
+        discharge = """
+theorem delivered : Delivery :=
+  ⟨contractCertified, Candidate.stages.verify.replay Candidate.sources Candidate.historyAccepted⟩
+"""
+    # Expected is independent of the compiler witness, including any concrete history.
     expected = f"""import {ENTRY}
 import {replay.FRAME_GAS}
 import {replay.TOTAL_HISTORY}
@@ -487,6 +500,7 @@ def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Progra
   w.active raw boot body {base} {total} p live
 def Verified (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) :=
   w.verified raw boot body {base} {total} p
+{extra}
 
 #eval show IO Unit from do
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with
@@ -494,14 +508,14 @@ def Verified (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Progr
   | .error _ => throw (IO.userError "Invalid service")
 end FormalEVM.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 import Certificate
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
-theorem delivered : Required :=
+theorem {main} : Required :=
   (Candidate.stages.verify.deliver Candidate.sources).certify
-""" + COVERAGE + """
+""" + COVERAGE.replace("delivered.", main + ".") + discharge + """
 end FormalEVM.Request
 """
     return expected, binding
@@ -524,19 +538,36 @@ def regenerate(files, *, export):
     return proof + SOURCE_BINDING
 
 
-def certify(files, *, export=False):
+def certify(files, *, export=False, history=None):
     proof = regenerate(files, export=export)
     inputs = {"Certificate.lean": proof}
     if not export:
         inputs["abi.json"] = files["abi.json"].decode("utf-8")
     init, code = package.images(files)
     base, total = replay.pricing(init, code)
-    expected, binding = request(files, base, total)
+    expected, binding = request(files, base, total, history=history)
+    if history is not None:
+        proof += f"""
+namespace FormalEVM.Candidate
+theorem historyAccepted :
+    witness.replay Request.shares Request.base Request.actions Request.body
+      {base} {total} Request.replayBatch Request.replayFuel = true := by native_decide
+end FormalEVM.Candidate
+"""
+        inputs["Certificate.lean"] = proof
     binding, _ = auto_trust.instrument(binding, "native", ("Candidate",))
     audit = MarketAudit()
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         abi = verify.replay(inputs, Path(tmp), expected, binding, trust_audit=audit)
     coverage = audit.coverage(json.loads(abi))
+    if history is not None:
+        if not any(item["name"].startswith("FormalEVM.Candidate.historyAccepted.")
+                   for item in audit.report["additional"]):
+            raise ValueError("The delivered certificate is missing the concrete history")
+        data = json.loads(history)
+        coverage["replayed"] = dict(sha256=hashlib.sha256(history).hexdigest(),
+                                    requests=len(data["requests"]), verifierFuel=data["fuel"],
+                                    source="ledgerBeforeCreate", includesReverts=True)
     if export:
         files["abi.json"] = abi.encode("utf-8")
     return dict(scope="market-linked-slices", trust=audit.report, intrinsic=base, deployment=total,
@@ -544,14 +575,14 @@ def certify(files, *, export=False):
                 sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
 
 
-def run(source, folder, *, export=False):
+def run(source, folder, *, export=False, history=None):
     files = package.read(source, package.SOURCES) if export else package.load(source, folder)
     if export and (folder.exists() or folder.is_symlink()):
         raise FileExistsError(folder)
     verify.WORK.mkdir(exist_ok=True)
     lake_build.build(*replay.REPLAY_MODULES, ABI,
                      stdout=subprocess.DEVNULL)
-    report = certify(files, export=export)
+    report = certify(files, export=export, history=history)
     if export:
         folder.mkdir(parents=True)
         for name, data in files.items():
@@ -564,8 +595,10 @@ def main():
     parser.add_argument("source", type=Path, help="directory with the three independent .fem sources")
     parser.add_argument("package", type=Path, help="six data files, no executable proof code")
     parser.add_argument("--export", action="store_true", help="produce a fresh checked package")
+    parser.add_argument("--history", type=Path, help="also certify a concrete deployment and request history")
     args = parser.parse_args()
-    report = run(args.source, args.package, export=args.export)
+    report = run(args.source, args.package, export=args.export,
+                 history=package.bounded(args.history, 1000000) if args.history else None)
     print(json.dumps(report, sort_keys=True))
 
 

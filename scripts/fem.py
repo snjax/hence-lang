@@ -358,6 +358,8 @@ def main():
             cmd.add_argument("--gas", action="store_true", default=argparse.SUPPRESS,
                              help="three-pool-linked, fixed and auto: include checked gas bounds, assumptions "
                                   "and unknowns in the final JSON for these exact images")
+            cmd.add_argument("--history", type=Path, default=argparse.SUPPRESS,
+                             help="market-slices only: include a concrete deployment and request history in the certificate")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--auto-pack", action="store_true",
@@ -460,6 +462,8 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
+    if getattr(args, "history", None) is not None and args.engine != "market-slices":
+        parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:

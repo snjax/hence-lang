@@ -322,6 +322,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "World.Execution.Coverage.Network.of_images", "World.Execution.Coverage.Network.of_map",
     "Market.Replay.keysOk.sound", "Market.Replay.admitsFrame.sound", "IR.Auto.ServiceReplay.preflight.sound",
     "Market.Replay.Witness.verifyBatch", "Market.Replay.Checked.verified", "Market.Replay.Certified.verified",
+    "Market.Replay.Checked.replay",
     "World.Execution.Coverage.Probe.of_drive", "World.Execution.Coverage.Probe.total", "World.Execution.Coverage.Probe.children",
     "IR.Auto.ServiceReplay.play_frames", "IR.Auto.ServiceReplay.play_length",
     "IR.Auto.ServiceReplay.FromCreation.execute", "IR.Auto.ServiceReplay.FromCreation.executeJournal",
@@ -1107,7 +1108,8 @@ def checks(args):
         run(sys.executable, "-B", "scripts/test_fixed_ramp_gas.py")
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
-    run(sys.executable, "-B", "scripts/test_fem_protocol.py")
+    protocol_args = ["--round-trip", "market-slices"] if args.bundle else []
+    run(sys.executable, "-B", "scripts/test_fem_protocol.py", *protocol_args)
     run(sys.executable, "-B", "scripts/test_fem_market.py", "--explain-only")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")

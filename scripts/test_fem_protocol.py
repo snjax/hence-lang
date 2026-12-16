@@ -32,6 +32,7 @@ def main():
             return result.stdout
 
         original = ROOT / "examples/historical"
+        history_file = original / "Exchange.history.json"
         pool = ROOT / "FormalEVM/DSL/ThreePool"
         edited = cwd / "edited"
         edited.mkdir()
@@ -50,6 +51,8 @@ def main():
                  "three-pool": (pool, 38, "ThreePool.Lifetime+TotalWithChecks"),
                  "market-slices": (edited, 34, "market-linked-slices")}
         fem("build", edited, "bad", "--engine", "market", reject="reference ExchangeActions.fem")
+        fem("build", edited, "bad", "--engine", "market", "--history", history_file,
+            reject="--history requires --engine market-slices")
         fem("build", edited, "bad", "--engine", "market-slices", reject="requires --trust native")
         fem("verify", edited, "bad", "--engine", "market-slices", "--trust", "z3", reject="requires --trust native")
         fem("build", pool, "bad", "--engine", "three-pool", "--trust", "native", reject="kernel replay only")
@@ -57,7 +60,7 @@ def main():
         fem("build", original, edited, "--engine", "market", reject="new package directory")
         fem("build", pool, "bad", "--engine", "three-pool-linked", reject="requires --trust native")
         assert not (cwd / "bad").exists()
-        print("Rejected seven profile, source, flag and output mismatches", flush=True)
+        print("Rejected eight profile, source, flag and output mismatches", flush=True)
         variant = cwd / "pool"
         variant.mkdir()
         for name, data in market.read(pool, three.SOURCES).items():
@@ -137,6 +140,8 @@ def main():
                 flags.extend(["--trust", "native"])
             if engine not in opts.round_trip:
                 continue
+            if source == edited:
+                flags.extend(["--history", history_file])
             folder = cwd / engine
             checked = None
             for command in ("build", "verify"):
@@ -151,6 +156,10 @@ def main():
                                             for p in folder.iterdir()}
                 if source == edited:
                     coverage = report["coverage"]
+                    assert coverage["replayed"] == dict(
+                        sha256=hashlib.sha256(history_file.read_bytes()).hexdigest(),
+                        requests=5, verifierFuel=2048, source="ledgerBeforeCreate", includesReverts=True)
+                    assert any("Candidate.historyAccepted." in a["name"] for a in report["trust"]["additional"])
                     assert coverage["initialPayment"] == {"comparison": ">", "amount": 255, "effectiveMinimum": 256}
                     history = coverage["storageHistory"]
                     assert history["journal"]["carries"] == "fullReversibleJournal"
