@@ -342,7 +342,7 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
             if row := queries[tag]:
                 trace = lift.trace(runtime.code, pc, query=True, arithmetic=True)
                 read_plan = f"(fun _ _ => {list(row.reads)})"
-                replay = fixed_arithmetic.replay(storage)
+                replay = fixed_arithmetic.replay(storage, row)
             else:
                 trace, read_plan, extra = query_replay(runtime.code, pc, group, kernel, storage)
                 replay = f"replay_queries [{','.join(base + extra)}]"

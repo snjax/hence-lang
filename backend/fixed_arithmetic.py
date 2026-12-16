@@ -10,6 +10,8 @@ class Calculation:
     selector: int
     operations: str
     reads: tuple[int, ...]
+    commute: bool = False
+    original: tuple[str, tuple[int, ...]] | None = None
 
     @classmethod
     def plan(cls, data, catalogue):
@@ -19,7 +21,6 @@ class Calculation:
         if not view or len(inputs) != width or set(inputs) - {"uint256"}:
             raise ValueError("expected unsigned arithmetic view")
         steps = []
-        last = {}
         for i, step in enumerate(data["steps"]):
             if set(step) != {"calc"}:
                 raise ValueError("non-local arithmetic step")
@@ -28,49 +29,122 @@ class Calculation:
                 raise ValueError("unrecognized arithmetic operation")
             a, b = (fixed_queries.operand(pair, width, i) for pair in (x, y))
             steps.append((op, a, b))
-            last[a] = last[b] = i
         result = fixed_queries.operand(("temp", data["result"]), width, len(steps))
-        last[result] = len(steps)
-        # Keep live bindings in order. Never drop a partial calculation:
-        # even an unused result can make the whole view revert.
-        stack, reads, code = [], [], []
+        old = _schedule(steps, result, reuse=False)
+        shared, final, commute = _share(steps, result)
+        new = _schedule(shared, final, reuse=True)
+        if old is None and new is None:
+            raise ValueError("checked result outside EVM DUP window")
+        if new is None or (old and not _improves(old[0], new[0])):
+            return cls(name, inputs, selector, *old[:2])
+        operations, reads, flipped = new
+        return cls(name, inputs, selector, operations, reads, commute or flipped, old and old[:2])
 
-        def fetch(pair, extra=0):
-            kind, number = pair
-            if kind == "slot":
-                reads.append(number)
-            if kind == "temp":
-                return fixed_updates.source_word((kind, stack.index(pair)), len(stack) + extra)
-            return fixed_updates.source_word(pair)
 
-        for i, (op, a, b) in enumerate(steps):
-            if stack and stack[-1] in (a, b) and last[stack[-1]] == i:
-                # Keep the top temporary in place on its last use.
-                right = stack[-1] == b
-                if len(stack) >= 2 and right and stack[-2] == a and last[a] == i:
-                    code.append("SWAP1")
-                    stack.pop()
-                elif len(stack) >= 2 and not right and stack[-2] == b and last[b] == i:
-                    stack.pop()
+def _improves(old, new):
+    """Compare straight-line successful paths, leaving cold surcharges out.
+
+    Both paths touch the same set of slots. Label widths cannot increase
+    if we only replace a path with fewer or equal bytes and guards.
+    """
+    def cost(code):
+        gas = size = 0
+        for op in code.split():
+            if op.isdecimal():
+                n = int(op)
+                gas += 3 if n else 2
+                size += 1 + (n.bit_length() + 7) // 8
+            else:
+                gas += {"SLOAD": 100, "CALLER": 2, "TIMESTAMP": 2, "POP": 2,
+                        "MUL": 5, "DIV": 5, "JUMPI": 10}.get(op, 3)
+                size += 2 if op == "@reject" else 1
+        return gas, size
+    if old == new:
+        return False
+    g, n = cost(new)
+    h, m = cost(old)
+    return g <= h and n <= m and (g < h or n < m)
+
+
+def _share(steps, result):
+    """Keep each partial operation at its first evaluation, in source order."""
+    seen, aliases, nodes = {}, {}, []
+    commute = False
+    for i, (op, a, b) in enumerate(steps):
+        a, b = aliases.get(a, a), aliases.get(b, b)
+        key = op, a, b
+        if op in ("add", "mul") and (op, b, a) in seen:
+            key = op, b, a
+            commute |= a != b
+        if key not in seen:
+            seen[key] = ("temp", len(nodes))
+            nodes.append(key)
+        aliases["temp", i] = seen[key]
+    return nodes, aliases[result], commute
+
+
+def _schedule(steps, result, *, reuse):
+    last = {}
+    for i, (_, a, b) in enumerate(steps):
+        last[a] = last[b] = i
+    last[result] = len(steps)
+    # Keep live bindings in order. Never drop a partial calculation:
+    # even an unused result can make the whole view revert.
+    stack, reads, code = [], [], []
+    flipped = False
+    too_deep = False
+
+    def fetch(pair, extra=0):
+        nonlocal too_deep
+        kind, number = pair
+        if kind == "slot":
+            reads.append(number)
+        if kind == "temp":
+            index = stack.index(pair)
+            if len(stack) + extra - index > 16:
+                too_deep = True
+                return ""
+            return fixed_updates.source_word((kind, index), len(stack) + extra)
+        return fixed_updates.source_word(pair)
+
+    for i, (op, a, b) in enumerate(steps):
+        if stack and stack[-1] in (a, b) and last[stack[-1]] == i:
+            # Keep the top temporary in place on its last use.
+            right = stack[-1] == b
+            can_flip = reuse and op in ("add", "mul")
+            if len(stack) >= 2 and right and stack[-2] == a and last[a] == i:
+                if can_flip:
+                    flipped = True
                 else:
-                    code.append(fetch(a if right else b))
-                    if not right:
-                        code.append("SWAP1")
+                    code.append("SWAP1")
+                stack.pop()
+            elif len(stack) >= 2 and not right and stack[-2] == b and last[b] == i:
                 stack.pop()
             else:
-                code.extend([fetch(b), fetch(a, 1)])
-            code.extend([checked.GUARDS[op.upper() + "!"], "@reject JUMPI"])
-            stack.append(("temp", i))
-            while stack and stack[-1] not in last:
-                stack.pop()
-                code.append("POP")
-        if stack[-1] != result:
-            code.append(fetch(result))
-            stack.append(result)
-        while len(stack) > 1:
-            code.append("SWAP1 POP")
+                code.append(fetch(a if right else b))
+                if not right:
+                    if can_flip:
+                        flipped = True
+                    else:
+                        code.append("SWAP1")
             stack.pop()
-        return cls(name, inputs, selector, " ".join(code), tuple(reads))
+        elif reuse and a == b and (a[0] in ("slot", "arg") or (a[0] == "lit" and a[1])):
+            code.extend([fetch(b), "DUP1"])
+        else:
+            code.extend([fetch(b), fetch(a, 1)])
+        code.extend([checked.GUARDS[op.upper() + "!"], "@reject JUMPI"])
+        stack.append(("temp", i))
+        while stack and stack[-1] not in last:
+            stack.pop()
+            code.append("POP")
+    if stack[-1] != result:
+        code.append(fetch(result))
+        stack.append(result)
+    while len(stack) > 1:
+        code.append("SWAP1 POP")
+        stack.pop()
+    if not too_deep:
+        return " ".join(code), tuple(reads), flipped
 
 
 @dataclass(frozen=True)
@@ -87,6 +161,14 @@ class Views:
     def names(self):
         return tuple(r.name for r in self.rows)
 
+    def archive(self):
+        """Restore the previous complete schedule for replaying archived images."""
+        if not any(row.original for row in self.calculations):
+            return None
+        return Views(self.fields, tuple(
+            Calculation(row.name, row.inputs, row.selector, *row.original) if row.original else row
+            for row in self.calculations))
+
     def arity(self, row):
         return len(row.inputs) if isinstance(row, Calculation) else self.fields.arity(row)
 
@@ -97,8 +179,9 @@ class Views:
             emit(f"{row.operations} {reply}")
 
 
-def replay(storage):
+def replay(storage, row):
     """Use symbolic ABI words and the same checked definitions on both sides."""
+    canonical = ", queryAddComm, queryMulComm" if row.commute else ""
     return (f"replay_views [{storage}, FrameProof.Words, List.forall_mem_cons, "
-            f"List.not_mem_nil, false_implies] using [{storage}, Arithmetic.eval, DSL.Checked.Bin.eval] "
-            f"model [{storage}, timeBound]")
+            f"List.not_mem_nil, false_implies] using [{storage}, Arithmetic.eval, DSL.Checked.Bin.eval{canonical}] "
+            f"model [{storage}, timeBound{canonical}]")

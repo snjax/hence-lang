@@ -27,6 +27,21 @@ contract Scale (s, msg) {
 }
 """
 
+REPEATED = """import FormalEVM.DSL.Fixed.Arithmetic
+open FormalEVM DSL.Fixed DSL.Fixed.Concise
+
+contract Repeat (s, _msg) {
+  state a, b : Nat
+  constructor(x : uint256, y : uint256) => pure { a := x, b := y }
+  view square(x : uint256) : uint256 => checked ((s.a + x) * (s.a + x))
+  view distance(x : uint256) : uint256 => checked ((s.a - x) - (s.a - x))
+  view ratio() : uint256 => checked ((s.a + s.b) / (s.b + s.a))
+  view nested(x : uint256) : uint256 => checked (((s.a * x) + s.b) * ((x * s.a) + s.b))
+  view mix(x : uint256) : uint256 => checked ((s.a + x) * (s.a - x))
+  view slot() : uint256 => checked (s.b * s.b)
+}
+"""
+
 
 def package(path, out):
     def run(command):
@@ -51,11 +66,11 @@ def package(path, out):
     return init, code, bounds
 
 
-def changed_model(out):
+def changed_model(out, before, after):
     # Keep the old bytecode, ABI, generated proof and claimed read schedule.
     # Replay the real certificate against a DSL with one operation replaced.
     files = {p.name: p.read_text() for p in out.iterdir()}
-    changed = files["Expected.lean"].replace("upper - lower", "upper + lower")
+    changed = files["Expected.lean"].replace(before, after, 1)
     assert files["Expected.lean"] != changed
     files["Expected.lean"] = changed
     try:
@@ -63,7 +78,7 @@ def changed_model(out):
     except SystemExit as exc:
         assert "Certificate.lean" in str(exc) and "obligations" in str(exc), exc
     else:
-        raise AssertionError("checked subtraction accepted as addition")
+        raise AssertionError("stale proof accepted after changing a checked operation")
 
 
 def deploy(rpc, image, *initial):
@@ -110,6 +125,36 @@ def check_chain(rpc, mixed, single):
     call(difference, None, maximum)
 
 
+def check_repeated(rpc, repeated):
+    maximum, word = schedule.MAX, schedule.raw
+    call = deploy(rpc, repeated, 3, 4)
+    call("square(uint256)", word(16), 1)
+    call("square(uint256)", None, 2**128)  # only the square overflows
+    call("distance(uint256)", word(0), 2)
+    call("distance(uint256)", None, 4)  # subtracting a term from itself can still fail
+    call("ratio()", word(1))
+    call("nested(uint256)", word(100), 2)
+    call("nested(uint256)", None, maximum)
+    call("mix(uint256)", word(5), 2)
+    call("mix(uint256)", None, 4)
+    call("slot()", word(16))
+    call = deploy(rpc, repeated, 0, 0)
+    call("ratio()", None)  # x / x is partial even if both operands were shared
+
+
+def repeated_package(folder):
+    path = folder / "Repeat.lean"
+    path.write_text(REPEATED)
+    out = folder / "repeat"
+    image = package(path, out)
+    traces = [line for line in (out / "Certificate.lean").read_text().splitlines()
+              if line.startswith("def path")]
+    assert [line.count(".calc ") for line in traces] == [2, 2, 2, 3, 3, 1]
+    assert [line.count(".load ") for line in traces] == [1, 1, 2, 2, 2, 1]
+    changed_model(out, "s.a + x", "s.a - x")
+    return image
+
+
 def main():
     if not __debug__:
         raise SystemExit("Run this check with assertions enabled")
@@ -120,13 +165,15 @@ def main():
         folder = Path(tmp)
         path = folder / "Scale.lean"
         path.write_text(SINGLE)
+        repeated = repeated_package(folder)
         mixed = package(ROOT / "examples/fixed/Amounts.lean", folder / "mixed")
         single = package(path, folder / "single")
-        changed_model(folder / "single")
+        changed_model(folder / "single", "upper - lower", "upper + lower")
     with schedule.anvil("--steps-tracing") as node:
         rpc = schedule.chain.RPC(node.conn.port)
         with closing(rpc.conn):
             schedule.check_gas_schedule(rpc)
+            check_repeated(rpc, repeated)
             check_chain(rpc, mixed, single)
 
 

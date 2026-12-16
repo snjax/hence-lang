@@ -160,7 +160,14 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
     options = dict(expected_calls=expected_calls, call_weights=call_weights, match_code=match,
                    creation_plan=plan, order=order, methods=methods)
     if arithmetic:
-        out = fixed_update_image.compile_runtime(updates or fixed_updates.Updates(()), getters=group, **options)
+        writes = updates or fixed_updates.Updates(())
+        try:
+            out = fixed_update_image.compile_runtime(writes, getters=group, **options)
+        except ValueError:
+            if match is None or (previous := group.archive()) is None:
+                raise
+            group = previous
+            out = fixed_update_image.compile_runtime(writes, getters=group, **options)
     else:
         out = image.compile_runtime(group, three_math.emit_ramp, getters=getters, updates=updates, **options)
     parts = dict(plan)
