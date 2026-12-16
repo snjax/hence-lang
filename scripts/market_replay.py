@@ -51,7 +51,7 @@ HISTORY = "FormalEVM.Market.StateHistory"
 REPLAY_MODULES = (HISTORY,)
 
 
-def fragments(code, labels, row, side):
+def fragments(code, labels, row, side, *, costs=None):
     """Split at jumps and storage instructions, independently of absolute PCs."""
     start = labels[side + "Priced"]
     add = side == "add"
@@ -61,24 +61,39 @@ def fragments(code, labels, row, side):
     # JUMPI consumes the combined failure bit for the entire list.
     checks = row["limits"]
     stop = next(i for i in sites if code[i] == 0x57) + 1 if checks else start + 1
-    gas = 1 + (10 + 15 * len(checks) + 3 * sum(g["strict"] for g in checks) if checks else 0)
+    fees = {}
     plain, indexed = "x y z", "funds key x y z"
 
     def part(name, a, b, stack=plain):
-        return segments.segment(side + name, a, b, stack, ["*"], code=code, native_region=True)
+        return segments.segment(side + name, a, b, stack, ["*"], code=code, native_region=True, fees=fees)
 
     yield part("Limit", start, stop)
+    gas = fees[side + "Limit"]
     yield (f"theorem {side}Guard : Guards code {bounds(row)} {start} {stop} reject {gas} := by\n"
            f"  verify_limits {side}Limit\n")
     jump, = [i+1 for i in sites if i >= stop and code[i] == 0x57]
     load, = [i for i in sites if code[i] == 0x54]
     a, b = [i for i in sites if code[i] == 0x55]
+
+    def record():
+        # At most one cold owner read and two cold stores. The six
+        # generated straight-line proofs account for every other opcode.
+        cap = sum(fees.values()) + 2100 + 2 * 22100
+        if costs is not None:
+            if add:
+                costs.update(addGuard=gas, overflow=fees["addFits"], addWrite=cap)
+            else:
+                costs.update(removeGuard=gas, owner=fees["removeOwner"], funds=fees["removeFunds"],
+                             removeWrite=cap)
+        return cap
+
     if add:
         yield part("Fits", stop, jump)
         yield part("Supply", jump, a, "total x y z")
         yield part("Owner", a+1, load)
         yield part("Credit", load+1, b, indexed)
         yield part("Collect", b+1, end)
+        record()
         yield (f"theorem added : Addition code {bounds(row)} {start} {labels['collect']} {end} reject := by\n"
                f"  replay_add addGuard addFits addSupply addOwner addCredit addCollect {a} {load} {b}\n")
     else:
@@ -87,6 +102,7 @@ def fragments(code, labels, row, side):
         yield part("Debit", jump, a, indexed)
         yield part("Supply", a+1, b)
         yield part("Refund", b+1, end)
+        record()
         yield (f"theorem removed : Removal code {bounds(row)} {start} {end} reject := by\n"
                f"  replay_remove removeGuard removeOwner removeFunds removeDebit removeSupply removeRefund {load} {a} {b}\n")
 
@@ -452,6 +468,10 @@ def certificate(source, plan, code, labels, *, init=None, standalone=True):
         init = market.lp.creation({"slots": [], "initial": []}, {}, code)
     base, total = pricing(init, code)
     add, remove = (plan["liquidity"][key] for key in ("issue", "burn"))
+    costs = {}
+    storage = [*fragments(code, labels, add, "add", costs=costs),
+               *fragments(code, labels, remove, "remove", costs=costs)]
+    lp_costs = "\n".join(f"  {name} := {fee}" for name, fee in costs.items())
     names = f"{json.dumps(add['name'])} {json.dumps(remove['name'])}"
     strict, amount = plan["liquidity"]["floor"]
     floor = f"⟨{str(strict).lower()}, {amount}⟩"
@@ -468,6 +488,9 @@ theorem creation : {install_type} := IR.Auto.ServiceReplay.installation image
   ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
 """
     stages = f"""
+def lpCosts : IR.Auto.ServiceLiquidityEntry.Costs where
+{lp_costs}
+
 def witness : Market.Replay.Witness where
   plan := plan
   targets := targets
@@ -476,6 +499,7 @@ def witness : Market.Replay.Witness where
   readers := readers
   floor := {floor}
   lpLayout := liquidityLayout
+  lpCosts := lpCosts
   quotes := quotes
   trades := trades
   guardCosts := guardCosts
@@ -574,8 +598,7 @@ end FormalEVM.Request
                        market_liquidity_entry.generate(plan, code, labels, OPS, entry_steps),
                        market_liquidity_logs.generate(plan, code, labels),
                        market_liquidity_pay.generate(plan, code, labels), spec,
-                       *fragments(code, labels, add, "add"), *fragments(code, labels, remove, "remove"),
-                       theorem, stages, "end FormalEVM.Candidate\n"])
+                       *storage, theorem, stages, "end FormalEVM.Candidate\n"])
     if not standalone:
         return proof
     return auto_trust.instrument(proof + bundle, "native", ("Candidate",))[0]

@@ -84,6 +84,7 @@ structure Witness where
   burnName : String
   floor : Liquidity.Term.Floor
   lpLayout : ServiceLiquidityEntry.Layout
+  lpCosts : ServiceLiquidityEntry.Costs
 
 inductive Role where
   | getter (m : Exchange.Method)
