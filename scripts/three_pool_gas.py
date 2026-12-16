@@ -1,0 +1,154 @@
+"""Export sufficient entry gas for ThreePool methods with certified peer reads.
+
+Run python3 scripts/three_pool_gas.py [--runtime PACKAGE/runtime.hex].
+The default client is the image imported by Lean. Optional image arguments
+are equality checks against that build, never sources of code or prices.
+All rows are conditional on the indicated state and DSL hypotheses.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import lake_build
+import verify
+from verify_three_pool import peer_image
+
+ROOT = verify.ROOT
+COIN = ROOT / "backend/token.runtime.hex"
+LP = ROOT / "backend/curve_lp.runtime.hex"
+PROOFS = "FormalEVM.ThreePool.ReadGas"
+CALLS = "FormalEVM.IR.Auto.Batch.Timed.Calls"
+PROFILES = {
+    "coins": {
+        "peer": "coin",
+        "pricing": "Calls.queryCost for the resolved token getter, allowing cold storage.",
+        "table": PROOFS + ".Coins.checked",
+        "effects": PROOFS + ".Coins.effects",
+        "rule": CALLS + ".ReadEstimate.runs",
+        "conditions": [
+            "Eventful.Ready remoteWords storage: pool slots match the DSL state, "
+            "coin addresses fit 160 bits and balances fit words.",
+            "Calls.Ready: each selected peer has the coin image and reachable token "
+            "state with Token.Represents for the required storage keys.",
+            "Calls.PredictedReads: the DSL succeeds with the ordered calls shown, "
+            "including key coverage and the results from those token states.",
+        ],
+    },
+    "shares": {
+        "peer": "lp",
+        "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
+        "table": PROOFS + ".Shares.checked",
+        "rule": CALLS + ".ReadPeer.runs",
+        "conditions": [
+            "Eventful.Ready virtualWords storage: pool slots match the DSL state, "
+            "amplification parameters, times and balances fit words, LP address fits 160 bits.",
+            "ReadPeer.Predict: the DSL succeeds with the ordered calls shown and "
+            "their specified results from a valid CurveLP state represented at the LP image.",
+        ],
+    },
+}
+
+
+def parse(output):
+    roots = {p[k] for p in PROFILES.values() for k in ("table", "effects", "rule") if k in p}
+    audits = re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
+    if sorted(name for name, _ in audits) != sorted(roots):
+        raise ValueError("Missing or ambiguous Lean axiom report")
+    used = {a.strip() for _, items in audits for a in items.split(",")}
+    if used - verify.ALLOWED:
+        raise ValueError(f"Unexpected axioms: {sorted(used - verify.ALLOWED)}")
+    lines = re.findall(r"^READ_GAS (.+)$", output, re.M)
+    if len(lines) != 1:
+        raise ValueError("Missing or ambiguous Lean gas table")
+    return json.loads(lines[0], object_pairs_hook=verify.unique), sorted(used)
+
+
+def evaluate():
+    lake_build.build(PROOFS, stdout=sys.stderr)
+    run = lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/ThreePoolGas.lean",
+                         capture_output=True, text=True)
+    if run.returncode:
+        raise ValueError(run.stderr + run.stdout)
+    return parse(run.stdout)
+
+
+def methods(data):
+    result = [dict(h, selector=f"0x{h['selector']:08x}", profile=None, status="unknown",
+                   frame=None, body=None, reads=None, reason="Outside the checked read tables")
+              for h in data["methods"]]
+    for key in PROFILES:
+        group = data[key]
+        indices, rows = group["indices"], group["rows"]
+        if rows is None:
+            rows = [None] * len(indices)
+        for i, row in zip(indices, rows, strict=True):
+            if not 0 <= i < len(result) or result[i]["profile"] is not None:
+                raise ValueError("Invalid or duplicate method index")
+            h = result[i]
+            h["profile"] = key
+            if row is None:
+                h["reason"] = "No complete estimate for this group"
+                continue
+            if row["signature"] != h["signature"] or not row["reads"]:
+                raise ValueError("Estimate does not match the checked method")
+            h.update(status="conditional", body=row["body"], frame=row["frame"], reads=row["reads"])
+            del h["reason"]
+    return result
+
+
+def report(runtime=None, coin=COIN, lp=LP):
+    data, axioms = evaluate()
+    images = {}
+    for key, path in (("client", runtime), ("coin", coin), ("lp", lp)):
+        image = bytes(data[key])
+        if path is not None and peer_image(path) != image:
+            raise ValueError(f"{key} bytecode differs from the checked Lean image: {path}")
+        images[key] = {"bytes": len(image), "sha256": hashlib.sha256(image).hexdigest()}
+    return {
+        "format": "fem-three-pool-read-gas-v1",
+        "images": images,
+        "scope": {
+            "frame": "Sufficient gas at EVM frame entry for successful execution with the "
+                     "predicted DSL result, including dispatch. Excludes transaction intrinsic "
+                     "gas, deployment and any parent frame. Actual consumption may be lower.",
+            "body": "Includes lock release for actions. Already included in frame.",
+            "peerGas": "Child budget from the certified peer profile, included in body.",
+            "unknown": "No sufficiency claim. Null is not zero.",
+        },
+        "basis": {
+            "axioms": axioms,
+            "evaluation": "Lean #eval of proof-carrying tables from local Lake imports. "
+                          "Python binds the byte images, formats JSON and computes SHA-256.",
+        },
+        "conditions": [
+            "Client code matches the image, address is not a precompile, selector matches, "
+            "CALLVALUE is zero and calldata meets minCalldataBytes.",
+            "Remote.Ready: transient slot zero is clear. Actions require a writable frame "
+            "and Gate.Installed at the owner.",
+            "Current execution depth + 1 is at most 1024. Peers are non-precompiles "
+            "distinct from the client owner.",
+            "All conditions of the method's profile hold. The exporter does not check live state.",
+        ],
+        "profiles": PROFILES,
+        "methods": methods(data),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", type=Path, help="require exact match to client runtime hex")
+    parser.add_argument("--coin", type=Path, default=COIN, help="verify these coin runtime bytes")
+    parser.add_argument("--lp", type=Path, default=LP, help="verify these LP runtime bytes")
+    try:
+        result = report(**vars(parser.parse_args()))
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

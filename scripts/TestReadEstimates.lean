@@ -1,9 +1,4 @@
-import FormalEVM.IR.Auto.Batch.ReadEstimates
-import FormalEVM.ThreePool.Entry
-import FormalEVM.ThreePool.RemoteBindings
-import FormalEVM.ThreePool.RemoteHints
-import FormalEVM.ThreePool.Roles
-import FormalEVM.ThreePool.VirtualHints
+import FormalEVM.ThreePool.ReadGas
 
 /-! Re-run the generated Fixed proofs with the trace-preserving schedule,
 then compute the numerical inputs to Calls.ReadEstimate.runs. -/
@@ -13,23 +8,8 @@ open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof DSL.T
 set_option maxHeartbeats 8000000
 set_option maxRecDepth 64000
 
-private def traces : List Remote.Hint := [(true,surplusBody),(false,donationBody)]
+open ThreePool.ReadGas.Coins
 
-example : TokenPeer.Effects coinMethods Token.code :=
-  TokenPeer.effects (by decide +kernel)
-
-private theorem funded : Calls.readRows code plan (Eventful.Ready remoteWords storage) storage
-    (pick methods remoteRows) traces := by
-  unfold traces
-  apply Calls.readSchedule (indices := remoteRows) entries destinations allTags
-  · verify_remote_paths
-  replay_remote [surplusBody,donationBody,storage,remoteWords,DSL.ThreePool.Math.Triple.Fits,
-    DSL.ThreePool.Math.Triple.get,Pool.surplus,Pool.funds,Assets.read,Assets.balanceOf,each,commit]
-
-private def table (client peer : Bytes) (ts := traces) :=
-  Calls.readEstimates client plan methods remoteRows ts peer coinMethods
-
--- Display the inferred report, never the expected regression values.
 #eval (table code Token.code).map fun rows =>
   rows.map fun b => (b.signature, b.methods.map (·.canonical), b.body, b.frame)
 

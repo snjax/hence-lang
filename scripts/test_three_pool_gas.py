@@ -1,0 +1,69 @@
+"""Exercise live Lean evaluation, image binding and gas table coverage."""
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import three_pool_gas as gas
+from test_market import rejected
+
+
+def main():
+    # Run the actual replay once. Reuse its unmodified result for file controls.
+    data, axioms = gas.evaluate()
+    with TemporaryDirectory() as temp, patch.object(gas, "evaluate", return_value=(data, axioms)):
+        report = gas.report()
+        assert report["basis"]["axioms"] == axioms
+        images = {}
+        for key, option in (("client", "runtime"), ("lp", "lp"), ("coin", "coin")):
+            image = bytes(data[key])
+            assert report["images"][key] == {"bytes": len(image), "sha256": sha256(image).hexdigest()}
+            path = Path(temp) / (key + ".hex")
+            images[option] = path
+            changed = image[:-1] + bytes([image[-1] ^ 1])
+            path.write_text("0x" + changed.hex() + "\n")
+            rejected(lambda: gas.report(**images), f"{key} bytecode differs")
+            path.write_text(image.hex())
+        assert gas.report(**images) == report
+
+    rows = report["methods"]
+    assert len(rows) == len(data["methods"])
+    expected = {i for profile in gas.PROFILES for i in data[profile]["indices"]}
+    assert expected and len(expected) < len(rows)
+    for i, (method, row) in enumerate(zip(data["methods"], rows, strict=True)):
+        assert row["signature"] == method["signature"]
+        assert int(row["selector"], 16) == method["selector"]
+        if i in expected:
+            assert row["status"] == "conditional" and row["profile"] in gas.PROFILES
+            assert row["frame"] >= row["body"] > 0
+            assert row["reads"] and all(r["peerGas"] > 0 for r in row["reads"])
+        else:
+            assert row["status"] == "unknown" and row["reason"]
+            assert row["frame"] is row["body"] is row["reads"] is None
+
+    # Presentation is independent of baseline prices and DSL row positions.
+    # These controls exercise the formatter only, never a source of proof data.
+    changed = dict(data, methods=list(reversed(data["methods"])))
+    for key in gas.PROFILES:
+        indices = [len(rows) - 1 - j for j in data[key]["indices"]]
+        changed[key] = dict(data[key], indices=indices)
+    assert gas.methods(changed) == list(reversed(rows))
+    for profile in gas.PROFILES:
+        group = data[profile]
+        i = group["indices"][0]
+        first, *rest = group["rows"]
+        altered = dict(first, frame=first["frame"] + 1)
+        shifted = dict(data, **{profile: dict(group, rows=[altered, *rest])})
+        assert gas.methods(shifted)[i]["frame"] == altered["frame"]
+        missing = gas.methods(dict(data, **{profile: dict(group, rows=None)}))
+        assert all(missing[j]["frame"] is None and missing[j]["status"] == "unknown"
+                   for j in group["indices"])
+        different = dict(first, signature="different()")
+        wrong = dict(data, **{profile: dict(group, rows=[different, *rest])})
+        rejected(lambda: gas.methods(wrong), "does not match")
+    rejected(lambda: gas.parse("READ_GAS {}"), "axiom report")
+    print(f"ThreePool funded read tables: {len(expected)} conditional, {len(rows) - len(expected)} unknown")
+
+
+if __name__ == "__main__":
+    main()

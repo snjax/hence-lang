@@ -1,24 +1,15 @@
-import FormalEVM.IR.Auto.Batch.LeafRead
-import FormalEVM.CurveLP.External
-import FormalEVM.ThreePool.Virtual
-import FormalEVM.ThreePool.Roles
+import FormalEVM.ThreePool.ReadGas
 
 /-! Read the LP supply through the real ThreePool subroutines and checked
 STATICCALL. The peer proof covers the contract at the target, independently
 of the caller's assumption that the DSL calculation succeeds. -/
 namespace TestLeafRead
 open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
-open DSL.ThreePool DSL.ThreePool.Math ThreePool
+open DSL.ThreePool ThreePool
 set_option maxHeartbeats 8000000
 set_option maxRecDepth 64000
 
-private def peer : Calls.ReadPeer LP.Scope :=
-  ⟨CurveLP.External.profile,lpMethods,CurveLP.External.effects (by decide +kernel),rfl⟩
-
-private def traces : List Remote.Hint := [(true,virtualBody)]
-
-private def table (client image : Bytes) :=
-  peer.table client plan methods virtualRows traces image
+open ThreePool.ReadGas.Shares
 
 #eval (table code CurveLP.code).map fun rows =>
   rows.map fun b => (b.signature,b.methods.map (·.canonical),b.body,b.frame)
@@ -37,14 +28,6 @@ example {j : World.Execution.State} {f : World.Frame} {σ : Type}
     (fun _ h => congrArg DSL.Outcome.result
       ((DSL.CurveLP.view_iff (v := .totalSupply) (static := true) valid f.owner.isLt
         (by simp [DSL.CurveLP.View.Valid,DSL.CurveLP.View.args])).mp h).1) next
-
-private theorem funded : Calls.pricedRows code plan (Eventful.Ready virtualWords storage)
-    storage (pick methods virtualRows) traces := by
-  unfold traces
-  apply Calls.pricedSchedule (indices := virtualRows) entries rfl allTags virtualPaths
-  replay_remote_math [virtualBody,storage,virtualWords,ampWords,Triple.Fits,Pool.amp,Pool.supply,
-    Assets.read,Assets.totalSupply,amplifier,invariantD,ThreePool.Math.invariantKernel]
-    model [getD_mem,norm,mulDiv,rate,unit,precision]
 
 private def budgets : List Calls.ReadEstimate :=
   [⟨"get_virtual_price()", [Assets.totalSupply], 271730, 271948⟩]
