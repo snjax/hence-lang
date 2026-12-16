@@ -1,6 +1,6 @@
-"""Read a project workload as data. Receipt outcomes are never proof premises."""
+"""Read a workload as data. Only explicit replays check receipt outcomes."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import json
 import re
@@ -17,10 +17,19 @@ class Workload:
     counts: Counter
     nested: int
     rows: int
+    trace: list
+    roles: dict
+    replays: list = field(default_factory=list)
 
-    def report(self):
+    def summary(self):
         return dict(sha256=self.digest, addresses=self.addresses, transactions=self.rows,
                     nested=self.nested, callsByRole=dict(self.counts))
+
+    def report(self):
+        report = self.summary()
+        if self.replays:
+            report["replays"] = [r.report() for r in self.replays]
+        return report
 
 
 def read(path, client, fields, indices):
@@ -32,6 +41,7 @@ def read(path, client, fields, indices):
     requests = [[] for _ in range(1 + max(indices))]
     data = path.read_bytes()
     nested = rows = 0
+    trace = []
 
     def frame(row, parent=None):
         if not isinstance(row, dict) or not {"type", "from", "to", "input", "value"} <= row.keys():
@@ -69,12 +79,13 @@ def read(path, client, fields, indices):
                 or not isinstance(row.get("children"), list)):
             raise ValueError(f"expected transaction {rows} and its children")
         frame(row)
+        trace.append(row)
         for child in row["children"]:
             frame(child, row["to"])
             nested += 1
     if addresses.keys() != roles.keys() or not all(requests):
         raise ValueError("history needs all deployments and at least one call to every image")
-    return Workload(sha256(data).hexdigest(), addresses, requests, counts, nested, rows)
+    return Workload(sha256(data).hexdigest(), addresses, requests, counts, nested, rows, trace, roles)
 
 
 def forecast(rows, copies, methods):

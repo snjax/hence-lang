@@ -11,6 +11,7 @@ import auto_trust
 import fixed_pair_link as link
 import fixed_pair_scope
 import fixed_project_history
+import fixed_project_replay
 import fixed_rules
 import fixed_views as views
 from verify import unique
@@ -127,8 +128,8 @@ def read(source):
     if "history" in spec:
         h = spec["history"]
         if (not isinstance(h, dict) or not {"file", "clientRole"} <= h.keys()
-                or h.keys() - {"file", "clientRole", "optimize"} or type(h.get("optimize", False)) is not bool):
-            raise ValueError("history requires file, clientRole and optionally optimize")
+                or h.keys() - {"file", "clientRole", "optimize", "replay"} or type(h.get("optimize", False)) is not bool):
+            raise ValueError("history requires file, clientRole and optionally optimize, replay")
         if primary["peer_requests"] is None or (views.pair_layout(paths[0].read_text()) and primary["requests"] is None):
             raise ValueError("history requires a scope for each pair table")
         guided = h.get("optimize", False)
@@ -136,6 +137,17 @@ def read(source):
                           for opt in hints.values()):
             raise ValueError("history optimization conflicts with explicit forecasts")
         history = fixed_project_history.read(path(h["file"]), h["clientRole"], rules.tokens, indices)
+        if "replay" in h:
+            entries = h["replay"]
+            if not isinstance(entries, list) or not entries:
+                raise ValueError("history.replay needs at least one gas table")
+            for i, item in enumerate(entries):
+                keys = {"gas", "column"} | ({"file"} if i else set())
+                if not isinstance(item, dict) or item.keys() != keys:
+                    raise ValueError("replay needs gas and column, plus file after the first trace")
+                workload = (fixed_project_history.read(path(item["file"]), h["clientRole"], rules.tokens, indices)
+                            if i else history)
+                history.replays.append(fixed_project_replay.Replay(workload, path(item["gas"]), item["column"]))
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 
@@ -159,7 +171,7 @@ def certify(plan, items, trust, out):
     args = (items, plan.rules.tokens, plan.indices, trust, [])
     primary = dict(requests=plan.requests, peer_requests=plan.peer_requests, rules=plan.rules)
     if plan.history:
-        primary["observed"] = plan.history.requests
+        primary["observed"] = plan.history
     if plan.checks:
         variants = link.assemble_variants(*args, [primary, *(dict(opt, observed=primary.get("observed"))
                                                             for opt in plan.checks.values())])
@@ -200,6 +212,8 @@ def generate_many(sources, trust, *, extra_modules=()):
     views.build_modules(*views.MIXED, *extra_modules,
                         *(m for plan, _ in sources for m in link.dependencies(plan.rules)),
                         *(("IR.Auto.Batch.PairObserved",) if any(p.history for p, _ in sources) else ()),
+                        *(("IR.Auto.Batch.ProjectReplay",) if any(p.history and p.history.replays
+                                                                for p, _ in sources) else ()),
                         *(m for p in programs for m in views.address_modules(p)),
                         *(m for p in programs for m in views.shared_modules(p)))
 
@@ -307,4 +321,10 @@ def run(action, source, directory, trust):
     if plan.checks:
         print("Additional independent checks", ", ".join(plan.checks))
     print("Requires deployed images, valid activation, covered and separated keys and local-only direct calls.")
-    print("Receipts may revert. No gas guarantee. See Linked.lean for the exact premises.")
+    if plan.history and plan.history.replays:
+        for i, r in enumerate(plan.history.replays):
+            print(f"Trace {i}: checked {len(r.steps)} receipts, {r.workload.nested} children, "
+                  f"{sum(r.used)} gas, including deployments.")
+        print("Exact gas applies only to these traces. See Linked.lean for the general premises.")
+    else:
+        print("Receipts may revert. No gas guarantee. See Linked.lean for the exact premises.")

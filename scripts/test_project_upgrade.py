@@ -107,6 +107,10 @@ class TestTransition(unittest.TestCase):
                 up.read(path, (project,), "native")
             with self.assertRaisesRegex(ValueError, "outside both"):
                 up.verify(POOL, project, POOL, project, out=alias / "checked.lean")
+            for key in ("file", "gas"):
+                path.write_text(json.dumps({"history": {"replay": [{key: "alias/history"}]}}))
+                with self.assertRaisesRegex(ValueError, "outside the candidate"):
+                    up.read(path, (project,), "native")
 
     def test_binding(self):
         with TemporaryDirectory() as folder:

@@ -399,6 +399,13 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                               f"(w := {v}.pairWriteIds) (base := {base}) {keys} ({physical}) {branch} "
                               f"(asset{i}.settles {v}.certified.routed) "
                               f"(supply{i}.settles {v}.certified.routed) ({history}) {check}")
+    if observed:
+        for k, replay in enumerate(observed.replays):
+            definition, claim, proof, term = replay.render(k, fields, indices, client, closed)
+            parts.append(definition)
+            clauses.append(claim)
+            proofs.append(proof)
+            evidence.append(term)
     for rows, label, ids, predicate, lemma in (
         (requests, "clientInputs", [0], "Covered", "requests"),
         (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
@@ -415,7 +422,12 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             evidence.append(f"scope{i}")
             if observed is not None:
                 obs = f"observed{i}"
-                parts.append(f"def {obs} : List PairScope.Request := [\n  {fixed_pair_scope.literals(observed[i])}]")
+                if observed.replays:
+                    calls = " ++ ".join(f"ProjectReplay.requests trace{k} {i}"
+                                        for k in range(len(observed.replays)))
+                else:
+                    calls = f"[\n  {fixed_pair_scope.literals(observed.requests[i])}]"
+                parts.append(f"def {obs} : List PairScope.Request := {calls}")
                 covered = f"PairScope.Contains _root_.{names[i]}.methods"
                 clauses.append(f"Batch.{covered} rd{i} wr{i} {label} {obs}")
                 evidence.append(f"observedScope{i}")
@@ -470,6 +482,8 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
     modules = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *dependencies(rules)))
     if observed is not None:
         modules["import FormalEVM.IR.Auto.Batch.PairObserved"] = None
+        if observed.replays:
+            modules["import FormalEVM.IR.Auto.Batch.ProjectReplay"] = None
     modules.update(imports)
     expected = "\n".join([*modules, spec_head, spec_tail])
     proof = proof_head + "\n" + proof_tail

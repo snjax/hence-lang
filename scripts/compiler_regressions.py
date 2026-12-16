@@ -212,6 +212,8 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_link_scope.py")
         run(sys.executable, "-B", "scripts/test_fixed_project.py", "--linked", "--checks",
             *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))
+        run(sys.executable, "-B", "scripts/test_fixed_project.py", "--receipts")
+        run(sys.executable, "-B", "scripts/test_fixed_project.py", "--bad-receipts")
         run(sys.executable, "-B", "scripts/test_fixed_pair_supply.py")
         run(sys.executable, "-B", "scripts/test_pair_reserve.py")
         run(sys.executable, "-B", "scripts/test_fixed_local_entry.py")

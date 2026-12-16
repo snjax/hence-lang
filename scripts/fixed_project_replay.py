@@ -1,0 +1,105 @@
+"""Encode concrete Cancun receipts for re-execution on the certified images."""
+import csv
+from hashlib import sha256
+import io
+import re
+
+
+def _hex(value, width=None):
+    if (not isinstance(value, str) or not re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", value)
+            or (width is not None and len(value) != 2 + 2*width)):
+        raise ValueError("expected hex data of the declared width in receipt")
+    return value
+
+
+def _bytes(value):
+    data = _hex(value)
+    if data == "0x":
+        return "[]"
+    return f"(EVM.write {(len(data)-2)//2} {data})"
+
+
+def _exit(row):
+    if (not {"error", "output"} <= row.keys() or row["error"] not in (None, "execution reverted")
+            or row.get("ok", row["error"] is None) is not (row["error"] is None)):
+        raise ValueError("expected a return or a revert in receipt")
+    return (".returned " if row["error"] is None else ".reverted ") + _bytes(row["output"])
+
+
+def _log(row):
+    if (not isinstance(row, dict) or row.keys() != {"address", "topics", "data"} or
+            not isinstance(row["topics"], list) or len(row["topics"]) > 4):
+        raise ValueError("expected an EVM log")
+    topics = ", ".join(_hex(t, 32) for t in row["topics"])
+    return f'⟨{_hex(row["address"], 20)}, [{topics}], {_bytes(row["data"])}⟩'
+
+
+def _call(row):
+    # Destinations, senders, frame nesting and call types checked by Workload.
+    if row["value"] not in (0, "0x0"):
+        raise ValueError("only zero-value project replay is supported")
+    return f'{row["from"]}, {row["to"]}, {_bytes(row["input"])}'
+
+
+def _child(row):
+    kind = ".staticCall" if row["type"] == "STATICCALL" else ".call 0"
+    return f"⟨{kind}, {_call(row)}, {_exit(row)}⟩"
+
+
+def _transaction(t, roles, used):
+    limit = t.get("gasLimit")
+    if type(limit) is not int or not 0 < used <= limit < 2**64 or not isinstance(t.get("logs"), list):
+        raise ValueError("expected receipt logs and gas within gasLimit")
+    if t["type"] == "CREATE":
+        if t.get("output") != "runtime" or t.get("error", True) is not None:
+            raise ValueError("creation must return its runtime")
+        idx = roles[t["role"]]
+        deploy, result = f"some {idx}", f".returned image{idx}"
+    else:
+        deploy, result = "none", _exit(t)
+    logs = ", ".join(map(_log, t["logs"]))
+    children = ", ".join(map(_child, t["children"]))
+    return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {result}, [{logs}], [{children}]⟩"
+
+
+def gas_column(data, name, count):
+    records = csv.reader(io.StringIO(data.decode()), delimiter="\t")
+    header = next(records, [])
+    if (not isinstance(name, str) or name == "index" or name not in header
+            or "index" not in header or len(set(header)) != len(header)):
+        raise ValueError("expected a distinct gas column in TSV")
+    pos, index = header.index(name), header.index("index")
+    values = []
+    for i, row in enumerate(records, 1):
+        if len(row) != len(header) or row[index] != str(i) or not re.fullmatch(r"[0-9]+", row[pos]):
+            raise ValueError(f"expected indexed gas record {i}")
+        values.append(int(row[pos]))
+    if len(values) != count:
+        raise ValueError("gas and history lengths differ")
+    return values
+
+
+class Replay:
+    def __init__(self, workload, file, column):
+        self.workload = workload
+        data = file.read_bytes()
+        self.used = gas_column(data, column, workload.rows)
+        self.column, self.digest = column, sha256(data).hexdigest()
+        self.steps = [_transaction(t, workload.roles, gas)
+                      for t, gas in zip(workload.trace, self.used, strict=True)]
+
+    def report(self):
+        return dict(**self.workload.summary(), gasSha256=self.digest, column=self.column,
+                    gasUsed=sum(self.used))
+
+    def render(self, index, fields, indices, client, closed):
+        tag = f"trace{index}"
+        peers = ", ".join(f"({i}, {self.workload.addresses[f]})"
+                          for f, i in zip(fields, indices, strict=True))
+        images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices)))
+        steps = ",\n  ".join(self.steps)
+        definition = f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]"
+        claim = (f"Batch.ProjectReplay.binds {client}.init targets [{peers}] {tag} = true ∧\n    "
+                 f"Batch.ProjectReplay.firstFailure [{images}] {tag} = none")
+        proof = f"theorem {tag}Checked : {claim} := by\n  {closed}"
+        return definition, f"({claim})", proof, tag + "Checked"

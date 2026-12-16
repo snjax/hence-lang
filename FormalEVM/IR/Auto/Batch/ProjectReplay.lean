@@ -1,0 +1,99 @@
+import FormalEVM.IR.Auto.Batch.History
+import FormalEVM.IR.Auto.Batch.PairScope
+
+/-! Independent check of finite Cancun traces for local constructors and
+zero-value top-level calls. Addresses are supplied by the environment. Assume
+valid envelopes, empty access lists, timestamp zero and a coinbase outside
+the project. No sender nonce or ETH settlement is modelled. -/
+namespace FormalEVM.IR.Auto.Batch.ProjectReplay
+open World World.Execution
+
+structure Child where
+  kind : Kind
+  sender : Address
+  target : Address
+  input : Bytes
+  result : Exit
+  deriving DecidableEq
+
+def child (o : Observation) : Child :=
+  ⟨o.kind, o.frame.sender, o.frame.codeAt, o.frame.data, o.exit⟩
+
+structure Transaction where
+  deploy : Option Nat
+  sender : Address
+  target : Address
+  input : Bytes
+  limit : Nat
+  used : Nat
+  result : Exit
+  logs : List EVM.Storage.Log
+  children : List Child
+
+abbrev Images := List (Bytes × Bytes)
+
+/-- The DSL constructor must choose the declared peers in role order. -/
+def binds {σ : Type} (ctor : DSL.Fixed.Constructor σ) (targets : σ → List Nat)
+    (roles : List (Nat × Address)) (txs : List Transaction) : Bool := Id.run do
+  let mut deployed := []
+  for t in txs do
+    if t.deploy == some 0 then
+      let args := decode (ctor.inputs.flatMap DSL.Fixed.Field.layout).length t.input
+      let .done s := ctor.init ⟨t.sender.val,t.target.val,0⟩ args | return false
+      return targets s == roles.map (·.2.val) && roles.all deployed.contains
+    else if let some i := t.deploy then
+      deployed := (i,t.target) :: deployed
+  return false
+
+/-- Project requests from the same trace used to check the receipts.
+    Include entered calls even when their parent rolled back. -/
+def requests (txs : List Transaction) (index : Nat) : List PairScope.Request :=
+  let addresses := (txs.filter (·.deploy == some index)).map (·.target)
+  txs.flatMap fun t =>
+    (if t.deploy.isNone && addresses.contains t.target then
+      [⟨t.sender, 0, t.input⟩] else []) ++
+    t.children.filterMap fun c =>
+      if addresses.contains c.target then
+        some ⟨c.sender, match c.kind with | .call n => n | _ => 0, c.input⟩
+      else none
+
+def checkTx (images : Images) (j : State) (t : Transaction) : Except String State := do
+  if Calls.precompile t.target || j.ledger.code t.sender != [] then
+    throw "invalid account"
+  if let some i := t.deploy then
+    let some (boot, image) := images[i]? | throw "missing image"
+    if j.ledger.nonce t.target != 0 || j.ledger.code t.target != [] || t.target == t.sender then
+      throw "occupied address"
+    let .created code post gas := Creation.run (boot ++ t.input)
+        ⟨0, t.sender, t.target, 0, t.limit, []⟩ | throw "creation failed"
+    if code != image || t.result != .returned code then throw "runtime differs"
+    if gas != t.used then throw s!"creation used {gas} gas"
+    if post.logs != t.logs || !t.children.isEmpty then throw "creation effects differ"
+    return Creation.activate t.target code post j.ledger {}
+  if j.ledger.code t.target == [] then throw "no runtime"
+  let intrinsic := t.input.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
+  if t.limit < intrinsic then throw "intrinsic gas"
+  let o : Opening := {warm := fun a => a == t.sender || a == t.target || Calls.precompile a}
+  let some a := World.Execution.run (o.enter j)
+      ⟨t.target, t.target, t.sender, 0, t.input, t.limit - intrinsic, false⟩
+    | throw "unsupported execution"
+  if a.exit != t.result then throw "exit differs"
+  if a.observed.map child != t.children then throw "call trace differs"
+  let post := a.pending.ledger.state
+  if post.logs != t.logs then throw "logs differ"
+  let gross := t.limit - a.gasLeft
+  let gas := gross - EVM.Storage.cappedRefund gross post.refund
+  if gas != t.used then throw s!"call used {gas} gas"
+  return a.pending
+
+def firstFailure (images : Images) (txs : List Transaction) : Option (Nat × String) := Id.run do
+  let mut j : State := {ledger := {state := {}}}
+  let mut index := 0
+  for t in txs do
+    index := index + 1
+    match checkTx images j t with
+    | .error msg => return some (index, msg)
+    | .ok next => j := next
+  return none
+
+end FormalEVM.IR.Auto.Batch.ProjectReplay

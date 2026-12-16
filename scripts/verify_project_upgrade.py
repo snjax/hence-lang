@@ -41,6 +41,12 @@ def read(source, candidates, trust):
         check({k: v for k, v in spec.items() if k not in ("optimization", "history")})
         if isinstance(spec.get("history"), dict):
             check(spec["history"].get("file"))
+            replay = spec["history"].get("replay")
+            if isinstance(replay, list):
+                for entry in replay:
+                    if isinstance(entry, dict):
+                        check(entry.get("file"))
+                        check(entry.get("gas"))
     plan = project.read(source)
     fixed_roles.validate(plan.rules.tokens)
     for path in plan.paths:

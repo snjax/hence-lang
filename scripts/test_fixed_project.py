@@ -16,10 +16,31 @@ EXAMPLES = ROOT / "examples/fixed"
 MARKET = EXAMPLES / "Market.json"
 CHECKS = EXAMPLES / "MarketChecks.json"
 GUIDED = EXAMPLES / "MarketGuided.json"
+REPLAY = EXAMPLES / "MarketReplay.json"
 POOL = EXAMPLES / "Pool.json"
 
 
 class TestProject(unittest.TestCase):
+    def test_receipts(self):
+        plan = project.read(REPLAY)
+        history = plan.history
+        records = history.report()["replays"]
+        self.assertEqual([(r["transactions"], r["nested"], r["gasUsed"]) for r in records],
+                         [(63, 112, 3749019), (117, 313, 6306827)])
+        self.assertEqual(history.requests, project.read(GUIDED).history.requests)
+        self.assertEqual([len(r.steps) for r in history.replays], [63, 117])
+        replay = project.fixed_project_replay
+        for data in (b"", b"index\tx\tx\n1\t1\t2", b"index\tx\n2\t1", b"index\tx\n",
+                     b"index\tx\n1\t-1", b"index\tx\n1\t1\n2\t2"):
+            with self.assertRaises(ValueError):
+                replay.gas_column(data, "x", 1)
+        tx = next(t for t in history.trace if t["children"] and t["logs"])
+        for change in (dict(gasLimit=0), dict(gasLimit=True), dict(output="0x0"), dict(value=1),
+                       dict(ok=not tx["ok"]), dict(logs=[{}]), dict(error="out of gas"),
+                       dict(children=[tx["children"][0] | dict(output="0xgg")])):
+            with self.assertRaises(ValueError):
+                replay._transaction(tx | change, history.roles, 30000)
+
     def test_history(self):
         plan = project.read(GUIDED)
         observed = plan.history
@@ -151,6 +172,42 @@ def reject_short_scope(tmp):
     print("Lean rejected the incomplete allowance scope and published no project.")
 
 
+def reject_receipts(tmp):
+    spec = json.loads(REPLAY.read_bytes())
+    for field in ("client", "providers", "rules", "peerScope"):
+        spec[field] = str(EXAMPLES / spec[field])
+    h = spec["history"]
+    log = EXAMPLES / h["file"]
+    rows = list(map(json.loads, log.read_bytes().splitlines()))
+    fee = EXAMPLES / h["replay"][0]["gas"]
+    table = fee.read_text().splitlines()
+    col = table[0].split("\t").index("MarketGuided")
+    header, *rest = table
+    first = rest[0].split("\t")
+    first[col] = str(int(first[col]) + 1)
+    (tmp / "off.tsv").write_text("\n".join([header, "\t".join(first), *rest[1:]]))
+    h["file"] = str(log)
+    h["replay"] = [dict(gas="off.tsv", column="MarketGuided")]
+    tx = next(t for t in rows if t["logs"])
+    tx["logs"][0]["topics"][0] = "0x" + "00"*32
+    (tmp / "event.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    rows = list(map(json.loads, log.read_bytes().splitlines()))
+    tx = next(t for t in rows if t["children"])
+    tx["children"][0]["output"] = "0xff"
+    (tmp / "child.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    for f in ("event.jsonl", "child.jsonl"):
+        h["replay"].append(dict(file=f, gas=str(fee), column="MarketGuided"))
+    source, out = tmp / "altered.json", tmp / "bad"
+    source.write_text(json.dumps(spec))
+    result = subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", source, out,
+                             "--engine", "project", "--trust", "native"], cwd=ROOT,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if not result.returncode or out.exists() or not all(
+            f"trace{i}" in result.stdout for i in range(3)):
+        raise AssertionError(result.stdout[-2500:])
+    print("Lean rejected altered gas, topic and child output. No package was published.")
+
+
 def replay(package, tmp, anvil, source):
     def run(name, *params):
         subprocess.run([sys.executable, "-B", "scripts/" + name + ".py", *params], cwd=ROOT, check=True)
@@ -170,12 +227,19 @@ def replay(package, tmp, anvil, source):
     assert b"Batch.Asset.MixedCheckedStock " in cert
     assert cert.count(b"Batch.Asset.MixedTripleHistory ") == 3
     assert cert.count(b"Batch.Asset.MixedHistory ") == 2
-    if source == GUIDED:
+    if source in (GUIDED, REPLAY):
         history = manifest["history"]
         assert history["nested"] == 112 and history["transactions"] == 63
         assert b"Batch.PairScope.Contains " in cert and b"theorem observedScope1" in cert
         assert history["forecasts"]["provider1"]["expected_calls"] == 43
         assert sum(history["forecasts"]["provider1"]["call_weights"].values()) == 130
+        if source == REPLAY:
+            assert cert.count(b"theorem trace") == 2
+            for i in range(2):
+                assert f"ProjectReplay.requests trace{i} 1".encode() in cert
+            assert cert.count(b"Batch.ProjectReplay.firstFailure ") == 4
+            assert cert.count(b"Batch.ProjectReplay.binds ") == 4
+            assert [r["gasUsed"] for r in history["replays"]] == [3749019, 6306827]
     if source == CHECKS:
         assert manifest["checks"]["four-keys"]["peerScopeRequests"] == 6
         assert len(manifest["checks"]["owners"]["peerAllowances"]) == 5
@@ -205,6 +269,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--checks", action="store_true")
     mode.add_argument("--guided", action="store_true")
+    mode.add_argument("--receipts", action="store_true")
+    mode.add_argument("--bad-receipts", action="store_true")
     mode.add_argument("--short-scope", action="store_true")
     parser.add_argument("--package", type=Path)
     parser.add_argument("--anvil", action="store_true")
@@ -214,7 +280,10 @@ if __name__ == "__main__":
     if args.short_scope:
         with TemporaryDirectory() as tmp:
             reject_short_scope(Path(tmp))
-    if args.linked or args.checks or args.guided or args.anvil or args.package:
+    if args.bad_receipts:
         with TemporaryDirectory() as tmp:
-            source = GUIDED if args.guided else CHECKS if args.checks else MARKET
+            reject_receipts(Path(tmp))
+    if args.linked or args.checks or args.guided or args.receipts or args.anvil or args.package:
+        with TemporaryDirectory() as tmp:
+            source = REPLAY if args.receipts else GUIDED if args.guided else CHECKS if args.checks else MARKET
             replay(args.package.absolute() if args.package else None, Path(tmp), args.anvil, source)
