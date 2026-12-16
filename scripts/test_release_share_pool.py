@@ -20,7 +20,7 @@ def exercise(folder):
         record = release.share_pool_record(folder, release.ROOT)
         shutil.copytree(folder, package)
         version = release.TRUSTED_FORMAT
-        pinned = dict(TRUSTED_FORMAT=version, SHARE_POOL_FORMAT=release.SHARE_POOL_FORMAT)
+        pinned = dict(TRUSTED_FORMAT=version, SHARE_POOL_FORMAT=1)
         manifest = dict(compilerOnly=True, scope=release.COMPILER_SCOPES[version] + release.SHARE_POOL_SCOPE,
                         sharePool=record)
 
@@ -104,7 +104,159 @@ def exercise(folder):
         print(f"SharePool scoped history and ABI-only conditions checked, {count} mutations rejected.")
 
 
+def exercise_linked(folder):
+    import share_pool_bundle
+
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name in (release.SHARE_POOL_SOURCE, release.SHARE_POOL_RULES,
+                     release.SHARE_POOL_REQUESTS, *release.TOKEN_IMAGES):
+            dest = root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(release.ROOT / name, dest)
+        bundle = root / "artifacts/SharePool"
+        shutil.copytree(folder, bundle)
+        proof = bundle / "RoleLink.lean"
+        audit = bundle / "RoleLink.lean.trust.json"
+        rules, requests = root / release.SHARE_POOL_RULES, root / release.SHARE_POOL_REQUESTS
+        version = release.TRUSTED_FORMAT
+        pinned = dict(TRUSTED_FORMAT=version, SHARE_POOL_FORMAT=2)
+        scope = release.COMPILER_SCOPES[version]
+        record = share_pool_bundle.record(bundle, root)
+        manifest = dict(compilerOnly=True, scope=scope + release.SHARE_POOL_LINKED_SCOPE, sharePool=record)
+        if (record["format"] != 2 or record["profile"] != "certified-tokens"
+                or record["history"] != "PairHistory.DialogueSeries"
+                or record["requires"] != ["PairHistory.Covers", "Remote.pins", "initial token representation",
+                                          "separated token keys"]
+                or record["rulesSHA256"] != verifier.digest(rules)
+                or record["requestsSHA256"] != verifier.digest(requests)):
+            raise AssertionError("Missing linked SharePool guarantees")
+
+        def check(data, profile=pinned):
+            return verifier.share_pool_profile(root, release.inventory(root), profile, data)
+
+        if "SharePool" not in check(manifest):
+            raise AssertionError("Missing linked SharePool coverage")
+        count = 0
+
+        def reject(label, data, profile=pinned):
+            nonlocal count
+            try:
+                check(data, profile)
+            except ValueError:
+                count += 1
+                return
+            raise AssertionError(f"Accepted linked SharePool mutation {label}")
+
+        reject("unpinned", manifest, {"TRUSTED_FORMAT": version})
+        reject("v1 revision", manifest, dict(pinned, SHARE_POOL_FORMAT=1))
+        reject("v1 scope", dict(manifest, scope=scope + release.SHARE_POOL_SCOPE))
+        reject("v1 format", dict(manifest, sharePool=dict(record, format=1)))
+        for key in ("profile", "history", "requires", "assumptions", "facts", "rulesSHA256", "requestsSHA256"):
+            changed = deepcopy(manifest)
+            del changed["sharePool"][key]
+            reject(key, changed)
+        for i, key in enumerate(record["requires"]):
+            changed = deepcopy(manifest)
+            del changed["sharePool"]["requires"][i]
+            reject(key, changed)
+
+        def mutate(path, data, label):
+            original = path.read_bytes() if path.exists() else None
+            if data == original:
+                raise AssertionError(f"No change to {path} for {label}")
+            report = audit.read_bytes()
+            try:
+                if data is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(data)
+                # Recompute every digest so stale bookkeeping cannot mask a weakened proof.
+                changed = deepcopy(manifest)
+                if path == proof and data is not None:
+                    refreshed = dict(json.loads(report), sourceProofSHA256=verifier.digest(proof))
+                    audit.write_text(json.dumps(refreshed, sort_keys=True, indent=2) + "\n")
+                for src, key in ((rules, "rulesSHA256"), (requests, "requestsSHA256")):
+                    if path == src:
+                        changed["sharePool"][key] = verifier.digest(src)
+                if path.name in changed["sharePool"]["tokenImages"]:
+                    changed["sharePool"]["tokenImages"][path.name] = verifier.digest(path)
+                changed["sharePool"]["files"] = release.inventory(bundle)
+                reject(label, changed)
+            finally:
+                if original is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(original)
+                audit.write_bytes(report)
+
+        def replace(path, old, new):
+            mutate(path, path.read_text().replace(old, new, 1).encode(), old)
+
+        for path in (proof, audit):
+            mutate(path, None, path.name)
+        for path in (bundle, bundle / "package"):
+            mutate(path / "extra.lean", b"extra", str(path))
+        for old, new in (
+            ("theorem delivered : RoleDelivery", "theorem delivered : True"),
+            ("Batch.PairHistory.DialogueSeries", "True ∨ Batch.PairHistory.DialogueSeries"),
+            ("Timed.DeployedApart", "True ∨ Timed.DeployedApart"),
+            ("TokenPeer.Effects role1", "TokenPeer.Effects role0"),
+            ("Token.Implements tokenBody ∧", ""),
+            ("Batch.PairHistory.ProductHistory", "True ∨ Batch.PairHistory.ProductHistory"),
+            ("State.coinY 997 1000 ∧", "State.coinY 995 1000 ∧"),
+            ("State.coinX 997 1000 ∧", "State.coinX 995 1000 ∧"),
+            ("Batch.PairHistory.SeedHistory", "True ∨ Batch.PairHistory.SeedHistory"),
+            ('"addLiquidity" .add', '"addLiquidity" .remove'),
+            ('"removeLiquidity" .remove', '"removeLiquidity" .add'),
+            ("Batch.PairScope.Covered", "True ∨ Batch.PairScope.Covered"),
+            ("reads writes scopeInputs ∧", "reads writes [] ∧"),
+            ("p.allowSuffix = false ∧", "p.allowSuffix = true ∧"),
+            ("FixedRequest.certified.dialogueSeries", "FixedRequest.certified.withRoles"),
+            ("(by rfl) product1,", "(by rfl) product0,"),
+            ("(by rfl) liquidity2,", "(by rfl) liquidity1,"),
+            ("covered, FixedRequest.certified.productHistory", "FixedRequest.certified.productHistory"),
+        ):
+            replace(proof, old, new)
+        report = json.loads(audit.read_bytes())
+        report["additional"][-1]["provider"] = "z3"
+        mutate(audit, (json.dumps(report, sort_keys=True, indent=2) + "\n").encode(), "wrong provider")
+        replace(audit, verifier.digest(proof), "0" * 64)
+        replace(audit, "RoleLink.covered", "RoleLink.unchecked")
+        replace(rules, "997 1000", "995 1000")
+        replace(rules, "liquidity remove", "liquidity add")
+        rows = json.loads(requests.read_bytes())
+        mutate(requests, (json.dumps(rows[:-1], indent=2) + "\n").encode(), "shorter scope")
+        # Keep the number of requests and the ABI layout unchanged.
+        for field in ("from", "data"):
+            changed = deepcopy(rows)
+            approval = next(r for r in changed if r["data"].startswith("0x095ea7b3"))
+            old = approval[field]
+            # Mutate the spender address in calldata, preserving the amount.
+            i = len(old) - 1 if field == "from" else 10 + 64 - 1
+            approval[field] = old[:i] + ("1" if old[i] == "0" else "0") + old[i+1:]
+            mutate(requests, (json.dumps(changed, indent=2) + "\n").encode(), f"approval {field}")
+        for image in release.TOKEN_IMAGES:
+            raw = (root / image).read_bytes()
+            mutate(root / image, (b"00" if raw[:2] != b"00" else b"01") + raw[2:], image)
+        check(manifest)
+
+        # Even a genuine v1 artifact with its own valid scope and checksums
+        # cannot replace the required v2 profile for this pinned revision.
+        shutil.rmtree(bundle)
+        shutil.copytree(folder / "package", bundle)
+        legacy = dict(manifest, scope=scope + release.SHARE_POOL_SCOPE,
+                      sharePool=release.share_pool_record(bundle, root))
+        check(legacy, dict(pinned, SHARE_POOL_FORMAT=1))
+        reject("full downgrade", legacy)
+        print(f"SharePool token-linked histories checked, {count} mutations rejected.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    exercise(parser.parse_args().package)
+    parser.add_argument("--linked", action="store_true", help="check a v2 bundle and its v1 package")
+    args = parser.parse_args()
+    exercise(args.package / "package" if args.linked else args.package)
+    if args.linked:
+        exercise_linked(args.package)

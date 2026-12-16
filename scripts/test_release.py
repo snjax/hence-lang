@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from threading import Barrier
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 import check
 import check_linked
@@ -769,23 +769,24 @@ class Bundle(unittest.TestCase):
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
 
             if version == release.TRUSTED_FORMAT:
-                source = self.root / "with-pairs"
-                (source / "scripts").mkdir(parents=True)
-                (source / "scripts/release.py").write_text("SHARE_POOL_FORMAT = 1\n")
-                (source / "lean-toolchain").write_text("toolchain")
-                with patch.object(release.subprocess, "run", side_effect=suite), \
-                        patch("liquidity_bundle.record", side_effect=lambda root, src, key: pools[key]), \
-                        patch.object(release, "build_share_pool", return_value={"format": 1}) as build:
-                    release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
-                build.assert_called_once_with(source, source / "artifacts/SharePool")
-                manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
-                self.assertEqual(manifest["scope"], scope + release.SHARE_POOL_SCOPE)
-                self.assertEqual(manifest["sharePool"], {"format": 1})
+                for extension, suffix in ((1, release.SHARE_POOL_SCOPE), (2, release.SHARE_POOL_LINKED_SCOPE)):
+                    source = self.root / f"with-pairs-{extension}"
+                    (source / "scripts").mkdir(parents=True)
+                    (source / "scripts/release.py").write_text(f"SHARE_POOL_FORMAT = {extension}\n")
+                    (source / "lean-toolchain").write_text("toolchain")
+                    with patch.object(release.subprocess, "run", side_effect=suite), \
+                            patch("liquidity_bundle.record", side_effect=lambda root, src, key: pools[key]), \
+                            patch.object(release, "build_share_pool", return_value={"format": extension}) as build:
+                        release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
+                    build.assert_called_once_with(source, source / "artifacts/SharePool", extension)
+                    manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
+                    self.assertEqual(manifest["scope"], scope + suffix)
+                    self.assertEqual(manifest["sharePool"], {"format": extension})
 
     def test_share_pool_controls_and_profile_gate(self):
         package = self.root / "artifacts/SharePool"
         with patch.object(release.subprocess, "run") as run, patch.object(release, "share_pool_record") as record:
-            self.assertIs(release.build_share_pool(self.root, package), record.return_value)
+            self.assertIs(release.build_share_pool(self.root, package, 1), record.return_value)
             self.assertEqual(run.call_args_list, [
                 call([release.sys.executable, "-B", "scripts/fem.py", "build", "examples/fixed/SharePool.lean",
                       package, "--engine", "fixed", "--trust", "native", "--expected-calls", "100"],
@@ -803,6 +804,58 @@ class Bundle(unittest.TestCase):
         files = self.seal_trusted({"format": version, "composition": {}})
         with self.assertRaisesRegex(ValueError, "SharePool compiler coverage"):
             verifier.trusted_profile(self.root, files, pinned)
+
+    def test_share_pool_linked_controls(self):
+        bundle = self.root / "artifacts/SharePool"
+        linked = Mock()
+        with patch.dict(release.sys.modules, share_pool_bundle=linked), patch.object(release.subprocess, "run") as run:
+            self.assertIs(release.build_share_pool(self.root, bundle), linked.record.return_value)
+            self.assertEqual(run.call_args_list, [
+                call([release.sys.executable, "-B", "scripts/fem.py", "certify", "examples/fixed/SharePool.lean",
+                      bundle, "--engine", "fixed", "--trust", "native", "--rules", "examples/fixed/SharePool.rules",
+                      "--pair-scope", "bench/results/share_pool_compilers/strict/requests.json",
+                      "--expected-calls", "100"], cwd=self.root, check=True),
+                call([release.sys.executable, "-B", "scripts/test_release_share_pool.py", bundle, "--linked"],
+                     cwd=self.root, check=True)])
+            linked.record.assert_called_once_with(bundle, self.root)
+
+    def test_share_pool_extension_selected_by_revision(self):
+        version = release.TRUSTED_FORMAT
+        pinned = dict(TRUSTED_FORMAT=version)
+        base = dict(compilerOnly=True, scope=release.COMPILER_SCOPES[version])
+        for extension in (0, 1, 2):
+            self.assertEqual(release.share_pool_format(dict(pinned, SHARE_POOL_FORMAT=extension)), extension)
+        for invalid in (-1, True, 3, "1"):
+            with self.assertRaisesRegex(ValueError, "Unsupported SharePool"):
+                verifier.share_pool_profile(self.root, {}, dict(pinned, SHARE_POOL_FORMAT=invalid), base)
+        linked = Mock()
+        for extension, suffix, history, profile in (
+                (1, release.SHARE_POOL_SCOPE, "PairHistory.Total", "abi-only"),
+                (2, release.SHARE_POOL_LINKED_SCOPE, "PairHistory.DialogueSeries", "certified-tokens")):
+            selected = dict(pinned, SHARE_POOL_FORMAT=extension)
+            name = "runtime.hex" if extension == 1 else "package/runtime.hex"
+            files = {"artifacts/SharePool/" + name: "digest"}
+            record = dict(format=extension, history=history, profile=profile, files={name: "digest"},
+                          requires=["LP.Separate", "PairHistory.Covers", "Coverage.SupportedSeries"]
+                          if extension == 1 else ["Remote.pins"], assumptions=["direct calls"], facts={"native_decide": 7})
+            manifest = dict(base, scope=base["scope"] + suffix, sharePool=record)
+            with self.subTest(extension=extension), patch.dict(release.sys.modules, share_pool_bundle=linked), \
+                    patch.object(release, "share_pool_record") as client:
+                validator = client if extension == 1 else linked.record
+                validator.return_value = record
+                self.assertIn("SharePool", verifier.share_pool_profile(self.root, files, selected, manifest))
+                validator.assert_called_once_with(self.root / "artifacts/SharePool", self.root)
+                for other in (0, 3 - extension):
+                    with self.assertRaises(ValueError):
+                        verifier.share_pool_profile(self.root, files, dict(pinned, SHARE_POOL_FORMAT=other), manifest)
+                with self.assertRaisesRegex(ValueError, "SharePool inventory"):
+                    verifier.share_pool_profile(self.root, {}, selected, manifest)
+                with self.assertRaisesRegex(ValueError, "SharePool compiler coverage"):
+                    verifier.share_pool_profile(self.root, files, selected, dict(manifest, scope=base["scope"]))
+                for change in (dict(format=True), dict(history="unknown"), dict(profile="unknown"),
+                               dict(requires=[]), dict(assumptions=[]), dict(facts={}), dict(extra=True)):
+                    with self.subTest(change=change), self.assertRaisesRegex(ValueError, "SharePool"):
+                        verifier.share_pool_profile(self.root, files, selected, dict(manifest, sharePool=record | change))
 
     def test_pool_certification_and_mutation_checks(self):
         root = self.root / "artifacts/Trusted"

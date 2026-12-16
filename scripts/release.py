@@ -16,9 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 TRUSTED_FORMAT = 22  # add the two-token pool with internal shares
 # Version the compiler-only extension separately from the shared trusted suite.
-SHARE_POOL_FORMAT = 1
+SHARE_POOL_FORMAT = 2
 SHARE_POOL_SOURCE = "examples/fixed/SharePool.lean"
+SHARE_POOL_RULES = "examples/fixed/SharePool.rules"
+SHARE_POOL_REQUESTS = "bench/results/share_pool_compilers/strict/requests.json"
 SHARE_POOL_SCOPE = " and scoped SharePool allowance histories"
+SHARE_POOL_LINKED_SCOPE = " and scoped SharePool histories with certified tokens, swap and liquidity bounds"
+SHARE_POOL_SCOPES = {1: SHARE_POOL_SCOPE, 2: SHARE_POOL_LINKED_SCOPE}
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -1331,7 +1335,7 @@ def share_pool_record(package, source):
                                "(FormalEVM.IR.Auto.FrameProof.pick FormalEVM.FixedRequest.tags FormalEVM.FixedRequest.pairReadIds) "
                                "FormalEVM.FixedRequest.pairPaths = true) = true")):
         raise ValueError("Mismatched SharePool pair reader claim")
-    return dict(format=SHARE_POOL_FORMAT, source=SHARE_POOL_SOURCE, sourceSHA256=sha(path.read_bytes()),
+    return dict(format=1, source=SHARE_POOL_SOURCE, sourceSHA256=sha(path.read_bytes()),
                 files={p.name: sha(p.read_bytes()) for p in paths}, facts={"native_decide": len(names)},
                 history=conditions["totality"], requires=conditions["requires"], profile=conditions["profile"],
                 assumptions=["Successful creation, a non-precompile client and direct client calls.",
@@ -1340,11 +1344,35 @@ def share_pool_record(package, source):
                              "are not certified by this package."])
 
 
-def build_share_pool(source, package):
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", SHARE_POOL_SOURCE, package,
-                    "--engine", "fixed", "--trust", "native", "--expected-calls", "100"], cwd=source, check=True)
-    subprocess.run([sys.executable, "-B", "scripts/test_release_share_pool.py", package], cwd=source, check=True)
-    return share_pool_record(package, source)
+def share_pool_format(pinned):
+    """Select the extension from the requested Git revision, never the archive."""
+    version = pinned.get("SHARE_POOL_FORMAT", 0)
+    if type(version) is not int or version not in (0, *SHARE_POOL_SCOPES):
+        raise ValueError("Unsupported SharePool format")
+    return version
+
+
+def share_pool_artifact(folder, source, version):
+    if version == 1:
+        return share_pool_record(folder, source)
+    if version == 2:
+        import share_pool_bundle
+        return share_pool_bundle.record(folder, source)
+    raise ValueError("Unsupported SharePool format")
+
+
+def build_share_pool(source, folder, version=SHARE_POOL_FORMAT):
+    if version not in SHARE_POOL_SCOPES:
+        raise ValueError("Unsupported SharePool format")
+    command = "build" if version == 1 else "certify"
+    flags = [] if version == 1 else ["--rules", SHARE_POOL_RULES, "--pair-scope", SHARE_POOL_REQUESTS]
+    controls = [] if version == 1 else ["--linked"]
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", command, SHARE_POOL_SOURCE, folder,
+                    "--engine", "fixed", "--trust", "native", *flags, "--expected-calls", "100"],
+                   cwd=source, check=True)
+    subprocess.run([sys.executable, "-B", "scripts/test_release_share_pool.py", folder, *controls],
+                   cwd=source, check=True)
+    return share_pool_artifact(folder, source, version)
 
 
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
@@ -1416,9 +1444,10 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 manifest["scope"] = COMPILER_SCOPES[version]
                 # --revision may target an older compiler-only profile.
                 driver = source / "scripts/release.py"
-                if driver.is_file() and "SHARE_POOL_FORMAT" in runpy.run_path(str(driver)):
-                    manifest["sharePool"] = build_share_pool(source, target / "SharePool")
-                    manifest["scope"] += SHARE_POOL_SCOPE
+                extension = share_pool_format(runpy.run_path(str(driver))) if driver.is_file() else 0
+                if extension:
+                    manifest["sharePool"] = build_share_pool(source, target / "SharePool", extension)
+                    manifest["scope"] += SHARE_POOL_SCOPES[extension]
         dump(target / "manifest.json", manifest)
 
 

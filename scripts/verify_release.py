@@ -80,24 +80,29 @@ def check_source(bundle, revision, files, original, *, linked=False, trusted=Fal
 def share_pool_profile(bundle, files, pinned, manifest):
     """Only the pinned compiler-only profile requires the extra history package."""
     folder = bundle / "artifacts/SharePool"
-    if not (manifest.get("compilerOnly") is True and "SHARE_POOL_FORMAT" in pinned):
+    version = release.share_pool_format(pinned) if manifest.get("compilerOnly") is True else 0
+    if not version:
         if "sharePool" in manifest or folder.exists():
             raise ValueError("Unexpected SharePool extension")
         return ""
     record = manifest.get("sharePool")
-    if (pinned["SHARE_POOL_FORMAT"] != release.SHARE_POOL_FORMAT or not isinstance(record, dict)
-            or manifest.get("scope") != release.COMPILER_SCOPES[pinned["TRUSTED_FORMAT"]] + release.SHARE_POOL_SCOPE
-            or record.get("history") != "PairHistory.Total" or record.get("profile") != "abi-only"
-            or record.get("requires") != ["LP.Separate", "PairHistory.Covers", "Coverage.SupportedSeries"]):
+    history, profile = ("PairHistory.Total", "abi-only") if version == 1 else (
+        "PairHistory.DialogueSeries", "certified-tokens")
+    scope = release.COMPILER_SCOPES[pinned["TRUSTED_FORMAT"]] + release.SHARE_POOL_SCOPES[version]
+    if (not isinstance(record, dict) or type(record.get("format")) is not int or record["format"] != version
+            or manifest.get("scope") != scope or record.get("history") != history or record.get("profile") != profile
+            or not isinstance(record.get("requires"), list)):
         raise ValueError("Missing or mismatched SharePool compiler coverage")
     prefix = "artifacts/SharePool/"
     indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
     if indexed != record.get("files"):
         raise ValueError("Mismatched SharePool inventory")
-    expected = release.share_pool_record(folder, bundle)
+    expected = release.share_pool_artifact(folder, bundle, version)
     if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError("Mismatched SharePool assumptions, dependencies or bytecode")
-    return ", scoped SharePool histories with ABI-only external calls"
+    if version == 1:
+        return ", scoped SharePool histories with ABI-only external calls"
+    return ", scoped SharePool dialogues with certified tokens, swap and liquidity bounds"
 
 
 def trusted_profile(bundle, files, pinned):
@@ -298,7 +303,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         compare("Release changed during verification", snapshot(bundle), files)
         if trusted and pinned.get("TRUSTED_FORMAT") in (2, *release.FIXED_BY_VERSION):
             # Report conditions only from the independently reconstructed artifact.
-            if compiler_only and "SHARE_POOL_FORMAT" in pinned:
+            if compiler_only and release.share_pool_format(pinned):
                 pool = json.loads((source / "artifacts/manifest.json").read_bytes())["sharePool"]
                 print("SharePool", pool["history"], pool["profile"], pool["facts"], *pool["requires"])
                 print("Assumptions", *pool["assumptions"], sep="\n  ")
