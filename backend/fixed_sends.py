@@ -113,15 +113,21 @@ class Send:
             raise ValueError("invalid post-call write")
         base = row.get("senderBase")
         if "senderBase" in row:
-            if not word(base) or not 0 < base <= 2**256 - 2**160 or not effect or effect["logs"]:
-                raise ValueError("expected a bounded caller column and checked post-call writes")
+            if not word(base) or not 0 < base <= 2**256 - 2**160 or writes or (effect and effect["logs"]):
+                raise ValueError("expected a bounded caller column without direct writes or logs")
             if any(k >= base for k in [target, *(s.target for s in following), row.get("caller", 0)]):
                 raise ValueError("contract addresses must be in the scalar prefix")
-            keys = [k for k, _ in effect["writes"]]
+            if effect is None:
+                if not any(v == ["slot", base] for step in following for _, a, b in step.before for v in (a, b)):
+                    raise ValueError("caller column without a checked use")
+                checked, updates = [], []
+            else:
+                checked, updates = effect["tests"], effect["writes"]
+            keys = [k for k, _ in updates]
             if any(not word(k) or k > base for k in keys) or len(set(keys)) != len(keys):
                 raise ValueError("invalid caller-column destinations")
-            operands = [v for _, v in effect["writes"]]
-            for block in (before, *(s.before for s in following), effect["tests"]):
+            operands = [v for _, v in updates]
+            for block in (before, *(s.before for s in following), checked):
                 operands.extend(v for _, a, b in block for v in (a, b))
             if any(kind == "slot" and (not word(k) or k > base) for kind, k in operands):
                 raise ValueError("read beyond caller column")

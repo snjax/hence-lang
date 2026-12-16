@@ -130,14 +130,20 @@ end FormalEVM.FixedRequest
     if len(tails) != len(effects):
         raise ValueError("duplicate post-call continuation")
     for row in sends:
-        if effect := tails.pop(row["name"], None):
-            if address:
-                row["senderBase"] = plan["width"]
+        effect = tails.pop(row["name"], None)
+        # The caller cell can be read between calls even when state is
+        # unchanged. Keep purely scalar swaps eligible for path sharing.
+        if address and (effect or any(
+                operand == ["slot", plan["width"]]
+                for step in row.get("following", ())
+                for _, a, b in step.get("before", ()) for operand in (a, b))):
+            row["senderBase"] = plan["width"]
+        if effect:
             if effect.get("before"):
                 row["before"] = effect["before"]
             row["effect"] = {k: effect[k] for k in ("tests", "writes", "logs")}
-    if address and not effects:
-        raise ValueError("a caller-indexed balance needs a checked post-call continuation")
+    if address and not any("senderBase" in row for row in sends):
+        raise ValueError("a caller-indexed balance needs a caller-indexed call sequence")
     if tails:
         raise ValueError("post-call continuation without a CALL")
     # Preserve the exact declared ABI for review, independently of the wire plan.
