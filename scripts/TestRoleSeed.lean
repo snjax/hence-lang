@@ -82,6 +82,11 @@ contract Vault (s, msg) {
 set_option maxHeartbeats 400000
 set_option maxRecDepth 12000
 
+-- Even the mutants have well-formed dialogues. Their rejection below must
+-- depend on the seed rule, which also checks the values and local updates.
+example : ∀ d ∈ Vault.methods, Dialogue.Ordered d := by
+  verify_dialogues Vault.methods
+
 example : Timed.SeedRule Vault.methods[0] Vault.State.first Vault.State.second
     Vault.State.tickets Vault.State.issued := by
   verify_seed Vault.methods
