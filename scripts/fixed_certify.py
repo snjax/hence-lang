@@ -26,7 +26,7 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
 
 def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False, funded=False,
             creation=None, runtime=None, posts=(), sends=(), expected_calls=None, call_weights=None,
-            tokens=(), products=(), distinct=(), liquidity=(), allow_constructor_suffix=False):
+            tokens=(), products=(), distinct=(), liquidity=(), allow_constructor_suffix=False, pair_scope=None):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
@@ -40,9 +40,16 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         raise ValueError("--funded requires --link-token or --token FIELD")
     if (creation or runtime) and not link_token:
         raise ValueError("--creation and --runtime require --link-token")
-    if query is None and not (posts or sends or link_token or tokens):
-        raise ValueError("certify needs a measure, --post, --sends, --link-token or --token FIELD")
-    modules = []
+    if pair_scope is not None:
+        import fixed_pair_scope
+        if not views.pair_layout(source.read_text()):
+            raise ValueError("--pair-scope requires a Nat[address,address] field")
+        if query is not None or posts or sends or link_token or tokens:
+            raise ValueError("--pair-scope currently requires a standalone claim")
+        requests = fixed_pair_scope.read(pair_scope)
+    if query is None and pair_scope is None and not (posts or sends or link_token or tokens):
+        raise ValueError("certify needs a measure, --post, --sends, --link-token or --token FIELD or --pair-scope")
+    modules = ["IR.Auto.Batch.PairScope"] if pair_scope is not None else []
     if query is not None:
         prop.observable(query)
         prop.direction(order)
@@ -72,6 +79,9 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
                                    expected_calls=expected_calls, call_weights=call_weights,
                                    allow_constructor_suffix=allow_constructor_suffix)
     jobs = []
+    if pair_scope is not None:
+        parts = fixed_pair_scope.obligation(source.stem, files, trust, requests, allow_constructor_suffix)
+        jobs.append(extension("PairScope", *parts, files, trust, "ScopeProof"))
     if query is not None:
         parts = prop.obligation(source, query, order, trust, files, delivery="PropertyDelivery")
         jobs.append(extension("Property", *parts, files, trust, "FixedModel"))
@@ -114,6 +124,9 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         stage.rename(directory)
     qualifier = "supported " if "assumptions.json" in files else ""
     print(f"Certified {source.stem} in {directory} for {qualifier}direct histories from successful creation.")
+    if pair_scope is not None:
+        print(f"PairScope.lean covers all sequences of the {len(requests)} supplied requests. "
+              "Peer execution requirements still apply.")
     if query is not None:
         print(f"Every DSL transition from an invariant state {prop.ORDERS[order]} {query}.")
     for i, (method, expr) in enumerate(posts, 1):

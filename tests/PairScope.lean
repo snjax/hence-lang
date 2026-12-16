@@ -36,4 +36,6 @@ example : LP.Separate (PairScope.scope addresses) ∧
 example : LP.Separate (PairScope.scope addresses) := by verify_pair_scope
 example : ∀ i ∈ trace, PairHistory.Covers methods [0] [1,2] (PairScope.scope addresses) i.frame := by
   verify_pair_scope
+example : PairScope.Covered methods [0] [1,2] (trace.map fun i => PairScope.project i.frame) := by
+  verify_pair_scope
 end Tickets

@@ -393,6 +393,8 @@ def main():
     certify.add_argument("source", type=Path, help="trusted local Fixed source")
     certify.add_argument("directory", type=Path, help="new output directory")
     certify.add_argument("--engine", choices=("fixed",), required=True)
+    certify.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json",
+                         help="prove storage key separation for any sequence of the listed direct calls")
     certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
     claims = certify.add_mutually_exclusive_group()
@@ -509,6 +511,7 @@ def main():
                                          trust=args.trust, link_token=args.link_token, funded=args.funded,
                                          tokens=args.token, products=args.product, distinct=args.distinct,
                                          liquidity=liquidity, creation=args.creation, runtime=args.runtime,
+                                         pair_scope=args.pair_scope,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          call_weights=method_weights(args.call_weight))

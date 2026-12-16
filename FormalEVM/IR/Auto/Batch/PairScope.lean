@@ -63,8 +63,38 @@ theorem checked (h : check (fun k => LP.limit k.1 k.2) (collect ds r w calls) = 
     ∀ i ∈ calls, PairHistory.Covers ds r w (scope (collect ds r w calls)) i.frame :=
   ⟨separate h,covers⟩
 
+/-- Only these fields can affect which pair is accessed. A finite set of
+requests covers any ordering or repetition, including different gas limits,
+transaction boundaries and static contexts. -/
+structure Request where
+  sender : World.Address
+  value : Nat
+  data : Bytes
+
+def project (f : World.Frame) : Request := ⟨f.sender, f.value, f.data⟩
+def probe (q : Request) : Invocation := ⟨⟨0,0,q.sender,q.value,q.data,0,false⟩,none⟩
+
+def Covered (ds : List (Endpoint σ)) (r w : List Nat) (requests : List Request) :=
+  ∃ live, LP.Separate live ∧
+    ∀ f, project f ∈ requests → PairHistory.Covers ds r w live f
+
+theorem requests {qs : List Request}
+    (h : check (fun k => LP.limit k.1 k.2) (collect ds r w (qs.map probe)) = true) :
+    Covered ds r w qs := by
+  refine ⟨_,separate h,?_⟩
+  intro f mem
+  exact covers (ds := ds) (r := r) (w := w) (calls := qs.map probe) (probe (project f))
+    (List.mem_map_of_mem mem)
+
+theorem Covered.series {qs : List Request} (ok : Covered ds r w qs)
+    (inputs : ∀ i ∈ calls, project i.frame ∈ qs) :
+    ∃ live, LP.Separate live ∧ ∀ i ∈ calls, PairHistory.Covers ds r w live i.frame := by
+  obtain ⟨live,sep,all⟩ := ok
+  exact ⟨live,sep,fun i mem => all _ (inputs i mem)⟩
+
 macro "verify_pair_scope" : tactic =>
   `(tactic| first
+    | apply FormalEVM.IR.Auto.Batch.PairScope.requests <;> native_decide
     | exact FormalEVM.IR.Auto.Batch.PairScope.covers
     | apply FormalEVM.IR.Auto.Batch.PairScope.separate <;> native_decide
     | apply FormalEVM.IR.Auto.Batch.PairScope.checked <;> native_decide)
