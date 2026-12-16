@@ -7,6 +7,7 @@ import FormalEVM.IR.Auto.ServiceJournal
 import FormalEVM.World.CodeNetwork
 import FormalEVM.World.CodeDirect
 import FormalEVM.World.CodeReceipts
+import FormalEVM.World.CodeProbe
 import FormalEVM.Market.StateHistory
 import FormalEVM.Market.GetterReplay
 import FormalEVM.Market.UpdateReplay

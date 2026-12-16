@@ -320,6 +320,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.FromCreation.activate", "IR.Auto.ServiceQuotes.quoteTotal",
     "Market.Replay.Checked.inputTotal", "Market.Replay.Checked.policyChildren", "Market.Replay.Checked.active",
     "World.Execution.Coverage.Network.of_images", "World.Execution.Coverage.Network.of_map",
+    "World.Execution.Coverage.Probe.total", "World.Execution.Coverage.Probe.children",
     "IR.Auto.ServiceReplay.play_frames", "IR.Auto.ServiceReplay.play_length",
     "IR.Auto.ServiceReplay.FromCreation.execute", "IR.Auto.ServiceReplay.FromCreation.executeJournal",
     "IR.Auto.ServiceReplay.Audit.receipts", "Market.Replay.Checked.journal",
@@ -809,7 +810,7 @@ LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "Rea
 def protocol_probes(bundle):
     # Row inference has a dedicated suite below in both modes.
     return (
-        "Underflow", "Network", "CodeDirect", "CodeReceipts", "ServiceTotal", "ServiceJournal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
+        "Underflow", "Network", "CodeDirect", "CodeProbe", "CodeReceipts", "ServiceTotal", "ServiceJournal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal",
         "LocalMethods", "Stitch", "Roles", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",
