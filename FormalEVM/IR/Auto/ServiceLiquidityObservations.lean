@@ -112,7 +112,7 @@ theorem payToken {xs : List Nat} {deps : DSL.Service.Imports} {y : Nat} :
   timed (transfer shared fun _ => final)
 
 variable {b : Branch} {queryAt added withdrawn refund : Nat}
-  {adds removes : List Liquidity.Replay.Bound} {costs : Costs}
+  {adds removes : List Liquidity.Replay.Bound} {costs : GuardCosts}
   {deposit withdraw : ServiceReserve.Site} {valid : DSL.Exchange.Valid st}
 
 /-- Derive the continuation from the shape of a guarded provisional write.
