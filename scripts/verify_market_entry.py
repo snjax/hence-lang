@@ -15,6 +15,7 @@ import verify_market as package
 
 ENTRY = replay.HISTORY
 ABI = "FormalEVM.DSL.Service.Json"
+TOKEN_HISTORY = "FormalEVM.Market.TokenHistory"
 
 SOURCE_BINDING = """
 namespace FormalEVM.Candidate
@@ -470,24 +471,34 @@ class MarketAudit(auto_trust.Audit):
                     rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=True)
 
 
+def token_history(history):
+    return history is not None and "certifiedTokens" in json.loads(history.decode("utf-8"), object_pairs_hook=verify.unique)
+
+
 def request(files, base, total, *, history=None):
     extra = discharge = ""
     main = "delivered"
+    module = replay.TOTAL_HISTORY
     if history is not None:
         import market_history
         main = "contractCertified"
-        extra = market_history.render(history) + f"""
+        rendered = market_history.render(history)
+        relation, theorem, tokens = "Replayed", "replay", ""
+        if token_history(history):
+            module = TOKEN_HISTORY
+            relation, theorem, tokens = "TokenHistory", "replayTokens", " replayTokens"
+        extra = rendered + f"""
 def Delivery : Prop :=
-  Required ∧ Market.Replay.Replayed shares base actions boot body {base} {total} replayBatch
+  Required ∧ Market.Replay.{relation} shares base actions boot body {base} {total} replayBatch{tokens}
 """
-        discharge = """
+        discharge = f"""
 theorem delivered : Delivery :=
-  ⟨contractCertified, Candidate.stages.verify.replay Candidate.sources Candidate.historyAccepted⟩
+  ⟨contractCertified, Candidate.stages.verify.{theorem} Candidate.sources Candidate.historyAccepted⟩
 """
     # Expected is independent of the compiler witness, including any concrete history.
     expected = f"""import {ENTRY}
 import {replay.FRAME_GAS}
-import {replay.TOTAL_HISTORY}
+import {module}
 import {ABI}
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
@@ -547,11 +558,14 @@ def certify(files, *, export=False, history=None):
     base, total = replay.pricing(init, code)
     expected, binding = request(files, base, total, history=history)
     if history is not None:
+        check, tokens = "witness.replay", ""
+        if token_history(history):
+            check, tokens = "Market.Replay.replayTokens", " Request.replayTokens"
         proof += f"""
 namespace FormalEVM.Candidate
 theorem historyAccepted :
-    witness.replay Request.shares Request.base Request.actions Request.body
-      {base} {total} Request.replayBatch Request.replayFuel = true := by native_decide
+    {check} Request.shares Request.base Request.actions Request.body
+      {base} {total} Request.replayBatch Request.replayFuel{tokens} = true := by native_decide
 end FormalEVM.Candidate
 """
         inputs["Certificate.lean"] = proof
@@ -568,6 +582,12 @@ end FormalEVM.Candidate
         coverage["replayed"] = dict(sha256=hashlib.sha256(history).hexdigest(),
                                     requests=len(data["requests"]), verifierFuel=data["fuel"],
                                     source="ledgerBeforeCreate", includesReverts=True)
+        if "certifiedTokens" in data:
+            coverage["replayed"]["certifiedTokens"] = dict(
+                addresses=[t["address"] for t in data["certifiedTokens"]],
+                runtime="Token.code", model="DSL.Examples.Token", activation="installed",
+                calls="allEnteredStorageOwnerFrames", storage="seedAndReachedKeys",
+                includesDiscarded=True, requiresVisit=True)
     if export:
         files["abi.json"] = abi.encode("utf-8")
     return dict(scope="market-linked-slices", trust=audit.report, intrinsic=base, deployment=total,
@@ -580,7 +600,7 @@ def run(source, folder, *, export=False, history=None):
     if export and (folder.exists() or folder.is_symlink()):
         raise FileExistsError(folder)
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build(*replay.REPLAY_MODULES, ABI,
+    lake_build.build(*replay.REPLAY_MODULES, ABI, *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history)
     if export:

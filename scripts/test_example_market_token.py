@@ -6,6 +6,7 @@ from example_market_token import history
 import lake_build
 import market_history
 import market_replay
+import verify_market
 from verify import ROOT
 
 
@@ -20,6 +21,34 @@ def inventory (j : State) (eth coins : Nat) :=
   j.ledger.state.current 400 (Token.balanceSlot a.val) == coins &&
   j.ledger.state.current 400 (Token.balanceSlot 100) == 60 - coins &&
   j.ledger.state.current 400 (Token.balanceSlot 500) == 10^24 - 60
+
+def linked (b : Market.Replay.Batch) (fuel : Nat) (tokens : List TokenSeed.Seed) :=
+  Market.Replay.replayTokens shares base actions runtime intrinsic total b fuel tokens
+
+def mutations : IO Unit := do
+  let b := replayBatch
+  let [t] := replayTokens | throw (.userError "missing seed")
+  let some (qs, _) := ServiceReplay.collect b.owner replayFuel (Market.Replay.admitsFrame b.frames)
+    (b.starting runtime) b.inputs | throw (.userError "unable to collect journal")
+  let ok := Market.Replay.acceptsToken b.owner
+  let j := b.starting runtime
+  let change := fun target slot value =>
+    {j with ledger := {j.ledger with state := {j.ledger.state with current := fun a k =>
+      if a = target && k = slot then value else j.ledger.state.current a k}}}
+  let badCode := {j with ledger := {j.ledger with code := (fun a =>
+      if a = t.address then [0] else j.ledger.code a)}}
+  unless linked b replayFuel [t] && ok j qs t do
+    throw (.userError "valid token seed rejected")
+  let unapproved := Token.allowanceSlot 100 b.owner.val
+  let unrelated := Token.balanceSlot 999
+  unless ok (change t.address unrelated 5) qs t do
+    throw (.userError "scope includes an unobserved key")
+  if ok badCode qs t || ok j [] t || ok j qs {t with creator := 0} ||
+      ok j qs {t with transfers := [(b.owner,61)]} ||
+      ok (change t.address (Token.balanceSlot b.owner.val) 61) qs t ||
+      ok (change t.address unapproved 5) qs t || linked b 0 [t] || linked b replayFuel [] ||
+      linked b replayFuel [t,{t with address := 401}] then
+    throw (.userError "accepted inconsistent token history")
 
 def test : IO Unit := do
   let b := replayBatch
@@ -76,22 +105,27 @@ def test : IO Unit := do
       inventory final.entry 25 49 && inventory last 25 49 do
     throw (.userError "failed collection did not roll back the ETH payment")
 #eval test
+#eval mutations
 end FormalEVM.Request
 """
 
 
 def main():
-    raw = history()
-    lake_build.build("FormalEVM.Market.TotalHistory", stdout=subprocess.DEVNULL)
+    raw = history(certified_token=True)
+    lake_build.build("FormalEVM.Market.TokenHistory", stdout=subprocess.DEVNULL)
     init = read_code(ROOT / "backend", "market.creation.hex", 49152)
     runtime = read_code(ROOT / "backend", "market.runtime.hex", 24576)
-    market_replay.check(f"""import FormalEVM.Market.TotalHistory
-import FormalEVM.Token.Reads
+    intrinsic, total = market_replay.pricing(init, runtime)
+    sources = verify_market.read(ROOT / "examples/historical", verify_market.SOURCES)
+    market_replay.check(f"""import FormalEVM.Market.TokenHistory
 namespace FormalEVM.Request
 open World World.Execution IR.Auto
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000
+{verify_market.source_literals(sources)}
 {market_history.render(raw)}
+def intrinsic : Nat := {intrinsic}
+def total : Nat := {total}
 def init : EVM.Bytes := {list(init)}
 def runtime : EVM.Bytes := {list(runtime)}
 {CHECK}""")

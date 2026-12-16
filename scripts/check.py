@@ -322,7 +322,11 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "World.Execution.Coverage.Network.of_images", "World.Execution.Coverage.Network.of_map",
     "Market.Replay.keysOk.sound", "Market.Replay.admitsFrame.sound", "IR.Auto.ServiceReplay.preflight.sound",
     "Market.Replay.Witness.verifyBatch", "Market.Replay.Checked.verified", "Market.Replay.Certified.verified",
-    "Market.Replay.Checked.replay",
+    "Market.Replay.Checked.replay", "Market.Replay.Checked.replayTokens",
+    "IR.Auto.ServiceReplay.collect.sound", "IR.Auto.ServiceReplay.link", "World.Execution.LeafSpec.watch",
+    "IR.Auto.TokenSeed.Seed.reachable", "IR.Auto.TokenPeers.check.sound", "IR.Auto.TokenPeers.separate.sound",
+    "IR.Auto.TokenReceipts.executed", "IR.Auto.TokenReceipts.descendant", "IR.Auto.TokenReceipts.rejected",
+    "IR.Auto.TokenReceipts.decode_eq_some", "IR.Auto.TokenReceipts.decode_eq_none",
     "World.Execution.Coverage.Probe.of_drive", "World.Execution.Coverage.Probe.total", "World.Execution.Coverage.Probe.children",
     "IR.Auto.ServiceReplay.play_frames", "IR.Auto.ServiceReplay.play_length",
     "IR.Auto.ServiceReplay.FromCreation.execute", "IR.Auto.ServiceReplay.FromCreation.executeJournal",
@@ -814,7 +818,7 @@ def protocol_probes(bundle):
     # Row inference has a dedicated suite below in both modes.
     return (
         "Underflow", "Network", "LiveInputs", "CodeDirect", "CodeProbe", "CodeReceipts", "ServiceTotal", "ServiceJournal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
-        "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal",
+        "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal", "TokenReceipts",
         "LocalMethods", "Stitch", "Roles", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",
     ) + (() if bundle else LINKED_PROBES)
@@ -1110,6 +1114,8 @@ def checks(args):
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     protocol_args = ["--round-trip", "market-slices"] if args.bundle else []
     run(sys.executable, "-B", "scripts/test_fem_protocol.py", *protocol_args)
+    run(sys.executable, "-B", "scripts/test_market_history.py")
+    run(sys.executable, "-B", "scripts/test_example_market_token.py")
     run(sys.executable, "-B", "scripts/test_fem_market.py", "--explain-only")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")

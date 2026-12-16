@@ -1,0 +1,104 @@
+import FormalEVM.IR.Auto.ServicePeers
+import FormalEVM.IR.Auto.TokenReceipts
+import FormalEVM.Token.Scope
+
+/-! Infer a token's entire footprint from entered frames, including calls
+    hidden by reverted ancestors. Check the pre-state once for the union
+    of all keys. No global injectivity assumption about slot hashing. -/
+namespace FormalEVM.IR.Auto.TokenPeers
+open World World.Execution ServiceReplay
+open DSL.Examples.Token (Reachable)
+attribute [local irreducible] Token.Cell.slot Token.Cell.key Token.code
+set_option maxHeartbeats 500000
+
+/-- Only the caller, value and calldata matter for key discovery.
+    The actual journal and gas are supplied when certifying each frame. -/
+def boundary (f : Frame) : Token.Boundary :=
+  {message := ⟨Pure.input f,{caller := f.sender.val},f.gas⟩, warm := fun _ => false}
+
+def calls (target : Address) (qs : List RecordedCall) : List Token.Boundary :=
+  qs.flatMap fun q => (q.receipt.observed.filter fun o =>
+    decide (o.frame.owner = target)).map fun o => boundary o.frame
+
+def ready (target : Address) (keys : Token.Scope) (j : State) :=
+  j.ledger.code target = Token.code ∧
+    ∃ s, Reachable s ∧ Token.Represents keys (project j target) s
+
+def post (keys : Token.Scope) : Inspection := fun j f a =>
+  ∃ s, TokenReceipts.Inputs keys s j f ∧ TokenReceipts.Post keys s j f a
+
+def peer (target : Address) (keys : Token.Scope) : LeafSpec where
+  target := target
+  accepts f := ∀ (j : State) m, Token.Decodes m (Pure.input f) →
+    Token.Covers keys (Pure.input f) (context j f) m
+  ready := ready target keys
+  post := post keys
+  transport := by
+    rintro j k ⟨image,s,valid,rep⟩ code slots
+    refine ⟨code.trans image,s,valid,?_⟩
+    intro c live
+    exact (congrFun slots c.slot).trans (rep c live)
+  certify := by
+    rintro j f a ⟨image,s,valid,rep⟩ own atCode scope ran
+    have input : TokenReceipts.Inputs keys s j f :=
+      ⟨valid,by rw [own]; exact rep,scope j⟩
+    have result := TokenReceipts.executed ran (atCode ▸ image) input
+    obtain ⟨t,_,next,after⟩ := result.exactHistory
+    refine ⟨result.leaf,⟨s,input,result⟩,?_,t,next,?_⟩
+    · rw [result.isolated]
+      exact image
+    · rw [← own]; exact after
+
+/-- Hash each cell once before pairwise comparison. -/
+def separate (ks : List Token.Cell) : Bool :=
+  let pairs := ks.map fun k => (k.key,k.slot)
+  pairs.all fun a => pairs.all fun b => decide (a.1 = b.1 ∨ a.2 ≠ b.2)
+
+theorem separate.sound {ks} (h : separate ks = true) : Token.separated ks = true := by
+  simp only [separate,Token.separated,List.all_map,Function.comp_def] at *
+  exact h
+
+variable {target creator : Address} {extra : List Token.Cell} {s : DSL.State}
+  {qs : List RecordedCall} {j k : State} {inputs : List Request}
+
+def cells (target creator : Address) (extra : List Token.Cell) (qs : List RecordedCall) :=
+  Token.cells creator.val (calls target qs) extra
+
+def check (target creator : Address) (extra : List Token.Cell) (s : DSL.State)
+    (j : State) (qs : List RecordedCall) : Bool :=
+  let ks := cells target creator extra qs
+  decide (Calls.precompile target = false ∧ j.ledger.code target = Token.code) &&
+    !(calls target qs).isEmpty && separate ks &&
+    ks.all fun c => decide (j.ledger.state.current target c.slot = s c.key)
+
+/-- The address must actually be reached. No coverage claim is obtained
+    by listing an unrelated installed token. -/
+def Certified (target creator : Address) (extra : List Token.Cell) (s : DSL.State)
+    (j : State) (qs : List RecordedCall) (k : State) : Prop :=
+  let ks := cells target creator extra qs
+  Calls.precompile target = false ∧ j.ledger.code target = Token.code ∧
+    calls target qs ≠ [] ∧ Token.separated ks = true ∧ Reachable s ∧
+    Token.Represents (Token.tracked ks) (project j target) s ∧
+    Linked (peer target (Token.tracked ks)) qs k
+
+theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some (qs,k))
+    (away : ∀ q ∈ qs, q.frame.owner ≠ target)
+    (ok : check target creator extra s j qs = true) :
+    Certified target creator extra s j qs k := by
+  simp only [check,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true'] at ok
+  obtain ⟨⟨⟨⟨native,installed⟩,seen⟩,sep⟩,matchesAll⟩ := ok
+  have apart := separate.sound sep
+  have rep : Token.Represents (Token.tracked (cells target creator extra qs)) (project j target) s :=
+    by
+      intro c mem
+      change j.ledger.state.current target c.slot = s c.key
+      exact decide_eq_true_eq.mp (List.all_eq_true.mp matchesAll c mem)
+  refine ⟨native,installed,(by intro h; rw [h] at seen; contradiction),apart,valid,rep,link _ ⟨installed,s,valid,rep⟩ played away ?_⟩
+  intro q hq o ho own journal m dec
+  have mem : boundary o.frame ∈ calls target qs :=
+    List.mem_flatMap.mpr ⟨q,hq,List.mem_map.mpr
+      ⟨o,List.mem_filter.mpr ⟨ho,decide_eq_true own⟩,rfl⟩⟩
+  have covers := (Token.supported apart mem o.frame.sender.isLt).2 m dec
+  cases m <;> exact covers
+
+end FormalEVM.IR.Auto.TokenPeers

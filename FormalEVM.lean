@@ -3,6 +3,7 @@ import FormalEVM.IR.Auto.ServiceJournalPolicy
 import FormalEVM.IR.Auto.Remote.Scanned
 import FormalEVM.Market.FrameGas
 import FormalEVM.Market.TotalHistory
+import FormalEVM.Market.TokenHistory
 import FormalEVM.IR.Auto.ServiceJournal
 import FormalEVM.World.CodeNetwork
 import FormalEVM.World.CodeDirect

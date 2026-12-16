@@ -66,12 +66,11 @@ def pool := EVM.Create.address {SENDER} {NONCE}
                      storage=[[reserve, allocation], [treasury, 10**24 - allocation]])]
     data = dict(sender=SENDER, nonce=NONCE, gas=10000000, fuel=2048,
                 accounts=accounts, requests=requests)
-    raw = json.dumps(data, indent=2).encode()
-    market_history.render(raw)
     if certified_token:
         data["certifiedTokens"] = [dict(address=TOKEN, creator=TREASURY,
                                         transfers=[dict(to=pool, amount=allocation)])]
-        return json.dumps(data, indent=2).encode()
+    raw = json.dumps(data, indent=2).encode()
+    market_history.render(raw)
     return raw
 
 
