@@ -73,7 +73,8 @@ class LeanBatch(unittest.TestCase):
         linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select " \
                  "auto_quotient auto_product auto_muldiv auto_fees"
         cases = [("auto", "--full"), ("auto_routing",), ("auto_denials",),
-                 ("auto_arguments",), ("auto_curves", "--linked", "--history"),
+                 ("auto_arguments",), ("auto_entity",), ("auto_bank_upgrade",),
+                 ("auto_curves", "--linked", "--history"),
                  *((case, "--linked") for case in linked.split())]
         for name, *_ in cases:
             path = Path(__file__).with_name(f"test_{name}.py")

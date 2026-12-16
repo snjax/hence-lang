@@ -895,6 +895,8 @@ AUTO_TESTS = (
     ("auto_local", "--linked"),
     ("auto_quotes", "--linked"),
     ("auto_arguments",),
+    ("auto_entity",),
+    ("auto_bank_upgrade",),
     ("auto_word", "--linked"),
     ("auto_packing", "--linked"),
     ("auto_select", "--linked"),
