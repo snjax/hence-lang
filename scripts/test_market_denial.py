@@ -78,7 +78,21 @@ def routed_denials(rpc, m, tx, routes):
                  + bytes.fromhex("5f5f6004601c335afa50"))  # STATICCALL caller, no output
     eth = v1.balance(rpc, m.p[0])
     word = v1.word(peer)
-    checks = strict_quotes = 0
+    checks = strict_quotes = entry_refusals = 0
+
+    def refused_at_entry(call):
+        nonlocal entry_refusals
+        # Keep the four selector bytes. Every rejection below is in the
+        # history classifier's scope, even if argument decoding fails.
+        assert call["data"][:10] == request["data"][:10]
+        result = rpc.call("debug_traceCall", call, "latest", {
+            "disableStorage": True, "disableMemory": True})
+        steps = result["structLogs"]
+        assert steps[-1]["op"] == "REVERT" and int(steps[-1]["stack"][-2], 16) == 0
+        assert all(step["depth"] == 1 and step["op"] not in ("TSTORE", "CALL", "STATICCALL")
+                   for step in steps)
+        entry_refusals += 1
+
     failures = [(b"", 0xf3, 32), (word[:31], 0xf3, 32), (word, 0xfd, 32), (b"", 0xfe, 32)]
     factory_read = ("STATICCALL", pool, factory, query, 0, None, "0x" + word.hex())
 
@@ -151,6 +165,16 @@ def routed_denials(rpc, m, tx, routes):
         method = row["name"]
         args = [1, 1, 1, v1.FUTURE] + ([m.users[1]] if "Transfer" in method else [])
         request = tx(m.p[0], method, args + [asset if row["lookup"] else peer])
+        data = request["data"]
+        refused_at_entry(dict(request, data=data[:-2]))
+        refused_at_entry(dict(request, data=data[:-64] + "80" + data[-62:]))
+        refused_at_entry(dict(request, value="0x1"))
+        # A source edit may introduce an initial predicate on the argument
+        # supplied to the registry. Do not move any test across that read.
+        for op, index in row["guards"]:
+            fault = args + [asset if row["lookup"] else peer]
+            fault[index] = m.p[0] if op == "notSelf" else 0
+            refused_at_entry(tx(m.p[0], method, fault))
         previous = [factory_read] if row["lookup"] else []
         if row["path"] == "Input":
             target, data = v1.address(m.t[0]), v1.calldata(m.s, "balanceOf", [m.p[0]])
@@ -250,7 +274,8 @@ def routed_denials(rpc, m, tx, routes):
     payments = len(routes) * len(charge_faults)
     peers = len(routes) * len(failures)
     assert checks == reads + prices + limits + payments + peers
-    print(f"Verified {reads} read, {prices} arithmetic, {limits} limit, {payments} transferFrom "
+    assert entry_refusals == sum(3 + len(row["guards"]) for row in routes)
+    print(f"Verified {entry_refusals} entry, {reads} read, {prices} arithmetic, {limits} limit, {payments} transferFrom "
           f"and {peers} peer payment failures with blocked views, gas and rollback")
 
 

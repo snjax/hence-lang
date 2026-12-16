@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceStateHistory
+import FormalEVM.IR.Auto.ServiceRevertHistory
 import FormalEVM.DSL.Exchange.Sources
 import FormalEVM.Market.Selection
 import FormalEVM.Market.BasePost
@@ -198,5 +198,91 @@ theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base
   | update mem sep =>
     exact h.updateOutcomes tr mem selected allowed img native free fit.1 st.represented st.valid
       st.clean (fit.2 _ (h.decodeUpdate tr allowed mem selected)) sep gas
+
+/-- Select by calldata alone. The ABI decoder is part of the proof, so
+    truncated or ill-typed arguments need no successful decode premise. -/
+def Witness.routedSelector (w : Witness) (f : Frame) : Prop :=
+  4 ≤ f.data.length ∧ ∃ r ∈ w.hops, Region.sig (Pure.input f) = ServiceRoute.tag r.endpoint
+
+/-- Recover header acceptance from ABI admission and the dispatch table
+    for a named method with all argument checks in the decoder. -/
+theorem Chosen.accepts {d : Snapshot} {e : DSL.Service.Endpoint}
+    (c : Chosen p d.input e) (allowed : ¬ ServiceReplay.denied p d.input)
+    {h : ServiceReplay.Header} {ts : ServiceReplay.Targets}
+    (matched : h.matchesSource p ts e = true) (before : h.before = none) :
+    h.accepts d = true ∧ ServiceReplay.fits e.types d.input := by
+  obtain ⟨xs,key,dec⟩ := c.args
+  obtain ⟨size,typed,_⟩ := (ServiceRoute.decode_iff c.long).mp dec
+  obtain ⟨_,_,width,pay⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp matched).1
+  have value : p.payable e.name = true ∨ d.input.value = 0 := by
+    simp only [ServiceReplay.denied,key] at allowed
+    cases ep : p.payable e.name with
+    | true => exact .inl rfl
+    | false => exact .inr (Decidable.byContradiction fun sent => allowed ⟨ep,sent⟩)
+  exact ⟨by simp [ServiceReplay.Header.accepts,before,width,pay,size,value],typed⟩
+
+theorem Checked.routedRule (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) :
+    ServiceReplay.RevertRule body p (Inputs live) (StateAt p live) w.routedSelector := by
+  have pre {j f s} (fit : Inputs live j f) (st : StateAt p live (project j f.owner) s) :
+      p.base.contract.invariant ((Exchange.ambient j f).inject s) := by
+    rw [(h.program src).2]
+    exact (st.valid.inject fit.1).pre
+  apply h.safety.revertRule src (fun fit st => ⟨fit.1,st.clean,pre fit st⟩)
+  intro j f s o bs img fit st scope ran stop free allowed
+  obtain ⟨long,r,mem,hit⟩ := scope
+  have chosen : Chosen p (Pure.input f) r.endpoint := by
+    rcases (h.dispatch src).2 (Pure.input f) with invalid | ⟨empty,_⟩ | ⟨role,_,xs,key,len,_,dec,uniq,_⟩
+    · simp [ServiceReplay.denied,invalid] at allowed
+    · change f.data = [] at empty
+      simp [empty] at long
+    · have roleMem : Role.routed r ∈ w.roles := by simp [Witness.roles,mem]
+      cases (uniq _ roleMem hit).symm
+      exact ⟨hit,len,xs,key,dec⟩
+  let d := snapshot (start j f)
+  by_cases guards : ServiceReplay.passes d r.reader.guards
+  · obtain ⟨_,_,shape,_⟩ := h.routedSource.entries src r mem
+    have types : r.endpoint.types = r.reader.types := shape.types.symm.trans shape.abi
+    obtain ⟨head,_,matched,before,entry⟩ := h.routed.methods src r mem j f img.image img.native hit
+    obtain ⟨pass,typed⟩ := chosen.accepts (d:=d) allowed matched before
+    rw [types] at typed
+    have valid : r.valid d := ⟨typed,guards⟩
+    -- A static attempt to acquire the lock exits exceptionally. An
+    -- actual REVERT after admission rules out that case and low gas.
+    have writable : f.readOnly = false := by
+      obtain ⟨g,eq⟩ := entry
+      rw [ite_eq_left ⟨pass,valid⟩,ite_eq_right free,ran] at eq
+      have tail := (Revert.low eq.symm stop).2
+      unfold ServiceRoutes.Hop.proceed at tail
+      exact Bool.eq_false_iff.mpr (Revert.low tail stop).1
+    let token : Address := ⟨DSL.Exchange.token s,st.valid.metadata.token⟩
+    let factory : Address := ⟨DSL.Exchange.factory s,st.valid.metadata.factory⟩
+    obtain ⟨_,_,match',before',collect⟩ := h.routedCollection src r mem j f token factory
+      img.image img.native hit img.direct fit.1.balance st.represented.token (fun _ => st.represented.factory)
+    obtain ⟨_,_,_,reverted,_⟩ := collect (chosen.accepts (d:=d) allowed match' before').1 valid free writable
+    obtain ⟨empty,_,post⟩ := reverted _ _ ran stop
+    obtain ⟨rs,tr,trace,failed⟩ := post s (fun _ => st.represented.factory.symm) st.clean st.valid rfl
+    refine ⟨empty,rs,tr,trace,?_⟩
+    rw [writable]
+    exact failed
+  · have row : (⟨some r.endpoint,r.reader.guards⟩ : ServiceReplay.Early) ∈ w.early := by
+      simp only [Witness.early,List.mem_cons,List.mem_append,List.mem_map]
+      exact .inr (.inl (.inr ⟨r,mem,rfl⟩))
+    obtain ⟨_,key,_⟩ := chosen.args
+    have rejected := h.earlyFailures src _ row img.image img.native (congrArg Prod.fst key) guards
+    exact rejected.sourceRevert fit.1 st.clean (pre fit st) ran stop
+
+/-- The history and the rejection classifier use the same generated
+    selectors, translated imports and representation of persistent state. -/
+theorem Required.routedHistory {lp exchange}
+    (h : Required lp exchange actions boot body base total)
+    (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
+    ∃ standalone w, Sources lp exchange actions standalone ∧
+      StateHistory standalone boot body base total w (dependencies lp exchange) actions ∧
+      ∀ {live}, LP.Separate live →
+        ServiceReplay.RevertHistory body p (Inputs live) (StateAt p live) w.routedSelector := by
+  obtain ⟨raw,w,sources,checked,_,history⟩ := h.checked
+  exact ⟨raw,w,sources,history,fun {_} sep =>
+    (history src sep).reverts (checked.routedRule (sources.translation.mp src))⟩
 
 end FormalEVM.Market.Replay

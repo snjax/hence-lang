@@ -52,6 +52,11 @@ def main():
         assert history["frames"] == ["kept", "discarded"] and history["rollback"] == ["failed", "discarded"]
         assert history["liquidityTransitions"] == groups["liquidityRun.success"]
         assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
+        classified = history["classifiedReverts"]
+        assert classified["signatures"] == groups["routedResult"]
+        assert classified["requires"] == ["matchingSelector", "separateKeys"]
+        assert classified["locked"] == "gateRefusal"
+        assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
         success = history["successfulCalls"]
         assert set(success["liquiditySettlement"]) == lp
         admitted = set(success["programAdmits"])

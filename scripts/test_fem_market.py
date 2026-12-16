@@ -185,6 +185,11 @@ def main():
             assert limit_failures["bySignature"] == {
                 name: ["price >= arg[2]"] if "Input" in name else ["price <= arg[1]", "peerQuote <= arg[2]"]
                 for name in signatures}
+            classified = report["coverage"]["storageHistory"]["classifiedReverts"]
+            assert len(classified["signatures"]) == 8 and set(classified["signatures"]) == set(signatures)
+            assert classified["requires"] == ["matchingSelector", "separateKeys"]
+            assert classified["locked"] == "gateRefusal"
+            assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
             reverts = routes["completedReverts"]
             assert len(reverts["signatures"]) == 8 and set(reverts["signatures"]) == set(signatures)
             assert reverts["requires"] == ["admittedUnlockedWritableFrame", "matchingStorage"]

@@ -95,6 +95,25 @@ example {p : DSL.Service.Program}
   obtain ⟨_,w,_,_,early,late,charge⟩ := delivered.routedRefusals src
   exact ⟨w,early,late,charge⟩
 
+-- Verify the exact selector scope reported below and its public counterpart.
+example {p : DSL.Service.Program} {live : LP.Scope}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (sep : LP.Separate live) :
+    IR.Auto.ServiceReplay.RevertHistory body p (Market.Replay.Inputs live)
+      (Market.Replay.StateAt p live) Candidate.witness.routedSelector := by
+  have parsed := Candidate.sources.translation.mp src
+  intro owner qs access last q bs record mem sel stop
+  exact (Candidate.stages.verify.stateHistory parsed sep).reverts
+    (Candidate.stages.verify.routedRule parsed) record mem sel stop
+
+example {p : DSL.Service.Program} {live : LP.Scope}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (sep : LP.Separate live) :
+    ∃ w : Market.Replay.Witness, IR.Auto.ServiceReplay.RevertHistory body p (Market.Replay.Inputs live)
+      (Market.Replay.StateAt p live) w.routedSelector := by
+  obtain ⟨_,w,_,_,history⟩ := delivered.routedHistory src
+  exact ⟨w,history sep⟩
+
 -- Failed LP checks use the actual storage image, including the supply
 -- that selected the branch. No completed external call is required.
 example {p : DSL.Service.Program} {live : LP.Scope} {j : World.Execution.State}
@@ -259,6 +278,8 @@ class MarketAudit(auto_trust.Audit):
                                                reasons=["localRefusal", *child_failures]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
+                       classifiedReverts=dict(signatures=list(stages), requires=["matchingSelector", "separateKeys"],
+                                              locked="gateRefusal", unlocked="sourceFailureWithObservedCallTree"),
                        successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
