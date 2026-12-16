@@ -328,6 +328,59 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     return image, names
 
 
+def _literal_keys(methods, updates, getters, expected, weights, match, zero_percent):
+    """Candidate savings per ordered-pair lookup, independent of source names.
+
+    PUSH21 instead of PUSH1 PUSH1 SHL saves six gas at a cost of 17
+    extra bytes. The new immediate contains twenty zeros. Use this
+    first estimate to select hot sites. The linker subsequently prices
+    all changes of PC, zero bytes, routing and memory in the full image.
+    """
+    candidates = {n: 6 for n in getattr(getters, "pairs", ())}
+    if type(updates) is fixed_updates.Updates:
+        for name, row in updates.rows.items():
+            if "pairBase" in row:
+                candidates[name] = (6 * (100 - zero_percent) // 100
+                                    if row["tests"] and fixed_updates.indexed_log(row) else 6)
+    if not candidates:
+        return {}
+    if match is not None:
+        # Each pair arm hashes exactly once in its own block. Decode the
+        # choice in physical order, ignoring bytes inside PUSH constants.
+        # No constant or address from the image enters the generated code.
+        pc, sites = 0, []
+        while pc < len(match):
+            op = match[pc]
+            if op == 0x20:
+                sites.append(match[pc+1:pc+2] == b"\x74")
+            pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
+        return tuple(sites) if any(sites) else ()
+    counts = (fixed_dispatch.profile(methods, weights) if weights is not None
+              else {tag: 1 for tag, _, _ in methods.values()})
+    volume = sum(counts.values())
+    calls = volume if expected is None else expected
+    cost = 17 * (200 + 16) - 20 * 12
+    return {name: gain for name, gain in candidates.items()
+            if calls * counts[methods[name][0]] * gain >= volume * cost}
+
+
+def _fold_pair_keys(image, names, selected):
+    """Replace the exact key mask expression before label relocation."""
+    arms = {label + ".body:": name for name, label in names.items()}
+    order = iter(selected) if isinstance(selected, tuple) else None
+    name = None
+    folded = []
+    for op in image.source:
+        if op in arms:
+            name = arms[op]
+        if op == "OR" and folded[-4:] == ["KECCAK", "1", "161", "SHL"]:
+            use_literal = next(order, False) if order is not None else name in selected
+            if use_literal:
+                folded[-3:] = [str(1 << 161)]
+        folded.append(op)
+    image.source = folded
+
+
 def _math_replay(calls):
     """Sequences supported by the arithmetic normalization rules in Lean."""
     return all("address" not in c.types and not (c.effect and c.effect["logs"]) for c in calls)
@@ -357,6 +410,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     fuse_widths shares SHR and JUMPI between two address words in
     local ABI gates. compact_indexed emits a short unlimited mask and
     compares LOG3 and ordinary getter sharing, including jump costs.
+    Hot pair lookups can fold the hash mask to a PUSH21 literal.
     Replay only needs match_code.
     """
     if type(compact_indexed) is not bool:
@@ -413,7 +467,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
                   reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False,
-                  retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=False):
+                  retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=False,
+                  literals=()):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -425,6 +480,9 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args,
                              retain_indexed=retain_indexed, joins=joins, direct=direct, compact_debits=compact_debits,
                              fuse_widths=fuse_widths, defer_pairs=defer_pairs, quotient=quotient)
+
+        if literals:
+            _fold_pair_keys(image, names, literals)
 
         def link(body):
             return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded,
@@ -627,6 +685,17 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             # older unshared bodies even when their assignments start directly.
             layouts = ([(dict(opts, direct=direct), gains) for opts, gains in layouts]
                        + (layouts if match_code is not None else []))
+
+    if profiled and (compact_indexed or match_code is not None) and fixed_dispatch.supported(len(methods)):
+        literals = _literal_keys(methods, updates, getters, expected_calls, call_weights,
+                                 match_code, zero_transfer_percent)
+        if literals:
+            if match_code is not None:
+                layouts = [(dict(opts, literals=literals), gains) for opts, gains in layouts]
+            else:
+                layouts += [(dict(opts, literals=literals), gains | {
+                    name: gains.get(name, 0) + gas for name, gas in literals.items()})
+                    for opts, gains in layouts]
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.

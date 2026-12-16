@@ -46,11 +46,11 @@ def regression(ns, program, grant, spend, unlimited):
     assert set(pair_ids) == {grant, spend}
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
-    def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False):
+    def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, expected=100):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
-            expected_calls=100, creation_plan=plan, compact_debits=compact,
+            expected_calls=expected, creation_plan=plan, compact_debits=compact,
             fuse_widths=fuse, compact_indexed=indexed)
 
     def trace(image, name):
@@ -146,6 +146,22 @@ theorem joined : {prop} (pick {methods_ref} {list(pair_ids.values())}) indexedFl
             pc = indexed.code.index(bytes.fromhex(needle), indexed.body_pc[pair_ids[name]]) + offset
             wrong = replace(indexed, code=indexed.code[:pc] + bytes([byte]) + indexed.code[pc+1:])
             request += reject(label, name, wrong)
+    # The no-log contract exercises a different table, keys and mask
+    # expression from the compact log layouts. Replay its literal keys,
+    # then change the separating bit without changing the PUSH width.
+    if not v.fixed_updates.indexed_log(updates.rows[spend]):
+        hot = compile_image(indexed=True, expected=100_000)
+        paths = [trace(hot, name) for name in pair_ids]
+        assert all(".push 21 " in t and ".shl" not in t for t in paths)
+        request += f"""
+def literalFlows : List WidthGuard.Trace := [{', '.join(paths)}]
+theorem literals : {prop} (pick {methods_ref} {list(pair_ids.values())}) literalFlows := by
+  {TACTIC}
+#print axioms literals
+"""
+        pc = hot.code.index(bytes.fromhex("207402" + "00"*20 + "17"), hot.body_pc[pair_ids[grant]]) + 2
+        wrong = replace(hot, code=hot.code[:pc] + b"\x01" + hot.code[pc+1:])
+        request += reject("wrongMask", grant, wrong)
     return request + "end FormalEVM.FixedRequest\n"
 
 

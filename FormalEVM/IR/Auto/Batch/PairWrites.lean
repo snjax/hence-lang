@@ -108,6 +108,11 @@ theorem literalKey (x y : Nat) :
     2923003274661805836407369665432566039311865085952 % EVM.modulus |||
       EVM.keccak (EVM.write 32 x ++ EVM.write 32 y) = LP.limit x y := rfl
 
+-- With PUSH21 the mask has already been reduced modulo the word size by simp.
+theorem reducedKey (x y : Nat) :
+    2923003274661805836407369665432566039311865085952 |||
+      EVM.keccak (EVM.write 32 x ++ EVM.write 32 y) = LP.limit x y := rfl
+
 theorem skipAbove (xs : List Nat) (b : Nat → Nat) (x y : Nat) (size : xs.length ≤ 2^160) :
     (AddressTail.encode xs b)[LP.limit x y]? = none := by
   apply List.getElem?_eq_none
@@ -196,7 +201,7 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
           normalize_event_steps (false, false) [ackAction, WidthGuard.acknowledges, Field.decode, Atom.decode,
             List.range_succ, Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone,
             Normalize.liftSome, arguments, result, effect, cell, Accounts.spends,
-            asKey, literalKey, skipAbove, below, finiteBound, MemoryPath.eval, AddressTail.limits, AddressTail.store,
+            asKey, literalKey, reducedKey, skipAbove, below, finiteBound, MemoryPath.eval, AddressTail.limits, AddressTail.store,
             AddressTail.index, AddressTail.indexR, AddressTail.keyOf, AddressTail.observe, storeAbove, readAbove, transferUnits,
             Normalize.liftBind, Normalize.bindAssoc, Accounts.liftedFailure, $[$rules:ident],*]
           repeat' first | apply And.intro | intro

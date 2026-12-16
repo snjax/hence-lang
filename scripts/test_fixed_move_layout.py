@@ -64,11 +64,30 @@ class MoveLayout(unittest.TestCase):
                 if n == 100:
                     self.assertLess(len(selected.code), len(prior.code))
                 else:
-                    self.assertEqual(len(selected.code), len(prior.code) - (2 if unlimited else 0))
+                    self.assertEqual(selected.code.count(generate.push(1 << 161)), 3)
+                    self.assertEqual(len(selected.code), len(prior.code) + 51 - (2 if unlimited else 0))
             opts["updates"].rows["approve"]["ack"] = False
             self.assertNotIn(".go ", paths(build(**opts, expected_calls=100, compact_indexed=True))[0])
         with self.assertRaisesRegex(ValueError, "compact indexed"):
             build(**opts, compact_indexed=1)
+
+    def test_hot_pair_key(self):
+        opts = catalogue()
+        build = fixed_update_image.compile_runtime
+        mask = generate.push(1 << 161)
+        for name in ("approve", "transferFrom", "allowance", "send", "0x00001234"):
+            hot = build(**opts, call_weights={name: 100_000}, compact_indexed=True)
+            self.assertEqual(hot, build(**opts, match_code=hot.code))
+            self.assertEqual(hot.code.count(mask), int(name in ("approve", "allowance", "transferFrom")))
+            if name in ("send", "0x00001234"):
+                continue
+            start = hot.body_pc[list(opts["methods"]).index(name)]
+            pc = hot.code.index(mask, start)
+            damaged = hot.code[:pc+1] + b"\x03" + hot.code[pc+2:]
+            with self.assertRaisesRegex(ValueError, "differs"):
+                build(**opts, match_code=damaged)
+        cold = build(**opts, call_weights={"approve": 500}, compact_indexed=True)
+        self.assertNotIn(mask, cold.code)
 
     def test_shared_width_guard(self):
         build = fixed_update_image.compile_runtime
@@ -210,7 +229,7 @@ class MoveLayout(unittest.TestCase):
                 joined = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
                                                            compact_debits=True, fuse_widths=True, compact_indexed=True)
                 deltas = [a - b for a, b in zip(exercise(joined.code), baseline, strict=True)]
-                self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, 0, 0, -2, -2])
+                self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, 0, -6, -8, -8])
 
 
 if __name__ == "__main__":

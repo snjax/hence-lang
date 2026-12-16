@@ -355,7 +355,7 @@ def main():
 
     def build_options(cmd):
         cmd.add_argument("--compact-indexed", action="store_true",
-                         help="Fixed: compact unlimited allowances and price shared LOG3 and getter exits.")
+                         help="Fixed: price shared exits, compact allowances and precomputed hot pair masks.")
         cmd.add_argument("--fuse-widths", action="store_true",
                          help="Fixed: share one SHR/JUMPI between two local address arguments.")
         cmd.add_argument("--compact-debits", action="store_true",
