@@ -13,7 +13,7 @@ import fixed_pair_certificate as pairs
 ROOT = v.fixed.ROOT
 TOKEN = ROOT / "examples/fixed/Token.lean"
 POOL = ROOT / "examples/fixed/SharePool.lean"
-DENIED = "Token: --direct-entry is not supported for links or upgrades"
+DENIED = "Token: --direct-entry requires a local --peer provider in a mixed-table link"
 
 
 def reject(*args, expected=DENIED):
@@ -35,13 +35,15 @@ def check(pool, guarded, direct):
                         "--peer", "coinX", TOKEN, guarded, "--peer", "coinY", TOKEN, direct,
                         "--pair-scope", POOL.with_suffix(".scope.json"),
                         "--peer-scope", TOKEN.with_suffix(".scope.json"),
+                        "--flow-rules", POOL.with_suffix(".rules"),
                         "--trust", "native", "--out", out], cwd=ROOT, check=True)
         proof = out.read_text()
         statement = proof.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
         for clause in ("Batch.PairHistory.WithServices init0", "Batch.PairHistory.FromHistory init1",
                        "Batch.PairHistory.FromActivation init2", "PairHistory.Responds image1",
                        "PairHistory.RespondsAt false image2", "gs2 rd2 wr2 false",
-                       "Batch.PairScope.VisitScope _root_.Provider2DSL.Token.methods"):
+                       "Batch.PairScope.VisitScope _root_.Provider2DSL.Token.methods",
+                       "Batch.Asset.Settles Provider2.accountBase _root_.Provider2DSL.Token.methods"):
             assert clause in statement, clause
         assert "Batch.PairHistory.FromHistory init2" not in statement
         assert "Provider2.certified.localTotal" in proof and "PairHistory.fromActivation" in proof

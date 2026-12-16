@@ -346,7 +346,8 @@ def main():
                               "The verifier recovers the final layout from the bytecode.")
         cmd.add_argument("--direct-entry", action="store_true",
                          help="Fixed local pair tables only: omit the entry lock check. "
-                              "Requires a proof of local calls and a free lock throughout the history.")
+                              "Prove no external calls and a free lock throughout the history. "
+                              "Allowed for a local --peer in mixed-table links.")
         cmd.add_argument("--allow-constructor-suffix", action="store_true",
                          help="Fixed only: accept extra deployment bytes after all required ABI words. "
                               "Default: require the exact argument length.")
@@ -459,7 +460,9 @@ def main():
     roles = actions.add_parser("link-roles", help="prove per-field links to Fixed getters, Accounts and ERC20 tokens")
     roles.add_argument("client", type=Path)
     roles.add_argument("package", type=Path)
-    roles.add_argument("--peer", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"), default=[])
+    roles.add_argument("--peer", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
+                       default=[], help="bind a verified Fixed provider. Mixed-table links also accept local "
+                                        "--direct-entry providers and verify gate freedom from client activation.")
     roles.add_argument("--pair-scope", type=Path, metavar="CLIENT.json",
                        help="prove key separation for the mixed-table client of --peer roles")
     roles.add_argument("--peer-scope", type=Path, metavar="PROVIDERS.json",

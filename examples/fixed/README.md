@@ -471,6 +471,8 @@ python3 -B scripts/verify_pair_bundle.py examples/fixed/SharePool.lean .work/Sha
 
 Оба адреса в [SharePool](SharePool.lean) можно связать с независимыми экземплярами [Token](Token.lean). Один пакет используется дважды. У каждого адреса собственные балансы и разрешения.
 
+Чтобы убрать проверку блокировки только у токена, добавь `--direct-entry` при сборке `.work/TokenLocal`. Команда `link-roles` сама распознает режим по байткоду. Можно указать обычную сборку для `coinX` и сборку с прямым входом для `coinY`. Пул сохраняет проверку блокировки. Для прямого входа Lean доказывает, что блокировка токена свободна при каждом обращении пула начиная с развёртывания пула.
+
 ```sh
 python3 -B scripts/fem.py build examples/fixed/SharePool.lean .work/PoolLocal \
   --engine fixed --trust native --expected-calls 100

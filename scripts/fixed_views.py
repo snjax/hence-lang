@@ -945,7 +945,8 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
             if direct_providers and i:
                 continue
             if pair_layout(program) and fixed_pair_certificate.direct(bytes.fromhex(files["runtime.hex"])):
-                raise ValueError(f"{name}: --direct-entry is not supported for links or upgrades")
+                raise ValueError(f"{name}: --direct-entry requires a local --peer provider in a "
+                                 "mixed-table link and is unavailable for upgrades")
         linked = pool.submit(replay_joint, items, trust)
         checks = [pool.submit(replay, files, trust) for _, _, files in items]
         reports = [task.result() for task in checks]
