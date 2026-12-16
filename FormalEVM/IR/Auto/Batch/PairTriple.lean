@@ -54,13 +54,14 @@ variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor
 def TripleHistory (boot code : Bytes) (plan : Plan) (ctor : Constructor σ)
     (slots : σ → List Nat) (ds : List (Endpoint σ)) (r w : List Nat)
     (targets : σ → List Nat) (codes : List Bytes) (P : Remote.EffectLaw) (L R T : Source)
-    (d : Endpoint σ) (x y lp : σ → Nat) (flow : Rule σ) (result : TripleRule σ) :=
+    (d : Endpoint σ) (x y lp : σ → Nat) (flow : Rule σ) (result : TripleRule σ)
+    (domain : Domain) (xy xz yz : Bool) :=
   ∀ {request : Creation.Request} {data runtime : Bytes} {s : Storage.State} {fee : Nat}
-      (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation) (live : LP.Scope),
+      (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation),
     Creation.run (boot ++ data) request = .created runtime s fee →
     World.Calls.precompile request.addr = false →
     (∀ i ∈ calls, Direct request.addr i.frame) →
-    LP.Separate live → (∀ i ∈ calls, Covers ds r w live i.frame) →
+    domain.Allows ds r w calls →
     (∀ a, invoke ctor request (decode plan.types.length data) = .done a →
       Remote.pins (fun x => if x = request.addr then code else peers.code x) (targets a) codes = true) →
     let start := Creation.activate request.addr runtime s peers op
@@ -68,20 +69,24 @@ def TripleHistory (boot code : Bytes) (plan : Plan) (ctor : Constructor σ)
       series calls start = some (receipts,final) ∧
       Timeline P request.addr calls start receipts final chunks ∧
       x a = X.val ∧ y a = Y.val ∧ lp a = Z.val ∧
-      (X ≠ Y → X ≠ Z → Y ≠ Z → L.setup request.addr start chunks →
+      ((xy = false → X ≠ Y) → (xz = false → X ≠ Z) → (yz = false → Y ≠ Z) → L.setup request.addr start chunks →
         R.setup request.addr start chunks → T.setup request.addr start chunks →
         Every d (TripleSettlement slots L R T X Y Z x y lp flow result) start calls receipts)
 
 
 theorem tripleHistory
+    {domain : Domain} {xy xz yz : Bool}
     (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
     (world : WithServices boot code plan ctor slots pairs safe p events ds gs r w targets codes P)
     (left : Complete L P) (right : Complete R P) (third : Complete T P)
     (selected : TripleSelected targets codes L R T x y lp)
     (proof : PairHistory.Flow ds slots pairs d header flow)
-    (derive : TripleConsequence x y lp flow result) :
-    TripleHistory boot code plan ctor slots ds r w targets codes P L R T d x y lp flow result := by
-  intro req data runtime s fee peers op calls live made native direct sep cover installed
+    (derive : TripleConsequence x y lp flow result)
+    (scope : domain.Valid ds r w) (apartXY : Distinct ctor x y xy)
+    (apartXZ : Distinct ctor x lp xz) (apartYZ : Distinct ctor y lp yz) :
+    TripleHistory boot code plan ctor slots ds r w targets codes P L R T d x y lp flow result domain xy xz yz := by
+  intro req data runtime s fee peers op calls made native direct inputs installed
+  obtain ⟨live,sep,cover⟩ := scope.cover inputs
   obtain ⟨_,_,rfl,_⟩ := cert.installed.deployed made
   obtain ⟨a,b,receipts,final,chunks,initial,ran,path,steps⟩ :=
     world peers op calls live made native direct sep cover installed
@@ -91,7 +96,10 @@ theorem tripleHistory
   obtain ⟨Y,hy⟩ := address pins ry
   obtain ⟨Z,hz⟩ := address pins tz
   refine ⟨a,receipts,final,chunks,X,Y,Z,initial,ran,path,hx,hy,hz,?_⟩
-  intro xy xz yz setupX setupY setupZ
+  intro hxy hxz hyz setupX setupY setupZ
+  have xy := apartXY.resolve initial hx hy hxy
+  have xz := apartXZ.resolve initial hx hz hxz
+  have yz := apartYZ.resolve initial hy hz hyz
   have books : Books [L,R,T] req.addr (Creation.activate req.addr runtime s peers op).ledger.code
       (Creation.activate req.addr runtime s peers op) receipts chunks := by
     intro src mem
