@@ -1,0 +1,4 @@
+contract Reserve {
+  external checked refineY(r: Nat, b: Nat, c: Nat, d: Nat) =
+    iterate(r, 255, (r * r + c) / (2 * r + b - d))
+}

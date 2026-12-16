@@ -8,6 +8,18 @@ contract Root {
 
 The first method argument supplies the initial value. Each step evaluates the expression with the latest value of that argument, keeping the remaining inputs constant. Each binary operation uses the [checked arithmetic rules](../README.md). A fault at any step reverts the entire call with empty data.
 
+A step can name intermediate values. The [factored invariant](factored/Invariant.fem) has the same checked operations as [the expanded formula](Invariant.fem).
+
+```text
+iterate(d, 255, {
+  let product = d * d / a * d / b * d / c
+  let numerator = (u + 3 * product) * d
+  return numerator / (v * d + 4 * product)
+})
+```
+
+The bindings are pure. Each name must be fresh and used, so an unused failing operation cannot disappear. Up to 16 bindings can refer to parameters and earlier bindings. Substitution stops if a step would expand beyond 2,048 expression nodes. The compiler chooses which values to keep on the stack. See the [pool package commands](../../../scripts/fem.md#протоколы-из-нескольких-файлов) to check the whole contract with these files.
+
 The optional fourth argument sets the absolute tolerance in units of the result. The default is 1. Use any decimal constant from 0 through 2²⁵⁶−1. For example, `iterate(x, 255, x / 2, 0)` waits for equality. The method returns the **new** value when the absolute difference between successive values is at most the tolerance. It also returns the last new value at the decimal iteration limit (1 through 255). The ABI returns one word without indicating which stopping rule applied.
 
 The [comparison proof](../../../FormalEVM/IR/Checked/Within.lean) covers both endpoints of the unsigned word range. The compiler specializes tolerances 0 and 1. For a wider band it computes the absolute difference first, so testing a tolerance near the word limit cannot overflow.

@@ -1,0 +1,8 @@
+contract Invariant {
+  external checked refineD(d: Nat, a: Nat, b: Nat, c: Nat, u: Nat, v: Nat) =
+    iterate(d, 255, {
+      let product = d * d / a * d / b * d / c
+      let numerator = (u + 3 * product) * d
+      return numerator / (v * d + 4 * product)
+    })
+}

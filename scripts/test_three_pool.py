@@ -9,6 +9,39 @@ from test_market import rejected
 from test_three_pool_rebuild import check_linked_trust
 
 
+def selected_formulas(files, folder):
+    """Compile from both supplied byte strings and replay the shipped, edited sources."""
+    source = folder / "sources"
+    source.mkdir()
+    for name in pool.SOURCES:
+        (source / name).write_bytes(files[name])
+    edits = pool.read(pool.FORMULAS / "factored", pool.RECURRENCES)
+    (source / "Invariant.fem").write_bytes(edits["Invariant.fem"])
+    rejected(lambda: pool.approved(source), "Reserve.fem")
+    reserve = source / "Reserve.fem"
+    reserve.write_bytes(edits["Reserve.fem"])
+    proposed = pool.emit(source)
+    assert all(proposed[n] == data and data != files[n] for n, data in edits.items())
+    assert all(proposed[k] == files[k] for k in pool.IMAGES)
+    proposed["abi.json"] = files["abi.json"]
+    package = folder / "package"
+    package.mkdir()
+    for name, data in proposed.items():
+        (package / name).write_bytes(data)
+    checked = pool.load(source, package)
+    assert pool.certify(checked) == files["abi.json"]
+    rejected(lambda: pool.load(pool.APPROVED, package), "Packaged DSL differs")
+    # Both changes parse. A changed operation must affect code generation
+    # and the old image cannot be certified against the changed recurrence.
+    bad = edits["Reserve.fem"].replace(b"2 * r", b"3 * r")
+    reserve.write_bytes(bad)
+    assert pool.emit(source)["runtime.hex"] != files["runtime.hex"]
+    rejected(lambda: pool.certify({**checked, "Reserve.fem": bad}), "decide")
+    wrong = edits["Invariant.fem"].replace(b"4 * product", b"5 * product")
+    rejected(lambda: pool.certify({**checked, "Invariant.fem": wrong}), "decide")
+    print("Reused both loop schedules for equivalent edits and rejected two coefficient changes", flush=True)
+
+
 def rebuild_controls():
     """Reject bad destinations and foreign sources before generating code."""
     with (TemporaryDirectory(dir=pool.verify.WORK) as tmp,
@@ -81,7 +114,11 @@ def peer_controls(package, proof, *, native_images=False):
     compact = body + f"\ndef boot : EVM.Bytes := {prefix} ++ body\n"
     assert full in expected and statement == expected.replace(full, compact)
     assert base.count("native_decide") == 1
-    assert fast == base.replace("by decide +kernel", "by native_decide")
+    # Only the four byte comparisons may change. Both formulas remain
+    # checked by the kernel, even with native image checks.
+    assert fast.count("(by decide +kernel)") == 2
+    assert fast == base.replace(":= by decide +kernel", ":= by native_decide")
+    assert fast.count("native_decide") == 5
     assert "native_decide" not in pool.request(files)[1]
     rejected(lambda: pool.run(pool.APPROVED, package, coin=proof), "require --link-peers")
     rejected(lambda: pool.run(pool.APPROVED, package, link=package / "bad"), "outside")
@@ -132,6 +169,7 @@ def main():
         pool.run(pool.APPROVED, package, export=args.package is None, link=proof, native_images=args.native_images)
         if proof:
             peer_controls(package, proof, native_images=args.native_images)
+        selected_formulas(pool.load(pool.APPROVED, package), Path(tmp))
         controls(package)
 
 

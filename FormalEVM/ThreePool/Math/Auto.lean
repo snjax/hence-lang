@@ -31,6 +31,13 @@ def test (u : Loop.Update) : LoopTest := fun c reject entry ops depth inv =>
   Loop.keep (depth-2) e (Loop.witness ops) &&
   Loop.check c reject entry (depth-2) 1 e u.plan
 
+theorem reuse (u : Loop.Update) {raw : List Nat} (h : Loop.Update.key raw = Loop.Update.key u.source) :
+    test {u with source := raw} = test u := by
+  obtain ⟨body,compatible⟩ := u.reuse h
+  funext c reject entry ops depth inv
+  unfold test
+  rw [body,compatible]
+
 def bill (u : Loop.Update) : LoopCost := fun reject entry p =>
   Loop.gas reject entry 1 (u.body (order p.isD)) u.plan p.words
 

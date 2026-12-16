@@ -37,6 +37,19 @@ python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/Linked --engine three
 python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
 ```
 
+Можно положить обе формулы рядом с пятью модулями пула. Если там есть только одна формула, команда завершится с ошибкой. Если нет ни одной, используются обе формулы из [библиотеки](../examples/checked/solvers). Внутри шага `iterate` можно назвать повторяющиеся выражения через [`let`](../examples/checked/solvers/factored/Invariant.fem). Имена параметров можно менять с сохранением их позиций.
+
+```sh
+mkdir .work/PoolSource
+cp FormalEVM/DSL/ThreePool/{Contract,Assets,Liquidity,State,Math}.lean .work/PoolSource/
+cp examples/checked/solvers/factored/*.fem .work/PoolSource/
+python3 scripts/fem.py explain .work/PoolSource --engine three-pool
+python3 scripts/fem.py build .work/PoolSource .work/Factored --engine three-pool
+python3 scripts/fem.py verify .work/PoolSource .work/Factored --engine three-pool
+```
+
+При проверке пакета Lean разбирает именно выбранные файлы. После подстановки имён должны совпасть число аргументов, порядок операций, константы, точность и предел итераций. В частности, перенос деления через умножение может изменить округление или вызвать переполнение. [Правило проверки](../FormalEVM/IR/Checked/Replacement.lean) не разрешает такую замену. В обоих профилях соответствие формул проверяет ядро Lean.
+
 В режиме `three-pool-linked` сборка добавляет в пакет файлы `curve_lp.runtime.hex` и `token.runtime.hex`. При проверке Lean получает байты обоих файлов из пакета. Поле `runtimeSHA256` содержит хеши байткода в порядке ролей, поле `sha256` содержит хеши файлов. В `trust.additional` перечислены четыре сравнения байткода и проверка соответствия ролей, выполненные через `native_decide`. Чтобы проверить пакет всего пула, нельзя менять режим и опускать часть файлов.
 
 Теорема требует совпадения установленного кода с этими образами, корректного представления состояний и разделения ключей. Три адреса монет используют независимые состояния. [Ограничения проверки](../examples/historical/ThreePool.md) включают поддерживаемые вложенные исполнения и отсутствие общего порога газа для внешних вызовов.

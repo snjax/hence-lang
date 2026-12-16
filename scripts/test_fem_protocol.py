@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from protocol_package import PROTOCOLS, ROOT
 import verify_market as market
+import verify_three_pool as three
 
 
 def main():
@@ -54,6 +55,19 @@ def main():
         fem("build", pool, "bad", "--engine", "three-pool-linked", reject="requires --trust native")
         assert not (cwd / "bad").exists()
         print("Rejected seven profile, source, flag and output mismatches", flush=True)
+        variant = cwd / "pool"
+        variant.mkdir()
+        for name, data in market.read(pool, three.SOURCES).items():
+            (variant / name).write_bytes(data)
+        recurrences = market.read(three.FORMULAS / "factored", three.RECURRENCES)
+        for name, data in recurrences.items():
+            (variant / name).write_bytes(data)
+        assert "get_virtual_price" in fem("explain", variant, "--engine", "three-pool")
+        (variant / "Reserve.fem").write_bytes(recurrences["Reserve.fem"].replace(b"255", b"254"))
+        fem("explain", variant, "--engine", "three-pool-linked", reject="Different iteration in Reserve.fem")
+        (variant / "Invariant.fem").write_bytes(b"")
+        fem("explain", variant, "--engine", "three-pool", reject="Invalid solver in Invariant.fem")
+        print("Checked both selected recurrences before listing the ABI", flush=True)
         for engine, (source, count, scope) in cases.items():
             flags = ["--engine", engine]
             explanation = fem("explain", source, *flags)

@@ -43,6 +43,17 @@ example : Loop.keep 1 (.arg 0) [.swap 2,.pop,.dup 2] = false := by decide +kerne
     meter = checked.loads(package["meter.json"])
     rt = bytes.fromhex(package["runtime.hex"])
     args = f"{list(rt)} {meter['selector']} 9 {checked.hint(package['plan.json'])}"
+    def block(text):
+        return raw.replace(b"x + p", b"{ " + text + b" }")
+    for source in (block(b"let n = x + p return n"), block(b"let n = x let m = n + p return m")):
+        assert checked.describe(source, solver=True) == checked.describe(raw, solver=True)
+        yield f"example : Solver.validates {list(source)} {args} = true := by decide +kernel"
+    for body in (b"let x = p return x", b"let n = n + p return n", b"let n = x / 0 return x + p",
+                 b"let n = x let n = n + p return n", b"let n = x + p", b"return x + p return p",
+                 b"let a0 = x " + b" ".join(f"let a{i+1} = a{i} + a{i}".encode()
+                                              for i in range(12)) + b" return a12"):
+        source = block(body)
+        yield f"example : (FormalEVM.DSL.Checked.Solver.parse {list(source)}).toOption.isNone = true := by decide +kernel"
     for src in (raw, raw.replace(b"9", b"10"), raw.replace(b"9", b"256"),
                 raw.replace(b"9", b"0"), raw.replace(b"(x, 9", b"(p, 9"),
                 raw.replace(b"+", b"-"), raw.replace(b"checked", b"pure"),

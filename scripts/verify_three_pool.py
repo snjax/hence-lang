@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 import lake_build
 import verify
-from verify_market import IMAGES, images, read
+from verify_market import IMAGES, bounded, images, read
 
 ROOT = verify.ROOT
 LABEL = "ThreePool"
@@ -32,6 +32,11 @@ def literal(name, bs):
     chunks = "".join(f"private def {key} : EVM.Bytes := {list(row)}\n"
                      for key, row in zip(parts, rows))
     return chunks + f"def {name} : EVM.Bytes := " + " ++ ".join(parts) + "\n"
+
+
+def formula_sources(files):
+    return (f'def invSource : List Nat := {list(files["Invariant.fem"])}\n'
+            f'def reserveSource : List Nat := {list(files["Reserve.fem"])}\n')
 
 
 def request(files, *, peers=None, native_images=False):
@@ -68,9 +73,7 @@ set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
 
 {literals}
-def invSource : List Nat := {list(files["Invariant.fem"])}
-def reserveSource : List Nat := {list(files["Reserve.fem"])}
-{defs}def Required : Prop :=
+{formula_sources(files)}{defs}def Required : Prop :=
 {claim}  Certified boot body creationPlan DSL.ThreePool.init storage Bounds
     plan DSL.ThreePool.Events.all DSL.ThreePool.methods groups Ready ∧
   Lifetime boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods groups Ready ∧
@@ -96,9 +99,15 @@ theorem delivered : Required := by
   have bodyBytes : body = ThreePool.code := by {compare}
   unfold Required
   rw [bootBytes,bodyBytes]
-{proof}  refine ⟨ThreePool.certified, ThreePool.lifetime, ThreePool.totalWithPeers,
+{proof}  have invEq := ThreePool.Math.Auto.reuse ThreePool.invUpdate (raw := invSource) (by decide +kernel)
+  have outEq := ThreePool.Math.Auto.reuse ThreePool.outUpdate (raw := reserveSource) (by decide +kernel)
+  have d := ThreePool.checkInv
+  have y := ThreePool.checkOut
+  rw [← invEq] at d
+  rw [← outEq] at y
+  exact ⟨ThreePool.certified, ThreePool.lifetime, ThreePool.totalWithPeers,
     ThreePool.totalWithInterfaces, DSL.ThreePool.valid, _, _, _, _,
-    ThreePool.invUpdate, ThreePool.outUpdate, ?_, ?_, ThreePool.compiled⟩ <;> decide +kernel
+    _, _, rfl, rfl, ThreePool.Math.Auto.certify d y⟩
 #print axioms delivered
 end FormalEVM.Request
 """
@@ -109,7 +118,9 @@ def approved(source):
     files = read(source, SOURCES)
     if files != read(APPROVED, SOURCES):
         raise ValueError("Selected DSL differs from the local certified modules")
-    return files | read(FORMULAS, RECURRENCES)
+    local = any((source / k).exists() or (source / k).is_symlink() for k in RECURRENCES)
+    folder = source if local else FORMULAS
+    return files | {k: bounded(folder / k, 4096) for k in RECURRENCES}
 
 
 def load(source, folder, *, extra=()):
@@ -178,7 +189,12 @@ def emit(source, *, rebuild=False):
     finally:
         sys.path.pop(0)
     files = approved(source)
-    init, body, _ = three_pool.candidate(write=rebuild)
+    if rebuild:
+        if any(files[k] != (FORMULAS / k).read_bytes() for k in RECURRENCES):
+            raise ValueError("Local module regeneration requires the checkout's solver formulas")
+        init, body, _ = three_pool.candidate(write=True)
+    else:
+        init, body, _ = three_pool.from_sources(*(files[k] for k in RECURRENCES))
     for key, raw in zip(IMAGES, (init, body)):
         files[key] = b"0x" + raw.hex().encode() + b"\n"
     return files

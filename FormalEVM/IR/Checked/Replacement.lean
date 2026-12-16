@@ -68,6 +68,21 @@ def Update.compatible (u : Update) (arity cap eps : Nat) : Bool :=
   | .ok s => decide (s.names.length = arity ∧ s.limit = cap ∧ s.epsilon = eps)
   | .error _ => false
 
+/-- An embedded loop has no external selector. Its inputs are positional.
+    Compare the strict expression and stopping rule, ignoring binder names. -/
+def Update.key (raw : List Nat) : Option (Nat × Nat × Nat × Expr) :=
+  (Solver.parse raw).toOption.map fun s => (s.names.length,s.limit,s.epsilon,s.result)
+
+theorem Update.reuse (u : Update) {raw : List Nat} (h : key raw = key u.source) :
+    ({u with source := raw} : Update).body = u.body ∧
+    ({u with source := raw} : Update).compatible = u.compatible := by
+  unfold key at h
+  cases a : Solver.parse raw <;> cases b : Solver.parse u.source <;>
+    simp [a,b,Except.toOption] at h
+  · constructor <;> funext <;> simp [body,compatible,a,b]
+  · obtain ⟨arity,cap,eps,e⟩ := h
+    constructor <;> funext <;> simp [body,compatible,a,b,arity,cap,eps,e]
+
 theorem Update.source_eval {u : Update} {cap eps : Nat} {args xs order : List Nat}
     (ok : u.compatible order.length cap eps = true)
     (access : ∀ v, Reads order (v::args) (v::xs)) (v : Nat) :

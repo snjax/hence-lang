@@ -1,4 +1,5 @@
 """Untrusted candidate for DSL.ThreePool, targeting Cancun."""
+from contextvars import ContextVar
 from dataclasses import replace
 from functools import lru_cache
 import json
@@ -285,10 +286,14 @@ def generate_body(image, methods, events, *, entries=None):
 
 
 SOLVERS = fixed.ROOT / "examples/checked/solvers"
+_sources = ContextVar("solver_sources", default=None)
 
 
 def _solver(name, invariant):
-    raw = (SOLVERS / name).read_bytes()
+    selected = _sources.get()
+    raw = (SOLVERS / name).read_bytes() if selected is None else selected[name]
+    if len(raw) > 4096:
+        raise ValueError(f"{name} exceeds 4096 bytes")
     plan = fixed.query("FormalEVM.IR.Checked.Contract", f'describeBytes {list(raw)} ["solver"]',
                        "FormalEVM.DSL.Checked.Solver", drivers=(fixed.ROOT / "scripts/CheckedSource.lean",))
     return _schedule(raw, json.dumps(plan), invariant)
@@ -576,6 +581,15 @@ def candidate(*, write=False, check=False):
     if write or check:
         sync(artifacts(), write=write)
     return init, code, mode
+
+
+def from_sources(invariant, reserve):
+    """Freeze both formulas for discovery and replay of the Lean query batch."""
+    token = _sources.set({"Invariant.fem": invariant, "Reserve.fem": reserve})
+    try:
+        return candidate()
+    finally:
+        _sources.reset(token)
 
 
 def _run(opts):

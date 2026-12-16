@@ -31,8 +31,20 @@ def explain(engine, files):
     import lake_build
     import verify_market as market
     if engine in ("three-pool", "three-pool-linked"):
-        modules = ("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.Fixed.Json")
-        program = '#eval IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)'
+        import verify_three_pool as pool
+        modules = ("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.Fixed.Json",
+                   "FormalEVM.ThreePool.Solvers")
+        program = pool.formula_sources(files) + """
+open IR.Checked.Loop
+def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Unit := do
+  let some key := Update.key source | throw (IO.userError s!"Invalid solver in {name}")
+  unless some key = Update.key reference.source do
+    throw (IO.userError s!"Different iteration in {name}")
+#eval show IO Unit from do
+  checkUpdate "Invariant.fem" invSource ThreePool.invUpdate
+  checkUpdate "Reserve.fem" reserveSource ThreePool.outUpdate
+  IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
+"""
     else:
         modules = ("FormalEVM.DSL.Exchange.Sources", "FormalEVM.DSL.Service.Json")
         program = market.source_literals(files) + """
