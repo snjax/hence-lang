@@ -154,7 +154,7 @@ def localActions := locals.filter fun d => !d.header.view
 #eval IR.Auto.SendPlan.exportPlans sends
 #eval IR.Auto.Update.exportCalls (infer_send_updates _root_.{ns}.methods using {layout})
 #eval IO.println (Lean.toJson (signatures.map DSL.Fixed.Header.canonical)).compress
-#eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init {prefix}
+#eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init {prefix}{" (some accountBase)" if address else ""}
 #eval IR.Auto.Surface.getters fields
 #eval IR.Auto.Update.exportPlans plans
 #eval abi.catalogue
@@ -443,7 +443,22 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
   verify_address_narrow fields, condition
 theorem safe_eq : Safe = condition := AddressReads.safe_eq narrow
 """
-        if pairs is not None:
+        if plan.get("credit") is not None:
+            requirement, invariant = "condition s", "Safe"
+            columns = "scalarSlots, accountBase, condition"
+            if pairs is not None:
+                requirement += " ∧ pairBase s = fun _ _ => 0"
+                invariant = "(fun s => Safe s ∧ pairBase s = fun _ _ => 0)"
+                columns += ", pairBase"
+            deployment += f"""def Initial (s : {dsl}.State) := {requirement}
+theorem initial : Timed.Verified boot code creationPlan {dsl}.init slots Initial := by
+  verify_constructor_core with_credit scalarSlots, accountBase with [{columns}, Source.value,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    finish (first | exact AddressTail.issued (by assumption) | exact (AddressTail.issued (by assumption)).1 | rfl | (dsimp only; split <;> omega) | {tactics.arithmetic})
+theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots {invariant} := by
+  rw [safe_eq]
+  exact initial"""
+        elif pairs is not None:
             deployment += fixed_pair_certificate.deployment(dsl, tactics.arithmetic)
         else:
             deployment += f"""def Initial (s : {dsl}.State) := condition s ∧ accountBase s = fun _ => 0

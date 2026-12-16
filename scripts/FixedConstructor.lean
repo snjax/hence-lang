@@ -19,8 +19,8 @@ private def inferPlan {σ : Type} (ctor : DSL.Fixed.Constructor σ) (encode : σ
     return (p, width, none)
   let probe : DSL.Fixed.Constructor (List Nat) :=
     ⟨ctor.inputs, fun msg args => do
-      let state ← ctor.init msg args
-      return encode state ++ [balance state msg.sender]⟩
+      let created ← ctor.init msg args
+      return encode created ++ [balance created msg.sender]⟩
   let (p, size) ← Timed.infer probe id
   let width := size - 1
   guard (!p.timed || p.slot < width)

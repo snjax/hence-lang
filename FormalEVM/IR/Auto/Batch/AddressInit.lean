@@ -39,4 +39,28 @@ theorem deploy {σ : Type} {init code : Bytes} {plan : Timed.Plan}
   · next denied =>
     rwa [ite_eq_right denied] at h
 
+/-- Replay just the scalar prefix, then use the one-cell store law on the
+symbolic address suffix. No other table entries can change. -/
+theorem succeedCredited {σ : Type} (fields : σ → List Nat) (balances : σ → Nat → Nat)
+    {p : Timed.Plan} {r : World.Execution.Creation.Request} {args : List Nat}
+    {inv : σ → Prop} {a : σ} {src : Source}
+    (which : p.credit = some ((fields a).length, src))
+    (bound : p.keys.all (· < (fields a).length) = true)
+    (slots : (List.range (fields a).length).map (Timed.prefixState p r args).current = fields a)
+    (initial : balances a = fun k => if k = r.sender.val then src.value r.sender.val args else 0)
+    (lim : (∀ x ∈ fields a, x < modulus) ∧ src.value r.sender.val args < modulus)
+    (good : inv a) :
+    ∃ b, DSL.Fixed.Flow.done a = DSL.Fixed.Flow.done b ∧
+      Timed.Exact (encode (fields b) (balances b)) (Timed.state p r args) ∧
+      (Timed.state p r args).Valid ∧ inv b := by
+  have empty := exactZero (Timed.prefixExact bound slots) (f := fun _ => 0) rfl
+  have exactState : Timed.Exact (encode (fields a) (balances a)) (Timed.state p r args) := by
+    rw [initial, Timed.state, which]
+    change FrameProof.assign (Timed.prefixState p r args).current _ _ = _
+    rw [show (Timed.prefixState p r args).current = _ from empty]
+    exact store (fields a) (fun _ => 0) (fun _ => 0) _ rfl r.sender.isLt
+  refine ⟨a,rfl,exactState,exactState.valid ?_,good⟩
+  rw [allWords,initial]
+  exact ⟨lim.1,fun _ _ => by dsimp only; split; exact lim.2; decide⟩
+
 end FormalEVM.IR.Auto.Batch.AddressTail

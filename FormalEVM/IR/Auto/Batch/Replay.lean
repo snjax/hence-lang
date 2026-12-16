@@ -1,5 +1,5 @@
 import Lean.Elab.Tactic.ElabTerm
-import FormalEVM.IR.Auto.Batch.Meaning
+import FormalEVM.IR.Auto.Batch.AddressInit
 import FormalEVM.DSL.Fixed.Normalize
 
 /-! Replay compiler-proposed storage writes against the original fixed-ABI
@@ -77,7 +77,7 @@ elab "abstract_duration" : tactic => withMainContext do
     the generator cannot give an artificially short prefix to hide a write. -/
 theorem succeedEncoded {σ : Type} {p : Plan} {r : World.Execution.Creation.Request} {args : List Nat}
     {encode : σ → List Nat} {inv : σ → Prop} {a : σ}
-    (bound : p.keys.all (· < (encode a).length) = true)
+    (bound : (p.credit.isNone && p.keys.all (· < (encode a).length)) = true)
     (slots : (List.range (encode a).length).map (state p r args).current = encode a)
     (lim : ∀ x ∈ encode a, x < modulus) (good : inv a) :
     ∃ b, Flow.done a = Flow.done b ∧ Exact (encode b) (state p r args) ∧
@@ -85,8 +85,8 @@ theorem succeedEncoded {σ : Type} {p : Plan} {r : World.Execution.Creation.Requ
   let h := exactOf bound slots
   ⟨a,rfl,h,h.valid lim,good⟩
 
-macro "replay_constructor_core " plan:ident ", " ctor:ident ", " slots:ident
-    " with " "[" rules:ident,* "]" " finish " close:tacticSeq : tactic =>
+macro "replay_constructor_via " plan:ident ", " ctor:ident ", " slots:ident
+    " with " "[" rules:ident,* "]" proof:tactic " finish " close:tacticSeq : tactic =>
   `(tactic| (
     unfold $ctor:ident
     try abstract_duration
@@ -123,9 +123,7 @@ macro "replay_constructor_core " plan:ident ", " ctor:ident ", " slots:ident
       -- either, including by interleaving comparisons with nonzero checks.
       | split at e <;> try solve | exact e.symm | (exfalso; grind only)
     · rw [← e]
-      apply succeedEncoded
-      · rfl
-      · rfl
+      $proof:tactic
       · simp only [$slots:ident, $[$rules:ident],*, List.forall_mem_cons, List.not_mem_nil,
             false_implies, forall_const, and_true, Bool.false_eq_true, ↓reduceIte, modulus]
         repeat' first | apply And.intro | assumption | omega
@@ -137,6 +135,10 @@ macro "replay_constructor_core " plan:ident ", " ctor:ident ", " slots:ident
         repeat' first | apply And.intro | assumption | exact True.intro | intro h
         all_goals ($close:tacticSeq)))
 
+macro "replay_constructor_core " plan:ident ", " ctor:ident ", " slots:ident
+    " with " "[" rules:ident,* "]" " finish " close:tacticSeq : tactic =>
+  `(tactic| replay_constructor_via $plan, $ctor, $slots with [$rules,*] (refine succeedEncoded rfl rfl ?_ ?_) finish $close:tacticSeq)
+
 macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
     " with " "[" rules:ident,* "]" : tactic =>
   `(tactic| replay_constructor_core $plan, $ctor, $slots with [$rules,*] finish omega)
@@ -144,8 +146,8 @@ macro "replay_constructor " plan:ident ", " ctor:ident ", " slots:ident
 /- Read the proposed plan and the source declarations from the goal.
     The invariant is included among the simplification rules automatically. -/
 open Lean Elab Tactic in
-elab "verify_constructor_core" cached:(" using " ident)? " with " "[" rules:ident,* "]"
-    " finish " close:tacticSeq : tactic =>
+private def verifyConstructor (cached : Option Ident) (book : Option (Ident × Ident))
+    (rules : Array Ident) (close : TSyntax ``Lean.Parser.Tactic.tacticSeq) : TacticM Unit :=
   withMainContext do
     let goal ← instantiateMVars (← getMainTarget)
     unless goal.isAppOfArity ``Verified 7 do throwError "expected Timed.Verified"
@@ -157,13 +159,24 @@ elab "verify_constructor_core" cached:(" using " ident)? " with " "[" rules:iden
     let ctor ← decl 4
     let slots ← decl 5
     let inv ← decl 6
-    if let some h := cached then
-      let proof : Ident := ⟨h.raw[1]⟩
+    if let some proof := cached then
       evalTactic (← `(tactic| refine ⟨($proof:ident).1, ($proof:ident).2, by decide +kernel, ?_⟩))
     else
       evalTactic (← `(tactic| refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩))
-    let simpRules := #[inv] ++ rules.getElems
-    evalTactic (← `(tactic| replay_constructor_core $plan:ident, $ctor:ident, $slots:ident with [$simpRules:ident,*] finish $close:tacticSeq))
+    let simpRules := #[inv] ++ rules
+    let replay ← if let some (fields, balances) := book then do
+        `(tactic| (refine AddressTail.succeedCredited $fields $balances rfl rfl rfl rfl ?_ ?_))
+      else
+        `(tactic| (refine succeedEncoded rfl rfl ?_ ?_))
+    evalTactic (← `(tactic| replay_constructor_via $plan:ident, $ctor:ident, $slots:ident with [$simpRules:ident,*] $replay:tactic finish $close:tacticSeq))
+
+elab "verify_constructor_core" " with_credit " fields:ident ", " balances:ident
+    " with " "[" rules:ident,* "]" " finish " close:tacticSeq : tactic =>
+  verifyConstructor none (some (fields, balances)) rules.getElems close
+
+elab "verify_constructor_core" cached:(" using " ident)? " with " "[" rules:ident,* "]"
+    " finish " close:tacticSeq : tactic =>
+  verifyConstructor (cached.map fun h => ⟨h.raw[1]⟩) none rules.getElems close
 
 macro "verify_constructor" " using " proof:ident " with " "[" rules:ident,* "]" : tactic =>
   `(tactic| verify_constructor_core using $proof with [$rules,*] finish omega)

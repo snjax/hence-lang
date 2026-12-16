@@ -21,10 +21,10 @@ theorem Exact.fits {a : σ} {s : Storage.State} (h : Exact (encode a) s) :
 
 /-- Check a finite list of equalities by symbolic reduction. Prove once
     that keys beyond that list are untouched even for arbitrary arguments. -/
-theorem exactOf {ws : List Nat} {n : Nat}
+theorem prefixExact {ws : List Nat} {n : Nat}
     (bound : p.keys.all (· < n) = true)
-    (slots : (List.range n).map (state p r args).current = ws) :
-    Exact ws (state p r args) := by
+    (slots : (List.range n).map (prefixState p r args).current = ws) :
+    Exact ws (prefixState p r args) := by
   subst ws
   funext k
   unfold FrameProof.overlay
@@ -35,13 +35,23 @@ theorem exactOf {ws : List Nat} {n : Nat}
     cases ht : p.timed
     · simp only [Plan.keys,ht,Bool.false_eq_true,↓reduceIte,List.all_eq_true,decide_eq_true_eq] at bound
       have fresh : k ∉ p.writes.map Binding.key := fun h => inside (bound k h)
-      simp only [state,stamp,ht,Bool.false_eq_true,↓reduceIte,untouched fresh]
+      simp only [prefixState,stamp,ht,Bool.false_eq_true,↓reduceIte,untouched fresh]
       rfl
     simp only [Plan.keys,ht,↓reduceIte,List.all_eq_true,List.forall_mem_cons,decide_eq_true_eq] at bound
     have fresh : k ∉ p.writes.map Binding.key := fun h => inside (bound.2 k h)
-    simp only [state,stamp,ht,↓reduceIte]
+    simp only [prefixState,stamp,ht,↓reduceIte]
     rw [untouched fresh,Storage.State.store_other _ _ (by omega)]
     rfl
+
+/-- The scalar rule may only certify a plan without an address credit. -/
+theorem exactOf {ws : List Nat} {n : Nat}
+    (bound : (p.credit.isNone && p.keys.all (· < n)) = true)
+    (slots : (List.range n).map (state p r args).current = ws) :
+    Exact ws (state p r args) := by
+  obtain ⟨absent,keys⟩ := Bool.and_eq_true_iff.mp bound
+  have empty : p.credit = none := by simpa using absent
+  simp only [state,empty,InitialCredit.apply] at slots ⊢
+  exact prefixExact keys slots
 
 def admits (p : Plan) (r : Request) (args : List Nat) :=
   clean p.types args && Nonzero.clean p.nonzero args &&
