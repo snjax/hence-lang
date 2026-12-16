@@ -1,8 +1,11 @@
-"""Deploy the same eight-method pool and replay a two-provider ERC-20 history on Cancun."""
+"""Deploy the same pool and replay a two-provider ERC-20 history on Cancun."""
 import argparse
 import json
+from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import ModuleType
 
 from fixed_profile import RESULTS, SOURCES, canonical, package
 from measured_compilers import TOOLS, add_references, alternatives, tsv
@@ -10,27 +13,39 @@ from measured_market import ROOT, digest, hexfile
 from run import MAX, chain, check_gas_schedule, execute, intrinsic, toolchain
 from allowance_fixture import encode, word
 from fixed_token_fixture import TokenChain, check_call
-from test_liquidity_market_evm import METHODS, PUBLIC, VIEWS, callbacks, check_lp_replies, exercise
-
-NAME = "LiquidityMarket"
-OUT = RESULTS / "liquidity_compilers"
+import test_liquidity_market_evm as market
+import test_pool_shares_evm as pool
 
 
-def surface(abi):
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    scenario: ModuleType
+    peers: int
+    out: Path
+
+
+MARKET = Profile("LiquidityMarket", market, 3, RESULTS / "liquidity_compilers")
+POOL = Profile("PoolShares", pool, 2, RESULTS / "pool_shares_compilers")
+
+
+def surface(abi, profile):
     ctor, = (x for x in abi if x["type"] == "constructor")
     assert not ctor.get("outputs") and ctor["stateMutability"] == "nonpayable"
-    assert [p["type"] for p in ctor["inputs"]] == ["address"] * 3
+    assert [p["type"] for p in ctor["inputs"]] == ["address"] * profile.peers
     expected = []
-    for name, n in METHODS.items():
-        inputs = (("uint256", None),) * n
-        outputs, mode = (("uint256",), "view") if name in VIEWS else ((), "nonpayable")
+    for name, sig in profile.scenario.PUBLIC.items():
+        params = sig.partition("(")[2][:-1]
+        inputs = tuple((kind, None) for kind in params.split(",") if kind)
+        outputs, mode = (("uint256",), "view") if name in profile.scenario.VIEWS else ((), "nonpayable")
         expected.append(("function", name, inputs, outputs, mode, None))
     assert canonical([x for x in abi if x != ctor]) == sorted(expected)
 
 
-def candidates(path, verify):
-    source, native, abi, init, rt = package(NAME, path, verify, "fixed", expected_calls=None if verify else 100)
-    surface(abi)
+def candidates(path, verify, profile):
+    source, native, abi, init, rt = package(profile.name, path, verify, "fixed",
+                                            expected_calls=None if verify else 100)
+    surface(abi, profile)
     assumptions = json.loads((path / "assumptions.json").read_bytes())
     assert assumptions["profile"] == "abi-only" and assumptions["acknowledgement"] == "true-only"
     assert assumptions["requires"] == "Coverage.SupportedSeries"
@@ -43,22 +58,33 @@ def candidates(path, verify):
     images = {(init, rt): ["fixed"]}
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
-        tags = {sig: rpc.keccak(sig.encode())[2:10] for sig in PUBLIC.values()}
-    refs = {ext: alternatives((SOURCES/f"{NAME}.{ext}").read_text(), ext == "sol", True)
+        tags = {sig: rpc.keccak(sig.encode())[2:10] for sig in profile.scenario.PUBLIC.values()}
+    refs = {ext: alternatives((SOURCES/f"{profile.name}.{ext}").read_text(), ext == "sol", True)
             for ext in ("sol", "lithe")}
-    add_references(NAME, refs, tags, surface, info, images)
+    if profile == POOL:
+        # Also give both Solidity compilers the same direct slots as Fixed.
+        # The only indices are the validated owner and the caller.
+        direct = refs["sol"]["eager"]
+        assert direct.count("mapping(address => uint256)") == 1
+        direct = direct.replace("mapping(address => uint256)", "uint256[2**160]")
+        for owner in ("msg.sender", "owner"):
+            assert f"shares[{owner}]" in direct
+            direct = direct.replace(f"shares[{owner}]", f"shares[uint160({owner})]")
+        refs["sol"].update({f"{key}-array": text for key, text in alternatives(direct, True, True).items()})
+    add_references(profile.name, refs, tags, lambda abi: surface(abi, profile), info, images)
     return images, info
 
 
 class History:
     """Compare the full receipt history and all child calls, ignoring only forwarded gas."""
-    def __init__(self, rpc, init):
+    def __init__(self, rpc, init, profile):
+        self.profile = profile
         self.rpc = rpc
         self.prefix = "0x"+init.hex()
         self.market = None
         self.history = []
         self.cost = []
-        self.names = {rpc.keccak(sig.encode())[:10]: key for key, sig in PUBLIC.items()}
+        self.names = {rpc.keccak(sig.encode())[:10]: key for key, sig in profile.scenario.PUBLIC.items()}
         self.phases = []
         self.lock = None
 
@@ -79,7 +105,7 @@ class History:
             boundaries = [i for i, s in enumerate(steps) if s["op"] in ("TLOAD", "TSTORE", "CALL", "STATICCALL")]
             gates = [steps[i] for i in boundaries]
             kinds = [c["type"] for c in children]
-            view = method in VIEWS
+            view = method in self.profile.scenario.VIEWS
             expected = ["TLOAD", *kinds] if view else ["TLOAD", "TSTORE", *kinds, "TSTORE"]
             assert [g["op"] for g in gates] == expected, (method, [g["op"] for g in gates], expected)
             if self.lock is None:
@@ -97,7 +123,11 @@ class History:
             gross = intrinsic(bytes.fromhex(tx["data"][2:])) + sum(parts) + sum(peer_cost)
             refund = gross - int(receipt["gasUsed"], 16)
             assert refund >= 0 and min(parts) >= 0
-            self.phases.append((method, parts, sum(peer_cost), refund))
+            # Count repeated pool slots even with hashed keys. No peer SLOADs.
+            reads = [(i, s["stack"][-1]) for i, s in enumerate(steps) if s["op"] == "SLOAD"]
+            repeated = len(reads) - len({key for _, key in reads})
+            tail = sum(i >= edges[-1] for i, _ in reads) if children else 0
+            self.phases.append((method, parts, sum(peer_cost), refund, (len(reads), repeated, tail)))
         return tree.get("output", "0x"), children
 
     def send(self, tx):
@@ -109,7 +139,7 @@ class History:
         ok = int(receipt["status"], 16)
         trace = None
         if "to" not in tx and data.startswith(self.prefix):
-            assert not self.market and ok and len(data) == len(self.prefix)+192
+            assert not self.market and ok and len(data) == len(self.prefix)+64*self.profile.peers
             self.market = receipt["contractAddress"]
             data = "0x"+data[len(self.prefix):]
             method = "create"
@@ -127,18 +157,20 @@ class History:
 def controls(record, init, rt):
     _, _, tx, *_ = next(h for h in record.history if h[0] == "create")
     args = tx["data"][2:]
-    tokens = [args[i:i+64] for i in range(0, 192, 64)]
+    scenario = record.profile.scenario
+    tokens = [args[i:i+64] for i in range(0, len(args), 64)]
     prefix = "0x"+init.hex()
-    for i, j in ((0, 1), (0, 2), (1, 2)):
+    for i, j in combinations(range(len(tokens)), 2):
         peers = tokens.copy()
         peers[j] = peers[i]
         execute(record.rpc, dict(tx, data=prefix+"".join(peers)), (False, "0x"))
-    for payload, value in [(args[:-2], 0), ("01"+args[2:], 0), (args, 1)]:
+    dirty = [(args[:i]+"01"+args[i+2:], 0) for i in range(0, len(args), 64)]
+    for payload, value in [(args[:-2], 0), *dirty, (args, 1)]:
         execute(record.rpc, dict(tx, data=prefix+payload, value=hex(value)), (False, "0x"))
     suffix, reply = record.rpc.query(dict(tx, data=prefix+args+"00"))
     assert reply == ("0x"+rt.hex() if suffix else "0x")
     for tag, name in record.names.items():
-        data = tag + "00"*32*METHODS[name]
+        data = tag + "00"*32*scenario.METHODS[name]
         for payload, value in [(data[:-2], 0), (data, 1)]:
             execute(record.rpc, dict(tx, to=record.market, data=payload, value=hex(value)), (False, "0x"))
     # Keep additional paths outside the timed history. Probe both arithmetic
@@ -147,8 +179,8 @@ def controls(record, init, rt):
     env.base["gas"] = tx["gas"]
     assets = ["0x"+token[24:] for token in tokens]
     tags = {sig.split("(")[0]: record.keccak(sig.encode())[:10] for sig in
-            [*PUBLIC.values(), "balanceOf(address)", "transfer(address,uint256)", "transferFrom(address,address,uint256)",
-             "approve(address,uint256)", "allowance(address,address)"]}
+            [*scenario.PUBLIC.values(), "balanceOf(address)", "transfer(address,uint256)",
+             "transferFrom(address,address,uint256)", "approve(address,uint256)", "allowance(address,address)"]}
 
     def data(method, *args):
         return tags[method]+encode(args)
@@ -167,12 +199,14 @@ def controls(record, init, rt):
         sig = record.keccak((topic+"(address,address,uint256)").encode())
         return dict(address=asset, topics=[sig, "0x"+word(src), "0x"+word(dst)], data="0x"+word(amount))
 
-    check_lp_replies(env, deploy, assets, data, log)
-    callbacks(env, deploy, data)
+    if scenario is market:
+        market.check_lp_replies(env, deploy, assets, data, log)
+    market.callbacks(env, deploy, data, local_shares=scenario is pool)
     return {"constructor_suffix": suffix}
 
 
 def tally(record):
+    scenario = record.profile.scenario
     rows, costs = [], []
     for (method, ok, tx, *_), gas in zip(record.history, record.cost, strict=True):
         if method == "fixture":
@@ -180,13 +214,13 @@ def tally(record):
         args = []
         if method != "create":
             words = tx["data"][10:]
-            assert len(words) == 64*METHODS[method]
+            assert len(words) == 64*scenario.METHODS[method]
             args = [int(words[i:i+64], 16) for i in range(0, len(words), 64)]
         rows.append([method, *args, *(["-"]*(3-len(args))), "ok" if ok else "revert"])
         costs.append(gas)
-    assert rows[0][0] == "create" and set(r[0] for r in rows[1:] if r[-1] == "ok") == METHODS.keys()
+    assert rows[0][0] == "create" and set(r[0] for r in rows[1:] if r[-1] == "ok") == scenario.METHODS.keys()
     groups = {"liquidity": ("seed", "addLiquidity", "removeLiquidity"),
-              "trades": ("sellX", "sellY"), "views": VIEWS}
+              "trades": ("sellX", "sellY"), "views": scenario.VIEWS}
     totals = [sum(g for g, r in zip(costs, rows, strict=True) if r[0] in group) for group in groups.values()]
     assert sum(totals) == sum(costs[1:])
     totals += [sum(g for g, r in zip(costs[1:], rows[1:], strict=True) if r[-1] == result)
@@ -197,13 +231,15 @@ def tally(record):
     return rows, [*costs, *totals, sum(costs[1:]), sum(costs)]
 
 
-def measure(path, verify):
+def measure(path, verify, profile=MARKET):
     versions = toolchain.activate()
-    images, report = candidates(path, verify)
+    images, report = candidates(path, verify, profile)
     report.update(tools=versions, hardfork="Cancun", images={})
     settings = [["image", "setting", "init_B", "runtime_B", "deploy", "success", "revert", "calls", "total"]]
     phase_rows = [["image", "method", "toCall1", "toCall2", "toCall3", "toCall4", "toCall5",
                    "finish", "marketExecution", "erc20Execution", "refund"]]
+    if profile == POOL:
+        phase_rows[0].extend(["sloads", "repeatedSloads", "sloadsAfterLastCall"])
     receipt_rows = [["method", "arg1", "arg2", "arg3", "status"]]
     best = {t: [] for t in TOOLS}
     baseline = None
@@ -214,8 +250,8 @@ def measure(path, verify):
             assert rpc.call("eth_blockNumber") == "0x0"
             for part, code in (("creation", init), ("runtime", rt)):
                 (Path(tmp)/f"{part}.hex").write_text(code.hex())
-            record = History(rpc, init)
-            exercise(record, Path(tmp), history_only=True)
+            record = History(rpc, init, profile)
+            profile.scenario.exercise(record, Path(tmp), history_only=True)
             if baseline is None:
                 baseline = record.history
             for i, (a, b) in enumerate(zip(baseline, record.history, strict=True)):
@@ -231,10 +267,12 @@ def measure(path, verify):
         for label in labels:
             settings.append([name, label, len(init), len(rt), costs[0], *costs[-4:]])
             best[label.split("/")[0]].append(costs)
-        for method, parts, peer_cost, refund in record.phases:
+        for method, parts, peer_cost, refund, reads in record.phases:
             assert len(parts) <= 6
             phase_rows.append([name, method, *parts[:-1], *(["-"]*(6-len(parts))), parts[-1],
                                sum(parts), peer_cost, refund])
+            if profile == POOL:
+                phase_rows[-1].extend(reads)
     report["history_sha256"] = digest(json.dumps(baseline, sort_keys=True).encode())
     minima = [receipt_rows[0][:5] + list(TOOLS)]
     for i, row in enumerate(receipt_rows[1:]):
@@ -246,6 +284,7 @@ def measure(path, verify):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pool-shares", action="store_true", help="benchmark PoolShares with internal LP balances")
     parser.add_argument("--package", type=Path, help="verify this Fixed package instead of building one")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
@@ -253,16 +292,17 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
+    profile = POOL if args.pool_shares else MARKET
     with TemporaryDirectory() as tmp:
-        path = args.package.resolve() if args.package else Path(tmp)/NAME
-        outputs = measure(path, bool(args.package))
+        path = args.package.resolve() if args.package else Path(tmp)/profile.name
+        outputs = measure(path, bool(args.package), profile)
     print(outputs["minima.tsv"], end="")
     for name, text in outputs.items():
         if args.write:
-            OUT.mkdir(exist_ok=True, parents=True)
-            (OUT / name).write_text(text)
+            profile.out.mkdir(exist_ok=True, parents=True)
+            (profile.out / name).write_text(text)
         else:
-            assert (OUT / name).read_text() == text, name
+            assert (profile.out / name).read_text() == text, name
 
 
 if __name__ == "__main__":

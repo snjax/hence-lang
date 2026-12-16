@@ -131,7 +131,8 @@ def candidates(path, verify, distinct=False, quoted=False):
 
 def add_references(name, refs, tags, check_abi, info, images):
     with TemporaryDirectory() as tmp:
-        for order in ("eager", "lazy", "slots"):
+        assert refs["lithe"].keys() <= refs["sol"].keys()
+        for order in refs["sol"]:
             for ext, variants in refs.items():
                 if order not in variants:
                     continue
@@ -139,11 +140,12 @@ def add_references(name, refs, tags, check_abi, info, images):
                 (Path(tmp)/f"{name}.{ext}").write_text(text)
                 info["sources"][order+"."+ext] = digest(text.encode())
             builds = toolchain.builds(name, Path(tmp), check_abi=check_abi)
-            # The final setting is Lithe. Explicit .slot operands are Solidity-specific.
-            for setting, (init, rt, ids) in islice(builds, 16 if order == "slots" else 17):
+            # The final setting is Lithe. Skip it for Solidity-only variants.
+            for setting, (init, rt, ids) in islice(builds, 17 if order in refs["lithe"] else 16):
                 assert ids == tags
                 images.setdefault((bytes.fromhex(init), bytes.fromhex(rt)), []).append(setting+"/"+order)
-    assert len(set(label for labels in images.values() for label in labels)) == 51
+    expected = 1 + 16*len(refs["sol"]) + len(refs["lithe"])
+    assert len(set(label for labels in images.values() for label in labels)) == expected
 
 
 class History(Receipts):

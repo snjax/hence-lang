@@ -6,29 +6,31 @@ from backend.generate import SUPPLY
 from fixed_token_fixture import TRUE, check_call
 from run import MAX, execute
 from test_fixed_measured_swap import launch
-from test_liquidity_market_evm import PUBLIC, VIEWS
+import test_liquidity_market_evm as market
 from test_quoted_market_evm import payout
 
 BALANCE = "balanceOf(address)"
+VIEWS = {**market.VIEWS, "balanceOf": 1}
+METHODS = {**market.METHODS, "balanceOf": 1}
+PUBLIC = {**market.PUBLIC, "balanceOf": BALANCE}
 PULL = "transferFrom(address,address,uint256)"
 SEND = "transfer(address,uint256)"
 
 
-def exercise(rpc, package):
-    f, assets, pool, data, log = launch(rpc, package)
+def exercise(rpc, package, *, history_only=False):
+    f, assets, pool, data, log = launch(rpc, package, deploy_gas=1_000_000)
     x, y = assets
     owner, alice, stranger = rpc.call("eth_accounts")[:3]
-    methods = {**PUBLIC, "balanceOf": BALANCE}
-    abi = json.loads((package / "abi.json").read_bytes())
-    ctor, = (e for e in abi if e["type"] == "constructor")
-    assert ctor["stateMutability"] == "nonpayable" and [p["type"] for p in ctor["inputs"]] == ["address"]*2
-    assert len(abi) == len(methods)+1 and {
-        signature(e): (e["stateMutability"], [p["type"] for p in e["outputs"]])
-        for e in abi if e["type"] == "function"
-    } == {sig: ("view", ["uint256"]) if name in VIEWS or name == "balanceOf" else ("nonpayable", [])
-          for name, sig in methods.items()}
-    init = hexfile(package / "creation.hex")
-    execute(rpc, dict(f.base, data="0x"+init.hex()+encode((x, x))), (False, "0x"))
+    if not history_only:
+        abi = json.loads((package / "abi.json").read_bytes())
+        ctor, = (e for e in abi if e["type"] == "constructor")
+        assert ctor["stateMutability"] == "nonpayable" and [p["type"] for p in ctor["inputs"]] == ["address"]*2
+        assert len(abi) == len(PUBLIC)+1 and {
+            signature(e): (e["stateMutability"], [p["type"] for p in e["outputs"]])
+            for e in abi if e["type"] == "function"
+        } == {sig: ("view", ["uint256"]) if name in VIEWS else ("nonpayable", []) for name, sig in PUBLIC.items()}
+        init = hexfile(package / "creation.hex")
+        execute(rpc, dict(f.base, data="0x"+init.hex()+encode((x, x))), (False, "0x"))
 
     shares = {owner: 0, alice: 0}
     wallets = {u: dict.fromkeys(assets, SUPPLY if u == owner else 0) for u in (owner, alice, pool)}
@@ -43,6 +45,10 @@ def exercise(rpc, package):
             reads.extend((a, data("allowance(address,address)", u, pool), w[a]) for u, w in limits.items())
         rpc.check([("eth_call", [{"to": dst, "data": payload}, "latest"], "0x"+word(amount))
                    for dst, payload, amount in reads], label)
+
+    def read_shares(u):
+        assert not f.send(u, pool, data(PUBLIC["totalShares"]), reply="0x"+word(sum(shares.values())))
+        assert not f.send(u, pool, data(BALANCE, u), reply="0x"+word(shares[u]))
 
     def approve(u, a, n):
         assert not f.send(u, a, data("approve(address,uint256)", pool, n), reply=TRUE,
@@ -70,8 +76,9 @@ def exercise(rpc, package):
         product = reserves[a]*reserves[b]
         out = payout(reserves[a], reserves[b], n, 997)
         assert 0 < out < reserves[b]
-        quote = dict(f.base, to=pool, data=data(PUBLIC["quote"+direction], n))
-        assert rpc.query(quote) == (True, "0x"+word(out))
+        reads = f.send(u, pool, data(PUBLIC["quote"+direction], n), reply="0x"+word(out))
+        for frame, asset in zip(reads, (a, b), strict=True):
+            assert not check_call(frame, "STATICCALL", pool, asset, data(BALANCE, pool), "0x"+word(reserves[asset]))
         # The min-out check occurs after the debit. It must undo the allowance too.
         pull, = call(u, "sell"+direction, n, out+1)
         assert not check_call(pull, "CALL", pool, a, data(PULL, u, pool, n), TRUE)
@@ -97,6 +104,7 @@ def exercise(rpc, package):
     call(owner, "seed", ax, 0)
     call(owner, "seed", ax, ay, moves=[(x, ax), (y, ay)], minted=ax)
     call(owner, "seed", ax, ay)
+    read_shares(owner)
     for bad in (data(BALANCE), data(BALANCE, 2**160 + int(owner, 16)), data("balanceOf(uint256)", owner)):
         assert rpc.query(dict(f.base, to=pool, data=bad)) == (False, "0x")
     trade(owner, "X", x, y, 9_007)
@@ -115,6 +123,7 @@ def exercise(rpc, package):
     for n in (minted, 23):  # The second deposit must accumulate, not overwrite.
         dx, dy = amounts(n, deposit=True)
         call(alice, "addLiquidity", n, dx, dy, moves=[(x, dx), (y, dy)], minted=n)
+    read_shares(alice)
     trade(alice, "Y", y, x, 31_003)
 
     burned = 2_015
@@ -134,7 +143,8 @@ def exercise(rpc, package):
     call(owner, "quoteX", 1)
     call(alice, "seed", 37, 41, moves=[(x, 37), (y, 41)], minted=37)
     assert not call(owner, "removeLiquidity", 1, 0, 0)
-    print("PoolShares Cancun OK, two LPs, both trades, rounding, rollback, full exit and reseed")
+    if not history_only:
+        print("PoolShares Cancun OK, two LPs, both trades, rounding, rollback, full exit and reseed")
 
 
 if __name__ == "__main__":

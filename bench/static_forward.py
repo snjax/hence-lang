@@ -8,11 +8,11 @@ from run import MAX, chain, check_gas_schedule, execute, hexfile, intrinsic, iso
 FIRST = "0x5fbdb2315678afecb367f032d93f642f64180aa3"
 
 
-def create(rpc, sender, rt, init=None, expected=None):
+def create(rpc, sender, rt, init=None, expected=None, *, gas=500_000):
     if init is None:
         # A real CREATE for each short test peer. The runtime is copied from byte 10.
         init = bytes([0x60, len(rt), 0x60, 10, 0x5f, 0x39, 0x60, len(rt), 0x5f, 0xf3]) + rt
-    tx = {"from": sender, "data": "0x" + init.hex(), "gas": hex(expected or 500_000)}
+    tx = {"from": sender, "data": "0x" + init.hex(), "gas": hex(expected or gas)}
     rc = execute(rpc, tx, (True, "0x" + rt.hex()))
     address = rc["contractAddress"].lower()
     assert rpc.call("eth_getCode", address, "latest") == "0x" + rt.hex()

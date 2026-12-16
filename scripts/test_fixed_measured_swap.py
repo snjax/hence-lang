@@ -13,7 +13,7 @@ from test_market import rejected
 SOURCE = BASE / "MeasuredSwap.lean"
 
 
-def launch(rpc, package, *, book=None):
+def launch(rpc, package, *, book=None, deploy_gas=500_000):
     from allowance_fixture import ROOT, create, encode, hexfile, word
     from fixed_token_fixture import TokenChain
     f = TokenChain(rpc)
@@ -29,7 +29,7 @@ def launch(rpc, package, *, book=None):
         rpc, owner, hexfile(book / "runtime.hex"), hexfile(book / "creation.hex"))
     b = token()
     pool = create(rpc, owner, hexfile(package / "runtime.hex"),
-                  hexfile(package / "creation.hex")+bytes.fromhex(encode((a, b))))
+                  hexfile(package / "creation.hex")+bytes.fromhex(encode((a, b))), gas=deploy_gas)
 
     def data(sig, *args):
         return rpc.keccak(sig.encode())[:10]+encode(args)

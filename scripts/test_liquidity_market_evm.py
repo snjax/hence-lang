@@ -248,7 +248,7 @@ def check_lp_replies(f, deploy, assets, data, log):
                    for dst, query, amount in checks], "LP refusal")
 
 
-def callbacks(f, deploy, data):
+def callbacks(f, deploy, data, *, local_shares=False):
     """Probe every entry after each reserve change, then read again in the same transaction."""
     peer = Image()
     peer.emit("""
@@ -261,11 +261,12 @@ def callbacks(f, deploy, data):
         save: DEST 0 SSTORE
     """)
     attempted = []
-    for method, count in METHODS.items():
+    methods = {**METHODS, "balanceOf": 1} if local_shares else METHODS
+    for method, count in methods.items():
         args = (3, 100, 100) if method in ("seed", "addLiquidity") else (3, 0, 0)
         for i in range(count):
             peer.emit(f"{args[i]} {32*(i+1)} STORE")
-        op = "STATICCALL" if method in VIEWS else "CALL"
+        op = "STATICCALL" if method in VIEWS or method == "balanceOf" else "CALL"
         value = "" if op == "STATICCALL" else "0"
         peer.emit(f"{data(method)} 0 STORE 0 0 {4+32*count} 28 {value} CALLER 100000 {op} POP")
         attempted.append((op, data(method, *args[:count])))
@@ -277,8 +278,10 @@ def callbacks(f, deploy, data):
     """)
     owner, rpc = f.deployer, f.rpc
     rt = peer.link()
-    assets = x, y, lp = [create(rpc, owner, rt, creation(rt, [], [])) for _ in range(3)]
-    assert not f.send(owner, lp, "0x"+word(1_000_000))
+    assets = [create(rpc, owner, rt, creation(rt, [], [])) for _ in range(2 if local_shares else 3)]
+    x, y, *lp = assets
+    if lp:
+        assert not f.send(owner, lp[0], "0x"+word(1_000_000))
     pool = deploy(assets)
     relay = Image()
     relay.emit(f"""
@@ -300,9 +303,9 @@ def callbacks(f, deploy, data):
                 assert not check_call(child, op, a, pool, query, ok=False)
         assert not check_call(read, "STATICCALL", router, pool, data("totalShares"), "0x"+word(total))
 
-    invoke("seed", (1000, 1400), 1000, [x, y, lp])
-    invoke("addLiquidity", (9, 20, 20), 1009, [x, y, lp])
-    invoke("removeLiquidity", (9, 0, 0), 1000, [lp, x, y])
+    invoke("seed", (1000, 1400), 1000, assets)
+    invoke("addLiquidity", (9, 20, 20), 1009, assets)
+    invoke("removeLiquidity", (9, 0, 0), 1000, [*lp, x, y])
     invoke("sellX", (30, 999), 1000, [x], ok=False)
     invoke("sellX", (30, 0), 1000, [x, y])
     invoke("sellY", (40, 0), 1000, [y, x])
