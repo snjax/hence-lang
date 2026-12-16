@@ -22,6 +22,7 @@ ENGINES = {
     "static": "views forwarded to a fixed external address",
     "auto": "general DSL candidate for scalar and entity state",
     "bundle": "explicit CREATE plan and linked calls",
+    "project": "Fixed client and local token contracts with joint settlement proofs",
     "fixed": "trusted Lean Fixed DSL, flat Nat records, views, updates, events and external word reads",
 }
 
@@ -203,6 +204,14 @@ def perform(args, source):
         raise ValueError("--call-weight requires --engine fixed or accounts")
     if calls is not None and args.engine not in ("fixed", "accounts"):
         raise ValueError("--expected-calls requires --engine fixed or accounts")
+    if args.engine == "project":
+        import fixed_project
+        unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
+                       "pack", "layout_from", "router", "smt")
+        if any(getattr(args, k, None) not in (None, False) for k in unsupported):
+            raise ValueError("project accepts a manifest and optional --trust")
+        return fixed_project.run(args.command, source, getattr(args, "package", None),
+                                 getattr(args, "trust", None))
     if args.engine == "accounts":
         import account_package
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
@@ -340,6 +349,7 @@ def main():
   python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
   python3 scripts/fem.py build examples/historical/ThreePool.fem .work/Linked --engine three-pool-linked --trust native --gas
   python3 scripts/fem.py build plan.json .work/Release --engine bundle
+  python3 scripts/fem.py build examples/fixed/Market.json .work/Market --engine project --trust native
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
 
@@ -405,7 +415,7 @@ def main():
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
                              help="use an optional solver to eliminate implied debit guards in auto")
         cmd.add_argument("--engine", choices=ENGINES,
-                         help="require this profile. Use fixed and accounts only for trusted local Lean source. JSON deployment plans require bundle.")
+                         help="require this profile. Use fixed, project and accounts only for trusted local Lean source. JSON deployment plans require bundle.")
     prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
     prop.add_argument("source", type=Path)
     prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",
@@ -641,7 +651,7 @@ def main():
         if args.engine in PROTOCOLS:
             from protocol_package import perform as protocol
             return protocol(args)
-        if args.engine == "bundle":
+        if args.engine in ("bundle", "project"):
             # Manifest-relative runtime and creation paths belong to the input.
             perform(args, args.source.absolute())
         else:
