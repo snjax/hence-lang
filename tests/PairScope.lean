@@ -1,0 +1,39 @@
+import FormalEVM.IR.Auto.Batch.PairScope
+import FormalEVM.DSL.Fixed.Balances
+
+open FormalEVM EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch FrameProof World.Execution
+set_option linter.unusedVariables false
+
+contract Tickets (s, msg) {
+  state credit : Nat[address]
+  state grants : Nat[address,address]
+  view granted(a : address, b : address) : uint256 => s.grants a b
+  external allow(b : address, n : uint256) =>
+    update s { grants[msg.sender,b] = n }
+  external spend(a : address, b : address, n : uint256) =>
+    update s { grants[a,msg.sender] -= n, credit[a] -= n, credit[b] += n }
+}
+
+namespace Tickets
+def call (sender : World.Address) (id : Nat) (args : List Nat)
+    (extra : Bytes := []) (value : Nat := 0) : Invocation :=
+  let sig := (methods[id]?.map fun d => FixedEntry.tag d.header).getD 0
+  ⟨⟨60,60,sender,value,write 4 sig ++ payload args ++ extra,100000,false⟩,none⟩
+
+def trace := [
+  call 41 1 [42,100], call 42 2 [41,57,10], call 90 0 [41,42] [1,2],
+  call 90 0 [42,41], call 90 0 [2^160,44], call 5 1 [2^160,6],
+  call 90 0 [43], call 45 1 [44,10] [] 1, call 10 42 [34,35],
+  call 42 2 [41,2^160,7], call 41 1 [41,20]]
+
+def addresses := PairScope.collect methods [0] [1,2] trace
+#guard addresses == [(41,42),(41,42),(41,42),(42,41),(41,41)]
+#guard !PairScope.check (fun _ => 0) addresses
+#guard PairScope.check (fun _ => 0) [(41,42),(41,42)]
+example : LP.Separate (PairScope.scope addresses) ∧
+    ∀ i ∈ trace, PairHistory.Covers methods [0] [1,2] (PairScope.scope addresses) i.frame := by
+  verify_pair_scope
+example : LP.Separate (PairScope.scope addresses) := by verify_pair_scope
+example : ∀ i ∈ trace, PairHistory.Covers methods [0] [1,2] (PairScope.scope addresses) i.frame := by
+  verify_pair_scope
+end Tickets

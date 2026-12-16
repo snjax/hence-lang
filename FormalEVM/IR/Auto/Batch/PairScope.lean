@@ -1,0 +1,72 @@
+import FormalEVM.IR.Auto.Batch.PairHistory
+import Std.Data.HashMap.Basic
+
+/-! Infer the storage keys that a sequence of direct invocations may need.
+The index is only a witness. We check every entry against its reverse lookup
+so the proof does not depend on the hash table's insertion policy. -/
+namespace FormalEVM.IR.Auto.Batch.PairScope
+open EVM World.Execution DSL.Fixed FrameProof Coverage PairReceipts
+
+abbrev Key := Nat × Nat
+variable {σ : Type} {ds : List (Endpoint σ)} {r w : List Nat} {calls : List Invocation}
+
+def admitted (f : World.Frame) (d : Endpoint σ) : Bool :=
+  let i := World.Pure.input f
+  Region.sig i == FixedEntry.tag d.header && i.value == 0 && decide (d.header.size ≤ i.data.length)
+
+def keys (ds : List (Endpoint σ)) (r w : List Nat) (f : World.Frame) : List Key :=
+  let i := World.Pure.input f
+  let x := WP.words i 4
+  let y := WP.words i 36
+  ((pick ds r).filterMap fun d =>
+    if admitted f d && x < 2^160 && y < 2^160 then some (x,y) else none) ++
+  ((pick ds w).filterMap fun d =>
+    if admitted f d && WidthGuard.accepted d.header i then some (key d f) else none)
+
+def collect (ds : List (Endpoint σ)) (r w : List Nat) (calls : List Invocation) :=
+  calls.flatMap fun i => keys ds r w i.frame
+
+def scope (entries : List Key) : LP.Scope := fun x y => (x,y) ∈ entries
+
+theorem covers : ∀ i ∈ calls, PairHistory.Covers ds r w (scope (collect ds r w calls)) i.frame := by
+  intro i mem d _ hit ok
+  have pass : admitted i.frame d = true := by
+    unfold Hit at hit
+    unfold Allows Region.allowed at ok
+    simp [admitted,hit,ok.1,ok.2]
+  constructor
+  · intro getter valid
+    refine List.mem_flatMap.mpr ⟨i,mem,List.mem_append_left _ ?_⟩
+    exact List.mem_filterMap.mpr ⟨d,getter,by simp [pass,valid.1,valid.2]⟩
+  · intro writer valid
+    refine List.mem_flatMap.mpr ⟨i,mem,List.mem_append_right _ ?_⟩
+    exact List.mem_filterMap.mpr ⟨d,writer,by simp [pass,valid]⟩
+
+def check (digest : Key → Nat) (entries : List Key) : Bool :=
+  let rows := entries.map fun k => (digest k,k)
+  let inv := rows.foldl (fun (m : Std.HashMap Nat Key) row => m.insert row.1 row.2) {}
+  rows.all fun row => inv[row.1]? == some row.2
+
+theorem separate {entries : List Key}
+    (h : check (fun k => LP.limit k.1 k.2) entries = true) : LP.Separate (scope entries) := by
+  intro a b c d ha hc eq
+  unfold check at h
+  dsimp only at h
+  have one := List.all_eq_true.mp h _ (List.mem_map_of_mem (a := (a,b)) ha)
+  have two := List.all_eq_true.mp h _ (List.mem_map_of_mem (a := (c,d)) hc)
+  simp only [beq_iff_eq] at one two
+  rw [eq] at one
+  exact Prod.mk.inj (Option.some.inj (one.symm.trans two))
+
+theorem checked (h : check (fun k => LP.limit k.1 k.2) (collect ds r w calls) = true) :
+    LP.Separate (scope (collect ds r w calls)) ∧
+    ∀ i ∈ calls, PairHistory.Covers ds r w (scope (collect ds r w calls)) i.frame :=
+  ⟨separate h,covers⟩
+
+macro "verify_pair_scope" : tactic =>
+  `(tactic| first
+    | exact FormalEVM.IR.Auto.Batch.PairScope.covers
+    | apply FormalEVM.IR.Auto.Batch.PairScope.separate <;> native_decide
+    | apply FormalEVM.IR.Auto.Batch.PairScope.checked <;> native_decide)
+
+end FormalEVM.IR.Auto.Batch.PairScope
