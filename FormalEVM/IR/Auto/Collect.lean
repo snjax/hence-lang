@@ -37,6 +37,8 @@ private def groupOf (cert : Expr) : TermElabM Expr := do
       pure (mkApp3 (mkConst ``Mode.query) σ (← bounds args[3]!) args[4]!)
     else if b.isAppOfArity ``FrameProof.Linked 5 then pure (mkApp (mkConst ``Mode.write) σ)
     else if b.isAppOfArity ``Eventful.Linked 7 then pure (mkApp2 (mkConst ``Mode.emit) σ args[2]!)
+    else if b.isAppOfArity ``WidthGuard.LinkedHeader 6 then
+      pure (mkApp2 (mkConst ``Mode.acknowledged) σ (← bounds args[3]!))
     else if b.isAppOfArity ``WidthGuard.Linked 6 then
       if args[3]!.isAppOfArity ``Eventful.Ready 3 then
         pure (mkApp2 (mkConst ``Mode.guarded) σ (← bounds args[3]!))

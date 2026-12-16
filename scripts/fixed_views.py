@@ -337,7 +337,7 @@ def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, split=True):
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True):
     code = out.code
     tags = [arm[0] for arm in out.arms]
     sizes = [arm[3] for arm in out.route_arms]
@@ -359,6 +359,14 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
     ids = " remoteIds sendIds" if remote else ""
     param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
     extra = " remotes calls" if remote else ""
+    if typed:
+        if not address or not remote:
+            raise ValueError("typed local reply requires a mixed indexed API")
+        ids += " true"
+        param += " (typed := true)"
+    relation = "WithReply" if typed else "Agrees"
+    link = "LinkedHeader" if typed else "Linked"
+    collector = "certifySelectedHeaders" if typed else "certifySelected"
     goal = "TotalWithPeers" if remote else "Total"
     result = "certified.totalWithPeers" if remote else "certified.total (by decide +kernel)"
     read_rows, read_layout, read_set = "infer_reads", "slots", "Local"
@@ -378,7 +386,7 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
             # Avoid enumerating the address domain when reducing Surface.Narrow.
             # Gas estimation can reuse the checked obligations directly.
             update_proof = f"""theorem localSemantics : obligations (WidthGuard.Implements
-    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) (Eventful.Agrees events slots))
+    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) (Eventful.{relation} events slots))
     (pick {dsl}.methods writeIds) changes := by
   replay_address_updates slots with events using [safe_eq, condition, scalarSlots, accountBase,
     Remote.addrBound]
@@ -433,10 +441,10 @@ theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) 
   Batch.{read_set}.readSet (tags := tags) (ts := paths) entries destinations
     (by verify_read_paths) (by replay_reads) wired rfl
 {update_proof}theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
-    ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.Linked code router
+    ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.{link} code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
-      (Eventful.Agrees events slots) d :=
-  IR.Auto.Update.certifySelected (pre := Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
+      (Eventful.{relation} events slots) d :=
+  IR.Auto.Update.{collector} (pre := Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
     writeIds changes entries destinations wired
     rfl (by verify_guard_paths) {update_witness}
 theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
@@ -666,7 +674,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                   f"uniformly distributed over {len(methods)} methods")
         else:
             print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 1–22)")
-    args = path.stem, plan, out, trust, methods, remotes, sends
+    typed = any(r.get("ack") for r in updates.rows.values())
+    args = path.stem, plan, out, trust, methods, remotes, sends, typed
     # Funding renews inline-only packages using the original named form.
     boot, proof = certificate(*args, split=action != "renew")
     code = out.code

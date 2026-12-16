@@ -13,22 +13,25 @@ variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
     {ds : List (Endpoint σ)} {layout : List (FieldRead σ)} {events : List Event}
     {rows : List FixedEntry.Row} {reads writes remoteIds sends : List Nat}
 
+def writer (typed : Bool) (inv : σ → Prop) : Mode σ :=
+  if typed then .acknowledged inv else .guarded inv
+
 def groups (encode : σ → List Nat) (inv : σ → Prop)
-    (layout : List (FieldRead σ)) (reads writes remoteIds sends : List Nat) : List (Group σ) :=
+    (layout : List (FieldRead σ)) (reads writes remoteIds sends : List Nat)
+    (typed : Bool := false) : List (Group σ) :=
   [⟨reads,.getter layout⟩,
-   ⟨writes,.guarded (fun a => Words encode a ∧ inv a)⟩,
+   ⟨writes,writer typed (fun a => Words encode a ∧ inv a)⟩,
    ⟨remoteIds,.remote (fun a => Words encode a ∧ inv a)⟩,
    ⟨sends,.sequence (fun a => Words encode a ∧ inv a)⟩]
 
-theorem certify
+theorem certify {typed : Bool}
     (install : Verified init rt plan ctor encode inv)
     (entries : FixedEntry.Checked rt router (ds.map Endpoint.header) rows)
     (partition : (reads ++ writes ++ remoteIds ++ sends).Perm (List.range ds.length))
     (queries : Surface.Views rt router layout (pick ds reads))
     (updates : (pick ds writes).length = writes.length ∧
-       ∀ d ∈ pick ds writes, WidthGuard.Linked rt router
-         (Eventful.Ready (fun a => Words encode a ∧ inv a) encode)
-         (Eventful.Agrees events encode) d)
+       ∀ d ∈ pick ds writes, Coverage.Linked rt router encode events
+         (writer typed (fun a => Words encode a ∧ inv a)) d)
     (remotes : (pick ds remoteIds).length = remoteIds.length ∧
        ∀ d ∈ pick ds remoteIds, Remote.Linked rt router
          (Eventful.Ready (fun a => Words encode a ∧ inv a) encode) encode d)
@@ -42,15 +45,18 @@ theorem certify
     (preserve : DSL.Fixed.Stable inv ds)
     (bounded : DSL.Fixed.Stable (Words encode) ds) :
     Certified init rt plan ctor encode inv router events ds
-      (groups encode inv layout reads writes remoteIds sends) (Views.ready encode inv) := by
-  have all : Complete rt router encode events ds (groups encode inv layout reads writes remoteIds sends) :=
+      (groups encode inv layout reads writes remoteIds sends typed) (Views.ready encode inv) := by
+  have all : Complete rt router encode events ds (groups encode inv layout reads writes remoteIds sends typed) :=
     verify entries (by simpa [groups] using partition) ⟨queries,updates.2,remotes.2,calls.2,trivial⟩
   have supply : ∀ a s, Views.ready encode inv a s →
       Eventful.Ready (fun a => Words encode a ∧ inv a) encode a s :=
     fun a _ h => ⟨h.1,h.1.words h.2.1 (size a),h.2.2⟩
+  have localSupply : ∀ a s, Views.ready encode inv a s →
+      (writer typed (fun a => Words encode a ∧ inv a)).pre encode a s := by
+    cases typed <;> exact supply
   exact ⟨install,all,
     .cons (fun a _ h => (project.represents_iff h.1 h.2.1 (size a)).mpr (narrow a h.2.2))
-      (.cons supply (.cons supply (.cons supply .nil))),
+      (.cons localSupply (.cons supply (.cons supply .nil))),
     .ofStable Iff.rfl size preserve bounded,
     fun h eq ok => ⟨eq,ok,h⟩,width⟩
 

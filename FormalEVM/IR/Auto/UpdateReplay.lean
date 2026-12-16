@@ -65,22 +65,23 @@ theorem certify
 /-- Checked operations remain symbolic. The arithmetic decoder supplies
 the same Option equations that the source computation binds, so even an
 unused overflowing result must roll back the whole action. -/
-macro "replay_ready_with" "[" rules:ident,* "]" " finish " w:ident f:ident " => " close:tacticSeq :
+macro "replay_ready_with" "[" rules:ident,* "]" "(" reduce:ident "," expected:ident ")"
+    " finish " w:ident f:ident " => " close:tacticSeq :
     tactic => `(tactic|
   (repeat
     apply addWrite
     · factor_words
       constructor
-      · check_widths []
+      · check_widths [ackAction]
       intro j $f:ident a s ready input
       obtain ⟨fits, bounds⟩ := ready
       have senderWidth := ($f:ident).sender.isLt
-      apply symbolic input
+      apply $reduce:ident input
       intro $w:ident accepted
-      unfold expectation Endpoint.admit
+      unfold $expected:ident Endpoint.admit
       simp only [accepted,↓reduceIte]
       rw [expand fits]
-      simp [action,Header.accepts,Header.layout,Field.layout,
+      simp [action,ackAction,Header.accepts,Header.layout,Field.layout,
         arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
       simp [FrameProof.Words, Surface.Narrow, Surface.scalar, Surface.array,
         Atom.accepts, EVM.modulus, -List.mem_range, List.range_succ, $[$rules:ident],*] at bounds
@@ -92,7 +93,7 @@ macro "replay_ready_with" "[" rules:ident,* "]" " finish " w:ident f:ident " => 
    exact True.intro))
 
 macro "replay_ready" "[" rules:ident,* "]" : tactic =>
-  `(tactic| replay_ready_with [$[$rules:ident],*] finish w f => finish_events)
+  `(tactic| replay_ready_with [$[$rules:ident],*] (symbolic, expectation) finish w f => finish_events)
 
 /- Compute each declared topic once. Discharge the numeric equalities in
 the kernel before symbolic replay, so a mismatched PUSH32 is a simple

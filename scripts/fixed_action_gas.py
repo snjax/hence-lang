@@ -23,10 +23,13 @@ def source(ns, *, shared, files):
     witness = f"(by replay_updates slots with events{rules})"
     if not shared and "theorem localSemantics :" in files["Certificate.lean"]:
         witness = "FixedRequest.localSemantics"
+    typed = not shared and "IR.Auto.Update.certifySelectedHeaders " in files["Certificate.lean"]
+    schedule = "widthHeader" if typed else "width"
+    relation = "WithReply" if typed else "Agrees"
     return f"""
-def actions := Calls.widthEstimates (Calls.widthSchedule
+def actions := Calls.{schedule}Estimates (Calls.{schedule}Schedule
   (ds := _root_.{ns}.methods) (indices := {ids}) (ts := {traces})
-  (pre := Eventful.Ready {invariant} slots) (post := Eventful.Agrees events slots)
+  (pre := Eventful.Ready {invariant} slots) (post := Eventful.{relation} events slots)
   {entry} destinations {wire} (by verify_guard_paths) {witness})
 def actionIds : List Nat := if actions.isSome then {ids} else []
 """

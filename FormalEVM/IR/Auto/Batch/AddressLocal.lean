@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.AddressReplay
-import FormalEVM.IR.Auto.UpdateReplay
+import FormalEVM.IR.Auto.HeaderUpdates
 import FormalEVM.DSL.Fixed.Transfer
 
 namespace FormalEVM.IR.Auto.Batch.AddressTail
@@ -24,16 +24,22 @@ elab "replay_address_updates " store:ident " with " events:ident " using " "[" e
     withMainContext do
   let es ← elabTerm events none
   let rules := #[store, events] ++ (← Update.eventRules es) ++ extra.getElems
+  let typed := (← instantiateMVars (← getMainTarget)).find? (·.isAppOfArity ``Eventful.WithReply 3)
+  let (reduce, expected) := if typed.isSome then
+    (mkIdent ``Update.symbolicReply, mkIdent ``Update.replyExpectation)
+    else (mkIdent ``symbolic, mkIdent ``expectation)
   evalTactic (← `(tactic|
     replay_ready_with [$[$rules:ident],*, limits, store, index, indexR, keyOf, observe,
-        DSL.Fixed.transferUnits, DSL.Fixed.Normalize.liftBind, DSL.Fixed.Normalize.bindAssoc]
+        DSL.Fixed.transferUnits, DSL.Fixed.Normalize.liftBind, DSL.Fixed.Normalize.bindAssoc,
+        DSL.Fixed.ackAction, WidthGuard.acknowledges, Update.replyResult]
+      ($reduce:ident, $expected:ident)
       finish w f =>
         first
         | (finish_events; done)
         | repeat' first | apply And.intro | intro
           all_goals by_cases same : w 4 = f.sender.val
           all_goals try simp_all only [↓reduceIte, DSL.Fixed.Normalize.liftNone, DSL.Fixed.Normalize.liftSome,
-            DSL.Fixed.Flow.bind, Eventful.succeeded, $[$rules:ident],*]
+            DSL.Fixed.Flow.bind, Eventful.succeeded, Update.replyResult, $[$rules:ident],*]
           all_goals try normalize_events [overwrite, assign, $[$rules:ident],*]
           all_goals try split <;> omega
           all_goals try grind only
