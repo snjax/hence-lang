@@ -50,6 +50,7 @@ theorem execute_transfer (user : lp < 2^160) (valid : lp ≠ 0)
     fits,other,valid,nonzero,wireArgs,Expr.output,user,Frame.close,Expr.key,Change.update,
     Method.outputValue,underfunded,Equation.underfunded,equation,Update.target,transferPlan]
   by_cases same : lp = dst <;> simp [same]
+  simp [Ne.symm same]
 
 def liquidityRequest (s : State) (lp m a b : Nat) : Context :=
   {args := [m,a,b],sender := lp,read := s}
