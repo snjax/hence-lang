@@ -77,6 +77,33 @@ def check_source(bundle, revision, files, original, *, linked=False, trusted=Fal
         raise ValueError("Release profile differs from the selected --compiler-only mode")
 
 
+def compiler_scope(bundle, pinned):
+    scope = release.COMPILER_SCOPES[pinned["TRUSTED_FORMAT"]]
+    scope += release.SHARE_POOL_SCOPES.get(release.share_pool_format(pinned), "")
+    if release.market_project_format(pinned, bundle):
+        scope += release.MARKET_PROJECT_SCOPE
+    return scope
+
+
+def market_project_profile(bundle, files, pinned, manifest):
+    folder = bundle / "artifacts/MarketProfiled"
+    version = release.market_project_format(pinned, bundle) if manifest.get("compilerOnly") is True else 0
+    if not version:
+        if "marketProject" in manifest or folder.exists():
+            raise ValueError("Unexpected MarketProfiled extension")
+        return ""
+    record = manifest.get("marketProject")
+    if not isinstance(record, dict) or manifest.get("scope") != compiler_scope(bundle, pinned):
+        raise ValueError("Missing or mismatched MarketProfiled compiler coverage")
+    prefix = "artifacts/MarketProfiled/"
+    if {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)} != record.get("files"):
+        raise ValueError("Mismatched MarketProfiled inventory")
+    expected = release.market_project_record(folder, bundle)
+    if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("Mismatched MarketProfiled dependencies, inputs or bytecode")
+    return ", profiled LiquidityMarket with interleaved token calls"
+
+
 def share_pool_profile(bundle, files, pinned, manifest):
     """Only the pinned compiler-only profile requires the extra history package."""
     folder = bundle / "artifacts/SharePool"
@@ -88,7 +115,7 @@ def share_pool_profile(bundle, files, pinned, manifest):
     record = manifest.get("sharePool")
     history, profile = ("PairHistory.Total", "abi-only") if version == 1 else (
         "PairHistory.DialogueSeries", "certified-tokens")
-    scope = release.COMPILER_SCOPES[pinned["TRUSTED_FORMAT"]] + release.SHARE_POOL_SCOPES[version]
+    scope = compiler_scope(bundle, pinned)
     if (not isinstance(record, dict) or type(record.get("format")) is not int or record["format"] != version
             or manifest.get("scope") != scope or record.get("history") != history or record.get("profile") != profile
             or not isinstance(record.get("requires"), list)):
@@ -120,6 +147,7 @@ def trusted_profile(bundle, files, pinned):
             or outer.get("checks") != path or outer.get("sha256") != files["artifacts/" + path]):
         raise ValueError("Trusted manifest reference or digest differs")
     extra_scope = share_pool_profile(bundle, files, pinned, manifest)
+    extra_scope += market_project_profile(bundle, files, pinned, manifest)
     cases = checks.get("composition", {})
     if not isinstance(cases, dict):
         raise ValueError("Invalid trusted composition table")
@@ -307,6 +335,10 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 pool = json.loads((source / "artifacts/manifest.json").read_bytes())["sharePool"]
                 print("SharePool", pool["history"], pool["profile"], pool["facts"], *pool["requires"])
                 print("Assumptions", *pool["assumptions"], sep="\n  ")
+            if compiler_only and release.market_project_format(pinned, source):
+                project = json.loads((source / "artifacts/manifest.json").read_bytes())["marketProject"]
+                print("MarketProfiled", project["theorem"], project["facts"], project["obligations"])
+                print("Assumptions", *project["assumptions"], sep="\n  ")
             checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
             peer = checks["composition"]["CertifiedPeer"]
             conditions = peer["conditions"]
