@@ -119,17 +119,25 @@ theorem Exact.valid {ws : List Nat} {s : Storage.State} (h : Exact ws s)
   · rw [List.getElem?_eq_none (Nat.le_of_not_gt hk)]
     change 0 < 2^256; decide
 
-def required (c rt : Bytes) (p : Plan) (args : List Nat) (r : Request) :=
+/-- The fee for a permitted suffix includes its intrinsic byte and word charges.
+    Runtime deposit, argument decoding and storage charges are unchanged. -/
+def requiredWithSuffix (c rt : Bytes) (p : Plan) (args : List Nat) (r : Request)
+    (suffix : Bytes) :=
   let abi := 29 + loadFee (rt.length + 32*p.types.length) + checks p.types args
-  intrinsic (c ++ Batch.encode args) r +
+  intrinsic (c ++ (Batch.encode args ++ suffix)) r +
     (abi + Nonzero.checks p.nonzero args + Distinct.checks p.distinct args +
       p.clockFee + writeFee p r args) + Deployment.deposit rt
 
-theorem Verified.progress (v : Verified c rt p ctor encode inv)
+def required (c rt : Bytes) (p : Plan) (args : List Nat) (r : Request) :=
+  requiredWithSuffix c rt p args r []
+
+theorem Verified.progressWithSuffix (v : Verified c rt p ctor encode inv)
     {a : σ} (len : args.length = p.types.length) (ok : invoke ctor r args = .done a)
-    (empty : r.value = 0) (enough : required c rt p args r ≤ r.gas) :
-    World.Execution.Creation.run (c ++ Batch.encode args) r =
-      .created rt (state p r args) (required c rt p args r) := by
+    (suffix : Bytes) (permitted : p.allowSuffix = true ∨ suffix = [])
+    (small : c.length + (32*p.types.length + suffix.length) ≤ 49152)
+    (empty : r.value = 0) (enough : requiredWithSuffix c rt p args r suffix ≤ r.gas) :
+    World.Execution.Creation.run (c ++ (Batch.encode args ++ suffix)) r =
+      .created rt (state p r args) (requiredWithSuffix c rt p args r suffix) := by
   have admitted : admits p r args = true := by
     have h := v.link r args len
     split at h
@@ -138,15 +146,26 @@ theorem Verified.progress (v : Verified c rt p ctor encode inv)
       contradiction
   simp only [admits,Bool.and_eq_true,decide_eq_true_eq] at admitted
   obtain ⟨⟨⟨abi,nz⟩,unique⟩,fits⟩ := admitted
-  have small := v.size
-  have base : intrinsic (c ++ Batch.encode args) r ≤ r.gas := by
-    simp only [required] at enough; omega
+  have size : p.acceptsLength (32*p.types.length + suffix.length) := by
+    rcases permitted with allow | rfl
+    · simp [Plan.acceptsLength,acceptsSize,allow]
+    · exact p.acceptsCanonical
+  have encoded : (Batch.encode args).length = 32*p.types.length := by rw [encode_length,len]
+  have base : intrinsic (c ++ (Batch.encode args ++ suffix)) r ≤ r.gas := by
+    simp only [requiredWithSuffix] at enough; omega
   rw [run v.bytes]
-  simp only [receipt,roundtrip abi,List.length_append,encode_length,len,Plan.acceptsCanonical,
+  simp only [receipt,decodePrefix suffix encoded,roundtrip abi,List.length_append,encoded,size,
     Nat.not_lt_of_ge small,empty,abi,nz,unique,fits,and_self,↓reduceIte]
-  exact show Deployment.install r.gas (intrinsic (c ++ Batch.encode args) r)
-      (required c rt p args r) rt (state p r args) = _ from by
+  exact show Deployment.install r.gas (intrinsic (c ++ (Batch.encode args ++ suffix)) r)
+      (requiredWithSuffix c rt p args r suffix) rt (state p r args) = _ from by
     rw [Deployment.install,ite_eq_right (Nat.not_lt_of_ge base),ite_eq_right (Nat.not_lt_of_ge enough)]
+
+theorem Verified.progress (v : Verified c rt p ctor encode inv)
+    {a : σ} (len : args.length = p.types.length) (ok : invoke ctor r args = .done a)
+    (empty : r.value = 0) (enough : required c rt p args r ≤ r.gas) :
+    World.Execution.Creation.run (c ++ Batch.encode args) r =
+      .created rt (state p r args) (required c rt p args r) := by
+  simpa only [required,List.append_nil] using v.progressWithSuffix len ok [] (.inr rfl) v.size empty enough
 
 /-- A failing source condition forbids installation even with arbitrary gas. -/
 theorem Verified.denied (v : Verified c rt p ctor encode inv)
