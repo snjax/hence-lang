@@ -161,12 +161,19 @@ def _target(conditional):
     return "validReject" if conditional else "(by rw [destinations]; decide)"
 
 
-def _fork(guard, pc, index):
-    return ["  refine CheckedPath.fork (by simp) ?_ ?_",
+def _fork(guard, pc, index, timed=False):
+    kind = "TimedPath" if timed else "CheckedPath"
+    return [f"  refine {kind}.fork (by simp) ?_ ?_",
             "  · intro needed", f"    {guard}", f"  intro ok{pc}_{index}"]
 
 
-def _cached_guard(shape, pc, guard):
+def _guard_step(rule, timed):
+    if timed:
+        return f"  refine TimedPath.first ({rule}) (by decide) ?_"
+    return f"  refine CheckedPath.step ({rule}) ?_"
+
+
+def _cached_guard(shape, pc, guard, timed):
     """Replay one closed byte check in maximal single-exit blocks."""
     start, steps = 0, []
     for index, op in enumerate(shape):
@@ -180,14 +187,14 @@ def _cached_guard(shape, pc, guard):
             steps.append(f"  obtain ⟨part, facts⟩ := ReadPath.splitBlock {len(part)} facts")
             facts = "part"
         rule = f"ReadPath.{read_blocks.name(part)} {facts} {_target(op == 0x57)} (by simp)"
-        steps.append(f"  refine CheckedPath.step ({rule}) ?_")
+        steps.append(_guard_step(rule, timed))
         if op == 0x57:
-            steps.extend(_fork(guard, pc, index))
+            steps.extend(_fork(guard, pc, index, timed))
         start = index + 1
     return steps if start == len(shape) else None
 
 
-def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None, arguments=None):
+def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None, arguments=None, timed=False):
     """One closed bytes check, followed by symbolic execution with its facts."""
     gas, proof, facts, span = 0, [], [], []
     if arguments is not None:
@@ -223,9 +230,9 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
                 apply += " " + _target(op == "branch" and fallthrough is None)
         gas += fee
         if guard is not None:
-            proof.append(f"  refine CheckedPath.step (ReadPath.{apply} (by simp)) ?_")
+            proof.append(_guard_step(f"ReadPath.{apply} (by simp)", timed))
             if op == "branch":
-                proof.extend(_fork(guard, pc, index))
+                proof.extend(_fork(guard, pc, index, timed))
             continue
         if reach:
             proof.append(f"  refine Reach.step (ReadPath.{apply} (by simp)) ?_")
@@ -239,7 +246,7 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
     shape = bytes(0x60 if type(op) is int else 0x5f + op[0] if isinstance(op, tuple)
                   else OPS[op][0] for op in ops)
     if guard is not None:
-        cached = _cached_guard(shape, pc, guard)
+        cached = _cached_guard(shape, pc, guard, timed)
         if cached:
             return gas, predicate, "\n".join(cached)
     elif shape in read_blocks.HOT and fallthrough is None:
@@ -463,6 +470,7 @@ def witness : Market.Replay.Witness where
   lpLayout := liquidityLayout
   quotes := quotes
   trades := trades
+  guardCosts := guardCosts
   locks := locks
   priceSites := priceSites
   limits := ⟨{labels['payToken']}, {labels['payEth']}, {labels['refundExcess']}, directRules⟩
@@ -507,6 +515,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   updates := updates
   prices := prices.execution
   direct := direct.execution
+  guardTiming := guardTiming
   directLimits := by native_decide
   settlement := ⟨payout, directEth⟩
   routed := routed.execution

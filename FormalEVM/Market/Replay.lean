@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.ServiceTradeGas
+import FormalEVM.IR.Auto.ServiceTradeTiming
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceEarly
@@ -37,6 +39,7 @@ structure Witness where
   readers : List ServiceReplay.Decoder
   quotes : List QuoteReplay.Route
   trades : List ServiceTrades.Route
+  guardCosts : ServiceTrades.GuardCosts
   locks : ServiceReserve.Sites
   priceSites : ServicePriceInputs.Sites
   limits : ServicePriceLimits.Targets
@@ -154,6 +157,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.gates w.readers w.quotes w.query w.reply w.priceExit
   direct : ServiceTrades.Execution actions imports body w.plan w.targets w.receiver
     w.gates w.trades w.query w.locks
+  guardTiming : ServiceTrades.Priced body w.receiver w.reject w.trades w.locks w.guardCosts
   directLimits : ServiceTradeHistory.linked actions imports w.trades w.limits = true
   settlement : ServiceSettlement.Certificate actions imports body w.query w.reject w.priceExit
     w.locks w.priceSites w.limits w.perform w.transferGas w.sendEth w.collect w.ethPaid w.tokenPaid w.done w.reply
