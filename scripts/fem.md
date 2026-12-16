@@ -161,7 +161,7 @@ python3 scripts/fem.py build examples/fixed/Limits.lean .work/Limits --engine fi
 python3 scripts/fem.py verify examples/fixed/Limits.lean .work/Limits --engine fixed --gas
 ```
 
-Флаг `--gas` при сборке и проверке выводит [условия и границы газа для локальных методов Fixed](../examples/fixed/README.md#верхняя-граница-газа). Для `--engine three-pool-linked --trust native` отчёт также содержит [границы для вызовов с участием других контрактов](../examples/historical/ThreePool.md).
+Флаг `--gas` при сборке и проверке выводит [условия и границы газа для локальных методов Fixed и вызовов проверенного ERC‑20](../examples/fixed/README.md#верхняя-граница-газа). Для методов с `prediction` оценка предполагает успешное выполнение модели и соответствие токенов условиям `token.conditions`. Для `--engine three-pool-linked --trust native` отчёт также содержит [границы для вызовов с участием других контрактов](../examples/historical/ThreePool.md).
 
 [Проверка свойства для всех вызовов](../examples/fixed/README.md#свойство-для-всех-вызовов) доступна через `prove --engine fixed`. Для `Buckets.lean` задай `--constant 'left + right + reserve'`. С параметром `--package` файл `--out` включает и доказательство для конкретного байткода.
 

@@ -6,6 +6,7 @@ import re
 import fixed_action_gas
 import fixed_query_gas
 import fixed_ramp_action_gas
+import fixed_token_gas
 import lake_build
 import verify
 
@@ -28,6 +29,7 @@ def tables(shared, files=None):
         groups.extend((f"rampActions{i}", f"rampIds{i}", False)
                       for i, _ in fixed_ramp_action_gas.rows(files))
     groups.append(("actions", "actionIds", False))
+    groups.extend(fixed_token_gas.groups(files))
     return groups
 
 
@@ -43,8 +45,17 @@ def source(ns, code, *, shared, paths, files):
     arithmetic = bool(fixed_query_gas.arithmetic_rows(files))
     imports = "\n".join("import FormalEVM." + name for name in modules(shared, arithmetic))
     audits, output = [], []
+    external = fixed_token_gas.enabled(files)
+    if external:
+        imports += "\nimport FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends"
+        imports += "\nimport FormalEVM." + fixed_token_gas.MODULE
+        audits.append("#print axioms FormalEVM.FixedGas.tokenEffects")
+        output.append('("tokenRuntime", toJson (Token.code.map UInt8.toNat))')
     for root, indices, _ in tables(shared, files):
         audits.append("#print axioms FormalEVM.FixedGas." + root)
+        if root in fixed_token_gas.PREDICTIONS:
+            output.append(f'("{root}", externalJson {indices} ({root}.map (·.val)))')
+            continue
         rows = "checked.val" if root == "checked" else f"({root}.map (·.val)).getD []"
         output.append(f'''("{root}", Json.mkObj [("indices", toJson {indices}),
       ("bounds", toJson (({rows}).map fun b => Json.mkObj [
@@ -74,6 +85,7 @@ def checked : {{bs : List Calls.GetterEstimate //
 {fixed_query_gas.source(ns, shared=shared, files=files)}
 {fixed_ramp_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.source(ns, shared=shared, files=files)}
+{fixed_token_gas.source(ns) if external else ""}
 def dispatch (h : DSL.Fixed.Header) :=
   Calls.frameEstimate {router} {{ h with «view» := true }} 0
 
@@ -104,6 +116,8 @@ def parse(output, files, trust, *, shared):
     lines = re.findall(r"^FIXED_GAS (.+)$", output, re.M)
     groups = tables(shared, files)
     expected = ["dispatch_eq", *(name for name, _, _ in groups)]
+    if fixed_token_gas.enabled(files):
+        expected.append("tokenEffects")
     if sorted(k for k, _ in roots) != sorted(expected) or len(lines) != 1:
         raise ValueError("Missing or ambiguous Fixed gas evidence")
     used = {item.strip() for _, items in roots for item in items.split(",")}
@@ -121,22 +135,30 @@ def parse(output, files, trust, *, shared):
         if type(h["entryFee"]) is not int or h["entryFee"] <= 0:
             raise ValueError("Invalid entry fee")
         h.update(selector=f"0x{h['selector']:08x}", status="unknown", frame=None, body=None)
+    seen = set()
     for root, _, view in groups:
         last = -1
         table = data[root]
+        if not isinstance(table["bounds"], list):
+            raise ValueError("Missing Fixed gas schedule")
         for i, row in zip(table["indices"], table["bounds"], strict=True):
-            if type(i) is not int or not last < i < len(methods) or methods[i]["frame"] is not None:
+            if type(i) is not int or not last < i < len(methods) or i in seen:
                 raise ValueError("Invalid or duplicate gas index")
+            seen.add(i)
             last = i
             h = methods[i]
-            if (h["view"] is not view or h["signature"] != row["signature"] or
+            if root in fixed_token_gas.PREDICTIONS:
+                if row is None:  # No proof for this external ABI or trace.
+                    continue
+                h.update(prediction=fixed_token_gas.PREDICTIONS[root], requests=row["requests"])
+            if ((view is not None and h["view"] is not view) or h["signature"] != row["signature"] or
                     type(row["body"]) is not int or row["body"] <= 0 or
                     type(row["frame"]) is not int or
-                    row["frame"] != h["entryFee"] + row["body"] + (0 if view else 105)):
+                    row["frame"] != h["entryFee"] + row["body"] + (0 if h["view"] else 105)):
                 raise ValueError("Gas bound does not match the checked method")
             h.update(status="conditional", body=row["body"], frame=row["frame"])
     code = bytes.fromhex(files["runtime.hex"])
-    return {
+    report = {
         "format": "fem-fixed-gas-v1",
         "runtime": {"bytes": len(code), "sha256": hashlib.sha256(code).hexdigest()},
         "basis": {"table": "FormalEVM.FixedGas.checked", "entryRule": "FormalEVM.FixedGas.dispatch_eq",
@@ -146,7 +168,7 @@ def parse(output, files, trust, *, shared):
             "entryFee": "Dispatch and minimum calldata length. Excludes body, argument widths "
                         "and lock acquisition.",
             "frame": "Sufficient gas for the checked outcome, including entryFee and body. "
-                     "Includes 105 gas for an action guard or probe. Covers index, condition "
+                     "Includes 105 gas for an action guard or probe. Local traces cover index, condition "
                      "and arithmetic reverts. Excludes transaction and deployment gas.",
             "body": "Trace ceiling including cold accesses and, for actions, ABI widths, writes, "
                     "logs and a conservative exit charge.",
@@ -157,10 +179,13 @@ def parse(output, files, trust, *, shared):
             "and clear transient lock in the owner's storage.",
             "For local actions, a writable call to the runtime at its own address, accepted "
             "argument widths, declared storage representation, word bounds and contract invariant.",
-            "For getters, the owner's slots represent the declared fields and values fit the ABI.",
+            "For local getters, the owner's slots represent the declared fields and values fit the ABI.",
         ],
         "methods": methods,
     }
+    if fixed_token_gas.enabled(files):
+        fixed_token_gas.describe(report, data, files)
+    return report
 
 
 def evaluate(folder, ns, files, trust, *, shared):
@@ -169,6 +194,8 @@ def evaluate(folder, ns, files, trust, *, shared):
     paths = "paths"
     if shared:
         paths = "readPaths" if "def readPaths :" in files["Certificate.lean"] else "[]"
+    if fixed_token_gas.enabled(files):
+        fixed_token_gas.build()
     text = source(ns, code, shared=shared, paths=paths, files=files)
     path = folder / "FixedGas.lean"
     path.write_text(text)

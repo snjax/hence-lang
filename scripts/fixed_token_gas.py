@@ -1,0 +1,96 @@
+"""Conditional Fixed frame estimates using the same ordered ERC-20 model as --funded."""
+import hashlib
+import json
+
+from backend import fixed, fixed_remote
+import verify
+
+
+MODULE = "IR.Auto.Batch.TokenEstimates"
+READS, MOVES = "tokenReads", "tokenMoves"
+PREDICTIONS = {READS: "PredictedReads", MOVES: "PredictedMoves"}
+
+
+def enabled(files):
+    # Archived proofs with inline semantics do not expose these two witnesses.
+    return bool(files and "assumptions.json" in files and
+                "theorem readSemantics :" in files["Certificate.lean"])
+
+
+def build():
+    fixed._lake("build", "FormalEVM." + MODULE)
+
+
+def groups(files):
+    # A remote read can itself be the body of an action (e.g., sync).
+    return [(READS, "remoteIds", None), (MOVES, "sendIds", False)] if enabled(files) else []
+
+
+def source(ns):
+    return f"""
+theorem tokenEffects : Batch.TokenPeer.Effects
+    (Batch.TokenPeer.entries.map Batch.TokenPeer.interface) Token.code :=
+  Batch.TokenPeer.effects (by decide +kernel)
+
+def tokenReads := Calls.tokenReadEstimates
+  (infer_interfaces _root_.{ns}.methods using slots)
+  (Calls.readSchedule (indices := remoteIds) (ts := remoteTraces)
+    entries destinations wired (by verify_remote_paths) readSemantics)
+
+def tokenMoves := Calls.tokenMoveEstimates
+  (infer_call_groups _root_.{ns}.methods using slots)
+  (Calls.moveSchedule (indices := sendIds) (ts := callTraces)
+    entries destinations wired (by verify_sequence_paths) moveSemantics)
+
+def externalJson (ids : List Nat) (table : Option (List (Option Calls.TokenEstimate))) : Json :=
+  Json.mkObj [("indices", toJson ids), ("bounds", toJson (table.map fun rows =>
+    rows.map fun row => row.map fun b => Json.mkObj [
+      ("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame),
+      ("requests",toJson (b.requests.map (·.canonical)))]))]
+"""
+
+
+def check_requests(files, data):
+    """Check the exported order against the client's own external-call manifest."""
+    manifest = json.loads(files["assumptions.json"], object_pairs_hook=verify.unique)
+    for name, key in ((READS, "staticcalls"), (MOVES, "calls")):
+        table = data[name]
+        for index, bound, row in zip(table["indices"], table["bounds"], manifest.get(key, []), strict=True):
+            if data["methods"][index]["signature"].partition("(")[0] != row["name"]:
+                raise ValueError("Fixed token estimate for the wrong endpoint")
+            if bound is None:
+                continue
+            if name == READS:
+                types = ",".join(fixed_remote.argument_types(row))
+                requests = [f"{row['method']}({types})"]
+            else:
+                requests = [step["signature"] for step in (row, *row.get("following", []))]
+            if requests != bound["requests"]:
+                raise ValueError("Fixed token schedule differs from the external ABI")
+
+
+def describe(report, data, files):
+    check_requests(files, data)
+    code = bytes.fromhex((verify.ROOT / "backend/token.runtime.hex").read_text().strip().removeprefix("0x"))
+    if list(code) != data["tokenRuntime"]:
+        raise ValueError("Fixed token image differs from certified Token.code")
+    if not any("prediction" in h for h in report["methods"]):
+        return
+    report["conditions"].append(
+        "Methods with prediction also require token.conditions and a successful DSL path.")
+    report["token"] = {
+        "runtime": {"bytes": len(code), "sha256": hashlib.sha256(code).hexdigest()},
+        "effects": "FormalEVM.FixedGas.tokenEffects",
+        "scope": "Only methods with prediction. Sufficient for a successful model path with "
+                 "the listed requests in order. No guarantee for arbitrary ABI peers or failure paths.",
+        "conditions": [
+            "Calls.Ready: each listed peer is distinct from the client and not a precompile, "
+            "runs the specified Token.code and represents a reachable token state with the "
+            "required keys covered and separated.",
+            "The client runs at its own address with valid arguments, declared storage representation, "
+            "word bounds and invariant. Actions are writable. Depth + 1 <= 1024.",
+            "PredictedReads uses the initial token book. PredictedMoves additionally requires a "
+            "nonzero client address and updates the book after each successful transfer. "
+            "Model checks include balances and allowances.",
+        ],
+    }
