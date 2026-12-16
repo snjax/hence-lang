@@ -65,7 +65,7 @@ theorem PairCertificate.service {hs : List Header}
       Proof.Inline.read_prefix,read_write]
     exact Nat.mod_eq_of_lt (methodID_lt _)
   intro live a sep scope pre
-  obtain ⟨classified,effect⟩ := PairHistory.dispatch cert image native child.direct pre scope
+  obtain ⟨classified,effect⟩ := PairHistory.dispatch cert (by simp) (by simp) image native child.direct pre scope
   obtain ⟨b,step,post⟩ := PairHistory.close cert sep pre (effect o ran)
   exact ⟨b,⟨ran,classified,step⟩,post⟩
 
