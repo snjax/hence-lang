@@ -7,9 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import fixed_funding
+import fixed_token_link
 from allowance_fixture import ROOT, chain, encode, hexfile, word
 from fixed_token_fixture import TokenFixture
-from test_fixed_funding import bound_transaction, check_trace
+from test_fixed_funding import bound_transaction, budgets, check_trace
 from test_fixed_views import compiler, priced
 
 CLIENT = ROOT / "examples/fixed/Collection.lean"
@@ -88,6 +89,41 @@ def mixed(work):
     assert sync["requests"] == ["balanceOf(address)"]
 
 
+def multiread(work):
+    # The second ABI uses both a method argument and the client's address.
+    # A flat list of headers would misprice this method and the next one.
+    src = work / CLIENT.name
+    src.write_text(CLIENT.read_text().replace("interface Asset {", """interface Asset {
+  view allowance(address, address) : uint256""").replace("  view balance()", """  view unapproved(owner : address) : uint256 => do
+    let amount ← readFrom s.token Asset.balanceOf(owner)
+    let approved ← readFrom s.token Asset.allowance(owner, msg.self)
+    let remaining ← checked (amount - approved)
+    return remaining
+  view balance()"""))
+    folder = work / "Multi"
+    method = "unapproved(address)"
+    abi = ABI | {method: ("view", ["uint256"])}
+    gas = priced("build", src, folder, set(abi), "native")
+    reads = {m["signature"]: m["requests"] for m in gas["methods"]
+             if m.get("prediction") == "PredictedReads"}
+    assert reads == {method: ["balanceOf(address)", "allowance(address,address)"],
+                     "balance()": ["balanceOf(address)"]}
+    plan = plans(src, folder, gas)
+    proof = work / "Multi.lean"
+    fixed_token_link.link(src, folder, proof, trust="native", funded=True)
+    assert budgets(proof.read_text()) == plan
+    with chain.anvil() as rpc:
+        f = TokenFixture(rpc, folder, abi)
+        owner = rpc.call("eth_accounts")[1]
+        client = f.install(f.deployer, f.token)
+        f.fund(owner, 200)
+        f.approve(owner, client, 70)
+        data = f.tags["unapproved"] + word(owner)
+        tx = bound_transaction(f.deployer, client, data, plan[method])
+        assert rpc.query(tx) == (True, "0x"+word(130))
+        assert check_trace(rpc, method, tx, plan[method], 2) == 0
+
+
 def swaps(work):
     from test_fixed_role_funding import METHODS, exercise
     src = CLIENT.with_name("DistinctMarket.lean")
@@ -123,6 +159,7 @@ def main():
             collection(rpc, folder, plan)
         reject_staticcall(folder)
         mixed(work)
+        multiread(work)
         if args.swaps:
             swaps(work)
 

@@ -19,6 +19,11 @@ def named_package(client, package, trust, program, files):
     return renewed
 
 
+def grouped_reads(files):
+    manifest = json.loads(files.get("assumptions.json", "{}"))
+    return any(row.get("following") for row in manifest.get("staticcalls", []))
+
+
 def proposal(program, ns, files):
     # Only local compiler output is elaborated. This step is a cost proposal,
     # never a premise or axiom of the exported theorem.
@@ -35,7 +40,7 @@ set_option maxHeartbeats 16000000
 def reads := pick _root_.{ns}.methods remoteIds
 def moves := pick _root_.{ns}.methods sendIds
 #eval IO.println ("FEM_READ " ++ (Lean.toJson (reads.map (·.header.canonical),
-  Timed.Calls.readCosts router reads (infer_interfaces _root_.{ns}.methods using slots) remoteTraces)).compress)
+  Timed.Calls.readGroupCosts router reads (infer_read_groups _root_.{ns}.methods using slots) remoteTraces)).compress)
 #eval IO.println ("FEM_MOVE " ++ (Lean.toJson (moves.map (·.header.canonical),
   Timed.Calls.moveCosts router moves (infer_call_groups _root_.{ns}.methods using slots) callTraces)).compress)
 end FormalEVM.FixedRequest
@@ -61,10 +66,12 @@ def parse(output, assumptions):
     return rows
 
 
-def statements(client, scope, table, closed):
+def statements(client, scope, table, closed, *, grouped=False):
     if not table:
         return "", "", "", ""
     (reads, rcosts), (moves, mcosts) = table
+    # Preserve the public proposition of existing single-read packages.
+    costs, headers = ("readGroupCosts", "infer_read_groups") if grouped else ("readCosts", "infer_interfaces")
     defs = f"""
 def funded (c : Bytes) (router : IR.Bucket.Plan) (inv : {client}.State → Prop) : Prop :=
   let pre := Eventful.Ready (fun a => Words {scope}.slots a ∧ inv a) {scope}.slots
@@ -75,7 +82,7 @@ def funded (c : Bytes) (router : IR.Bucket.Plan) (inv : {client}.State → Prop)
     moves.map (·.header.canonical) = {json.dumps(moves)} ∧
     Timed.Calls.readRows c router pre {scope}.slots reads rt ∧
     Timed.Calls.moveRows c router pre {scope}.slots moves mt ∧
-    Timed.Calls.readCosts router reads (infer_interfaces {client}.methods using {scope}.slots) rt
+    Timed.Calls.{costs} router reads ({headers} {client}.methods using {scope}.slots) rt
       = some {rcosts} ∧
     Timed.Calls.moveCosts router moves (infer_call_groups {client}.methods using {scope}.slots) mt
       = some {mcosts}

@@ -33,7 +33,7 @@ theorem tokenEffects : Batch.TokenPeer.Effects
   Batch.TokenPeer.effects (by decide +kernel)
 
 def tokenReads := Calls.tokenReadEstimates
-  (infer_interfaces _root_.{ns}.methods using slots)
+  (infer_read_groups _root_.{ns}.methods using slots)
   (Calls.readSchedule (indices := remoteIds) (ts := remoteTraces)
     entries destinations wired (by verify_remote_paths) readSemantics)
 
@@ -61,8 +61,8 @@ def check_requests(files, data):
             if bound is None:
                 continue
             if name == READS:
-                types = ",".join(fixed_remote.argument_types(row))
-                requests = [f"{row['method']}({types})"]
+                requests = [f"{step['method']}({','.join(fixed_remote.argument_types(step))})"
+                            for step in fixed_remote.steps([row])]
             else:
                 requests = [step["signature"] for step in (row, *row.get("following", []))]
             if requests != bound["requests"]:

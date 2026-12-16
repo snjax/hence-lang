@@ -38,7 +38,8 @@ def assemble(item, init, runtime, trust, table=None):
     if mode != "TotalWithPeers":
         raise ValueError("token link requires a Fixed client with external requests")
     client = "_root_." + names[0]
-    inputs, glue, binding = obligation(client, boot, code, init, runtime, trust, table=table)
+    inputs, glue, binding = obligation(client, boot, code, init, runtime, trust, table=table,
+                                       grouped=fuel.grouped_reads(item[2]))
     return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 
 
@@ -47,9 +48,10 @@ def interfaces(client, scope):
   (infer_call_interfaces {client}.methods using {scope}.slots)"""
 
 
-def obligation(client, boot, code, init, runtime, trust, *, scope="Client", delivery="Delivery", table=None):
+def obligation(client, boot, code, init, runtime, trust, *, scope="Client", delivery="Delivery",
+               table=None, grouped=False):
     closed = auto_trust.Tactics(trust).closed
-    defs, claim, goals, extra = fuel.statements(client, scope, table, closed)
+    defs, claim, goals, extra = fuel.statements(client, scope, table, closed, grouped=grouped)
     claim = claim.format(code=code)
     inputs = f"""
 namespace FormalEVM.Request

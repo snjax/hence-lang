@@ -40,9 +40,9 @@ def tokenEstimates {ds : List (Endpoint σ)} {ts : List α}
   | _, _, _ => none
 
 def tokenReadEstimates {ds : List (Endpoint σ)} {ts : List Remote.Hint}
-    (hs : List Header) (proof : readRows c p pre encode ds ts) :=
+    (hs : List (List Header)) (proof : readRows c p pre encode ds ts) :=
   tokenEstimates (meaning := fun d (t : Remote.Hint) => ReadFunded c p pre encode d t.2)
-    (fun methods t => readEstimate methods t.2) p (hs.map fun h => [h]) proof
+    (fun methods t => readEstimate methods t.2) p hs proof
 
 def tokenMoveEstimates {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
     (hs : List (List Header)) (proof : moveRows c p pre encode ds ts) :=

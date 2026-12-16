@@ -349,7 +349,8 @@ theorem distinctBook : {book}.code ≠ Token.code := by {closed}
                       f"{client}.State.{right}")
         witnesses.append(f"Client.certified.deployedApart (by verify_apart {client}.init)")
     if table is not None:
-        definitions, _, _, proof = fuel.statements(client, "Client", table, closed)
+        definitions, _, _, proof = fuel.statements(client, "Client", table, closed,
+                                                   grouped=fuel.grouped_reads(items[0][2]))
         decls.append(definitions)
         claims.append(f"funded {code} rc ic")
         witnesses.append("schedule")

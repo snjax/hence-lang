@@ -14,7 +14,7 @@ from fixed_token_fixture import TokenFixture
 def budgets(source):
     statement = source.split("def funded (", 1)[1].split("def TokenDelivery", 1)[0]
     result = {}
-    for prefix, op in (("reads", "read"), ("moves", "move")):
+    for prefix, op in (("reads", r"read(?:Group)?"), ("moves", "move")):
         methods = json.loads(re.search(prefix + r"\.map \(·\.header\.canonical\) = (\[.*\])", statement)[1])
         values = json.loads(re.search(op + r"Costs router [^\n]+\n\s*= some (\[.*\])", statement)[1])
         result.update(zip(methods, values, strict=True))

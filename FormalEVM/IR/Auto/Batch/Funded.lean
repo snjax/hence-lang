@@ -16,8 +16,12 @@ def costs {α β : Type} (estimate : β → α → Option Nat) (p : Bucket.Plan)
     return frameEstimate p d.header body :: rest
   | _, _, _ => none
 
-abbrev readCosts (p : Bucket.Plan) (ds : List (Endpoint σ)) :=
-  costs (fun (h : Header) (t : Remote.Hint) => readEstimate [h] t.2) p ds
+abbrev readGroupCosts (p : Bucket.Plan) (ds : List (Endpoint σ)) :=
+  costs (fun (hs : List Header) (t : Remote.Hint) => readEstimate hs t.2) p ds
+
+/-- Existing certificates use one external ABI per endpoint. -/
+abbrev readCosts (p : Bucket.Plan) (ds : List (Endpoint σ)) (hs : List Header) :=
+  readGroupCosts p ds (hs.map fun h => [h])
 
 def readRows (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
     (encode : σ → List Nat) (ds : List (Endpoint σ)) (ts : List Remote.Hint) :=

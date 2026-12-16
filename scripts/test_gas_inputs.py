@@ -11,16 +11,19 @@ from backend import fixed, fixed_remote, fixed_update_image, lift, lift_remote
 
 
 EXAMPLES = ("AllowanceCache", "AllowanceQuery", "BatchPay", "Collection", "Deposits",
-            "OracleCache", "Product", "Treasury", "CountCache", "Settlement")
+            "OracleCache", "Product", "Treasury", "CountCache", "Settlement", "ReserveQuotes",
+            "VaultPreview")
 # These peers deliberately have no corresponding ERC-20 funding theorem.
-UNSUPPORTED = {"CountCache.refresh", "Settlement.record"}
+UNSUPPORTED = {"CountCache.refresh", "Settlement.record", "VaultPreview.remainingAssets"}
 
 
 def headers(read, row):
-    if read:
-        args = fixed_remote.fields(fixed_remote.argument_types(row))
-        return [f'⟨{json.dumps(row["method"])}, [{args}], [.scalar .uint], true⟩']
     items = []
+    if read:
+        for step in fixed_remote.steps([row]):
+            args = fixed_remote.fields(fixed_remote.argument_types(step))
+            items.append(f'⟨{json.dumps(step["method"])}, [{args}], [.scalar .uint], true⟩')
+        return items
     for step in [row, *row.get("following", [])]:
         name, args = step["signature"][:-1].split("(")
         fields = fixed_remote.fields(args.split(",") if args else [])
@@ -32,7 +35,7 @@ def fixture(sample):
     path = fixed.ROOT / "examples" / "fixed" / f"{sample}.lean"
     values = fixed_views.propose(fixed_views.prelude(path), sample)
     plan, getters, updates, methods, _, remotes, sends, calls = values
-    reads = [{k: v for k, v in r.items() if k != "method"} for r in remotes]
+    reads = list(fixed_remote.plans(remotes))
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
                                              order=list(methods), remotes=reads, sends=sends,
                                              creation_plan=plan)
@@ -45,7 +48,7 @@ def fixture(sample):
         view = methods[name][2]
         move = i in out.send_indices
         trace = lift_remote.trace(out.code, out.body_pc[i], effects=not view,
-                                  mixed=move, arithmetic=move)
+                                  mixed=move, arithmetic=move or "result" in rows[name])
         start = out.body_pc[i] + (0 if view else len(lift.ACQUIRE))
         hs = ", ".join(headers(not move, rows[name]))
         kind = "move" if move else "read"
