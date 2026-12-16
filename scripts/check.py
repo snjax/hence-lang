@@ -297,6 +297,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.Audit.successfulAt", "IR.Auto.ServiceReplay.Audit.revertAt",
     "IR.Auto.ServiceReplay.Protection.matched",
     "IR.Auto.ServiceReplay.Safety.revertRule", "IR.Auto.ServiceReplay.FromCreation.reverts",
+    "IR.Auto.ServiceReplay.Decoding.deniedFunded",
     "IR.Auto.ServiceReplay.SourceRevert.blocked", "IR.Auto.ServiceReplay.Rejected.sourceRevert",
     "IR.Auto.ServiceReplay.localRevert", "Market.Replay.Checked.localCalls",
     "DSL.Service.Program.inheritedRevert", "IR.Auto.ServiceQuotes.receipt_reverted",
@@ -982,7 +983,7 @@ MARKET_TESTS = (
     "trade", "reserve", "trades", "price_inputs", "price_limits",
     "quote_result", "quote_gas", "swap_gas", "peer_gas", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
-    "proportion", "liquidity_entry", "liquidity_gas", "liquidity_frame", "liquidity_logs", "liquidity_pay", "route_settlement",
+    "proportion", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
     "trade_entry", "routes", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
 )
