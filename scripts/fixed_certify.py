@@ -27,7 +27,8 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
 
 def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False, funded=False,
             creation=None, runtime=None, posts=(), sends=(), expected_calls=None, call_weights=None,
-            tokens=(), products=(), distinct=(), liquidity=(), allow_constructor_suffix=False, pair_scope=None):
+            tokens=(), products=(), distinct=(), liquidity=(), allow_constructor_suffix=False, pair_scope=None,
+            zero_transfer_percent=0):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
@@ -85,6 +86,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     views.build_modules(*views.MIXED, *modules, *views.shared_modules(program), *views.address_modules(program))
     files = views.generate_package("build", source, directory, trust, program, mixed_built=True,
                                    expected_calls=expected_calls, call_weights=call_weights,
+                                   zero_transfer_percent=zero_transfer_percent,
                                    allow_constructor_suffix=allow_constructor_suffix)
     jobs = []
     if pair_scope is not None and not tokens:

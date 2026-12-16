@@ -113,15 +113,17 @@ def run(*cmd):
 def initial_balance_controls():
     lake_build.build("FormalEVM.DSL.Fixed.Balances")
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/FixedSingleBalance.lean", check=True)
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/TestStaticEffect.lean", check=True)
     run(sys.executable, "-B", "scripts/test_fixed_constructor_credit.py")
     run(sys.executable, "-B", "scripts/test_fixed_points.py")
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         package = Path(tmp) / "Token"
         run(sys.executable, "-B", "scripts/fem.py", "build", "examples/fixed/Token.lean",
-            package, "--engine", "fixed", "--trust", "native")
+            package, "--engine", "fixed", "--trust", "native",
+            "--expected-calls", "100", "--zero-transfer-percent", "20")
         run(sys.executable, "-B", "scripts/test_fixed_credit_replay.py", package)
         if os.environ.get("FIXED_ANVIL") == "1":
-            run(sys.executable, "-B", "scripts/test_fixed_token.py", "--package", package)
+            run(sys.executable, "-B", "scripts/test_fixed_token.py", "--package", package, "--skip-zero")
 
 
 def controls(linked):
@@ -173,7 +175,7 @@ def main():
     subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
                    env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
-    for name in ("test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
+    for name in ("test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:

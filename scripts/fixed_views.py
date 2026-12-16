@@ -677,7 +677,8 @@ def _suffix_hint(boot):
 
 
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
-                     expected_calls=None, call_weights=None, allow_constructor_suffix=False):
+                     expected_calls=None, call_weights=None, allow_constructor_suffix=False,
+                     zero_transfer_percent=0):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -765,7 +766,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
                                              order=list(methods), remotes=reads, sends=sends,
                                              expected_calls=expected_calls, match_code=match_code,
-                                             creation_plan=plan, call_weights=call_weights)
+                                             creation_plan=plan, call_weights=call_weights,
+                                             zero_transfer_percent=zero_transfer_percent)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
@@ -933,7 +935,7 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None):
 
 
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
-        allow_constructor_suffix=False):
+        allow_constructor_suffix=False, zero_transfer_percent=0):
     validate(action, path, directory, trust)
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -944,7 +946,8 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
             return verified
     build_modules(*shared_modules(program), *address_modules(program), gas=gas)
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
-                             call_weights=call_weights, allow_constructor_suffix=allow_constructor_suffix)
+                             call_weights=call_weights, allow_constructor_suffix=allow_constructor_suffix,
+                             zero_transfer_percent=zero_transfer_percent)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))

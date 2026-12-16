@@ -299,7 +299,8 @@ def _math_replay(calls):
 
 
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
-                    expected_calls=None, match_code=None, creation_plan=None, call_weights=None):
+                    expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
+                    zero_transfer_percent=0):
     """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -315,6 +316,10 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     unsharing the strict CALL helper as well. For local methods, compare
     a shared load and return against inline exits. Replay only needs match_code.
     """
+    if type(zero_transfer_percent) is not int or not 0 <= zero_transfer_percent <= 100:
+        raise ValueError("zero transfer percentage must be an integer from 0 to 100")
+    if zero_transfer_percent and expected_calls is None and call_weights is None:
+        raise ValueError("--zero-transfer-percent requires --expected-calls or --call-weight")
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
@@ -329,14 +334,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         batches.append(calls)
     for batch in batches:
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
-                      creation_plan, call_weights, batch != calls)
+                      creation_plan, call_weights, batch != calls, zero_transfer_percent)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
 
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
-            creation_plan, call_weights, round_up):
+            creation_plan, call_weights, round_up, zero_transfer_percent):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -514,6 +519,15 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         joins, penalties = fixed_updates.joint_moves(updates.rows)
         joint = [(dict(opts, joins=joins), gains | penalties) for opts, gains in kept] if joins else []
         latest = joint + kept
+        # Compare shared and private tails with and without a zero path.
+        # A replay matches the exact bytes without trusting the forecast.
+        if zero_transfer_percent or match_code is not None:
+            for opts, gains in tuple(latest):
+                moves, delta = fixed_updates.zero_moves(
+                    updates.rows, opts.get("joins", {}), zero_transfer_percent)
+                if moves:
+                    costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
+                    latest.append((dict(opts, joins=moves), costs))
         layouts = latest + (layouts if match_code is not None else [])
 
     if type(updates) is fixed_updates.Updates:
@@ -524,8 +538,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                            if row["writes"] and not row["tests"] and not row.get("before")
                            and "senderBase" not in row)
         if direct:
-            latest = [(dict(opts, direct=direct), gains) for opts, gains in latest]
-            layouts = latest + (layouts if match_code is not None else [])
+            # The entry guard is independent of the body scheduler. Match
+            # older unshared bodies even when their assignments start directly.
+            layouts = ([(dict(opts, direct=direct), gains) for opts, gains in layouts]
+                       + (layouts if match_code is not None else []))
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.

@@ -4,6 +4,7 @@ The plan is an untrusted hint. The bytecode lifter and FrameProof replay
 consume the original endpoint and the linked image independently.
 """
 from collections import Counter
+from dataclasses import dataclass
 
 if __package__:
     from . import checked, fixed
@@ -456,6 +457,12 @@ def indexed_log(row):
     return row["logs"][0]["args"] == [[True, first], [True, ["arg", i]], [False, ["arg", i+1]]]
 
 
+@dataclass(frozen=True)
+class MoveLayout:
+    joint: tuple[str, bool] | None = None
+    zero: str | None = None
+
+
 def joint_moves(rows):
     """Merge the two checked balance writes and LOG across different memory frames."""
     uses = {}
@@ -473,23 +480,54 @@ def joint_moves(rows):
         if "senderBase" not in a or not b["tests"] or a["senderBase"] != b["pairBase"]:
             continue
         label = f"move{i}"
-        joins[direct], joins[delegated] = (label, True), (label, False)
+        joins[direct] = MoveLayout((label, True))
+        joins[delegated] = MoveLayout((label, False))
         # DUP3 instead of PUSH0/1, SWAP2, DEST and one PUSH + JUMP.
         costs[direct], costs[delegated] = -5, -15
     return joins, costs
 
 
-def _indexed_log(row, emit, reject, done, event, join):
-    # Keep [dst, src, (offset, size), amount] bottom first. The pair hash
-    # occupies the first two memory words on grants and delegated moves.
+def zero_moves(rows, joins, percent):
+    """Price a zero path for each indexed debit, never for a grant.
+
+    Estimate one cold balance and, for delegated moves, one cold allowance
+    even for self-transfers. SLOAD + no-op SSTORE costs 2200 per key.
+    The branch costs 19 gas and the join 1. A delegated nonzero transfer
+    also replaces the empty log window with the post-hash window.
+    """
+    moves, savings = {}, {}
+    for i, (name, row) in enumerate(rows.items()):
+        if not indexed_log(row) or not (row["tests"] or "senderBase" in row):
+            continue
+        joint = joins[name].joint if name in joins else None
+        label = joint[0] if joint else f"solo{i}"
+        moves[name] = MoveLayout(joint, f"{label}_zero")
+        if row["tests"]:
+            savings[name] = 44 * percent - (30 if joint else 35)
+        else:
+            savings[name] = 22 * percent - 20
+    return moves, savings
+
+
+def _indexed_log(row, emit, reject, done, event, layout):
+    # Keep [dst, src, (offset, size), amount] bottom first. A zero
+    # delegated move did not populate the hash scratch space, so its
+    # event starts at 0. Each branch reaches the LOG with its own offset.
     offset = row.get("log_offset", 0)
-    window = f"{offset} 32" if join else ""
-    src = 4 if join else 2
+    join = layout.joint if layout else None
+    zero = layout.zero if layout else None
+    framed = join or (zero and row["tests"])
+    window = f"{0 if zero else offset} 32" if framed else ""
+    src = 4 if framed else 2
     if row["tests"]:
         emit(f"36 LOAD 4 LOAD {window} 68 LOAD")
+        if zero:
+            emit(f"DUP1 ISZERO @{zero} JUMPI SWAP2 POP {offset} SWAP2")
         _spend(row, emit, reject, f"DUP{src}")
     else:
         emit(f"4 LOAD CALLER {window} 36 LOAD")
+        if zero:
+            emit(f"DUP1 ISZERO @{zero} JUMPI")
     if "pairBase" in row and not row["tests"]:
         emit(f"DUP1 {fixed.pair_key('CALLER', 'DUP4')} SSTORE")
     else:
@@ -505,7 +543,9 @@ def _indexed_log(row, emit, reject, done, event, join):
         for depth, op in ((src, "SUB!"), (src+1, "ADD!")):
             emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {checked.GUARDS[op]} {reject} SWAP1 SSTORE")
     log = row["logs"][0]
-    if join:
+    if zero:
+        emit(f"{zero}: DEST")
+    if framed:
         emit(f"DUP3 STORE {log['tag']} SWAP2 LOG3")
         emit(done)
     else:
