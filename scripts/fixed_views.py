@@ -871,6 +871,37 @@ def _deliver(action, path, directory, trust, files, report, folder, gas, program
     return result
 
 
+def join(inputs, trust, out, modules, replay_joint, *, before_publish=None):
+    """Run standalone and joint checks over the same regenerated inputs."""
+    auto_trust.check_output(out, trust)
+    for path, directory in inputs:
+        validate("verify", path, directory, trust)
+    # Pin each source once. Only regenerated, byte-matched files enter the
+    # replays. The standalone and namespaced obligations remain independent.
+    programs = [path.read_text() for path, _ in inputs]
+    dependencies = modules(programs) if callable(modules) else modules
+    build_modules(*MIXED, *dependencies, *(m for program in programs for m in address_modules(program)),
+                  *(m for program in programs for m in shared_modules(program)))
+    with ThreadPoolExecutor(max_workers=workers()) as pool:
+        packages = [pool.submit(generate_package, "verify", path, directory, trust,
+                                program, mixed_built=True)
+                    for (path, directory), program in zip(inputs, programs, strict=True)]
+        items = [(program, path.stem, future.result())
+                 for (path, _), program, future in zip(inputs, programs, packages, strict=True)]
+        linked = pool.submit(replay_joint, items, trust)
+        checks = [pool.submit(replay, files, trust) for _, _, files in items]
+        reports = [task.result() for task in checks]
+        proof, report = linked.result()
+    # Never publish a joint certificate if any original receipt fails, or
+    # package bytes (including the trust report) changed during verification.
+    for (path, directory), (_, _, files), audit in zip(inputs, items, reports, strict=True):
+        finish("verify", path, directory, trust, files, audit)
+    if before_publish:
+        before_publish()
+    auto_trust.publish(out, proof, report)
+    return items
+
+
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
         allow_constructor_suffix=False):
     validate(action, path, directory, trust)

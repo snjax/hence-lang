@@ -10,6 +10,8 @@ import fixed_views as views
 MODULES = ("IR.Auto.Batch.Migration", "IR.Auto.Batch.Extension")
 BEHAVIOR = ("IR.Auto.Batch.Behavior",)
 ADDRESS = ("IR.Auto.Batch.AddressMigration",)
+PAIRS = ("IR.Auto.Batch.PairExtension", "IR.Auto.Batch.PairMigration")
+PAIR_SCOPE = ("IR.Auto.Batch.PairUpgradeScope",)
 VERSIONS = ("Earlier", "Later")
 
 
@@ -34,7 +36,8 @@ def scope(items, versions, modules):
         names.append(ns)
         extra = views.address_modules(source)
         imports.update(dict.fromkeys("import FormalEVM." + m for m in extra))
-        parts.append(views.declarations(ns, address=bool(extra)).replace("FormalEVM.FixedRequest", "FormalEVM."+version))
+        layout = views.declarations(ns, address=bool(extra), pairs=views.pair_layout(source))
+        parts.append(layout.replace("FormalEVM.FixedRequest", "FormalEVM."+version))
         extra, proof = views.certificate_parts(files["Certificate.lean"])
         imports.update(dict.fromkeys(extra.splitlines()))
         proofs.append(proof.replace("FormalEVM.FixedRequest", "FormalEVM."+version)
@@ -58,35 +61,166 @@ theorem abiPreserved : Timed.KeepsABI Earlier.abi Later.abi := by
 """
 
 
-def behavior(old, new, *, address=False):
+def behavior(old, new, *, address=False, pairs=False):
     # Pin the projection and the two observable method sets in Expected.
     # They are independent of method indices in a compiler proposal.
+    project = "project_pair_record" if pairs else "project_address_record" if address else "project_record"
     projection = f"""def projectState (b : _root_.{new}.State) : _root_.{old}.State :=
-  {"project_address_record" if address else "project_record"} b to _root_.{old}.State
+  {project} b to _root_.{old}.State
 """
-    stored = "Later.slots b" if address else "(Later.slots b).take previous.length"
+    stored = "Later.slots b" if address or pairs else "(Later.slots b).take previous.length"
+    table = "(∀ b, Earlier.pairBase (projectState b) = Later.pairBase b) ∧\n    " if pairs else ""
     relation = f"Timed.KeepsBehavior projectState _root_.{old}.methods _root_.{new}.methods"
     claim = f"""(∀ a, projectState (migrate a) = a) ∧
     (∀ b, Earlier.slots (projectState b) = {stored}) ∧
-    {relation} ∧
+    {table}{relation} ∧
     """
     proof = f"""
 theorem behaviorPreserved : {relation} := by
   verify_fixed_behavior
 
 """
-    return projection, claim, proof, "(fun _ => rfl), (fun _ => rfl), behaviorPreserved, "
+    return projection, claim, proof, "(fun _ => rfl), " * (3 if pairs else 2) + "behaviorPreserved, "
 
 
-def assemble(items, trust, *, keep_abi=False, keep_behavior=False):
-    address, other = (bool(views.address_modules(src)) for src, _, _ in items)
-    if address != other:
+def pair_upgrade(specs, retention, witness):
+    """Bind both image proofs, the switch and the continuation to one layout
+    and the actual declared invariants. Each constructor has its own suffix policy."""
+    binders, clauses, terms = [], [], []
+    for version, ns, boot, code, _ in specs:
+        tag = version[0]
+        binders.append(f"p{tag} router{tag} gs{tag} reads{tag} writes{tag}")
+        args = f"""{boot} {code} p{tag} _root_.{ns}.init {version}.slots {version}.pairBase
+      {version}.condition router{tag} {version}.events _root_.{ns}.methods gs{tag} reads{tag} writes{tag}"""
+        suffix = str(views._suffix_hint(bytes(boot))).lower()
+        clauses.append(f"""
+    PairCertificate {args} ∧
+    PairHistory.Total {args} ∧
+    p{tag}.allowSuffix = {suffix} ∧""")
+        terms.extend(version + "." + n for n in ("creationPlan", "router", "groups", "pairReadIds", "pairWriteIds"))
+    layout = "Earlier.slots Later.slots Earlier.pairBase Later.pairBase"
+    link = layout + " Earlier.condition Later.condition migrate"
+    _, ns, _, code, _ = specs[-1]
+    delivery = f"""  ∃ {' '.join(binders)},{"".join(clauses)}
+    {retention}PairHistory.Migration previous current {link} ∧
+    PairHistory.Continue {link} {code}
+      routerL Later.events _root_.{ns}.methods gsL readsL writesL"""
+    proof = f"""theorem compatible : PairHistory.Migration previous current {layout}
+    Earlier.Safe Later.Safe migrate := by
+  refine ⟨rfl, ?_, fun _ => rfl, fun _ => rfl, ?_⟩
+  · intro a
+    simp [Earlier.slots, Earlier.scalarSlots, previous]
+  · rw [Earlier.safe_eq, Later.safe_eq]
+    intro a _ _ good
+    exact good
+"""
+    verified = f"""theorem verified : Delivery := by
+  refine ⟨{', '.join(terms)}, ?_⟩
+  rw [← Earlier.safe_eq, ← Later.safe_eq]
+  exact ⟨Earlier.certified, Earlier.certified.total, rfl,
+    Later.certified, Later.certified.total, rfl, {witness}compatible,
+    compatible.resume Later.certified⟩"""
+    return delivery, proof, verified
+
+
+def shared_scope(names, requests, trust):
+    """One checked union, including keys only the replacement can access."""
+    import fixed_pair_scope
+    if not requests:
+        raise ValueError("--pair-scope needs a nonempty list of requests")
+    declaration = f"""def scopeInputs : List PairScope.Request := [
+  {fixed_pair_scope.literals(requests)}]
+"""
+    def both(args):
+        return "PairScope.Both " + " ".join(f"_root_.{ns}.methods {ids}"
+                                            for ns, ids in zip(names, args, strict=True)) + " scopeInputs"
+    goal = both(("readsE writesE", "readsL writesL"))
+    proof = both(f"{v}.pairReadIds {v}.pairWriteIds" for v in VERSIONS)
+    lemma = f"""theorem covered : {proof} := by
+  apply PairScope.both
+  {auto_trust.Tactics(trust).closed}
+"""
+    return declaration, goal + " ∧\n    ", lemma
+
+
+def dependencies(source, keep_behavior, scoped):
+    modules = MODULES + (BEHAVIOR if keep_behavior else ())
+    if views.pair_layout(source):
+        return modules + PAIRS + (PAIR_SCOPE if scoped else ())
+    if scoped:
+        raise ValueError("--pair-scope requires Fixed contracts with pair tables")
+    return modules + (ADDRESS if views.address_modules(source) else ())
+
+
+def compatible_profiles(earlier, later):
+    address = bool(views.address_modules(earlier))
+    if address != bool(views.address_modules(later)):
         raise SystemExit("Fixed upgrades require the same address-table profile on both sides")
-    modules = MODULES + (BEHAVIOR if keep_behavior else ()) + (ADDRESS if address else ())
+    pairs = views.pair_layout(earlier)
+    if pairs != views.pair_layout(later):
+        raise SystemExit("Fixed upgrades require the same pair-table profile on both sides")
+    return address, pairs
+
+
+def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None):
+    address, pairs = compatible_profiles(items[0][0], items[1][0])
+    modules = dependencies(items[0][0], keep_behavior, requests is not None)
     imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, modules)
     keep_abi = keep_abi or keep_behavior
     projection, claim, behavior_proof, witness = (
-        behavior(*names, address=address) if keep_behavior else ("", "", "", ""))
+        behavior(*names, address=address, pairs=pairs) if keep_behavior else ("", "", "", ""))
+    if keep_abi:
+        claim = ABI_CLAIM + claim
+        witness = "abiPreserved, " + witness
+    declaration = ""
+    if requests is not None:
+        declaration, extra, lemma = shared_scope(names, requests, trust)
+        claim = extra + claim
+        behavior_proof = lemma + behavior_proof
+        witness = "covered, " + witness
+    old, new = names
+    if pairs:
+        extend, columns = "extend_pair_record", "pair_names"
+        delivery, preservation, verified = pair_upgrade(specs, claim, witness)
+    else:
+        extend, columns, delivery, preservation, verified = linear_upgrade(specs, address, trust, claim, witness)
+    inputs = f"""
+namespace FormalEVM.Request
+open IR.Auto IR.Auto.Batch
+set_option maxRecDepth 64000
+def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
+  {extend} a to _root_.{new}.State
+{projection}def previous := {columns} _root_.{old}.State
+def current := {columns} _root_.{new}.State
+{declaration}def Delivery : Prop :=
+{delivery}
+#eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
+end FormalEVM.Request
+"""
+    link = f"""
+namespace FormalEVM.FixedUpgrade
+open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+set_option linter.unusedSimpArgs false
+
+{preservation}
+{ABI_PROOF if keep_abi else ""}{behavior_proof}{verified}
+end FormalEVM.FixedUpgrade
+"""
+    expected = "\n".join([*imports, *parts, inputs])
+    proof = "\n".join([*proofs, link])
+    binding = """
+namespace FormalEVM.Request
+set_option maxRecDepth 64000
+theorem delivered : Delivery := FixedUpgrade.verified
+#print axioms delivered
+end FormalEVM.Request
+"""
+    return json.dumps(abi), expected, proof, binding
+
+
+def linear_upgrade(specs, address, trust, claim, witness):
     specifications = []
     for version, ns, boot, code, total in specs:
         suffix = version[0]
@@ -96,7 +230,7 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False):
     Timed.{total} {boot} {code} p{suffix} _root_.{ns}.init {version}.slots inv{suffix}
       router{suffix} _root_.{ns}.methods gs{suffix} (Views.ready {version}.slots inv{suffix}) ∧
     (∀ a, inv{suffix} a → {version}.condition a) ∧""")
-    old, new = names
+    new = specs[-1][1]
     remote = specs[-1][-1] == "TotalWithPeers"
     continuation, resume = (("ContinueWithPeers", "resumeWithPeers Later.certified") if remote else
                             ("Continue", "resume Later.certified (by decide +kernel)"))
@@ -120,86 +254,60 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False):
     Earlier.slots, modulus, migrate] at bounds good ⊢
   repeat' apply And.intro
   all_goals first | assumption | exact True.intro | {arithmetic}"""
-    inputs = f"""
-namespace FormalEVM.Request
-open IR.Auto IR.Auto.Batch
-set_option maxRecDepth 64000
-def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
-  {extend} a to _root_.{new}.State
-{projection}def previous := {columns} _root_.{old}.State
-def current := {columns} _root_.{new}.State
-def Delivery : Prop :=
-  ∃ pE invE routerE gsE pL invL routerL gsL,{"".join(specifications)}
-    {ABI_CLAIM if keep_abi else ""}{claim}Timed.{relation} previous current Earlier.slots Later.slots invE invL migrate ∧
+    delivery = f"""  ∃ pE invE routerE gsE pL invL routerL gsL,{"".join(specifications)}
+    {claim}Timed.{relation} previous current Earlier.slots Later.slots invE invL migrate ∧
     Timed.{continuation} Earlier.slots Later.slots invE invL migrate {code}
-      routerL _root_.{new}.methods gsL
-#eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
-end FormalEVM.Request
-"""
-    link = f"""
-namespace FormalEVM.FixedUpgrade
-open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
-set_option maxRecDepth 64000
-set_option maxHeartbeats 16000000
-set_option linter.unusedSimpArgs false
-
-theorem compatible : Timed.{relation} previous current Earlier.slots Later.slots
+      routerL _root_.{new}.methods gsL"""
+    preservation = f"""theorem compatible : Timed.{relation} previous current Earlier.slots Later.slots
     Earlier.Safe Later.Safe migrate := by
 {compatible}
-
-{ABI_PROOF if keep_abi else ""}{behavior_proof}theorem verified : Delivery :=
+"""
+    verified = f"""theorem verified : Delivery :=
   ⟨_, _, _, _, _, _, _, _, Earlier.certified, Earlier.total, fun _ h => h.2,
-    Later.certified, Later.total, fun _ h => h.2, {"abiPreserved, " if keep_abi else ""}{witness}compatible,
-    compatible.{resume}⟩
-end FormalEVM.FixedUpgrade
-"""
-    expected = "\n".join([*imports, *parts, inputs])
-    proof = "\n".join([*proofs, link])
-    binding = """
-namespace FormalEVM.Request
-set_option maxRecDepth 64000
-theorem delivered : Delivery := FixedUpgrade.verified
-#print axioms delivered
-end FormalEVM.Request
-"""
-    return json.dumps(abi), expected, proof, binding
+    Later.certified, Later.total, fun _ h => h.2, {witness}compatible,
+    compatible.{resume}⟩"""
+    return extend, columns, delivery, preservation, verified
 
 
-def certify(items, trust, out, *, keep_abi=False, keep_behavior=False):
-    abi, expected, proof, binding = assemble(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior)
+def replay_upgrade(items, trust, *, keep_abi=False, keep_behavior=False, requests=None):
+    abi, expected, proof, binding = assemble(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior,
+                                             requests=requests)
     files = {"Certificate.lean": "import Expected\n"+proof, "abi.json": abi}
     with TemporaryDirectory() as folder:
         audit = auto_trust.check(files, Path(folder), expected,
                                  "import Expected\nimport Certificate\n"+binding,
                                  trust, (*VERSIONS, "FixedUpgrade"))
-    auto_trust.publish(out, expected+proof+binding, audit)
+    return expected + proof + binding, audit
 
 
-def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False):
-    auto_trust.check_output(out, trust)
-    modules = MODULES + (BEHAVIOR if keep_behavior else ())
-    items = checked_sources(VERSIONS, (old, new), (first, second), trust)
-    if views.address_modules(items[0][0]):
-        modules += ADDRESS
-    views.fixed._lake("build", *("FormalEVM."+m for m in modules))
-    certify(items, trust, out, keep_abi=keep_abi, keep_behavior=keep_behavior)
+def certify(items, trust, out, **options):
+    auto_trust.publish(out, *replay_upgrade(items, trust, **options))
+
+
+def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False, pair_scope=None):
+    requests = None
+    if pair_scope is not None:
+        import fixed_pair_scope
+        requests = fixed_pair_scope.read(pair_scope)
+
+    def modules(programs):
+        earlier, later = programs
+        compatible_profiles(earlier, later)
+        return dependencies(earlier, keep_behavior, requests is not None)
+
+    def check(items, trust):
+        return replay_upgrade(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior, requests=requests)
+
+    items = views.join(((old, first), (new, second)), trust, out, modules, check)
+    pairs = views.pair_layout(items[0][0])
     qualifier = "supported " if "assumptions.json" in items[-1][2] else ""
     print(f"Checked both Fixed images, unchanged storage and {qualifier}direct histories after replacement.")
+    if requests is not None:
+        print(f"Preserved the full pair table and proved separation over both images for {len(requests)} requests.")
+    elif pairs:
+        print("Preserved the full pair table. Physical agreement requires one separated scope covering both histories.")
     if keep_abi or keep_behavior:
         print("Preserved all published methods, return types, view flags and indexed event fields.")
     if keep_behavior:
-        print("Verified old DSL methods on the old slot prefix for each identical request and transcript.")
+        print("Verified the original DSL methods on the projected state for each identical request and transcript.")
         print("The comparison covers outputs, logs and failures. Gas and peer availability may change.")
-
-
-def checked_sources(labels, sources, packages, trust):
-    """Pin source bytes once, regenerate every package and use the regenerated data."""
-    items = []
-    with TemporaryDirectory() as folder:
-        for label, path, bundle in zip(labels, sources, packages):
-            source = Path(folder) / label / path.name
-            source.parent.mkdir()
-            source.write_bytes(path.read_bytes())
-            files = views.run("verify", source, bundle, trust)
-            items.append((source.read_text(), path.stem, files))
-    return items

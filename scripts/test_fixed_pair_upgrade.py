@@ -67,9 +67,17 @@ def run(folder, packages=None):
         first, second = (path.resolve(strict=True) for path in packages)
 
     out = folder / "Upgrade.lean"
+    scope = folder / "requests.json"
+    # The old code only recognizes approve. The replacement adds access
+    # to a different key via allowance. Verify the union once.
+    sender = "0x" + format(41, "040x")
+    scope.write_text(json.dumps([
+        {"from": sender, "data": f"0x095ea7b3{42:064x}{7:064x}"},
+        {"from": sender, "data": f"0xdd62ed3e{11:064x}{22:064x}"},
+    ]))
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", old, first, new, second,
-                    "--engine", "fixed", "--trust", "native", "--keep-behavior", "--out", out],
-                   cwd=ROOT, check=True)
+                    "--engine", "fixed", "--trust", "native", "--keep-behavior",
+                    "--pair-scope", scope, "--out", out], cwd=ROOT, check=True)
     for package, names in ((first, {"approve"}), (second, {"approve", "allowance"})):
         abi = json.loads((package / "abi.json").read_text())
         assert {entry["name"] for entry in abi if entry["type"] == "function"} == names
@@ -77,6 +85,7 @@ def run(folder, packages=None):
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
     assert audit["policy"] == "native" and audit["theorem"] == "FormalEVM.Request.delivered"
     assert audit["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
+    assert any(row["name"].startswith("FormalEVM.FixedUpgrade.covered.") for row in audit["additional"])
     expected, end, _ = out.read_text().partition("\nend FormalEVM.Request\n")
     assert end
     delivery = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
@@ -90,6 +99,16 @@ def run(folder, packages=None):
     assert "Earlier.pairBase (projectState b) = Later.pairBase b" in delivery
     assert "PairHistory.Migration previous current" in delivery
     assert "PairHistory.Continue" in delivery
+    assert "PairScope.Both _root_.EarlierDSL.Grants.methods readsE writesE " \
+           "_root_.LaterDSL.Grants.methods readsL writesL scopeInputs" in delivery
+    up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=expected + end + """
+namespace FormalEVM.Request
+open IR.Auto.Batch
+example : PairScope.shared EarlierDSL.Grants.methods [] [0]
+    LaterDSL.Grants.methods [1] [0] scopeInputs = [(41,42), (41,42), (11,22)] := by
+  native_decide
+end FormalEVM.Request
+""")
     mutations(expected + end)
 
 

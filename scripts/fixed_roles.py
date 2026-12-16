@@ -10,7 +10,6 @@ import fixed_funding as fuel
 import fixed_liquidity_rule
 import fixed_product
 import fixed_views as views
-from fixed_link import join
 from fixed_token_link import DEFAULT, interleaved, literal, token_effects
 from fixed_upgrade import scope
 
@@ -486,8 +485,8 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
         return replay(items, fields, token, policy, accounts=books, products=products,
                       distinct=distinct, table=table)
 
-    join(inputs, trust, out, modules(books, products, distinct, funded=funded),
-         verify_roles, before_publish=recheck)
+    views.join(inputs, trust, out, modules(books, products, distinct, funded=funded),
+               verify_roles, before_publish=recheck)
     announce(fields, products, distinct, table, tokens=tokens, books=books)
 
 

@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Fixed.Trace
+import FormalEVM.DSL.Fixed.Normalize
 
 /-! The same request must have the same DSL answer for the same transcript,
     including static and locked invocations and rejected transcripts.
@@ -36,6 +37,15 @@ theorem MatchesBody.done {r : Result β} :
     MatchesBody project (pure ⟨project r.state,r.values,r.logs⟩) (pure r) := by
   intro tr
   cases tr <;> rfl
+
+/-- A result adapter (e.g. a boolean acknowledgement) can wrap an entire
+checked update. Expose the shared computation without evaluating it. -/
+theorem MatchesBody.nested {δ ε : Type} {head : Flow γ} {f : γ → Flow δ} {g : γ → Flow ε}
+    {left : δ → Flow (Result α)} {right : ε → Flow (Result β)}
+    (rest : ∀ x, MatchesBody project (f x >>= left) (g x >>= right)) :
+    MatchesBody project ((head >>= f) >>= left) ((head >>= g) >>= right) := by
+  simp only [Bind.bind, Normalize.bindAssoc]
+  exact MatchesBody.bind rest
 
 def HasMatch (forget : β → α) (old : Endpoint α) (new : List (Endpoint β)) :=
   ∃ replacement ∈ new, old.header = replacement.header ∧
@@ -90,6 +100,7 @@ macro "verify_fixed_behavior" : tactic =>
       | intro s c xs
       | exact MatchesBody.done
       | refine MatchesBody.bind ?_; intro x
+      | refine MatchesBody.nested ?_; intro x
     all_goals fail "could not preserve the behavior of a published method"))
 
 end FormalEVM.IR.Auto.Batch.Timed
