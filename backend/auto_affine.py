@@ -255,11 +255,29 @@ def absolute(writes, invariants, guards):
         reduced = eliminate(rows, goals)
     missing = [k[1] for k in goals if k not in reduced]
     if missing:
-        raise ValueError("no independent affine equation or matching quotient bounds for " + ", ".join(missing))
+        names = ", ".join(map(str, missing))
+        raise ValueError("no independent affine equation or matching quotient bounds for " + names)
     return {k[1]: render(discharge(v, guards)) for k, v in reduced.items()}
 
 
-def solve(writes, invariants, guards=()):
+def delta_equations(invariants, totals, writes):
+    """Only the *change* of a bank total is local to the written keys.
+    Alias splitting has grouped owners before this step. The remaining
+    balances cancel, so this row is never an absolute constraint or guard.
+    """
+    yield from equations(invariants)
+    for field, total in totals:
+        row = {}
+        expand(total, -1, row)
+        if any(k != UNIT and (k[0] != "scalar" or not isinstance(k[1], str)) for k in row):
+            continue
+        for key in writes:
+            if isinstance(key, tuple) and key[:2] == ("field", field):
+                row["scalar", key] = 1
+        yield row
+
+
+def solve(writes, invariants, guards=(), *, totals=()):
     """Solve for the changes to all unknown fields at once. An unchanged
     scalar contributes zero. Nonlinear subterms of known changes are atoms."""
     keys = [("scalar", name) for name, x in writes.items() if x is None]
@@ -268,7 +286,7 @@ def solve(writes, invariants, guards=()):
     # Use distinct symbols for output deltas and entry reads.
     goals = [("delta", k[1]) for k in keys]
     rows = []
-    for equation in equations(invariants):
+    for equation in delta_equations(invariants, totals, writes):
         row = {}
         for name, value in writes.items():
             field = "scalar", name

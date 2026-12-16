@@ -122,12 +122,12 @@ def captured(constraints, *, linear=False):
     return {k: t for t, k in snapshots.items()}, predicates
 
 
-def infer(items, writes, invariants, checks):
+def infer(items, writes, invariants, checks, totals=()):
     """Local constraints apply only on exit. Never subtract a supposed copy
     of a postcondition on entry as one could do for a global invariant."""
     constraints = [(name, data) for op, name, data in items if op == "constrain"]
     if not constraints:
-        return auto_affine.solve(writes, invariants, checks)
+        return auto_affine.solve(writes, invariants, checks, totals=totals)
     fixed, predicates = captured(constraints)
     try:
         return auto_affine.absolute({**writes, **fixed}, [*invariants, *predicates], checks)
@@ -152,7 +152,7 @@ def project(spec, invariants, pinned):
                 (choices if op == "unknown" and not guarded and isinstance(key, str) else fixed).add(key)
         if writes:
             groups.append(writes)
-        if not guarded and any(op == "unknown" for op, _, _ in items):
+        if not guarded and any(op == "unknown" and isinstance(key, str) for op, key, _ in items):
             try:
                 infer(items, simultaneous(items)[1], invariants, preconditions(items))
             except ValueError:
@@ -189,7 +189,11 @@ def simultaneous(items, aliases=None):
             raise ValueError(f"multiple bases for {name}")
         base = bases[0] if bases else ("scalar", name)
         if base is None:
-            if plus or minus:
+            # An unknown indexed base can coincide with the other side of
+            # a transfer. Solve for the final balance once per distinct key.
+            # Equation.underfunded is false for an unknown base. Lean checks
+            # the witness for its deltas and all explicit guards on this path.
+            if (plus or minus) and not isinstance(name, tuple):
                 raise ValueError(f"cannot mix an inferred base and deltas for {name}")
             writes[name] = None
             continue
@@ -456,7 +460,7 @@ def check_owners(writes, facts):
 
 
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=()):
+             failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=(), totals=()):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
@@ -472,7 +476,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             emissions.append((mask, tag, name.args))
     lanes = {field for p in packing for field in (p.low, p.high)}
     if any(x is None and (name not in derived or name in lanes) for name, x in writes.items()):
-        writes.update(infer(rules(m["body"]), writes, invariants, checks))
+        writes.update(infer(rules(m["body"]), writes, invariants, checks, totals))
     for name in derived.keys() - lanes:
         writes.pop(name, None)
     auto_lanes.merge(writes, packing)
@@ -812,6 +816,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
     invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
+    totals = [(i["sum"]["field"], expr(i["sum"]["total"])) for i in spec["invariants"] if "sum" in i]
     if pack and pinned is not None:
         raise ValueError("automatic packing is not available with a pinned layout")
     if (pack or fixed) and "constructor" in data:
@@ -837,7 +842,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         m, needed = tree
         if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
-                     fast_guards=fast_guards, early_exits=early_exits, entry=entry, packing=packing)
+                     fast_guards=fast_guards, early_exits=early_exits, entry=entry, packing=packing, totals=totals)
         return m, needed, entry
 
     def leaf(m):
@@ -876,7 +881,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             failures = []
             block = schedule(method, layouts[k], denied, invariants, reject, derived, needed,
                              failures=failures, events=events, fast_guards=fast_guards,
-                             early_exits=early_exits, entry=entry, packing=packing)
+                             early_exits=early_exits, entry=entry, packing=packing, totals=totals)
             if narrow and failures:
                 block, failures = narrow_guards(block, failures)
             edges.extend((len(code) + pc, edge, why) for pc, edge, why in failures)
