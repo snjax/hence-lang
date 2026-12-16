@@ -120,8 +120,8 @@ DIRECT = "GAS CALL 0 MLOAD 1 EQ AND RETURNDATASIZE 32 EQ AND ISZERO @reject JUMP
 def _windows(calls):
     """Factor the CALL window, passing only operands that differ between sites."""
     if any(c.reads for c in calls):
-        # Repeated ordinary CALLs in a mixed batch might start after a read.
-        # Keep them inline until the size and gas search chooses shared sites.
+        # Mixed helpers receive the actual address, including when it is
+        # already cached after a read. They use a separate layout search.
         return False, False, False
     steps = [step for c in calls for step in (c, *c.following)]
     if len(steps) == 1:
@@ -172,6 +172,39 @@ def inline_read_savings(calls):
             saved = 37 * n - (0 if savings else 11)
             savings.update((call.name, saved) for call, _ in group)
     return savings
+
+
+def call_windows(calls):
+    """Factor repeated payment widths within mixed actions, then reuse across methods.
+
+    Count physical sites, so aliases of the same body pay for the same
+    fallthrough. Each selected width has one helper receiving a target
+    address. The caller retains its own argument packing and return PC.
+    """
+    groups = _groups(calls)
+    sites = {}
+    for i, group in enumerate(groups):
+        c = group[0][0]
+        for j, step in enumerate((c, *c.following)):
+            if j not in c.reads:
+                sites.setdefault(len(step.args), []).append((i, j, step.tag))
+    windows, costs = {}, Counter()
+    for n, uses in sites.items():
+        # Only build a batch helper for widths repeated within an action.
+        if len({i for i, _, _ in uses}) == len(uses):
+            continue
+        # After a previous call, offset zero has already been allocated.
+        # The first request needs the selector before appending at MSIZE.
+        tag = uses[0][2]
+        if not all(j and selector == tag for _, j, selector in uses):
+            tag = None
+        windows[n] = tag
+        for pos, (i, _, _) in enumerate(uses):
+            # Return PC, DEST, SWAP5, JUMP, DEST cost 16. The first
+            # physical site falls through, later ones add PUSH + JUMP.
+            for call, _ in groups[i]:
+                costs[call.name] -= 27 if pos else 16
+    return windows, costs
 
 
 class InlineTooDeep(ValueError):
@@ -407,7 +440,7 @@ def _cache(call, budget, reuse):
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
-         exit_owner=None, batch=False, prefixes=()):
+         exit_owner=None, batch=False, prefixes=(), join_calls=None):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -417,6 +450,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
     if exit_owner is not None and not windows[0]:
         raise ValueError("a common release requires a shared CALL window")
     read_window = None
+    payments = set()
     reject = "@reject JUMPI"
     for i, group in enumerate(_groups(calls, share_mixed=share_mixed)):
         call = group[0][0]
@@ -558,7 +592,10 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 else:
                     emit(f"SWAP{n} SLOAD SWAP{n}" if n else "SLOAD")
                 pending_targets.remove(step.target)
-            emit("DUP2 0 STORE" if batch else f"{step.tag} 0 STORE")
+            width = len(step.args)
+            joined = join_calls is not None and j not in call.reads and width in join_calls
+            if not joined or join_calls[width] is None:
+                emit("DUP2 0 STORE" if batch else f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
                     offset = "MSIZE" if compact and k > peak else 32*k
@@ -577,7 +614,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             # An inline read omits the shared helper's return PC. Unlike
             # CALL it also has no value operand before the address.
             direct_read = inline_mixed_reads and j in call.reads
-            at = depth + (1 if windows[0] else 5) - int(direct_read)
+            at = depth + (1 if windows[0] or joined else 5) - int(direct_read)
             if step.target in keys and len(keys) + len(saved) + at - len(retired) - keys[step.target] > 16:
                 raise InlineTooDeep("target outside inline CALL DUP window")
             address = ("target", step.target)
@@ -602,6 +639,20 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 # later requests, which overwrite the same memory window.
                 emit(f"{ret}: DEST")
                 depth += 1
+            elif joined:
+                ret = f"accepted{i}_{j}"
+                emit(f"@{ret} {target}")
+                if width in payments:
+                    emit(f"@payment{width} JUMP")
+                else:
+                    payments.add(width)
+                    emit(f"payment{width}: DEST")
+                    if join_calls[width] is not None:
+                        emit(f"{join_calls[width]} 0 STORE")
+                    # SWAP5 puts the address on top and the output size
+                    # immediately above the return PC, below all operands.
+                    emit(f"0 {4 + 32*width} 28 0 32 SWAP5 {DIRECT} JUMP")
+                emit(f"{ret}: DEST")
             else:
                 _call(emit, step, i, j, *windows, target=target,
                       terminal=terminal and j == len(call.following), saved_target=batch)

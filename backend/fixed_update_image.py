@@ -212,7 +212,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
-          join_reads=False, reuse_args=True, prefixes=()):
+          join_reads=False, reuse_args=True, prefixes=(), join_calls=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -276,7 +276,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
                      scale=scale, simplify_div=simplify_div,
                      live_targets=live_targets, last_use=last_use, exit_owner=exit_owner, batch=batch,
-                     prefixes=prefixes)
+                     prefixes=prefixes, join_calls=join_calls)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -309,14 +309,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
-                  join_reads=False, reuse_args=True, prefixes=()):
+                  join_reads=False, reuse_args=True, prefixes=(), join_calls=None):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
                              live_targets=live_targets, last_use=last_use, stage=stage, batch=batch, exit_owner=exit_owner,
                              getter_layout=getter_layout, join_reads=join_reads, reuse_args=reuse_args,
-                             prefixes=prefixes)
+                             prefixes=prefixes, join_calls=join_calls)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -358,7 +358,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                 layouts.append((dict(getter_layout="inline"), dict.fromkeys(getters.names, 12)))
     if calls and fixed_dispatch.supported(len(methods)):
         if any(c.reads for c in calls):
-            # Mixed paths already inline CALL. Compare sharing just the reads.
+            # Compare strict reads and payments independently.
             savings = fixed_sends.inline_read_savings(calls)
             layouts += [(opts | dict(inline_mixed_reads=True), gains | savings) for opts, gains in layouts]
             prefixes, delta = fixed_prefix.discover(reads, calls)
@@ -369,6 +369,11 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                         costs = {k: gains.get(k, 0) + delta.get(k, 0) for k in gains.keys() | delta.keys()}
                         common.append((opts | dict(prefixes=prefixes), costs))
                 layouts = common + layouts
+            windows, penalties = fixed_sends.call_windows(calls)
+            if windows:
+                layouts += [(opts | dict(join_calls=windows), gains | {
+                    name: gains.get(name, 0) + amount for name, amount in penalties.items()})
+                    for opts, gains in layouts]
         elif profiled:
             savings = fixed_sends.inline_savings(calls)
             if savings:
