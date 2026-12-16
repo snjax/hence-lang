@@ -104,7 +104,7 @@ def main():
             if name != "receive()":
                 assert op == (">" if "Input" in name else "<") + ("" if "Transfer" in name else "=")
         assert not coverage["lifetime"] and not coverage["completeFailureCoverage"]
-        assert not coverage["sufficientGasForCalls"] and coverage["externalBehavior"] == "ABI"
+        assert coverage["sufficientGasForCalls"] and coverage["externalBehavior"] == "ABI"
         quote_gas = coverage["quoteFrameGas"]
         assert set(quote_gas["sufficient"]) == set(groups["quotes.observed"])
         assert not quote_gas["boundsConsumption"]
@@ -124,6 +124,12 @@ def main():
         assert routed_gas["requires"] == ["supportedExecution", "writableFrame", "ownerCode",
                                           "matchingTokenSlot", "representableBalance", "matchingFactorySlotIfUsed"]
         assert all(0 < x < 2**64 for x in routed_gas["sufficient"].values())
+        lp_gas = coverage["liquidityFrameGas"]
+        assert set(lp_gas["sufficient"]) == set(groups["liquidityRun.success"])
+        assert not lp_gas["boundsConsumption"] and lp_gas["outcomes"] == ["return", "emptyRevert"]
+        assert lp_gas["requires"] == ["supportedExecution", "writableFrame", "representedState",
+                                      "validState", "representableBalance", "valueCredited"]
+        assert all(0 < x < 2**64 for x in lp_gas["sufficient"].values())
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
@@ -156,6 +162,7 @@ def main():
         audit.quote_gas = list(quote_gas["sufficient"].items())
         audit.swap_gas = list(direct["sufficient"].items())
         audit.route_gas = list(routed_gas["sufficient"].items())
+        audit.liquidity_gas = list(lp_gas["sufficient"].items())
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
@@ -216,6 +223,11 @@ def main():
             audit.route_gas[0] = bad
             reject(lambda: audit.coverage(abi), "route gas differs")
         audit.route_gas[0] = keep
+        keep = audit.liquidity_gas[0]
+        for bad in [audit.liquidity_gas[1], audit.swap_gas[0], (keep[0], 2**64), (keep[0], True)]:
+            audit.liquidity_gas[0] = bad
+            reject(lambda: audit.coverage(abi), "liquidity gas differs")
+        audit.liquidity_gas[0] = keep
         # A covered selector cannot be replaced by a different valid ABI entry.
         # Swapping two protection policies is invalid even with the same selector set.
         audit.classified[0][0], audit.classified[1][0] = snapshot[0], gated[0]

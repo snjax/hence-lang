@@ -169,7 +169,12 @@ def main():
             routed = report["coverage"]["routedFrameGas"]
             assert not routed["boundsConsumption"]
             assert set(routed["sufficient"]) == set(report["coverage"]["checkedFields"]["routedResult"])
-            assert len(caps) + len(quotes["sufficient"]) + len(swaps["sufficient"]) + len(routed["sufficient"]) == 33
+            liquidity = report["coverage"]["liquidityFrameGas"]
+            assert not liquidity["boundsConsumption"]
+            assert set(liquidity["sufficient"]) == set(report["coverage"]["checkedFields"]["liquidityRun.success"])
+            budgets = (quotes, swaps, routed, liquidity)
+            assert len(caps) + sum(len(group["sufficient"]) for group in budgets) == 35
+            assert report["coverage"]["sufficientGasForCalls"]
             routes = report["coverage"]["routedGuardFailures"]
             assert routes["rollback"] == "meteredParentFrame"
             factory = routes["factoryRefusals"]

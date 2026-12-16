@@ -68,6 +68,9 @@ example : Candidate.witness.swapFunding Candidate.raw body :=
 example : Candidate.witness.routeFunding Candidate.raw body :=
   Candidate.stages.verify.routeFunding
 
+example : Candidate.witness.liquidityFunding Candidate.raw body :=
+  Candidate.stages.verify.liquidityFunding
+
 example : IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body
     Candidate.witness.early :=
   fun {_} src => Candidate.stages.verify.earlyFailures (Candidate.sources.translation.mp src)
@@ -211,13 +214,17 @@ private def coverageField : Market.Replay.Role → String
   let routed := w.hops.map fun r =>
     ((w.describe (.routed r)).canonical, w.routeBudget Candidate.raw body r {})
   IO.println ("FEM_ROUTE_GAS " ++ (Lean.toJson routed).compress)
+  let methods := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn]
+  let liquidity := methods.map fun m =>
+    ((w.describe (.liquidity m)).canonical, w.liquidityBudget Candidate.raw body m {} none)
+  IO.println ("FEM_LIQUIDITY_GAS " ++ (Lean.toJson liquidity).compress)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
   let price := w.trades.map fun r =>
     (r.endpoint.canonical, (r.exact matches .input), r.strict)
   let empty := (w.limits.rules .ethToToken .input).select 0 true
   let floor := (w.floor.strict, w.floor.amount, w.lpLayout.minimum)
-  let lp := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
+  let lp := methods.map fun m =>
     ((m.endpoint w.issueName w.burnName).canonical, (w.lpChecks m).length)
   let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, (r.exact matches .input), r.shared.map routedCondition, r.limits.map routedBound)
   let allExits := "receive()" :: w.roles.map fun r => (w.describe r).canonical
@@ -230,7 +237,7 @@ class MarketAudit(auto_trust.Audit):
         super().__init__("native", ("Candidate",))
         self.all_exits = None
         self.rows = self.classified = self.guards = self.prices = self.floor = self.lp = self.routes = None
-        self.quote_gas = self.swap_gas = self.route_gas = None
+        self.quote_gas = self.swap_gas = self.route_gas = self.liquidity_gas = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -245,6 +252,7 @@ class MarketAudit(auto_trust.Audit):
         self.quote_gas = extract("quote gas")
         self.swap_gas = extract("swap gas")
         self.route_gas = extract("route gas")
+        self.liquidity_gas = extract("liquidity gas")
         (self.rows, (self.classified, self.all_exits)), rest = extract("roles")
         self.guards, (self.prices, (self.floor, (self.lp, self.routes))) = rest
 
@@ -277,10 +285,17 @@ class MarketAudit(auto_trust.Audit):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
         for label, prices, names in (("quote", self.quote_gas, snapshot),
                                      ("swap", self.swap_gas, groups["swap"]),
-                                     ("route", self.route_gas, groups["routedResult"])):
+                                     ("route", self.route_gas, groups["routedResult"]),
+                                     ("liquidity", self.liquidity_gas, liquidity)):
             if (not prices or Counter(name for name, _ in prices) != Counter(names)
                     or any(type(gas) is not int or not 0 < gas < 2**64 for _, gas in prices)):
                 raise ValueError(f"Market {label} gas differs from the checked method roles")
+        local = {name: cap for role, cap in LOCAL_FRAME_CAPS.items() for name in groups[role]}
+        charged = list(local) + [name for prices in (self.quote_gas, self.swap_gas,
+                                                     self.route_gas, self.liquidity_gas)
+                                 for name, _ in prices]
+        if Counter(charged) != Counter(returns):
+            raise ValueError("Market gas coverage differs from the independent ABI")
         protection = dict(blocked=gated, sameEntryLedger=snapshot)
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity,
                          reentry=protection)
@@ -355,8 +370,7 @@ class MarketAudit(auto_trust.Audit):
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     initialPayment=seed, routedGuardFailures=routed,
-                    localFrameGasCaps={name: cap for role, cap in LOCAL_FRAME_CAPS.items()
-                                       for name in groups[role]},
+                    localFrameGasCaps=local,
                     quoteFrameGas=dict(sufficient=dict(self.quote_gas), boundsConsumption=False,
                                        requires=["matchingTokenSlot", "representableBalance",
                                                  "completedChildIfLaunched"],
@@ -370,13 +384,17 @@ class MarketAudit(auto_trust.Audit):
                                                   "matchingTokenSlot", "representableBalance",
                                                   "matchingFactorySlotIfUsed"],
                                         outcomes=["return", "emptyRevert"]),
+                    liquidityFrameGas=dict(sufficient=dict(self.liquidity_gas), boundsConsumption=False,
+                                           requires=["supportedExecution", "writableFrame", "representedState",
+                                                     "validState", "representableBalance", "valueCredited"],
+                                           outcomes=["return", "emptyRevert"]),
                     liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
                                            sourceDemands=dict(self.lp), rollback="meteredParentFrame"),
                     directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",
                                         reasons=["invalidReserveReply", "quoteFailure", "priceLimit"],
                                         rollback="meteredParentFrame"),
                     checkedFailures=["invalidABI", "nonpayableValue", "lockedEntry"],
-                    rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=False)
+                    rollback="completedFramesAndChildren", completeFailureCoverage=False, sufficientGasForCalls=True)
 
 
 def request(files, base, total):

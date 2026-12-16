@@ -165,7 +165,9 @@ def main():
                     assert set(success["programAdmits"]) == set(success["returnBytes"])
                     assert "receive()" in success["programAdmits"]
                     assert "receive()" in history["swapsPreservingStorage"]
-                    assert not any(coverage[key] for key in ("lifetime", "completeFailureCoverage", "sufficientGasForCalls"))
+                    assert not any(coverage[key] for key in ("lifetime", "completeFailureCoverage"))
+                    assert coverage["sufficientGasForCalls"]
+                    assert set(coverage["liquidityFrameGas"]["sufficient"]) == lp
                 if linked:
                     assert [x["provider"] for x in report["trust"]["additional"]] == ["native_decide"] * 5
                     lp, token = [hashlib.sha256(bytes.fromhex((ROOT / "backend" / f"{name}.runtime.hex")
