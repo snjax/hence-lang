@@ -231,6 +231,73 @@ class RemotePrice(unittest.TestCase):
             with self.subTest(plan=bad), self.assertRaises(ValueError):
                 fixed_remote.Read.parse(bad)
 
+    def test_read_series_reuses_answers_not_scratch(self):
+        row, other = prices()
+        # A short first request does not mean that MSIZE stays 32.
+        step = dict(target=1, tag=0xabc, args=["temp1", "temp0", "arg0"],
+                    before=[["sub", ["temp", 0], ["arg", 0]]])
+        last = dict(target=1, tag=0xdef, args=[], before=[])
+        row.update(args=[], following=[step, last], after=[], result=["temp", 0])
+        out = build([row, other])
+        hint = lift_remote.trace(out.code, out.body_pc[0], arithmetic=True)
+        first, second, third, end = hint.split("(.direct ")
+        self.assertIn("(.msize ", first)
+        self.assertIn(".calc .sub ", second)
+        for i in range(1, 4):
+            self.assertIn(f"(.word {i} ", second)
+        self.assertNotIn(".msize ", second + third + end)
+        self.assertIn("(.word 0 ", end)
+        self.assertIn(".reply", end)
+        self.assertEqual((first + second + third + end).count(".mload "), 1)
+        # The two unused replies are still required to be well formed.
+        row.update(result=["temp", 3])
+        out = build([row, other])
+        hint = lift_remote.trace(out.code, out.body_pc[0], arithmetic=True)
+        self.assertEqual(hint.count("(.direct "), 3)
+        self.assertNotIn("(.word ", hint.split("(.direct ")[-1])
+
+    def test_no_fact_transfer_between_replies_or_slot_reloads(self):
+        row, other = prices()
+        divisor = ["slot", 1]
+        step = dict(target=0, tag=row["tag"], args=row["args"],
+                    before=[["lt", ["lit", 0], divisor], ["lt", ["lit", 0], ["temp", 0]]])
+        for src, guarded in ((["temp", 0], True), (["temp", 1], False), (divisor, False)):
+            row.update(following=[step], after=[["div", ["arg", 0], src]], result=["temp", 2])
+            out = build([row, other])
+            hint = lift_remote.trace(out.code, out.body_pc[0], arithmetic=True)
+            end = hint.split("(.direct ")[-1]
+            self.assertIn("(.binary .div)" if guarded else ".calc .div ", end)
+            if src == divisor:
+                self.assertIn(".next .load", end)
+
+    def test_read_series_plan_projection(self):
+        row = prices()[0]
+        step = dict(target=1, tag=2, method="quote", args=["temp0", "arg0", "self"], before=[])
+        row.update(method="balanceOf", following=[step], after=[], result=["temp", 1])
+        a, b = fixed_remote.steps([row])
+        self.assertEqual(fixed_remote.argument_types(a), ("address",))
+        self.assertEqual(fixed_remote.argument_types(b), ("uint256", "uint256", "address"))
+        plan, = fixed_remote.plans([row])
+        fixed_remote.Read.parse(plan)
+        self.assertNotIn("method", plan)
+        self.assertNotIn("method", plan["following"][0])
+        self.assertEqual(row["following"][0]["method"], "quote")
+
+    def test_reject_bad_later_read(self):
+        row = prices()[0]
+        step = dict(target=1, tag=0xabc, args=["temp0"], before=[])
+        row.update(after=[], result=["temp", 0])
+        for bad in (dict(step, args=["temp1"]), dict(step, args=["temp00"]),
+                    dict(step, args=["arg1"]), dict(step, target=-1), dict(step, tag=2**32),
+                    dict(step, before=[["lt", ["lit", 0], ["temp", 1]]]),
+                    dict(step, output=1), dict(step, before=None), None):
+            with self.subTest(step=bad), self.assertRaises(ValueError):
+                fixed_remote.Read.parse(dict(row, following=[bad]))
+        for bad in (dict(row, following=None), dict(row, args=["temp0"]),
+                    dict(row, output=0, following=[step])):
+            with self.subTest(row=bad), self.assertRaises(ValueError):
+                fixed_remote.Read.parse(bad)
+
 
 if __name__ == "__main__":
     unittest.main()

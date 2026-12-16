@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import auto_trust
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import constructor, fixed, fixed_dispatch, fixed_update_image, fixed_updates, generate, lift, lift_remote
+from backend import constructor, fixed, fixed_dispatch, fixed_remote, fixed_update_image, fixed_updates, generate, lift, lift_remote
 
 MODULES = ("Automation.Solver", "IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant",
            "IR.Auto.InferUpdates", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
@@ -100,7 +100,8 @@ end FormalEVM.FixedRequest
         if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*\((?:(?:address|uint256)(?:,(?:address|uint256))*)?\)", signature):
             raise ValueError(f"unsupported external signature {signature!r}")
         step["signature"] = signature
-    for r, header in zip(remotes, headers, strict=True):
+    requests = (step for row in remotes for step in (row, *row.get("following", [])))
+    for r, header in zip(requests, headers, strict=True):
         fixed.validate_names(header)
         r["method"] = header
     methods, _ = fixed.catalogue(rows)
@@ -133,12 +134,11 @@ def remote_methods(dsl, out, methods, remotes):
     # Kernel reduction of Keccak inside an open VM path is expensive. Check each
     # external selector once in a closed theorem, then rewrite the symbolic paths.
     names, tags = [], []
-    remote = fixed_update_image.fixed_remote
     for method, types, tag in dict.fromkeys(
-            (r["method"], remote.argument_types(r), r["tag"]) for r in remotes):
+            (r["method"], fixed_remote.argument_types(r), r["tag"]) for r in fixed_remote.steps(remotes)):
         name = f"selector{len(names)}"
         names.append(name)
-        args = remote.fields(types)
+        args = fixed_remote.fields(types)
         tags.append(f"theorem {name} : EVM.methodID (⟨{json.dumps(method)},[{args}],"
                     f"[.scalar .uint],true⟩ : DSL.Fixed.Header).canonical = {tag} := by decide +kernel")
     lemmas = "\n".join(tags)
@@ -449,13 +449,16 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                   f"{len(row['logs'])} events")
         for r in remotes:
             dest = "return" if r["output"] is None else f"slot {r['output']}"
+            depth = 0
+            for step in fixed_remote.steps([r]):
+                if "result" in r:
+                    depth = explain_checks(step.get("before", []), depth)
+                    dest = f"temp{depth}"
+                    depth += 1
+                print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {step['target']} "
+                      f"{step['method']} 0x{step['tag']:08x}({', '.join(step['args'])}) → {dest}")
             if "result" in r:
-                explain_checks(r.get("before", []))
-                dest = "temp0"
-            print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
-                  f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
-            if "result" in r:
-                explain_checks(r.get("after", []), 1)
+                explain_checks(r.get("after", []), depth)
                 print("    return", render_operand(r["result"]))
         for call in calls:
             depth = 0
@@ -477,7 +480,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         return
     if (remotes or sends) and not mixed_built:
         fixed._lake("build", *("FormalEVM." + m for m in MIXED))
-    reads = [{k: v for k, v in r.items() if k != "method"} for r in remotes]
+    reads = list(fixed_remote.plans(remotes))
     match_code = None
     if action in ("verify", "renew") and (updates.rows or sends or fixed_dispatch.supported(len(methods))):
         try:

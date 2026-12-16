@@ -1,4 +1,4 @@
-"""Untrusted emitter for Fixed endpoints making one external word query.
+"""Untrusted emitter for Fixed endpoints making strict external word queries.
 
 The target is a storage key. The DSL and Remote.readOK must justify that the
 value read there is an address and that the request matches the callee ABI.
@@ -13,10 +13,31 @@ SOURCES = {"self": "ADDRESS", "sender": "CALLER",
            **{f"arg{i}": f"{4 + 32*i} LOAD" for i in range(7)}}
 
 
+def steps(rows):
+    """Project requests in execution order, retaining the enclosing input ABI."""
+    for row in rows:
+        yield row
+        for step in row.get("following", []):
+            yield {**{k: row[k] for k in ("name", "inputs", "types") if k in row}, **step}
+
+
+def plans(rows):
+    """Drop peer names from compiler input only. Replay uses the original headers."""
+    def strip(step):
+        return {k: v for k, v in step.items() if k != "method"}
+
+    for row in rows:
+        plan = strip(row)
+        if "following" in plan:
+            plan["following"] = [strip(step) for step in plan["following"]]
+        yield plan
+
+
 def argument_types(row):
     """Project the peer ABI in call order, including repeated inputs and context."""
     types = row.get("types", ["address"] * row.get("inputs", 0))
-    return tuple(types[int(a[3:])] if a.startswith("arg") else "address" for a in row["args"])
+    return tuple(types[int(a[3:])] if a.startswith("arg") else
+                 "uint256" if a.startswith("temp") else "address" for a in row["args"])
 
 
 def fields(types):
@@ -24,10 +45,31 @@ def fields(types):
     return ", ".join(atoms[t] for t in types)
 
 
+@dataclass(frozen=True)
+class Step:
+    target: int
+    tag: int
+    args: tuple[str, ...]
+    before: tuple
+
+
+def _request(row, name, inputs, depth):
+    target, tag, args = row["target"], row["tag"], row["args"]
+    if type(tag) is not int or not 0 <= tag < 2**32:
+        raise ValueError(f"invalid external selector for {name}")
+    if type(target) is not int or not 0 <= target < 2**256:
+        raise ValueError(f"invalid target slot for {name}")
+    allowed = SOURCES.keys() | {f"temp{i}" for i in range(depth)}
+    if not isinstance(args, list) or any(not isinstance(a, str) or a not in allowed for a in args):
+        raise ValueError(f"invalid argument sources for {name}")
+    if any(int(a[3:]) >= inputs for a in args if a.startswith("arg")):
+        raise ValueError(f"invalid argument index for {name}")
+
+
 def _view(row, inputs, output):
     """Validate operands in execution order. Guards never introduce a binding."""
-    if not {"before", "after", "result"}.intersection(row):
-        return (), (), None
+    if not {"before", "after", "result", "following"}.intersection(row):
+        return (), (), None, ()
     if output is not None or "result" not in row:
         raise ValueError("a computed remote view needs a result and no output slot")
 
@@ -36,31 +78,42 @@ def _view(row, inputs, output):
             raise ValueError("invalid remote view operand")
         return fixed_queries.operand(x, inputs, depth)
 
-    depth = 0
-    for phase in ("before", "after"):
-        tests = row.get(phase, [])
+    def check(tests, depth):
         if not isinstance(tests, list):
             raise ValueError("expected a list of remote view tests")
-        if phase == "after":
-            depth = 1  # The strict word read supplies temp0.
         for test in tests:
             if not isinstance(test, list) or len(test) != 3:
                 raise ValueError("invalid remote view test")
             op, a, b = test
             source(a, depth)
             source(b, depth)
-            if phase == "after" and op in fixed_updates.ARITHMETIC:
+            if depth and op in fixed_updates.ARITHMETIC:
                 # Arithmetic.eval requires 24 free words above retained values.
                 if depth + 24 > 1024:
                     raise ValueError("remote view exceeds checked stack capacity")
                 depth += 1
             elif op not in ("eq", "le", "lt"):
-                raise ValueError(f"invalid operation {phase} remote read")
+                raise ValueError("invalid operation in remote view")
+        return depth
+
+    check(row.get("before", []), 0)
+    depth = 1  # The strict word read supplies temp0.
+    following = []
+    if not isinstance(row.get("following", []), list):
+        raise ValueError("expected a list of following reads")
+    for step in row.get("following", []):
+        if not isinstance(step, dict) or set(step) != {"target", "tag", "args", "before"}:
+            raise ValueError("invalid following read")
+        depth = check(step["before"], depth)
+        _request(step, row["name"], inputs, depth)
+        following.append(Step(step["target"], step["tag"], tuple(step["args"]), tuple(step["before"])))
+        depth += 1
+    depth = check(row.get("after", []), depth)
     before, after = tuple(row.get("before", ())), tuple(row.get("after", ()))
     result = source(row["result"], depth)
-    if not before and not after and result == ("temp", 0):
-        return (), (), None
-    return before, after, result
+    if not following and not before and not after and result == ("temp", 0):
+        return (), (), None, ()
+    return before, after, result, tuple(following)
 
 
 @dataclass(frozen=True)
@@ -74,6 +127,7 @@ class Read:
     before: tuple = ()
     after: tuple = ()
     result: tuple[str, int] | None = None
+    following: tuple[Step, ...] = ()
 
     @property
     def inputs(self):
@@ -81,25 +135,18 @@ class Read:
 
     @classmethod
     def parse(cls, row):
-        optional = {"inputs", "types", "before", "after", "result"}
+        optional = {"inputs", "types", "before", "after", "result", "following"}
         if not isinstance(row, dict) or set(row) - optional != {"name", "target", "tag", "args", "output"}:
             raise ValueError("invalid remote plan")
         name, target, tag, args, output = (row[k] for k in ("name", "target", "tag", "args", "output"))
         if not isinstance(name, str) or not name:
             raise ValueError("expected a remote endpoint name")
-        if type(tag) is not int or not 0 <= tag < 2**32:
-            raise ValueError(f"invalid external selector for {name}")
-        if type(target) is not int or not 0 <= target < 2**256:
-            raise ValueError(f"invalid target slot for {name}")
         if output is not None and (type(output) is not int or not 0 <= output < 2**256):
             raise ValueError(f"invalid output slot for {name}")
-        if not isinstance(args, list) or any(not isinstance(a, str) or a not in SOURCES for a in args):
-            raise ValueError(f"invalid argument sources for {name}")
         inputs = row.get("inputs", 0)
         if type(inputs) is not int or not 0 <= inputs <= 7:
             raise ValueError(f"invalid input width for {name}")
-        if any(int(a[3:]) >= inputs for a in args if a.startswith("arg")):
-            raise ValueError(f"invalid argument index for {name}")
+        _request(row, name, inputs, 0)
         types = row.get("types", ["address"] * inputs)
         if (not isinstance(types, list) or len(types) != inputs or
                 any(t not in ("address", "uint256") for t in types)):
@@ -115,18 +162,40 @@ def direct_word(word="32"):
     return f"GAS STATICCALL RETURNDATASIZE {word} EQ AND ISZERO @reject JUMPI"
 
 
+def _encode(step, args, compact):
+    # Right-align the selector at offset 28. Only fresh memory can
+    # unconditionally append each argument at MSIZE.
+    yield f"{step.tag} 0 STORE"
+    for k, src in enumerate(args, 1):
+        offset = "MSIZE" if compact else 32*k
+        yield f"{src} {offset} STORE"
+
+
+def _inputs(step, word):
+    return f"{word} 0 {4 + 32*len(step.args)} 28 {step.target} SLOAD"
+
+
 def _layout(read):
     """Schedule a computed view. Keep logical bindings separate from DUP offsets."""
-    args = [("arg", int(v[3:])) if v.startswith("arg") else None for v in read.args]
+    def logical(name):
+        if name.startswith("arg"):
+            return ("arg", int(name[3:]))
+        if name.startswith("temp"):
+            return ("temp", int(name[4:]))
+        return None
+
+    args = [logical(v) for step in (read, *read.following) for v in step.args]
     before = [tuple(v) for _, a, b in read.before for v in (a, b) if v[0] == "arg"]
-    after = [tuple(v) for _, a, b in read.after for v in (a, b)]
-    # Only immutable arguments can span STATICCALL. Never move a storage
-    # read over a refusal or over the call. Prefer keeping costly slots.
+    blocks = [step.before for step in read.following] + [read.after]
+    after = [tuple(v) for block in blocks for _, a, b in block for v in (a, b)]
+    # Keep immutable inputs and results across calls. Never hoist a
+    # storage read over a refusal or reuse a slot across requests.
     uses = Counter(before + args + after + [read.result])
-    repeated = [v for v, n in uses.most_common() if v and v[0] in ("slot", "arg") and n > 1]
+    eligible = ("arg",) if read.following else ("slot", "arg")
+    repeated = [v for v, n in uses.most_common() if v and v[0] in eligible and n > 1]
     # Leave room for temp0, all results and the other operand. Long
     # schedules can always use the original reloads without extra stack.
-    room = max(0, 14 - fixed_updates.results(read.after))
+    room = max(0, 14 - len(read.following) - sum(map(fixed_updates.results, blocks)))
     keep = set(sorted(repeated, key=lambda v: v[0] != "slot")[:room])
     stack = []  # Bottom first. Each live word has a unique logical source.
 
@@ -143,8 +212,9 @@ def _layout(read):
             stack.append(v)
 
     # Track facts by logical operand, before mapping any live word to a DUP.
-    # All rows in the post-call phase are pure. No fact about a storage
-    # value or remote answer is imported from an earlier call.
+    # Every new response has a distinct logical index, even if the
+    # selector, arguments and target are all identical.
+    binding = 0
     positive = set()
     strict = set()
     scaled = set()
@@ -154,7 +224,7 @@ def _layout(read):
         return v[1] > 0 if v[0] == "lit" else v in positive
 
     def tests(rows, post):
-        binding = 1
+        nonlocal binding
         for op, left, right in rows:
             a, b = tuple(left), tuple(right)
             first, second = (a, b) if op == "mul" else (b, a)
@@ -206,23 +276,36 @@ def _layout(read):
                 stack.append(("temp", binding))
                 binding += 1
 
-    prefix = list(tests(read.before, False))
-    request = []
-    for name, arg in zip(read.args, args):
-        if arg is None:
-            request.append(SOURCES[name])
-        else:
-            init = list(cache(arg))
-            uses[arg] -= 1
-            request.append(" ".join(init + [fixed_updates.source_word(operand(arg), len(stack))]))
+    def arguments(step):
+        for name in step.args:
+            arg = logical(name)
+            if arg is None:
+                yield SOURCES[name]
+            else:
+                init = list(cache(arg))
+                uses[arg] -= 1
+                yield " ".join(init + [fixed_updates.source_word(operand(arg), len(stack))])
 
+    prefix = list(tests(read.before, False))
+    request = list(arguments(read))
     reply = []
-    if ("temp", 0) in after:
-        reply.append("0 MLOAD")
-        stack.append(("temp", 0))
+    for step in (*read.following, None):
+        answer = ("temp", binding)
+        binding += 1
+        # The last answer can be returned directly from memory. Earlier
+        # answers must survive overwriting the selector and return buffer.
+        if uses[answer] > int(step is None and read.result == answer):
+            reply.append("0 MLOAD")
+            stack.append(answer)
+        if step is None:
+            break
+        reply.extend(tests(step.before, True))
+        reply.extend(_encode(step, arguments(step), False))
+        reply.append(f"{_inputs(step, '32')} {direct_word()}")
+        positive = {v for v in positive if v[0] != "slot"}
+        strict = {(a, b) for a, b in strict if a[0] != "slot" and b[0] != "slot"}
     reply.extend(tests(read.after, True))
-    # Memory word zero still holds the original remote result.
-    if read.result != ("temp", 0):
+    if read.result != answer:
         if not stack or stack[-1] != read.result:
             reply.append(fixed_updates.source_word(operand(read.result), len(stack)))
         reply.append("0 STORE")
@@ -249,16 +332,13 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True):
                 emit(part)
         else:
             args = [SOURCES[src] for src in r.args]
-        # Right-align the selector at offset 28, immediately before the arguments.
-        emit(f"{r.tag} 0 STORE")
-        for k, src in enumerate(args, 1):
-            offset = "MSIZE" if compact else 32*k
-            emit(f"{src} {offset} STORE")
+        for part in _encode(r, args, compact):
+            emit(part)
         # No argument words means the selector is the only allocated word.
         # Replay must prove MSIZE both here and on return from the child.
         direct = not shared or r.result is not None
         word = "MSIZE" if direct and not r.args else "32"
-        inputs = f"{word} 0 {4 + 32*len(r.args)} 28 {r.target} SLOAD"
+        inputs = _inputs(r, word)
         if direct:
             # STATICCALL writes exactly the requested word on this success path.
             # A view can return it in place, and an action needs no return label.
@@ -267,7 +347,8 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True):
                 for part in reply:
                     emit(part)
             if r.output is None:
-                emit(f"{word} 0 RETURN")
+                width = "32" if r.following else word
+                emit(f"{width} 0 RETURN")
             else:
                 emit(f"0 MLOAD {r.output} SSTORE {done}")
             continue

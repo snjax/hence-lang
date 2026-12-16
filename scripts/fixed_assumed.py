@@ -101,7 +101,8 @@ def assemble(path, spec, trust, files=None):
         if "assumptions.json" not in files:
             raise ValueError("the deployed conditional profile requires a readWord client")
         calls = json.loads(files["assumptions.json"])["staticcalls"]
-        used = {r["method"] + "(" + ",".join(fixed_remote.argument_types(r)) + ")" for r in calls}
+        used = {r["method"] + "(" + ",".join(fixed_remote.argument_types(r)) + ")"
+                for r in fixed_remote.steps(calls)}
         if missing := laws.keys() - used:
             raise ValueError("no such getter in the verified package: " + ", ".join(sorted(missing)))
         modules.extend([*MIXED, LINK])
