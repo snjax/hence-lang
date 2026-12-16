@@ -11,6 +11,9 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1] / "FormalEVM"
 
+INPUT_PATH = ROOT / "EVM/Storage.lean"
+INPUT_DECLARATIONS = ["Env.Valid", "State.Valid"]
+
 # A single name selects one declaration. Two names bound a group of definitions.
 MODELS = {
     "EVM": {
@@ -98,7 +101,7 @@ def main():
         print(scope, subtotal)
         total += subtotal
     print("Execution", total)
-    valid = selected(ROOT / "EVM/Storage.lean", ["Env.Valid", "State.Valid"])
+    valid = selected(INPUT_PATH, INPUT_DECLARATIONS)
     print("Input predicates", sum(valid.values()))
     if args.details:
         for name, count in valid.items():

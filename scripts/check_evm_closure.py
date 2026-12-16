@@ -1,4 +1,4 @@
-"""Compare the six Lean execution roots in EVMClosure.lean with count_evm.py.
+"""Check the six Lean execution roots and both input predicates against count_evm.py.
 
 Use --details for a JSON array of the reachable source declarations. Both
 uncounted dependencies and counted declarations outside the closure fail the
@@ -27,7 +27,7 @@ def closure():
     return json.loads(result.stdout)
 
 
-def compare(rows):
+def execution_counts():
     counted = {}
     for scope, files in count_evm.MODELS.items():
         for module, ranges in files.items():
@@ -35,6 +35,10 @@ def compare(rows):
             for name, size in count_evm.selected(path, ranges).items():
                 counted[path, name] = size
 
+    return counted
+
+
+def compare(rows, counted):
     sources = {}
     reached = {}
     for row in rows:
@@ -69,11 +73,17 @@ def main():
     if args.details:
         print(json.dumps(sorted(rows, key=lambda r: (r["module"], r["line"])), indent=2))
     try:
-        size = compare(rows)
+        execution = [row for row in rows if not row["inputsOnly"]]
+        size = compare(execution, execution_counts())
+        path = count_evm.INPUT_PATH
+        predicates = count_evm.selected(path, count_evm.INPUT_DECLARATIONS)
+        valid = compare([row for row in rows if row["inputsOnly"]],
+                        {(path, name): size for name, size in predicates.items()})
     except ValueError as error:
         raise SystemExit(str(error)) from None
     if not args.details:
-        print(f"Lean execution closure matches count_evm.py ({len(rows)} declarations, {size} lines)")
+        print(f"Lean execution closure matches count_evm.py ({len(execution)} declarations, {size} lines)")
+        print(f"Including input predicates ({len(rows)} declarations, {size + valid} lines)")
 
 
 if __name__ == "__main__":

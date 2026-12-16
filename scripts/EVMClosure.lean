@@ -18,7 +18,13 @@ run_meta do
     ``FormalEVM.World.Execution.run, ``FormalEVM.World.Execution.Creation.run]
   let mut seen : NameSet := {}
   let mut rows : Array Json := #[]
+  let mut inputs := false
   repeat
+    -- Visit the predicates only after exhausting execution dependencies.
+    -- Shared definitions stay in the execution count exactly once.
+    if pending.isEmpty && !inputs then
+      inputs := true
+      pending := [``FormalEVM.EVM.Storage.Env.Valid, ``FormalEVM.EVM.Storage.State.Valid]
     let name :: rest := pending | break
     pending := rest
     if seen.contains name then continue
@@ -41,5 +47,6 @@ run_meta do
       throwError "no source location for {name} in {mod}"
     rows := rows.push <| Json.mkObj [
       ("module", toJson mod.toString), ("line", toJson ranges.selectionRange.pos.line),
+      ("inputsOnly", toJson inputs),
       ("declaration", toJson (privateToUserName name).toString)]
   IO.println (toJson rows).compress
