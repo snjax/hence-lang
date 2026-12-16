@@ -43,7 +43,7 @@ theorem step_tail (h : step c i a = .next g b) (tail : List Nat) :
       intro bad
       have w : ¬ 0 < width op := by unfold width; split <;> omega
       rw [ite_eq_right w,ite_eq_right (by omega),ite_eq_right (by omega)] at h
-      contradiction
+      split at h <;> contradiction
     · split <;> try omega
       split at h
       · cases h
@@ -75,7 +75,7 @@ theorem step_tail (h : step c i a = .next g b) (tail : List Nat) :
               rw [← List.cons_append,List.set_append_left 0 _ (by simp),
                 List.set_append_left _ _ (by simpa only [List.length_set] using idx)]
             · contradiction
-          · contradiction
+          · split at h <;> contradiction
 
 
 namespace Path
