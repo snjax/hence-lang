@@ -52,6 +52,33 @@ ISSUE = b"""contract Issuer {
 MIXED = (check.ROOT / "examples/auto/Funded.fem").read_bytes()
 
 
+def distinct_owners(base):
+    raw = (check.ROOT / "examples/auto/Grant.fem").read_bytes()
+    trial(base / "grant", "Two grants sharing a field", raw)
+    # Change parameter positions, order of checks and field updates. This
+    # introduces a third owner and a total depending on an arbitrary word.
+    three = (raw.replace(b"invariant sum(Wallet.points) = 100",
+                         b"state total: Nat\n  invariant sum(Wallet.points) = total + 47")
+             .replace(b"second: address", b"amount: Nat, second: address, third: address")
+             .replace(b"require first != second", b"require second != first\n"
+                      b"    require third != second\n    require first != third")
+             .replace(b"a.points = 40", b"let c = Wallet(third)\n    c.points = 7\n"
+                      b"    a.points = amount\n    total = amount")
+             .replace(b"b.points = 60", b"b.points = 40"))
+    trial(base / "three", "Three grants with symbolically checked total", three)
+    for invalid in (raw.replace(b"require first != second", b""),
+                    three.replace(b"require first != third", b"")):
+        try:
+            list(auto_batch.assignments(check.parse(invalid)))
+        except ValueError as err:
+            assert "alias" in str(err)
+        else:
+            raise AssertionError("accepted a missing pairwise guard")
+    # Keep the method bytes and storage destinations, change EQ to XOR.
+    trial(base / "compare", "Reversed constructor branch", raw, reject=True, reason="false",
+          creation_fault=change(52, 0x14, 0x18))
+
+
 def main():
     # An argument may coincide with msg.sender. A second assignment to
     # the same field cannot then describe a valid transition.
@@ -78,6 +105,7 @@ def main():
             ctor = json.loads((package / "abi.json").read_bytes())[0]
             assert ctor["type"] == "constructor" and [x["type"] for x in ctor["inputs"]] == inputs
             assert json.loads((package / "plan.json").read_bytes())["slots"] == slots
+        distinct_owners(base)
         two = (check.ROOT / "examples/auto/Reservations.fem").read_bytes()
         dynamic = (two.replace(b"constructor()", b"constructor(initial: Nat)")
                    .replace(b" = 100", b" = initial")

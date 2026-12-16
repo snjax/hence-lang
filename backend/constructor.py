@@ -37,6 +37,7 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     guards = b"".join(load(i) + bytes.fromhex("60a01c600b57")
                       for i, ty in enumerate(types) if ty == "address")
     guards += b"".join(load(i) + bytes.fromhex("15600b57") for i in nonzero)
+    distinct = tuple(distinct)
     guards += b"".join(load(i) + load(j) + bytes.fromhex("14600b57") for i, j in distinct)
     stores = bytearray()
     seen = set()
@@ -62,11 +63,15 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
             return push(n)
         raise ValueError("unsupported constructor binding")
 
-    tags = set()
+    tags = {}
+    separated = {frozenset((a, b)) for a, b in distinct if a != b}
     for tag, kind, n, owner in fields:
-        if not 0 < tag < 256 or tag in tags:
-            raise ValueError("expected a distinct nonzero constructor bank tag")
-        tags.add(tag)
+        if not 0 < tag < 256:
+            raise ValueError("expected a nonzero constructor bank tag")
+        previous = tags.setdefault(tag, [])
+        if any(frozenset((owner, prior)) not in separated for prior in previous):
+            raise ValueError("expected distinct owners for a shared constructor bank tag")
+        previous.append(owner)
         who = b"\x33" if owner is None else load(owner)
         if owner is not None and types[owner] != "address":
             raise ValueError("expected address argument for field owner")

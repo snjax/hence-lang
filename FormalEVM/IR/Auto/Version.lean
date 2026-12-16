@@ -22,8 +22,8 @@ theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
     (v : Constructed raw d entry l bs init rt) (caller : sender < 2^160)
     (h : Deployment.run (init ++ data) sender addr value gas access = .created c s paid) :
     c = rt ∧ Ready d l s := by
-  obtain ⟨_,_,bound,rfl,rfl⟩ := v.created caller h
-  refine ⟨rfl,(v.initializes sender addr access _ caller bound).2,?_⟩
+  obtain ⟨_,_,bound,passed,rfl,rfl⟩ := v.created caller h
+  refine ⟨rfl,(v.initializes sender addr access _ caller bound passed).2,?_⟩
   intro k free
   refine Batch.untouched ?_
   rw [Batch.Schedule.atSender,List.map_append,List.mem_append,List.map_map]
@@ -31,7 +31,7 @@ theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
   · obtain ⟨b,hb,eq⟩ := List.mem_map.mp field
     obtain ⟨inside,fit⟩ := v.fields b hb
     obtain ⟨p,member,base⟩ := List.mem_map.mp inside
-    have valid := (v.safe sender _ caller bound).2 b hb
+    have valid := (v.safe sender _ caller bound passed).2 b hb
     change Genesis.Endow.key (b.owner.value sender _) b.key = k at eq
     rw [Genesis.Endow.address valid fit,←base] at eq
     exact free (.inr ⟨p,member,by omega⟩)

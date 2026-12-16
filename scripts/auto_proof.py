@@ -1011,16 +1011,23 @@ def field_equations(image, indent, pure="", *, initial=False, owners=(), field_o
         if not variant.startswith("relation"):
             names = (list(image.banks) if variant.startswith("field") else
                      [*image.slots, *image.derived, *(p.high for p in image.packing), *image.banks])
-            # A constructor writes at most one owner per declared field.
-            # Split on that owner only in its matching name branch.
+            # Split only on the owners of this field. Substitution closes
+            # the matching branch, so N writes produce N+1 cases.
             indexed = variant.startswith("field") and field_owners is not None
             if indexed:
                 yield indent + "  all_goals by_cases inRange : owner < 2^160"
             for i, name in enumerate(names):
                 matched = "subst name"
                 if indexed and name in field_owners:
-                    matched = (f"(subst name; by_cases owner{i} : owner = {field_owners[name]} <;> "
-                               f"first | have revOwner{i} := Ne.symm owner{i} | subst owner)")
+                    targets = field_owners[name]
+                    if isinstance(targets, str):
+                        targets = [targets]
+                    cases = "skip"
+                    for j, target in reversed(list(enumerate(targets))):
+                        h = f"owner{i}_{j}"
+                        cases = (f"(by_cases {h} : owner = {target} <;> "
+                                 f"first | (have rev{h} := Ne.symm {h}; {cases}) | subst owner)")
+                    matched = f"(subst name; {cases})"
                 yield indent + f"  all_goals try by_cases name{i} : name = {quote(name)}"
                 yield indent + f"  all_goals first | (have revName{i} := Ne.symm name{i}; have notKey{i} := beq_false_of_ne name{i}) | {matched} | skip"
             if variant.startswith("field") and not indexed and (not initial or owners):

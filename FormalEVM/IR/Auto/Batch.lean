@@ -14,7 +14,11 @@ structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
   creation : ∀ data sender addr value gas access, sender < 2^160 →
     Deployment.run (init ++ data) sender addr value gas access =
       Batch.receipt init rt entry.inputs bindings data sender addr value gas access
+  rejects : ∀ sender args, sender < 2^160 → entry.toSignature.accepts args = true →
+    Batch.Distinct.clean bindings.distinct args = false →
+    DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .failure .empty} DSL.empty
   initializes : ∀ sender addr access args, sender < 2^160 → entry.toSignature.accepts args = true →
+    Batch.Distinct.clean bindings.distinct args = true →
     let s := Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access)
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0} (state layout s)
       ∧ Good d layout s
@@ -32,7 +36,7 @@ theorem created (v : Constructed raw d entry layout bindings init rt)
     (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
     let args := Batch.decode entry.inputs.length data
     value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
-      code = rt ∧ s = Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access) := by
+      Batch.Distinct.clean bindings.distinct args = true ∧ code = rt ∧ s = Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access) := by
   rw [v.creation _ _ _ _ _ _ caller] at ok
   simp only [Batch.receipt, Deployment.install, Deployment.reject] at ok
   split at ok
@@ -42,11 +46,14 @@ theorem created (v : Constructed raw d entry layout bindings init rt)
     split at ok
     · next bound =>
       split at ok
-      · cases ok
-      split at ok
-      · cases ok
-      cases ok
-      exact ⟨valid.1,valid.2,bound,rfl,rfl⟩
+      · next passed =>
+        split at ok
+        · cases ok
+        split at ok
+        · cases ok
+        cases ok
+        exact ⟨valid.1,valid.2,bound,passed,rfl,rfl⟩
+      · split at ok <;> first | cases ok | split at ok <;> cases ok
     · split at ok <;> first | cases ok | split at ok <;> cases ok
   · split at ok <;> first | cases ok | split at ok <;> cases ok
 
@@ -57,15 +64,16 @@ theorem installed (v : Constructed raw d entry layout bindings init rt)
     value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
       code = rt ∧ DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0}
         (state layout s) ∧ Good d layout s ∧ Runtime d layout code := by
-  obtain ⟨rfl,size,bound,rfl,rfl⟩ := v.created caller ok
-  have h := v.initializes sender addr access _ caller bound
+  obtain ⟨rfl,size,bound,passed,rfl,rfl⟩ := v.created caller ok
+  have h := v.initializes sender addr access _ caller bound passed
   exact ⟨rfl,size,bound,rfl,h.1,h.2,v.runtime⟩
 
-/-- Every ABI-valid tuple can be deployed. The bound counts the actual
+/-- Every ABI-valid tuple passing the declared checks can be deployed. The bound counts the actual
     access list and word contents, including zero bytes and zero stores. -/
 theorem progress (v : Constructed raw d entry layout bindings init rt)
     (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
-    (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true) :
+    (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true)
+    (passed : Batch.Distinct.clean bindings.distinct args = true) :
     let s := Deployment.initial addr access
     let data := Batch.encode args
     let base := Deployment.base (init ++ data) + Deployment.accessFee access
@@ -79,8 +87,31 @@ theorem progress (v : Constructed raw d entry layout bindings init rt)
   intro gas enough
   rw [v.creation _ _ _ _ _ _ caller]
   simp only [Batch.receipt,Batch.roundtrip clean,List.length_append,Batch.encode_length,len,
-    Nat.not_lt_of_ge small,clean,and_self,Deployment.install,Nat.not_lt_of_ge enough,↓reduceIte]
+    Nat.not_lt_of_ge small,clean,passed,and_self,Deployment.install,Nat.not_lt_of_ge enough,↓reduceIte]
   rw [ite_eq_right (by omega)]
+
+/-- An ABI-valid tuple failing a declared check reverts at its exact cost.
+    The source must produce the same failure with an unchanged empty state. -/
+theorem denied (v : Constructed raw d entry layout bindings init rt)
+    (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
+    (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true)
+    (failed : Batch.Distinct.clean bindings.distinct args = false) :
+    let data := Batch.encode args
+    let base := Deployment.base (init ++ data) + Deployment.accessFee access
+    let required := base + (29 + Batch.loadFee (rt.length + 32*entry.inputs.length) +
+      Batch.checks entry.inputs args + Batch.Distinct.checks bindings.distinct args + 5)
+    DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .failure .empty} DSL.empty ∧
+    ∀ gas ≥ required, Deployment.run (init ++ data) sender addr 0 gas access = .reverted [] required := by
+  have clean : Batch.clean entry.inputs args = true := valid
+  have len : args.length = entry.inputs.length := (eq_of_beq (Bool.and_eq_true_iff.mp clean).1).symm
+  have small := v.size
+  dsimp only
+  refine ⟨v.rejects sender args caller valid failed,?_⟩
+  intro gas enough
+  rw [v.creation _ _ _ _ _ _ caller]
+  simp only [Batch.receipt,Batch.roundtrip clean,List.length_append,Batch.encode_length,len,
+    Nat.not_lt_of_ge small,clean,failed,Bool.false_eq_true,and_self,Deployment.reject,Nat.not_lt_of_ge enough,↓reduceIte]
+  split <;> first | rfl | omega
 
 end Constructed
 end FormalEVM.IR.Auto

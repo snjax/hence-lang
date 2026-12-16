@@ -8,7 +8,7 @@ open EVM Region
 def final (n : Nat) : List Insn := [.lit 2 n,.op 0x5f,.op 0xf3]
 
 def checked (c rt : Bytes) (ts : List DSL.Ty) (bs : Schedule) : Bool :=
-  let stop := Schedule.after bs.fixed bs.fields (after ts 24)
+  let stop := Schedule.after bs.fixed bs.fields (Distinct.after bs.distinct (after ts 24))
   let off := stop + 5
   Deployment.validCode rt && decide (2301 ≤ Deployment.deposit rt) &&
     decide (c.length = off + rt.length) && decide (c.drop off = rt) &&
@@ -16,12 +16,14 @@ def checked (c rt : Bytes) (ts : List DSL.Ty) (bs : Schedule) : Bool :=
     site c 0 (head (c.length + 32*ts.length)) &&
     site c 15 (loader (rt.length + 32*ts.length) off) &&
     guards c ts 24 rt.length &&
-    Schedule.stores c rt.length ts.length bs.fixed bs.fields (after ts 24) &&
+    Distinct.guards c rt.length ts.length bs.distinct (after ts 24) &&
+    Schedule.stores c rt.length ts.length bs.fixed bs.fields (Distinct.after bs.distinct (after ts 24)) &&
     site c stop (final rt.length)
 
 def cost (rt : Bytes) (ts : List DSL.Ty) (bs : Schedule) (args : List Nat)
     (sender : Nat) (s : Storage.State) :=
-  (29 + loadFee (rt.length + 32*ts.length) + checks ts args) + Schedule.pay sender args bs.fixed bs.fields s + 5
+  (29 + loadFee (rt.length + 32*ts.length) + checks ts args) + Distinct.checks bs.distinct args +
+    Schedule.pay sender args bs.fixed bs.fields s + 5
 
 def receipt (c rt : Bytes) (ts : List DSL.Ty) (bs : Schedule) (data : Bytes)
     (sender addr value gas : Nat) (access : Deployment.AccessList) : Deployment.Receipt :=
@@ -31,16 +33,19 @@ def receipt (c rt : Bytes) (ts : List DSL.Ty) (bs : Schedule) (data : Bytes)
   if 49152 < (c ++ data).length then .invalid
   else if value = 0 ∧ data.length = 32*ts.length then
     if clean ts args then
-      Deployment.install gas base (base + cost rt ts bs args sender s + Deployment.deposit rt)
-        rt (apply sender args (bs.atSender sender args) s)
+      if Distinct.clean bs.distinct args then
+        Deployment.install gas base (base + cost rt ts bs args sender s + Deployment.deposit rt)
+          rt (apply sender args (bs.atSender sender args) s)
+      else Deployment.reject gas base
+        (base + (29 + loadFee (rt.length + 32*ts.length) + checks ts args + Distinct.checks bs.distinct args + 5)) []
     else Deployment.reject gas base
       (base + (29 + loadFee (rt.length + 32*ts.length) + checks ts args + 5)) []
   else Deployment.reject gas base (base + (29+5)) []
 
 /-- All resolved owners are proper addresses and no write aliases another
-    for any ABI-valid tuple. Generated from the typed constructor signature. -/
+    for any accepted ABI tuple. Generated from the typed constructor signature. -/
 def Schedule.safe (p : Schedule) (ts : List DSL.Ty) : Prop :=
-  ∀ sender args, sender < 2^160 → clean ts args = true →
+  ∀ sender args, sender < 2^160 → clean ts args = true → Distinct.clean p.distinct args = true →
     ((p.atSender sender args).map Binding.key).Nodup ∧
     ∀ b ∈ p.fields, b.owner.value sender args < 2^160
 
@@ -65,7 +70,7 @@ theorem run (ok : checked c rt ts bs = true)
     Deployment.run (c ++ data) sender addr value gas access =
       receipt c rt ts bs data sender addr value gas access := by
   simp only [checked,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨valid,deposit⟩,length⟩,suffix⟩,safe⟩,jump⟩,rejects⟩,h⟩,l⟩,g⟩,w⟩,f⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨valid,deposit⟩,length⟩,suffix⟩,safe⟩,jump⟩,rejects⟩,h⟩,l⟩,g⟩,pairs⟩,w⟩,f⟩ := ok
   have bad := rejectAppend data safe rejects
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp bad).2
   have pre := entry (site.append h data) (destAppend data jump) value
@@ -80,18 +85,25 @@ theorem run (ok : checked c rt ts bs = true)
     · next exactSize =>
       rw [ite_eq_left exactSize] at pre
       obtain ⟨rfl,words⟩ := exactSize
-      have copied : (c ++ data).drop (Schedule.after bs.fixed bs.fields (after ts 24) + 5) = rt ++ data := by
+      have copied : (c ++ data).drop (Schedule.after bs.fixed bs.fields (Distinct.after bs.distinct (after ts 24)) + 5) = rt ++ data := by
         rw [List.drop_append_of_le_length (by omega),suffix]
       have readWords := load (i := ⟨[],0⟩) (site.append l data) copied (by rw [List.length_append,words])
       have path := (pre.trans readWords).trans (screen data g dest List.drop_left words)
       split
       · next accepted =>
         rw [ite_eq_left accepted] at path
-        obtain ⟨_,writes,bound⟩ := Schedule.save (i := ⟨[],0⟩) (s := Deployment.initial addr access)
-          sender addr w words
-        obtain ⟨out,halt⟩ := output (rt := rt) (data := data) (site.append f data)
-        have all := ((Storage.Path.ofPure path).trans writes).trans (Storage.Path.ofPure out)
-        exact Genesis.installed size valid (refund (keys sender _ caller accepted).1 (fun _ _ => rfl)) (by omega) all halt gas
+        have paired := path.trans (Distinct.screen data pairs dest words)
+        split
+        · next unique =>
+          rw [ite_eq_left unique] at paired
+          obtain ⟨_,writes,bound⟩ := Schedule.save (i := ⟨[],0⟩) (s := Deployment.initial addr access)
+            sender addr w words
+          obtain ⟨out,halt⟩ := output (rt := rt) (data := data) (site.append f data)
+          have all := ((Storage.Path.ofPure paired).trans writes).trans (Storage.Path.ofPure out)
+          exact Genesis.installed size valid (refund (keys sender _ caller accepted unique).1 (fun _ _ => rfl)) (by omega) all halt gas
+        · next equal =>
+          rw [ite_eq_right equal] at paired
+          exact Parameter.abortWithMemory bad (by simp) paired size sender addr gas access
       · next dirty =>
         rw [ite_eq_right dirty] at path
         exact Parameter.abortWithMemory bad (by simp) path size sender addr gas access
