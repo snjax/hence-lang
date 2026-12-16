@@ -116,13 +116,27 @@ def checked_fees(abi, fees):
     return seq(f"({quote(name)}, {k})" for name, k in zip(names, fees))
 
 
-def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None):
+def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None, creation=None):
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
     dependency, parser, claim, fields = deployment(abi, batch)
     price_import = price_claim = price_evidence = ""
+    deploy_claim = deploy_evidence = ""
+    if (fees is None) != (creation is None):
+        raise ValueError("expected both creation and frame limits")
     if fees is not None:
+        if type(creation) is not int or not 0 <= creation < 2**64:
+            raise ValueError("invalid Auto creation limit")
         price_import = "import FormalEVM.IR.Auto.FrameGas\n"
+        if dependency == "Deploy":
+            price_import += "import FormalEVM.IR.Auto.CreationGas\n"
+            deploy_claim = f"IR.Auto.CreationGas {list(init)} code {creation} ∧\n    "
+        else:
+            price_import += "import FormalEVM.IR.Auto.ConstructorGas\n"
+            ctor, = [r for r in json.loads(abi) if r["type"] == "constructor"]
+            arity = len(ctor["inputs"])
+            deploy_claim = f"IR.Auto.ConstructorGas {list(init)} code {arity} {creation} ∧\n    "
+        deploy_evidence = "Generated.verified.creationGas (by decide +kernel), "
         table = checked_fees(abi, fees)
         price_claim = f"IR.Auto.GasSpec d j f {table} ∧\n      "
         price_evidence = "Generated.metered.gas h, "
@@ -135,7 +149,7 @@ def raw : List Nat := {list(raw)}
 def code : EVM.Bytes := {list(runtime)}
 def Delivery : Prop :=
   {claim} {list(init)} code ∧
-    ∀ j f, IR.Auto.WorldReady d l code j f →
+    {deploy_claim}∀ j f, IR.Auto.WorldReady d l code j f →
       {price_claim}IR.Auto.WorldSpec d l j f ∧
       ∃ o, World.Execution.run j f = some o ∧ IR.Auto.WorldPost d l code j f o ∧
         IR.Auto.Explains d l j f o
@@ -150,7 +164,7 @@ namespace FormalEVM.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
-  ⟨Generated.spec, {fields}, Generated.verified, by
+  ⟨Generated.spec, {fields}, Generated.verified, {deploy_evidence}by
     intro j f h
     have cert := Generated.verified.runtime
     obtain ⟨o, exec, post⟩ := cert.receipt h
@@ -193,8 +207,11 @@ def evidence(package, raw, parsed, *, create=False, trust=None):
 def gas_report(package, raw, parsed, init, runtime, *, trust=None):
     """Replay a stronger, ephemeral certificate. Keep ordinary packages unchanged."""
     from auto_gas import limits
-    dependencies("FormalEVM.IR.Auto.FrameGas")
+    from auto_constructor_gas import limit
+    module = "ConstructorGas" if "constructor" in parsed else "CreationGas"
+    dependencies("FormalEVM.IR.Auto.FrameGas", "FormalEVM.IR.Auto." + module)
     image = checked_image(package, parsed)
+    creation = limit(parsed, image, init)
     methods = parsed["ast"]["contract"]["methods"]
     fees = limits(image, methods)
     abi = (package / "abi.json").read_bytes()
@@ -203,8 +220,12 @@ def gas_report(package, raw, parsed, init, runtime, *, trust=None):
     checked_fees(abi, fees)
     parts = generate(raw, parsed, image, init, trust=trust, fees=fees)
     proof = ("\n".join(parts) + "\n").encode()
-    used = certify(raw, init, runtime, abi, proof, batch=auto_parameter.batch(parsed), trust=trust, fees=fees)
+    used = certify(raw, init, runtime, abi, proof, batch=auto_parameter.batch(parsed), trust=trust,
+                   fees=fees, creation=creation)
+    arity = len(parsed["constructor"]["inputs"]) if "constructor" in parsed else 0
     return dict(methods={m["name"]: k for m, k in zip(methods, fees)}, unmatched=500,
+                creation=dict(gas=creation, inputs=arity, initSha256=hashlib.sha256(init).hexdigest(),
+                              scope="Cancun creation, zero value, 160-bit sender, exact ABI width, add accessFee"),
                 runtimeSha256=hashlib.sha256(runtime).hexdigest(),
                 sourceSha256=hashlib.sha256(raw).hexdigest(),
                 scope="entered Auto frame, WorldReady, before refunds, excluding static violations",

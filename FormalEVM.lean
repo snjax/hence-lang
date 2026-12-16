@@ -123,6 +123,8 @@ import FormalEVM.Automation.Solver
 import FormalEVM.DSL.Fixed.Normalize
 import FormalEVM.IR.Auto.Grouped
 import FormalEVM.IR.Auto.FrameGas
+import FormalEVM.IR.Auto.CreationGas
+import FormalEVM.IR.Auto.ConstructorGas
 import FormalEVM.IR.Auto.Remote.Sequence.Linear
 import FormalEVM.ThreePool.TradeDenied
 import FormalEVM.ThreePool.SingleWrite
