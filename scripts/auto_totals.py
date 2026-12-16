@@ -31,7 +31,11 @@ PAIR = """private theorem pairBound {s : DSL.State} {f : String} {n : Nat}
     (b := DSL.replace s (.field f x) 0) h (by intro i ne; simp [DSL.replace,ne])
   have bound := post.bound y
   simp [DSL.replace,same] at eq bound
-  omega"""
+  omega
+
+private theorem inferredBase {lo n credit : Nat} (h : lo + credit ≤ n) :
+    ∃ v, lo ≤ v ∧ n = v + credit :=
+  ⟨n-credit, by omega, by omega⟩"""
 
 READ = "-Nat.reduceEqDiff, state, layout, banks, List.filterMap, List.lookup"
 
@@ -86,6 +90,12 @@ def preserve(image, st, owners, extra="", *, initial=False):
             changes.append(f"diff{j}")
             why, prior = f"total{j}", dest
         yield f"    have agree : n{j} = {value(item, 'result')} := by"
+        # Normalize all path assumptions together with the final writes.
+        # Rewriting only diff can leave an equivalent debit at another key,
+        # and omega sees two unrelated reads of the same balance.
+        for owner in owners:
+            if owner.startswith("param"):
+                yield f"      try subst {owner}"
         yield f"      simp [{', '.join(mids)}, {simp}, *] at {' '.join(changes)} ⊢"
         yield f"      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left] at {' '.join(changes)} ⊢"
         yield "      all_goals omega"

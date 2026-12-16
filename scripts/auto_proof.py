@@ -996,6 +996,7 @@ def field_equations(image, indent, pure="", *, initial=False, owners=()):
         if image.totals and variant.startswith("field") and not initial:
             # An inferred base sharing a credit must witness the balance
             # before that credit. Its value can be zero on a self-transfer.
+            yield indent + "  all_goals try (apply inferredBase; omega)"
             yield indent + "  all_goals try (apply Nat.exists_eq_add_of_le'; omega)"
         yield indent + "  all_goals try omega"
 

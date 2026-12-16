@@ -1,11 +1,12 @@
 """Compile sum-constrained field updates and compare with explicit transfers."""
+import argparse
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from test_auto import WORK, sample, trial
 
-from verify_auto import ROOT, parse
+from verify_auto import ROOT, literal, parse
 sys.path.insert(0, str(ROOT))
 from backend.auto import compile_ast
 
@@ -32,7 +33,36 @@ EXPLICIT = b"""contract Totals {
 """
 
 
-def main():
+def check_split(creation, runtime):
+    from auto_tune import GAS, sandbox, send
+    with sandbox() as (rpc, isolated, _):
+        accounts = rpc.call("eth_accounts")[:3]
+        tx = {"gas": hex(GAS), "from": accounts[0]}
+        for to, ref in ((1, 2), (0, 2), (1, 0), (1, 1), (0, 0)):
+            with isolated(rpc):
+                _, address, receipt = send(rpc, {**tx, "data": "0x" + creation.hex()})
+                assert receipt == dict(result="success", output="0x" + runtime.hex(), logs=[])
+                expected = [1_000_000, 0, 0]
+                # The sum of the debits must fit the entry balance even when
+                # a credit would cancel one of them or the sum wraps a word.
+                for amount, fee in ((1_000_000, 1), (1, 2**256-1), (7, 2), (0, 0)):
+                    args = (int(accounts[to], 16), int(accounts[ref], 16), amount, fee)
+                    data = "0xdd9a76ff" + "".join(f"{x:064x}" for x in args)
+                    _, _, receipt = send(rpc, {**tx, "to": address, "data": data})
+                    ok = amount + fee <= expected[0]
+                    if ok:
+                        expected[0] -= amount + fee
+                        expected[to] += amount
+                        expected[ref] += fee
+                    assert receipt == dict(result="success" if ok else "revert", output="0x", logs=[]), (args, receipt)
+                    for account, balance in zip(accounts, expected):
+                        slot = hex((1 << 160) + int(account, 16))
+                        actual = int(rpc.call("eth_getStorageAt", address, slot, "latest"), 16)
+                        assert actual == balance, (to, ref, amount, fee, account, actual, balance)
+    print("SplitPay on Anvil: all five owner partitions, four calls each", flush=True)
+
+
+def main(anvil=False):
     inferred = EXPLICIT.replace(b"src.balance += amount", b"src.balance = ?")
     credit = inferred.replace(b"to.balance += amount", b"to.balance = ?")
     debit = inferred.replace(b"src.balance -= amount", b"src.balance = ?")
@@ -88,7 +118,15 @@ def main():
         actual = trial(base / "reserve", "Two totals and a combined limit", reserve)
         assert actual.runtime == compile_ast(parse(reserve.replace(b"u.held = ?", b"u.held += amount"))).runtime
         trial(base / "fixed", "Fixed supply with event and error", sample("FixedUnits"))
+        split = sample("SplitPay")
+        detected = trial(base / "split", "Three owners and two debits", split)
+        direct = split.replace(b"to.balance = ?", b"to.balance += amount")
+        assert detected.runtime == compile_ast(parse(direct)).runtime
+        if anvil:
+            check_split(literal(base / "split", "creation.hex", 49152), detected.runtime)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--anvil", action="store_true")
+    main(parser.parse_args().anvil)
