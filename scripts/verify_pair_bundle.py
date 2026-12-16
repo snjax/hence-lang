@@ -107,6 +107,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=Non
         print("Requires LP.Separate and PairHistory.Covers for all accessed pairs.")
     if tokens:
         print("Installed runtime code must match the pinned ERC20 at " + ", ".join(tokens) + ". Calls can revert.")
+        print("Balance equations require initially represented token states and separated token keys.")
         for left, right in distinct:
             print(f"Successful creation implies {left} ≠ {right}.")
         if products or liquidity:

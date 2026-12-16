@@ -2,6 +2,8 @@
 import json
 
 import auto_trust
+import fixed_liquidity_rule
+import fixed_product
 import fixed_roles
 import fixed_token_link
 import fixed_views
@@ -10,13 +12,16 @@ import fixed_views
 MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairDialogue")
 
 
-def modules(distinct):
-    return MODULES + (("IR.Auto.Batch.Apart",) if distinct else ())
+def modules(distinct, products=(), liquidity=()):
+    return (MODULES + (("IR.Auto.Batch.Apart",) if distinct else ())
+            + (("IR.Auto.Batch.PairProduct",) if products else ())
+            + (("IR.Auto.Batch.PairLiquidity",) if liquidity else ()))
 
 
-def obligation(name, files, trust, fields, token, suffix, *, requests=None, distinct=()):
+def obligation(name, files, trust, fields, token, suffix, *, requests=None, distinct=(),
+               products=(), liquidity=()):
     """Generate an independent role request, its bytecode proof and audit binding."""
-    fixed_roles.validate(fields, distinct, token_only=True)
+    fixed_roles.validate(fields, distinct, token_only=True, products=products, liquidity=liquidity)
     if type(suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
     policy = json.loads(files.get("assumptions.json", "{}"))
@@ -25,7 +30,7 @@ def obligation(name, files, trust, fields, token, suffix, *, requests=None, dist
     closed = auto_trust.Tactics(trust).closed
     dsl = "_root_." + name
     boot, code = (list(bytes.fromhex(files[k + ".hex"])) for k in ("creation", "runtime"))
-    inputs = f"""{boot} {code} p {dsl}.init FixedRequest.slots FixedRequest.pairBase FixedRequest.condition
+    inputs = f"""clientBoot clientRuntime p {dsl}.init FixedRequest.slots FixedRequest.pairBase FixedRequest.condition
       router FixedRequest.events {dsl}.methods gs reads writes"""
     prefix, layout = fixed_views.inference_layout("FixedRequest", address=True)
     targets = ", ".join("s." + field for field in fields)
@@ -35,8 +40,16 @@ def obligation(name, files, trust, fields, token, suffix, *, requests=None, dist
     role_defs = "\n".join(f"def {role} := infer_role {dsl}.State.{field} from addresses with requests"
                           for role, field in zip(roles, fields, strict=True))
     effects = " ∧\n    ".join(f"TokenPeer.Effects {role} tokenBody" for role in roles)
-    imports = "".join(f"import FormalEVM.{module}\n" for module in modules(distinct))
-    apart_claim = "".join(f"Timed.DeployedApart {boot} {code} p {dsl}.init "
+    imports = "".join(f"import FormalEVM.{module}\n" for module in modules(distinct, products, liquidity))
+    claims, witnesses, lemmas = [], [], []
+    for rows, engine in ((products, fixed_product), (liquidity, fixed_liquidity_rule)):
+        if rows:
+            for claim, witness, lemma in engine.obligations(
+                    rows, json.loads(files["abi.json"]), dsl, boot, code, base="FixedRequest", pair_inputs=inputs):
+                claims.append(claim + " ∧\n    ")
+                witnesses.append(witness + ",\n    ")
+                lemmas.append(lemma)
+    apart_claim = "".join(f"Timed.DeployedApart clientBoot clientRuntime p {dsl}.init "
                           f"{dsl}.State.{left} {dsl}.State.{right} ∧\n    " for left, right in distinct)
     apart_witness = "".join(
         f"FixedRequest.certified.installed.deployedApart (by first | verify_apart {dsl}.init "
@@ -60,6 +73,8 @@ namespace FormalEVM.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
+def clientBoot : Bytes := {boot}
+def clientRuntime : Bytes := {code}
 def targets (s : {dsl}.State) : List Nat := [{targets}]
 def addresses (s : {dsl}.State) :=
   (infer_targets {dsl}.methods using {prefix} at s) ++
@@ -81,7 +96,7 @@ def images := [{images}]
     Token.Implements tokenBody ∧
     {effects} ∧
     Remote.Supplies roles images ∧
-    {apart_claim}{scope_claim}(∀ d ∈ {dsl}.methods, Dialogue.Ordered d) ∧
+    {apart_claim}{scope_claim}{"".join(claims)}(∀ d ∈ {dsl}.methods, Dialogue.Ordered d) ∧
     Batch.PairHistory.DialogueSeries {inputs} targets images ∧
     Batch.PairHistory.WithRoles {inputs} targets images
 #eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)
@@ -113,12 +128,12 @@ theorem providers : Remote.Supplies roles images :=
 theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
 theorem ordered : ∀ d ∈ {dsl}.methods, Dialogue.Ordered d := by
   verify_dialogues {dsl}.methods
-{scope_proof}theorem verified : RoleDelivery := by
+{scope_proof}{"".join(lemmas)}theorem verified : RoleDelivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
   exact ⟨FixedRequest.certified, rfl, fixed, routed, TokenPeer.installed, Token.certified,
-    {evidence}, providers, {apart_witness}{scope_witness}ordered,
+    {evidence}, providers, {apart_witness}{scope_witness}{"".join(witnesses)}ordered,
     FixedRequest.certified.dialogueSeries fixed routed providers catalog,
     FixedRequest.certified.withRoles fixed routed providers⟩
 end FormalEVM.RoleLink

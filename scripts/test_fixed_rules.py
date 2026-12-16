@@ -123,6 +123,37 @@ class Rules(unittest.TestCase):
         self.assertEqual(proof.count("verify_shares _root_.Routing.methods"), 2)
         self.assertEqual(proof.count("certified.sharesHistory"), 2)
 
+    def test_paired_economics(self):
+        import fixed_pair_roles
+        from test_fixed_product_roles import item, method, TOKEN
+        rules = fixed_rules.read(EXAMPLES / "SharePool.rules")
+        self.assertEqual(rules.tokens, ("coinX", "coinY"))
+        self.assertEqual(rules.distinct, (rules.tokens,))
+        self.assertEqual(len(rules.products), 2)
+        self.assertEqual(len(rules.liquidity), 3)
+        methods = [method(row[1], *(["uint256"] * (2 if row[0] == "seed" else 3)))
+                   for row in reversed(rules.liquidity)]
+        methods += [method(row[0], "uint256", "uint256") for row in reversed(rules.products)]
+        _, name, files = item(*methods)
+        imports, spec, proof, _ = fixed_pair_roles.obligation(
+            name, files, "native", rules.tokens, TOKEN, False, distinct=rules.distinct,
+            products=rules.products, liquidity=rules.liquidity)
+        self.assertIn("import FormalEVM.IR.Auto.Batch.PairProduct", imports)
+        self.assertIn("import FormalEVM.IR.Auto.Batch.PairLiquidity", imports)
+        self.assertIn("def clientBoot : Bytes := [96, 2]", spec)
+        self.assertIn("def clientRuntime : Bytes := [96, 1]", spec)
+        for key, count in (("Product", 2), ("Shares", 2), ("Seed", 1)):
+            self.assertEqual(spec.count(f"Batch.PairHistory.{key}History clientBoot clientRuntime p "), count)
+            self.assertEqual(proof.count(f"FixedRequest.certified.{key.lower()}History"), count)
+        for index, (name, field) in enumerate((("removeLiquidity", ".remove"), ("addLiquidity", ".add"),
+                                               ("seed", "_root_.Routing.State.coinX"),
+                                               ("sellY", "_root_.Routing.State.coinY"),
+                                               ("sellX", "_root_.Routing.State.coinX")), 1):
+            self.assertIn(f'Routing.methods[{index}] "{name}" {field}', spec)
+        self.assertEqual(spec.count(" 997 1000 ∧"), 2)
+        self.assertEqual(proof.count("verify_product _root_.Routing.methods"), 2)
+        self.assertIn("FixedRequest.certified.dialogueSeries fixed routed providers catalog", proof)
+
     def test_markets(self):
         for name in ("QuotedMarket", "LiquidityMarket"):
             with self.subTest(name=name):

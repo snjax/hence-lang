@@ -19,7 +19,7 @@ def validate(products, fields, token_only):
             raise ValueError("--product expects decimal integers 0 <= FEE <= SCALE and SCALE > 0")
 
 
-def obligations(products, abi, client, boot, code, *, base="Client"):
+def obligations(products, abi, client, boot, code, *, base="Client", pair_inputs=None):
     # Interface.json preserves DSL order for every function, including views.
     # The witness also checks the index against the actual name and inputs in Lean.
     methods = [row for row in abi if row["type"] == "function"]
@@ -35,8 +35,9 @@ def obligations(products, abi, client, boot, code, *, base="Client"):
         name = f"product{i}"
         endpoint = f"{client}.methods[{index}]"
         params = f"{client}.State.{src} {client}.State.{dst} {int(fee)} {int(scale)}"
-        claim = (f"Timed.ProductHistory {boot} {code} pc {client}.init targets images "
-                 f'{client}.methods {endpoint} "{method}" {params}')
+        history = (f"Batch.PairHistory.ProductHistory {pair_inputs} targets images" if pair_inputs else
+                   f"Timed.ProductHistory {boot} {code} pc {client}.init targets images {client}.methods")
+        claim = f'{history} {endpoint} "{method}" {params}'
         # Avoid error recovery on a mismatched division deep inside the
         # dialogue. Report the requested endpoint and rate at the rule level.
         lemma = f"""

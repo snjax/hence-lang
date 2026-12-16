@@ -43,7 +43,7 @@ def validate(rows, fields, token_only, products):
             raise ValueError("liquidity requires a separate supply field")
 
 
-def obligations(rows, abi, client, boot, code, *, base="Client"):
+def obligations(rows, abi, client, boot, code, *, base="Client", pair_inputs=None):
     methods = [row for row in abi if row["type"] == "function"]
     for i, (side, method, x, y, lp, supply) in enumerate(rows):
         matches = [j for j, row in enumerate(methods) if row["name"] == method]
@@ -62,8 +62,9 @@ def obligations(rows, abi, client, boot, code, *, base="Client"):
         params = " ".join(f"{client}.State.{n}" for n in fields)
         if side != "seed":
             params = f".{side} {params}"
-        claim = (f"Timed.{rule.title()}History {boot} {code} pc {client}.init targets images "
-                 f'{client}.methods {endpoint} "{method}" {params}')
+        history = (f"Batch.PairHistory.{rule.title()}History {pair_inputs} targets images" if pair_inputs else
+                   f"Timed.{rule.title()}History {boot} {code} pc {client}.init targets images {client}.methods")
+        claim = f'{history} {endpoint} "{method}" {params}'
         lemma = f"""
 theorem {name} : Timed.{rule.title()}Rule {endpoint} {params} := by
   first

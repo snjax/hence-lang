@@ -41,11 +41,13 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         raise ValueError("--funded requires --link-token or --token FIELD")
     if (creation or runtime) and not link_token:
         raise ValueError("--creation and --runtime require --link-token")
+    if tokens:
+        roles.validate(tokens, distinct, products=products, liquidity=liquidity, token_only=True)
     program = source.read_text()
     paired = views.pair_layout(program)
-    if paired and (link_token or products or liquidity or funded or
+    if paired and (link_token or funded or
                    query is not None or posts or sends):
-        raise ValueError("pair storage supports certify with --token, --distinct and/or --pair-scope")
+        raise ValueError("pair storage supports certify with --token, --distinct, --product, liquidity and/or --pair-scope")
     requests = None
     if pair_scope is not None:
         import fixed_pair_scope
@@ -71,10 +73,9 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         init = token.literal(creation or token.DEFAULT / "token.creation.hex")
         peer = token.literal(runtime or token.DEFAULT / "token.runtime.hex")
         if tokens:
-            roles.validate(tokens, distinct, products=products, liquidity=liquidity, token_only=True)
             if paired:
                 import fixed_pair_roles
-                modules.extend(fixed_pair_roles.modules(distinct))
+                modules.extend(fixed_pair_roles.modules(distinct, products, liquidity))
             else:
                 modules.extend(roles.modules((), products, distinct, funded=funded, liquidity=liquidity))
         else:
@@ -111,7 +112,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
             if json.loads(files["assumptions.json"])["profile"] != "abi-only":
                 raise ValueError("token link requires a Fixed client with external requests")
             parts = fixed_pair_roles.obligation(source.stem, files, trust, tokens, (init, peer),
-                                                allow_constructor_suffix, requests=requests, distinct=distinct)
+                                                allow_constructor_suffix, requests=requests, distinct=distinct,
+                                                products=products, liquidity=liquidity)
         else:
             parts = roles.obligation((program, source.stem, files), tokens, (init, peer), trust,
                                      products=products, distinct=distinct, table=table, liquidity=liquidity)
@@ -148,12 +150,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         print(f"Post{i}.lean proves {expr} on successful calls to {method}.")
     for i, (method, expr) in enumerate(sends, 1):
         print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
-    if tokens and paired:
-        print("RoleLink.lean checks the installed ERC20 images, routes and target stability. "
-              "Deployment must match the pinned runtime code. Calls can revert.")
-        for left, right in distinct:
-            print(f"Successful creation requires {left} ≠ {right}.")
-    elif tokens:
+    if tokens:
         roles.announce(tokens, products, distinct, table, tokens=tokens, liquidity=liquidity)
     if link_token:
         token.announce()

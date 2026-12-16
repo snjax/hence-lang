@@ -45,7 +45,9 @@ def certify(folder, source, fields, *, scope=None, suffix=False, distinct=()):
     statement = text.split("def RoleDelivery : Prop :=", 1)[1].split("#eval", 1)[0]
     boot, code = (list(bytes.fromhex((package / f"{k}.hex").read_text())) for k in ("creation", "runtime"))
     dsl = "_root_." + source.stem
-    inputs = (f"{boot} {code} p {dsl}.init FixedRequest.slots FixedRequest.pairBase FixedRequest.condition "
+    assert f"def clientBoot : Bytes := {boot}" in text
+    assert f"def clientRuntime : Bytes := {code}" in text
+    inputs = (f"clientBoot clientRuntime p {dsl}.init FixedRequest.slots FixedRequest.pairBase FixedRequest.condition "
               f"router FixedRequest.events {dsl}.methods gs reads writes")
     statement = " ".join(statement.split())
     assert f"Batch.PairCertificate {inputs} ∧" in statement
@@ -65,7 +67,7 @@ def certify(folder, source, fields, *, scope=None, suffix=False, distinct=()):
     assert "Remote.Supplies roles images ∧" in statement
     assert statement.count("Timed.DeployedApart ") == len(distinct)
     for left, right in distinct:
-        assert (f"Timed.DeployedApart {boot} {code} p {dsl}.init {dsl}.State.{left} "
+        assert (f"Timed.DeployedApart clientBoot clientRuntime p {dsl}.init {dsl}.State.{left} "
                 f"{dsl}.State.{right} ∧") in statement
     assert f"(∀ d ∈ {dsl}.methods, Dialogue.Ordered d) ∧" in statement
     assert f"Batch.PairHistory.DialogueSeries {inputs} targets images ∧" in statement
