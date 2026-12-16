@@ -65,12 +65,14 @@ def proposals(weights, abi):
     return images
 
 
-def certify(folder, profile, weights):
+def certify(folder, profile, weights, *, direct=False):
     expected, zero, label = profile
     args = [sys.executable, "-B", ROOT / "scripts/fem.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
             "--expected-calls", str(expected), "--pair-scope", REQUESTS,
             "--zero-transfer-percent", str(zero)]
+    if direct:
+        args.append("--direct-entry")
     for method, n in (weights[label] or {}).items():
         args.extend(("--call-weight", f"{method}={n}"))
     subprocess.run(args, check=True, cwd=ROOT)
