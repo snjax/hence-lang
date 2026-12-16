@@ -221,4 +221,27 @@ macro "replay_remote_math" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]
        model [DSL.Checked.mul,DSL.Checked.div,DSL.Checked.add,Option.bind_eq_bind,
          checkedBind,refusedBind,quotientBound,decimalStep,$[$semRules:ident],*]))
 
+/-- Replay a strict read with guarded arithmetic. First discharge the path
+    conditions, then project the output record under the resulting bounds. -/
+macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
+  (repeat' apply addWrite
+   all_goals first | exact True.intro |
+     (refine ⟨rfl,?_⟩
+      intro j f a s ready
+      obtain ⟨fits,bounds⟩ := ready
+      rw [expand fits]
+      simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, modulus,
+        $[$rules:ident],*] at bounds
+      apply viaAdmitted
+      intro data bound
+      remote_simp [admitted, fromWords, List.range_succ, cleanWord, ne_eq, bound, bounds,
+        Nat.pos_iff_ne_zero, timeBound,
+        arithmeticMul, arithmeticAdd, arithmeticDiv, arithmeticSub,
+        DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound,
+        Option.bind_eq_bind, checkedBind, refusedBind, $[$rules:ident],*]
+      repeat' first | apply And.intro | intro
+      all_goals try simp [*, $[$rules:ident],*, DSL.Fixed.accepts, Atom.accepts,
+        Field.layout, cover, -Nat.reducePow, quotientBound]
+      all_goals finish_remote)))
+
 end FormalEVM.IR.Auto.FrameProof.Remote

@@ -143,10 +143,11 @@ def remote_methods(dsl, out, methods, remotes):
                     f"[.scalar .uint],true⟩ : DSL.Fixed.Header).canonical = {tag} := by decide +kernel")
     lemmas = "\n".join(tags)
     replay = "replay_remote_inputs" if any(r.get("inputs") for r in remotes) else "replay_remote"
+    computed = any("result" in r for r in remotes)
     hints = []
     for index in out.remote_indices:
         view = list(methods.values())[index][2]
-        path = lift_remote.trace(out.code, out.body_pc[index], effects=not view)
+        path = lift_remote.trace(out.code, out.body_pc[index], effects=not view, arithmetic=computed)
         hints.append(f"({str(view).lower()}, {path})")
     if not hints:
         return f"""
@@ -160,15 +161,26 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   simp [remoteIds, pick]
 """
+    rules = f"remoteTraces, slots, Safe, condition, readWord, {', '.join(names)}"
+    scope = close = ""
+    if computed:
+        # Reduce each opcode before simplifying the remaining trace. Keep
+        # a single zero test for both the EVM branch and the DSL condition.
+        scope = ("section\nattribute [-simp] Nat.add_eq_zero_iff Nat.div_eq_zero_iff\n"
+                 "attribute [local simp ↓] Remote.Trace.eval EmitOp.eval WP.Op.exec "
+                 "arithmeticAdd arithmeticSub arithmeticDiv arithmeticMul\n")
+        close = "end\n"
+        replay = "replay_checked_reads"
+        rules += ", FrameProof.Words"
     return f"""
 {lemmas}
 def remoteIds : List Nat := {list(out.remote_indices)}
 def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
-theorem readSemantics : obligations (Remote.Semantics
+{scope}theorem readSemantics : obligations (Remote.Semantics
     (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
     (pick {dsl}.methods remoteIds) remoteTraces := by
-  {replay} [remoteTraces, slots, Safe, condition, readWord, {", ".join(names)}]
-theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
+  {replay} [{rules}]
+{close}theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
     ∀ d ∈ pick {dsl}.methods remoteIds, Remote.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.certify (ts := remoteTraces) (indices := remoteIds) entries destinations wired
@@ -396,17 +408,18 @@ def validate(action, path, directory, trust):
         raise FileExistsError("output folder must be empty")
 
 
+def render_operand(x):
+    key, i = x
+    if key in ("caller", "time"):
+        return key
+    return str(i) if key == "lit" else f"{key}{i}"
+
+
 def explain_checks(tests, index=0):
     operators = {"add": "+", "sub": "-", "div": "/", "mul": "*", "eq": "=", "lt": "<", "le": "≤"}
 
-    def render(x):
-        key, i = x
-        if key in ("caller", "time"):
-            return key
-        return str(i) if key == "lit" else f"{key}{i}"
-
     for op, a, b in tests:
-        expr = f"{render(a)} {operators[op]} {render(b)}"
+        expr = f"{render_operand(a)} {operators[op]} {render_operand(b)}"
         if op in fixed_updates.ARITHMETIC:
             print(f"    temp{index} = checked ({expr})")
             index += 1
@@ -435,8 +448,14 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                   f"{len(row['logs'])} events")
         for r in remotes:
             dest = "return" if r["output"] is None else f"slot {r['output']}"
+            if "result" in r:
+                explain_checks(r.get("before", []))
+                dest = "temp0"
             print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {r['target']} "
                   f"{r['method']} 0x{r['tag']:08x}({', '.join(r['args'])}) → {dest}")
+            if "result" in r:
+                explain_checks(r.get("after", []), 1)
+                print("    return", render_operand(r["result"]))
         for call in calls:
             depth = 0
             if call.get("before"):

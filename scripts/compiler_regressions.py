@@ -157,12 +157,14 @@ def main():
     subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
                    env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean"] if args.linked else []))
-    for name in ("test_fixed_weights", "test_fixed_views", "test_auto_binary", "test_auto_uniform"):
+    for name in ("test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
+                 "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
         run(sys.executable, "-B", "scripts/test_auto_debit.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote_image.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote.py")
+        run(sys.executable, "-B", "scripts/test_fixed_remote_math.py")
         run(sys.executable, "-B", "scripts/test_fixed_mixed_read.py")
         run(sys.executable, "-B", "scripts/test_fixed_sends.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
