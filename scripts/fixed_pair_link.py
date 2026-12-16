@@ -155,6 +155,43 @@ def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_req
     return single
 
 
+def combined(effects):
+    if len(effects) == 1:
+        return effects[1]
+    return "fun a b j f o => " + " ∨ ".join(f"{law} a b j f o" for law in effects.values())
+
+
+def service_chain(indices, laws):
+    services = []
+    for k, i in enumerate(indices):
+        h = "h" if i == len(laws) else ".inl h"
+        for _ in range(1, i):
+            h = f".inr ({h})"
+        services.append(f"service{k}.weaken (fun _ _ _ _ _ h => {h})" if len(laws) > 1 else f"service{k}")
+    chain = "True.intro"
+    for service in reversed(services):
+        chain = f"And.intro ({service}) ({chain})"
+    return chain
+
+
+def local_branch(i, images, closed):
+    # Only the code running at a visited address can update its book.
+    # Compose the same replay rule over the disjunction of all providers.
+    branches = []
+    for j in images:
+        if i == j:
+            branches.append(f"(PairHistory.here leaf{i})")
+        else:
+            if images[i] == images[j]:
+                raise ValueError("ambiguous provider models for identical runtime bytes. "
+                                 "Reuse one source and package for the matching roles")
+            branches.append(f"(PairHistory.elsewhere leaf{j} (by {closed}))")
+    branch = branches.pop()
+    for term in reversed(branches):
+        branch = f"(PairHistory.LocalAt.branch {term} {branch})"
+    return branch
+
+
 def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None, observed=None):
     import fixed_pair_certificate
     if rules:
@@ -282,7 +319,6 @@ end FormalEVM.Request
   first | verify_apart {client}.init | fail "could not verify --distinct {left} {right}"
 """)
         evidence.append(f'{cert}.installed.deployedApart apart{k}')
-    services = []
     for k, (field, i) in enumerate(zip(fields, indices, strict=True)):
         check = f"role{k}.all (fun h => decide (h ∈ _root_.{names[i]}.methods.map Endpoint.header)) = true"
         clauses += [check, f"Remote.Service ({laws[i]}) role{k} image{i}"]
@@ -291,15 +327,6 @@ end FormalEVM.Request
   first | {closed} | fail "provider ABI mismatch at {field}"
 theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
   {versions[i]}.certified.service matches{k}{" (fun _ => by rfl)" if modes[i] else ""}""")
-        h = "h" if i == len(laws) else ".inl h"
-        for _ in range(1, i):
-            h = f".inr ({h})"
-        services.append(f"service{k}.weaken (fun _ _ _ _ _ h => {h})" if len(laws) > 1 else f"service{k}")
-
-    def combined(effects):
-        if len(effects) == 1:
-            return effects[1]
-        return "fun a b j f o => " + " ∨ ".join(f"{law} a b j f o" for law in effects.values())
 
     clauses += ["Remote.Supplies roles images", f"Remote.Services ({combined(laws)}) roles images",
                 f"Batch.PairHistory.WithRoles {inputs[0]} targets images",
@@ -313,20 +340,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
         if rows is not None:
             parts.append(f"def {label} : List PairScope.Request := [\n  {fixed_pair_scope.literals(rows)}]")
     for i in laws:
-        # Only the code running at a visited address can update its book.
-        # Compose the same replay rule over the disjunction of all providers.
-        branches = []
-        for j in laws:
-            if i == j:
-                branches.append(f"(PairHistory.here leaf{i})")
-            else:
-                if specs[i][3] == specs[j][3]:
-                    raise ValueError("ambiguous provider models for identical runtime bytes. "
-                                     "Reuse one source and package for the matching roles")
-                branches.append(f"(PairHistory.elsewhere leaf{j} (by {closed}))")
-        branch = branches.pop()
-        for term in reversed(branches):
-            branch = f"(PairHistory.LocalAt.branch {term} {branch})"
+        branch = local_branch(i, {k: specs[k][3] for k in laws}, closed)
         mode = modes[i]
         origin = "Activation" if mode else "History"
         suffix = " (by rfl)" if mode else ""
@@ -468,9 +482,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                     evidence.append(term)
     statement, verification, binding = finish("Delivery", "verified")
     parts.append(statement)
-    chain = "True.intro"
-    for service in reversed(services):
-        chain = f"And.intro ({service}) ({chain})"
+    chain = service_chain(indices, laws)
     audits_text = "\n".join(audits)
     proofs.append(f"""theorem supplied : Remote.Supplies roles images :=
   Remote.suppliesOfChecks (by {closed})

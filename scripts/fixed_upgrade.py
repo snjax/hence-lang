@@ -177,7 +177,13 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None
         if not pairs:
             raise ValueError("pair migration extension requires pair tables")
         modules += extra.modules
-    imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, modules)
+    providers = extra.providers if extra is not None else []
+    namespaces = [*VERSIONS, *(f"Provider{i}" for i in range(1, len(providers) + 1))]
+    imports, parts, proofs, specs, names, abi = scope([*items, *providers], namespaces, modules)
+    if providers:
+        extra.accounts(specs[2:], abi[2:], specs[1][3])
+        specs, names = specs[:2], names[:2]
+    interfaces = ", ".join(f"{v}.abi.json" for v in namespaces)
     keep_abi = keep_abi or keep_behavior
     projection, claim, behavior_proof, witness = (
         behavior(*names, address=address, pairs=pairs) if keep_behavior else ("", "", "", ""))
@@ -209,7 +215,7 @@ def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
 def current := {columns} _root_.{new}.State
 {declaration}def Delivery : Prop :=
 {delivery}
-#eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
+#eval IO.println ("ABI " ++ (Lean.toJson [{interfaces}]).compress)
 end FormalEVM.Request
 """
     link = f"""

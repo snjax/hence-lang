@@ -94,6 +94,40 @@ class TestTransition(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "flow rules"):
                 up.compatible(old, up.read(path, (), "native"))
 
+    def test_shared_provider_scope(self):
+        old, new = (up.project.read(path) for path in (POOL, NEXT))
+        rows = old.peer_requests
+        old.peer_requests, new.peer_requests = rows[:2], rows[1:4]
+        old.checks["extra"] = dict(peer_requests=rows[4:6])
+        new.checks["more"] = dict(peer_requests=rows[5:])
+        self.assertEqual(up.books.combined_scope([old, new]), list(dict.fromkeys(
+            rows[:2] + rows[4:6] + rows[1:4] + rows[5:])))
+        old.peer_requests = new.peer_requests = None
+        old.checks.clear()
+        new.checks.clear()
+        self.assertEqual(up.books.combined_scope([old, new]), [])
+
+    def test_token_accounts(self):
+        plan = up.project.read(POOL)
+        plan.indices[:] = [2, 1]
+        interface = [dict(name=name, type="function") for name in ("balanceOf", "transfer", "transferFrom")]
+        specs = [("Provider1", "Provider1DSL.A", [], [95, 92], "Total"),
+                 ("Provider2", "Provider2DSL.B", [], [95, 53, 96, 224, 28], "Total")]
+        for trust in (None, "native", "cvc5", "z3"):
+            with self.subTest(trust=trust):
+                spec, proof = up.books.generate(plan, specs, [interface, interface], plan.peer_requests, [1], trust)
+                self.assertIn("Asset.ThroughUpgrade true EarlierPeers.creation1", spec)
+                self.assertIn("Asset.ThroughUpgrade false EarlierPeers.creation2", spec)
+                self.assertIn("Provider1.certified.service matches1\n", proof)
+                self.assertIn("Provider2.certified.service matches0 (fun _ => by rfl)", proof)
+                self.assertIn("service0.weaken (fun _ _ _ _ _ h => .inr (h))", proof)
+                self.assertIn("service1.weaken (fun _ _ _ _ _ h => .inl h)", proof)
+                self.assertEqual(proof.count("PairHistory.LocalAt.branch"), 2)
+                self.assertEqual(proof.count("Asset.throughUpgrade"), 2)
+        specs[1][3][:] = specs[0][3]
+        with self.assertRaisesRegex(ValueError, "ambiguous provider models"):
+            up.books.generate(plan, specs, [interface, interface], plan.peer_requests, [1], "native")
+
     def test_trusted_inputs(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -185,9 +219,15 @@ def check_artifacts(folder, proof, first, second):
     assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
     for name in ("PairHistory.Migration", "PairHistory.Upgrade", "PairScope.Both", "Timed.KeepsBehavior",
                  "Asset.MixedUpgrade", "Remote.Services Remote.quiet", "Timed.KeepsABI",
+                 "TokenAccounts ∧", "Asset.ThroughUpgrade true EarlierPeers.creation1 EarlierPeers.runtime1",
+                 "PairScope.VisitScope _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs",
+                 "Remote.Services P EarlierPeers.roles EarlierPeers.images",
                  "EarlierPeers.assigned a = LaterPeers.assigned (migrate a)",
                  "theorem delivered : ProjectDelivery"):
         assert name in text, name
+    replacement = list(bytes.fromhex((second / "client/runtime.hex").read_text()))
+    assert f"def replacement : Bytes := {replacement}\n" in text
+    assert text.count("Asset.throughUpgrade ") == 1
     # One set of existential plan, router and endpoint witnesses for all histories.
     args = text.split("PairHistory.Upgrade ", 1)[1].split("\n#eval", 1)[0]
     assert ("Asset.MixedUpgrade " + args + "\n      EarlierPeers.targets LaterPeers.targets "
@@ -213,9 +253,34 @@ def check_artifacts(folder, proof, first, second):
         shutil.copyfile(second / path, target)
 
 
+def multiple_tokens(folder):
+    """Different bytecode, layout and ABI order, using the direct-entry optimization."""
+    sources = []
+    for source in (POOL, NEXT):
+        spec = {key: str(POOL.parent / value) for key, value in json.loads(source.read_bytes()).items()}
+        spec["providers"] = dict(coinX=str(POOL.parent / "Token.lean"),
+                                 coinY=str(ROOT / "tests/FixedCredits.lean"))
+        spec["optimization"] = dict(providers=dict(directEntry=True))
+        path = folder / source.name
+        path.write_text(json.dumps(spec))
+        sources.append(up.read(path, (), "native"))
+    requests = up.compatible(*sources)
+    modules = up.upgrade.dependencies(sources[0][1][0], True, True) + up.Mixed.modules
+    generated = up.project.generate_many(sources, "native", extra_modules=modules)
+    plans = [plan for plan, _ in sources]
+    groups = [result.items for result in generated]
+    proof, report = up.migration(plans, groups, "native", requests)
+    assert report["theorem"] == "FormalEVM.Request.delivered"
+    assert proof.count("Asset.ThroughUpgrade false") == proof.count("Asset.throughUpgrade ") == 2
+    assert proof.count("PairHistory.LocalAt.branch") == 2
+    assert "Provider2DSL.FixedCredits.methods" in proof
+    print("Upgrade replay passed with two distinct direct-entry providers and both allowance domains.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true")
+    parser.add_argument("--multiple-tokens", action="store_true", help="additional direct-entry migration replay")
     parser.add_argument("--packages", nargs=2, type=Path, metavar=("OLD", "NEW"))
     args = parser.parse_args()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestTransition)
@@ -224,3 +289,6 @@ if __name__ == "__main__":
     if args.linked or args.packages:
         with TemporaryDirectory() as tmp:
             linked(Path(tmp), args.packages)
+    if args.multiple_tokens:
+        with TemporaryDirectory() as tmp:
+            multiple_tokens(Path(tmp))

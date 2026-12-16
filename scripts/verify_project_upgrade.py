@@ -1,8 +1,8 @@
 """Replay two Fixed projects and a client upgrade from trusted project manifests.
 
 With client scopes, mixed execution crosses the transaction-boundary
-replacement. Economic and provider histories are still separate. Proxy
-execution is outside the theorem.
+replacement. A common peer scope additionally carries each token book
+through the switch. Proxy execution is outside the theorem.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -15,6 +15,7 @@ import auto_trust
 import fixed_project as project
 import fixed_roles
 import fixed_upgrade as upgrade
+import fixed_upgrade_books as books
 import fixed_views as views
 from verify import unique
 from verify_pair_bundle import compare
@@ -104,9 +105,14 @@ end {version}Peers""")
 class Mixed:
     """Extra declarations and obligations inside the same client Delivery."""
 
-    modules = ("IR.Auto.InferRoles", "IR.Auto.Batch.PairMixedUpgrade", "IR.Auto.Batch.RoleNetwork")
+    modules = ("IR.Auto.InferRoles", "IR.Auto.Batch.PairMixedUpgrade", "IR.Auto.Batch.RoleNetwork",
+               "IR.Auto.Batch.PairUpgradeBooks")
 
     def __init__(self, assignments, groups, plans, trust):
+        self.plan = plans[0]
+        self.trust = trust
+        self.peer_requests = books.combined_scope(plans)
+        self.providers = groups[0][1:] if self.peer_requests else []
         self.declarations = "open EVM IR.Auto.FrameProof DSL.Fixed\n" + assignments
         proof = ["open IR.Auto.FrameProof"]
         actions = fixed_roles.ACTIONS
@@ -125,9 +131,15 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
 """)
         self.proof = "\n".join(proof)
 
-    @staticmethod
-    def claim(args):
-        return f"""Remote.Supplies EarlierPeers.roles EarlierPeers.images ∧
+    def accounts(self, specs, abi, replacement):
+        spec, proof = books.generate(self.plan, specs, abi, self.peer_requests, replacement, self.trust)
+        self.declarations += spec
+        self.proof += proof
+        self.witness = "accounts, " + self.witness
+
+    def claim(self, args):
+        accounts = "TokenAccounts ∧\n    " if self.providers else ""
+        return accounts + f"""Remote.Supplies EarlierPeers.roles EarlierPeers.images ∧
     Remote.Services Remote.quiet EarlierPeers.roles EarlierPeers.images ∧
     Asset.MixedUpgrade {args}
       EarlierPeers.targets LaterPeers.targets EarlierPeers.roles EarlierPeers.images scopeInputs"""
@@ -160,9 +172,10 @@ theorem delivered : ProjectDelivery := ⟨FixedUpgrade.verified, fun _ => rfl⟩
 end FormalEVM.Request
 """
     files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
+    providers = [f"Provider{i}" for i in range(1, len(extra.providers) + 1)] if extra else []
     with TemporaryDirectory() as folder:
         audit = auto_trust.check(files, Path(folder), expected, "import Expected\nimport Certificate\n" + binding,
-                                 trust, (*upgrade.VERSIONS, "FixedUpgrade"))
+                                 trust, (*upgrade.VERSIONS, *providers, "FixedUpgrade"))
     return expected + proof + binding, audit
 
 
@@ -217,7 +230,13 @@ def verify(old, first, new, second, *, trust=None, out=None):
         print("Provider addresses must differ from the client and have the pinned images at deployment.")
     else:
         print("A common separated key domain covering both client histories is required.")
-    print("Proxy execution and token accounting across replacement are outside this theorem.")
+    peers = books.combined_scope(plans)
+    if requests and peers:
+        print(f"Token accounts span replacement under the combined provider scope ({len(peers)} requests).")
+        print("Provider origins must cover both segments, including direct calls and every child visit.")
+    else:
+        print("Token accounting across replacement needs both client and provider scopes.")
+    print("Proxy execution and cross-version economic rules are outside this theorem.")
 
 
 def main():
