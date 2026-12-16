@@ -108,13 +108,13 @@ theorem Within.self (tail : Within j f held entry K budget (pc+1) (f.owner.val::
   rw [h.cpu,h.owner] at step
   exact step
 
-theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
-    (safe : match op with | .store => held = true | .log _ | .logFrom .. | .hashPair => False | _ => True)
+    (safe : match op with | .store | .log _ | .logFrom .. => held = true | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
-    (cont : ∀ ys u zs, tail ys u zs → Within j f held entry K budget (op.after pc) ys zs u) :
+    (cont : ∀ ys u zs, tail ys u zs → zs.length = emitWords ws.length op → Within j f held entry K budget (op.after pc) ys zs u) :
     Within j f held entry K (emitLimit ws.length op + budget) pc xs ws t := by
   cases op
   case next op =>
@@ -124,7 +124,7 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
       split at proof <;> try contradiction
       next lim =>
         obtain ⟨g,pos,cap,step⟩ := Op.simulateCap (payload ws) (op := op) ok eq
-        exact ((cont _ _ _ proof).localOp step (fun _ => stable eq) pos lim).weaken
+        exact ((cont _ _ _ proof rfl).localOp step (fun _ => stable eq) pos lim).weaken
           (by simp only [emitLimit]; omega)
   all_goals
     simp only [EmitOp.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
@@ -134,7 +134,7 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
     have rw := ready.writable safe
-    refine ((cont _ _ _ proof).localOp (g := Storage.sstoreCost (t.warm k)
+    refine ((cont _ _ _ proof rfl).localOp (g := Storage.sstoreCost (t.warm k)
       ((context j f).original k) (t.current k) v) (guard := 2301) ?_
       (fun free => by simp [free] at safe) ?_ (by assumption)).weaken ?_
     · simp only [Storage.step,EVM.step,ok]
@@ -147,7 +147,7 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
   case clock =>
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
-    refine (cont _ _ _ proof).envOp (g:=2) ?_ (by decide) (by simp;omega)
+    refine (cont _ _ _ proof rfl).envOp (g:=2) ?_ (by decide) (by simp;omega)
     intro p h
     have step := step_timestamp (p:=p) (by rw [opcode,h.code,h.cpu];exact ok)
     have tm : p.journal.ledger.state.timestamp = j.ledger.state.timestamp := by
@@ -158,7 +158,7 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
-    refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by simp; omega)
+    refine (cont _ _ _ proof rfl).pureOp (g := 3) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok]
   case dup n =>
     rw [EmitOp.eval] at proof
@@ -167,7 +167,7 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
       have op := Checked.duplicate (c := j.ledger.code f.codeAt) (i := World.Pure.input f)
         (m := payload ws) (xs := xs) (tail := []) ok.1 ok.2.2 h.1
       simp only [List.append_nil] at op
-      exact (cont _ _ _ proof).pureOp (g:=3) op (by decide) (by simp; omega)
+      exact (cont _ _ _ proof rfl).pureOp (g:=3) op (by decide) (by simp; omega)
   case swap n =>
     cases xs with
     | nil => contradiction
@@ -178,15 +178,47 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
         have op := Checked.permute (c := j.ledger.code f.codeAt) (i := World.Pure.input f)
           (m := payload ws) (x := x) (xs := xs) (tail := []) ok.1 ok.2 h.1
         simp only [List.append_nil] at op
-        exact (cont _ _ _ proof).pureOp (g:=3) op (by decide) (by rw [List.length_set]; exact h.2)
-  case log | logFrom | hashPair => contradiction
+        exact (cont _ _ _ proof rfl).pureOp (g:=3) op (by decide) (by rw [List.length_set]; exact h.2)
+  case log k =>
+    rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
+    rw [EmitOp.eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,present,lim⟩ := h
+      subst held
+      exact ((cont _ _ _ proof rfl).localOp
+        (payload_log_step (front:=[]) (ws:=ws) ok.1 ok.2 present (ready.writable rfl))
+        (by simp) (by omega) lim).weaken (by simp [emitLimit])
+  case logFrom k start =>
+    rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
+    rw [EmitOp.eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,present,lim⟩ := h
+      subst held
+      have step := payload_log_step (front:=ws.take start) (ws:=ws.drop start) (t:=t)
+        (e:=context j f) (i:=Pure.input f) ok.1 ok.2 present (ready.writable rfl)
+      rw [List.take_append_drop] at step
+      exact ((cont _ _ _ proof rfl).localOp step (by simp) (by omega) lim).weaken
+        (by simp [emitLimit])
+  case hashPair =>
+    rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
+    rcases ws with _|⟨a,_|⟨b,_|ws⟩⟩ <;> try contradiction
+    rw [EmitOp.eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,lim⟩ := h
+      refine (cont _ _ _ proof rfl).localOp (g:=42) (guard:=0) ?_ (fun _ => rfl)
+        (by decide) (by simp; omega)
+      simp only [payload,List.flatMap_cons,List.flatMap_nil,List.append_nil]
+      exact Storage.hashPair ok
   case mstore =>
     rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,lim⟩ := h
-      refine ((cont _ _ _ proof).pureOp (g := 3 + expand (payload ws) (32*ws.length) 32)
+      refine ((cont _ _ _ proof (by simp [emitWords])).pureOp (g := 3 + expand (payload ws) (32*ws.length) 32)
         ?_ (by omega) lim).weaken (by simp only [emitLimit,expand]; split <;> omega)
       simp only [EVM.step,ok,payload_store]
   case go d =>
@@ -197,8 +229,19 @@ theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List 
       split at proof <;> try contradiction
       next h =>
         obtain ⟨rfl,lim⟩ := h
-        refine (cont _ _ _ proof).pureOp (g:=8) ?_ (by decide) lim
+        refine (cont _ _ _ proof rfl).pureOp (g:=8) ?_ (by decide) lim
         simp only [EVM.step,ok.1,ite_eq_left ok.2]
+
+theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (ready : Ready j f held)
+    (safe : match op with | .store => held = true | .log _ | .logFrom .. | .hashPair => False | _ => True)
+    (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val tail xs t ws)
+    (cont : ∀ ys u zs, tail ys u zs → Within j f held entry K budget (op.after pc) ys zs u) :
+    Within j f held entry K (emitLimit ws.length op + budget) pc xs ws t := by
+  apply Within.emitScoped ready _ ok proof (fun ys u zs h _ => cont ys u zs h)
+  cases op <;> first | exact safe | trivial | contradiction
 
 theorem Through.localOp (tail : Through j f held transport after ys zs u)
     (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =

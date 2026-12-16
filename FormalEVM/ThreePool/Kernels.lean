@@ -21,12 +21,28 @@ theorem ampMeaning : obligations (Query.Implements (Eventful.Ready ampWords stor
 theorem amplification : ampQuery code plan :=
   ampQueryOf ampReads entries rfl ampPaths ampMeaning
 
+theorem freezePaths : FrameProof.verify code plan (jumpdests code)
+    (pick methods freezeA) (pick tags freezeA) ampStops = true := by
+  rw [destinations]
+  verify_write_paths
+
+theorem freezeMeaning : obligations (Eventful.Implements Events.all ampWords storage)
+    (pick methods freezeA) ampStops := by
+  replay_events [storage,ampWords,Pool.amp,amplifier,Kernel.eval,modulus,emit]
+
 theorem freeze : ampAction code plan :=
-  ampActionOf ampStops entries destinations (by verify_write_paths)
-    (by replay_events [storage,ampWords,Pool.amp,amplifier,Kernel.eval,modulus,emit])
+  ampActionOf ampStops entries rfl freezePaths freezeMeaning
+
+theorem schedulePaths : FrameProof.verify code plan (jumpdests code)
+    (pick methods changeA) (pick tags changeA) ampChanges = true := by
+  rw [destinations]
+  verify_write_paths
+
+theorem scheduleMeaning : obligations (Eventful.Implements Events.all ampWords storage)
+    (pick methods changeA) ampChanges := by
+  replay_calculations [storage,ampWords,Pool.amp,amplifier,Kernel.eval,emit]
 
 theorem schedule : ampChange code plan :=
-  ampChangeOf ampChanges entries destinations (by verify_write_paths)
-    (by replay_calculations [storage,ampWords,Pool.amp,amplifier,Kernel.eval,emit])
+  ampChangeOf ampChanges entries rfl schedulePaths scheduleMeaning
 
 end FormalEVM.ThreePool

@@ -64,13 +64,21 @@ theorem Within.forget {transport : Relay}
   obtain ⟨q,⟨g,_,ok,_,gas,obs,eq⟩,hq⟩ := h p atP stable
   exact transport.prepend ok gas obs eq hq
 
-/-- Prices for the shared instruction set. LOG is excluded by safeOp,
-    .mstore is the legacy append-only form and uses the current memory. -/
+/-- Append-only memory discipline of Emit.evalFrom. -/
+def emitWords (words : Nat) : EmitOp → Nat
+  | .mstore => words + 1
+  | _ => words
+
+/-- Prices for the shared instruction set. A log only takes data from
+    the written prefix, with no additional memory expansion. -/
 def emitLimit (words : Nat) : EmitOp → Nat
   | .next op => op.maxGas
   | .store => 22100
   | .clock => 2
   | .go _ => 8
+  | .log k => 375 + 375*k + 8*(32*words)
+  | .logFrom k start => 375 + 375*k + 8*(32*(words-start))
+  | .hashPair => 42
   | .mstore => 3 + memCost (32*words+32)
   | _ => 3
 

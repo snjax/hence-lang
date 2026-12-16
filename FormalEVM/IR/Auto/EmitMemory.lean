@@ -68,7 +68,7 @@ theorem AtMem.hashPair {a b : Nat}
   simp only [payload,List.flatMap_cons,List.flatMap_nil,List.append_nil]
   exact Storage.hashPair op
 
-private theorem log_step {front : List Nat} {img : EVM.Bytes} {e : Storage.Env} {i : Input} {k : Nat}
+theorem payload_log_step {front : List Nat} {img : EVM.Bytes} {e : Storage.Env} {i : Input} {k : Nat}
     (op : (img[pc]?.getD 0).toNat = 160+k) (limit : k ≤ 4)
     (room : k ≤ xs.length) (rw : e.static = false) :
     Storage.step img i e ⟨pc,(32*front.length)::(32*ws.length)::xs,payload (front ++ ws)⟩ t =
@@ -94,7 +94,7 @@ theorem AtMem.log {front : List Nat} {k : Nat} (op : ((j.ledger.code f.codeAt)[p
     (rw : f.readOnly = false)
     (tail : AtMem j f (pc+1) (xs.drop k) (recordLog t (context j f) (xs.take k) ws) (front ++ ws) Q held ack) :
     AtMem j f pc ((32*front.length)::(32*ws.length)::xs) t (front ++ ws) Q held ack :=
-  tail.localOp (log_step op limit present rw) (by omega) room
+  tail.localOp (payload_log_step op limit present rw) (by omega) room
 
 theorem AtMem.store {key val : Nat} (rw : f.readOnly = false)
     (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 85) (room : xs.length ≤ 1024)
