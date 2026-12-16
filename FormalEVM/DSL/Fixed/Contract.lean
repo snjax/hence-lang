@@ -10,7 +10,8 @@ declare_syntax_cat wireEvent
 declare_syntax_cat wireCtor
 declare_syntax_cat wireState
 declare_syntax_cat wireTransition
-scoped syntax "internal" ident "(" ident,* ")" "=>" term : wireTransition
+scoped syntax "internal" ident "(" ident,* ")" (":" ident)? "=>" term : wireTransition
+scoped syntax ident noWs "(" term,* ")" : term
 scoped syntax "indexed" wireTy : wireParam
 scoped syntax wireTy : wireParam
 scoped syntax "event" ident "(" wireParam,* ")" : wireEvent
@@ -71,7 +72,8 @@ private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
   return (fields, types, defaults, bounds)
 
 -- Elaborate the helper once, outside all endpoint argument scopes. The
--- compiler then sees the original Flow syntax after just one beta reduction.
+-- compiler sees the original Flow syntax after beta reduction, including
+-- calls under other binds.
 elab "apply_transition% " call:term : term => do
   let fn ← Lean.Elab.Term.elabTerm call none
   let app := fn.consumeMData
@@ -79,29 +81,90 @@ elab "apply_transition% " call:term : term => do
   let some (.defnInfo info) := (← getEnv).find? name
     | throwErrorAt call "expected a transition definition"
   unless info.levelParams.isEmpty do throwErrorAt call "expected a monomorphic transition"
-  return (mkAppN info.value app.getAppArgs).headBeta
+  Core.betaReduce (mkAppN info.value app.getAppArgs)
 
 private structure Transition where
   name : Ident
   decl : Ident
   params : Array Ident
+  returnsNat : Bool
   body : Term
 
-private def expandTransition (helpers : Array Transition) (s c : Ident) (method : TSyntax `wireEntry) :
-    MacroM (TSyntax `wireEntry) := do
-  let `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) => $b) := method
-    | return method
-  let (fn, vals) ← match b with
-    | `($fn:ident ($x:term, $args:term,*)) => pure (fn, #[x] ++ args.getElems)
-    | `($fn:ident ()) => pure (fn, #[])
-    | `($fn:ident ($x:term)) => pure (fn, #[x])
-    | _ => return method
-  let some h := helpers.find? (fun d => d.name.getId == fn.getId) | return method
+private def resolve (helpers : Array Transition) (b : Term) :
+    MacroM (Option (Transition × Array Term)) := do
+  let (fn, vals, tight) ← match b with
+    | `($fn:ident($args:term,*)) => pure (fn, args.getElems, true)
+    | `($fn:ident ($x:term, $args:term,*)) => pure (fn, #[x] ++ args.getElems, false)
+    | `($fn:ident ()) => pure (fn, #[], false)
+    | `($fn:ident ($x:term)) => pure (fn, #[x], false)
+    | _ => return none
+  let some h := helpers.find? (fun d => d.name.getId == fn.getId) | do
+    if tight then Macro.throwErrorAt fn "unknown internal transition"
+    return none
   unless vals.size == h.params.size do
     Macro.throwErrorAt b "wrong argument count for internal transition"
-  let id := h.decl
-  `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) =>
-      apply_transition% ($id $s $c $vals*))
+  return some (h, vals)
+
+open Lean.Parser.Term in
+private def sequence (steps : Array (TSyntax `doElem)) : MacroM Term := do
+  let items ← steps.mapM (`(doSeqItem|$(·):doElem))
+  `(do $items:doSeqItem*)
+
+-- A helper returning a Nat takes the caller's remaining code as a continuation.
+-- Inlining it leaves one chain of Flow effects for the IR to inspect. The
+-- helper's own names are bound before any arguments from the caller are in scope.
+private def expandBody (helpers : Array Transition) (s c : Ident) (ty b : Term)
+    (isView : Bool) (k : Option Ident := none) : MacroM Term := do
+  if helpers.isEmpty && k.isNone then return b
+  -- Resolve implicit arguments in the entry scope, even in the presence
+  -- of local bindings named like the state or the message.
+  let st ← `(ident| entryState)
+  let frame ← `(ident| entryFrame)
+  let invoke (call : Term) (h : Transition) (vals : Array Term) (cont : Option Term) := do
+    let id := h.decl
+    if !h.returnsNat then
+      if cont.isSome || isView then Macro.throwErrorAt call "expected an internal returning Nat"
+      return ← `(apply_transition% ($id $st $frame $vals*))
+    if cont.isNone && !isView then Macro.throwErrorAt call "expected an internal state transition"
+    let next ← match cont with
+      | some next => pure next
+      | none => `(fun x => pure x)
+    `(apply_transition% ($id $st $frame $vals* $ty $next))
+  let terminal := k.map fun x => (x : Term)
+  let scope (body : Term) := `(let $st := $s; let $frame := $c; $body)
+  let `(do $seq:doSeq) := b | do
+    if let some (h,vs) ← resolve helpers b then
+      return ← scope (← invoke b h vs terminal)
+    if k.isSome then Macro.throwErrorAt b "expected a do block ending in return or an internal call"
+    return b
+  let mut tail := #[]
+  let mut used := false
+  for step in (Parser.Term.getDoElems seq).reverse do
+    if tail.isEmpty then
+      if let `(doElem| $rhs:term) := step then
+        if let some (h,vs) ← resolve helpers rhs then
+          let call ← invoke rhs h vs terminal
+          tail := #[← `(doElem| $call:term)]
+          used := true
+          continue
+      if let some finish := k then
+        let `(doElem| return $value:term) := step
+          | Macro.throwErrorAt step "expected return of an internal Nat result"
+        tail := #[← `(doElem| $finish:ident $value)]
+        continue
+    else if let `(doElem| let $x:ident ← $rhs:term) := step then
+      if let some (h,vs) ← resolve helpers rhs then
+        let cont ← `(fun $x:ident => $(← sequence tail.reverse))
+        let call ← invoke rhs h vs (some cont)
+        tail := #[← `(doElem| $call:term)]
+        used := true
+        continue
+    else if k.isSome && (step matches `(doElem| return $_:term)) then
+      Macro.throwErrorAt step "early return in internal Nat definition"
+    tail := tail.push step
+  if used then scope (← sequence tail.reverse)
+  else if k.isSome then sequence tail.reverse
+  else return b
 
 -- An expression in the entry state and caller context. Its scope is outside
 -- all ABI arguments, including arguments to internal transitions.
@@ -111,21 +174,25 @@ private def bindEntry (keys decls : Array Ident) (s c : Ident) (body : Term) : M
     result ← `(let $k := apply_transition% ($id $s $c); $result)
   return result
 
-private def bindMethod (keys decls : Array Ident) (s c : Ident) (row : TSyntax `wireEntry) :
+private def bindMethod (helpers : Array Transition) (keys decls : Array Ident) (s c : Ident)
+    (row : TSyntax `wireEntry) :
     MacroM (TSyntax `wireEntry) := do
+  let bind (b : Term) (isView : Bool) := do
+    let ty ← if isView then `(Nat) else `(Result $(mkIdent `State))
+    bindEntry keys decls s c (← expandBody helpers s c ty b isView)
   match row with
   | `(wireEntry| view $name:ident ($[$xs:ident : $ts:wireTy],*) : $ty:ident => $b) =>
     checkParams (#[s,c] ++ keys) xs
     `(wireEntry| view $name:ident ($[$xs:ident : $ts:wireTy],*) : $ty:ident =>
-        $(← bindEntry keys decls s c b))
+        $(← bind b true))
   | `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) => $b) =>
     checkParams (#[s,c] ++ keys) xs
     `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) =>
-        $(← bindEntry keys decls s c b))
+        $(← bind b false))
   | `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) : bool => $b) =>
     checkParams (#[s,c] ++ keys) xs
     `(wireEntry| external $name:ident ($[$xs:ident : $ts:wireTy],*) : bool =>
-        $(← bindEntry keys decls s c b))
+        $(← bind b false))
   | _ => Macro.throwUnsupported
 
 /-- This is surface syntax for the same State, invariant, events, init
@@ -140,16 +207,18 @@ macro_rules
       pure (mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope name.getId))
     let mut helpers : Array Transition := #[]
     for row in defs do
-      let `(wireTransition| internal $name:ident ($args:ident,*) => $b) := row
+      let `(wireTransition| internal $name:ident ($args:ident,*) $[: $rt:ident]? => $b) := row
         | Macro.throwUnsupported
       checkParams (#[s,c] ++ keys) args.getElems
-      checkParams keys #[name]
+      checkParams (#[s,c] ++ keys) #[name]
+      if let some t := rt then
+        unless t.getId.eraseMacroScopes == `Nat do
+          Macro.throwErrorAt t "expected Nat for internal result"
       if helpers.any (fun d => d.name.getId == name.getId) then
         Macro.throwErrorAt name "duplicate internal transition"
       let id := mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope name.getId)
-      helpers := helpers.push ⟨name,id,args.getElems,b⟩
-    let ms ← ms.mapM (expandTransition helpers s c)
-    let ms ← ms.mapM (bindMethod keys decls s c)
+      helpers := helpers.push ⟨name,id,args.getElems,rt.isSome,b⟩
+    let ms ← ms.mapM (bindMethod helpers keys decls s c)
     let ty := mkIdent `State
     let (fields, types, defaults, bounds) ← stateFields s rows
     let ps := bounds ++ ps
@@ -178,12 +247,23 @@ macro_rules
     let init ← `(def $(mkIdent `init) : Constructor $ty := $boot)
     for id in decls, value in values do
       cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) := $value)).raw
+    let mut prior := #[]
     for h in helpers do
       let id := h.decl
       let xs := h.params
-      let body ← bindEntry keys decls s c h.body
-      cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) $[($xs:ident : Nat)]* :
-          Flow (Result $ty) := $body)).raw
+      if h.returnsNat then
+        let α ← `(ident| α)
+        let k ← `(ident| k)
+        let b ← expandBody prior s c α h.body true (some k)
+        let body ← bindEntry keys decls s c b
+        cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) $[($xs:ident : Nat)]*
+            ($α : Type) ($k : Nat → Flow $α) : Flow $α := $body)).raw
+      else
+        let b ← expandBody prior s c (← `(Result $ty)) h.body false
+        let body ← bindEntry keys decls s c b
+        cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) $[($xs:ident : Nat)]* :
+            Flow (Result $ty) := $body)).raw
+      prior := prior.push h
     let apiDecl ← `(def $(mkIdent `methods) : List (Endpoint $ty) := api ($s, $c) { $ms:wireEntry* })
     let stop ← `(end $ns)
     return mkNullNode (cmds ++ #[events.raw,init.raw,apiDecl.raw,stop.raw])

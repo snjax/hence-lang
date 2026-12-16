@@ -139,3 +139,83 @@ contract Capture (s, _msg) {
   internal assign() => update s { x = outerArg }
   external pay(outerArg : uint256) => assign ()
 }
+
+-- Internal results compose without leaking into the ABI. Reusing a name
+-- on either side of a bind must not change which frame a helper observes.
+contract SharedValue (s, msg) {
+  state value : Nat
+  internal price(n) : Nat => do
+    require (0 < n)
+    let k ← checked (n + s.value)
+    return k
+  internal adjusted(n) : Nat => do
+    let value ← price(n)
+    let k ← checked (value + msg.sender)
+    return k
+  internal aliasOf(n) : Nat => adjusted(n)
+  view direct(n : uint256) : uint256 => aliasOf(n)
+  view nested(n : uint256) : uint256 => do
+    let msg : Context := ⟨100, 0, 0⟩
+    let s : Nat := 200
+    let k ← adjusted (n)
+    let value ← checked (k + msg.sender + s)
+    return value
+  external write(n : uint256) => do
+    let value ← price(n)
+    let k ← adjusted(value)
+    update s { value = k }
+  external confirm(n : uint256) : bool => do
+    let value ← adjusted(n)
+    update s { value = value }
+}
+
+#guard SharedValue.methods.map (·.header.name) == ["direct", "nested", "write", "confirm"]
+#guard match SharedValue.methods with
+  | [a,b,c,d] =>
+    let run := fun (ep : Endpoint SharedValue.State) (n : Nat) => ep.body ⟨2⟩ ⟨7,1,0⟩ [n]
+    match run a 3, run b 3, run c 3, run d 3, run d 0, run c (2^256 - 1) with
+    | .done i, .done j, .done k, .done l, .fail, .fail =>
+      i.values == [12] && j.values == [312] && k.state.value == 14 &&
+        l.state.value == 12 && l.values == [1]
+    | _, _, _, _, _, _ => false
+  | _ => false
+
+/-- error: wrong argument count for internal transition -/
+#guard_msgs in
+contract BadBind (s, msg) {
+  state value : Nat
+  internal price(n) : Nat => do return n
+  external write() => do
+    let amount ← price()
+    update s { value = amount }
+}
+
+/-- error: expected Nat for internal result -/
+#guard_msgs in
+contract BadType (s, msg) {
+  state value : Nat
+  internal first() : uint256 => do return 1
+}
+
+/-- error: expected an internal returning Nat -/
+#guard_msgs in
+contract BadReturn (s, msg) {
+  state value : Nat
+  internal clear() => update s { value = 0 }
+  view current() : uint256 => clear()
+}
+
+/-- error: unknown internal transition -/
+#guard_msgs in
+contract OutOfOrder (s, msg) {
+  state value : Nat
+  internal first() : Nat => second()
+  internal second() : Nat => do return 0
+}
+
+/-- error: duplicate parameter or shadowed contract binding -/
+#guard_msgs in
+contract BadFrame (s, msg) {
+  state value : Nat
+  internal price(msg) : Nat => do return msg
+}

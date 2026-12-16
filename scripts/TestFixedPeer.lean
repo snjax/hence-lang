@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.Contract
 import FormalEVM.IR.Auto.InferRemote
 import FormalEVM.IR.Auto.InferSends
 
@@ -54,3 +55,28 @@ def wrongRead : List (Endpoint State) := api (s, _msg) {
 #guard_msgs (drop info) in
 #check_failure (readFrom 0 Clearing.settle(1, 2))
 end TestFixedPeer
+
+open DSL.Fixed.Concise in
+contract ReadAndWrite (s, msg) {
+  state service : address
+  internal queryPrice(n) : Nat => do
+    let value ← readFrom s.service TestFixedPeer.Clearing.quote(n, msg.sender)
+    require (0 < value)
+    let result ← checked (value + n)
+    return result
+  internal forward(n) : Nat => do
+    require (0 < n)
+    queryPrice(n)
+  view price(n : uint256) : uint256 => forward(n)
+  external pay(n : uint256) => do
+    let value ← queryPrice(n)
+    requireTrue s.service TestFixedPeer.Clearing.settle(msg.sender, value)
+    unchanged s
+}
+
+def readWriteLayout (s : ReadAndWrite.State) := [s.service]
+#guard (infer_remotes ReadAndWrite.methods using readWriteLayout).map (·.continuation) ==
+  [some ⟨[.lt (.lit 0) (.arg 0)], [.lt (.lit 0) (.temp 0), .add (.temp 0) (.arg 0)], .temp 1⟩]
+#guard (infer_call_interfaces ReadAndWrite.methods using readWriteLayout).map Header.canonical ==
+  ["quote(uint256,address)", "settle(address,uint256)"]
+#guard (infer_sends ReadAndWrite.methods using readWriteLayout).map (·.reads) == [[0]]
