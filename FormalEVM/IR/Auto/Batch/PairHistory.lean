@@ -1,0 +1,111 @@
+import FormalEVM.IR.Auto.Batch.PairTransition
+
+/-! Total execution from the creation image through any finite series of
+direct invocations. The key separation and ABI-only peer obligations
+remain visible in the theorem consumed by independent requests. -/
+namespace FormalEVM.IR.Auto.Batch
+open EVM World.Execution DSL.Fixed FrameProof Coverage
+set_option maxHeartbeats 1400000
+
+variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
+  {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat} {safe : σ → Prop}
+  {p : Bucket.Plan} {events : List Event} {ds : List (Endpoint σ)}
+  {gs : List (Group σ)} {r w : List Nat} {live : LP.Scope}
+  {j : State} {addr : World.Address} {a : σ} {calls : List Invocation}
+
+namespace PairHistory
+
+def Linked (addr : World.Address) (images : Remote.Images) (code : Bytes)
+    (ready : σ → Storage.State → Prop) (j : State) (a : σ) :=
+  Online addr code ready j a ∧ j.ledger.code = images ∧ j.ledger.state.transient addr 0 = 0
+
+theorem history (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
+    (initial : Linked addr j.ledger.code code (Ready live slots pairs safe) j a)
+    (native : World.Calls.precompile addr = false)
+    (direct : ∀ i ∈ calls, Direct addr i.frame)
+    (sep : LP.Separate live) (scope : ∀ i ∈ calls, Covers ds r w live i.frame)
+    (world : SupportedSeries addr code (Ready live slots pairs safe) ds gs j.ledger.code calls) :
+    ∃ receipts final b, series calls j = some (receipts,final) ∧
+      Explains (Linked addr j.ledger.code code (Ready live slots pairs safe))
+        (Receipt p events slots pairs ds (groups gs r w)) calls j a receipts final b ∧
+      Linked addr j.ledger.code code (Ready live slots pairs safe) final b := by
+  apply explainSeries (allowed := fun f => ∃ i ∈ calls, i.frame = f) _ _ initial
+    (fun i hi => ⟨i,hi,rfl⟩)
+  · exact fun h _ => ⟨⟨h.1.1,h.1.2.same rfl⟩,h.2.1,rfl⟩
+  intro k z f h provided
+  obtain ⟨i,mem,rfl⟩ := provided
+  obtain ⟨image,owner⟩ := direct i mem
+  have pre : Ready live slots pairs safe z (project k i.frame.owner) := owner.symm ▸ h.1.2
+  have ⟨classified,effect⟩ := dispatch cert (j := k) (f := i.frame)
+    (image.symm ▸ h.1.1) (image.symm ▸ native) (image.trans owner.symm) pre (scope i mem)
+  have peers : SupportedAt ds (groups gs r w) k z i.frame := by
+    intro free depth d here hit ok access g member part foreign
+    have regular : g ∈ gs := by
+      simp only [groups,List.mem_cons] at member
+      rcases member with rfl | rfl | regular
+      · contradiction
+      · contradiction
+      exact regular
+    exact world i mem h.1 h.2.1 free depth d here hit ok access g regular part foreign
+  obtain ⟨o,actual⟩ := classified.existsReceipt peers
+  obtain ⟨b,transition,post⟩ := close cert sep pre (effect o actual)
+  have same := Remote.keepImages h.2.1 actual
+  refine ⟨o,b,actual,⟨actual,classified,transition⟩,⟨?_,owner ▸ post⟩,same,?_⟩
+  · rw [same,← h.2.1]; exact h.1.1
+  cases transition with
+  | abort _ back => rw [back]; exact h.2.2
+  | commit _ _ _ _ _ _ _ _ _ release => rwa [owner] at release
+
+theorem source {linked : State → σ → Prop} {receipts : List Outcome} {final : State} {b : σ}
+    (path : Explains linked (Receipt p events slots pairs ds gs) calls j a receipts final b) :
+    DSL.Fixed.History ds a b := by
+  suffices ∀ start, DSL.Fixed.History ds start a → DSL.Fixed.History ds start b from this a .nil
+  induction path with
+  | nil => exact fun _ past => past
+  | cons _ _ _ step _ ih => exact fun _ past => ih _ (step.transition.advance past)
+
+def Total (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
+    (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)
+    (p : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ))
+    (gs : List (Group σ)) (r w : List Nat) :=
+  ∀ {request : Creation.Request} {data runtime : Bytes} {s : Storage.State} {fee : Nat}
+      (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation) (live : LP.Scope),
+    Creation.run (boot ++ data) request = .created runtime s fee →
+    World.Calls.precompile request.addr = false →
+    (∀ i ∈ calls, Direct request.addr i.frame) →
+    LP.Separate live → (∀ i ∈ calls, Covers ds r w live i.frame) →
+    SupportedSeries request.addr code (Ready live slots pairs safe) ds gs
+      (fun a => if a = request.addr then code else peers.code a) calls →
+    request.value = 0 ∧ plan.acceptsLength data.length ∧ runtime = code ∧
+    ∃ a b receipts final, Timed.invoke ctor request (decode plan.types.length data) = .done a ∧
+      Timed.Exact (slots a) s ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
+      series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final) ∧
+      Explains (Linked request.addr (fun x => if x = request.addr then code else peers.code x)
+        code (Ready live slots pairs safe)) (Receipt p events slots pairs ds (groups gs r w))
+        calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
+      Linked request.addr (fun x => if x = request.addr then code else peers.code x)
+        code (Ready live slots pairs safe) final b ∧ DSL.Fixed.History ds a b
+
+end PairHistory
+
+theorem PairCertificate.total
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w) :
+    PairHistory.Total boot code plan ctor slots pairs safe p events ds gs r w := by
+  intro request data runtime s fee peers op calls live deployed native direct sep scope world
+  obtain ⟨empty,len,img,a,source,exactSlots,valid,good,zero⟩ := cert.installed.deployed deployed
+  subst runtime
+  obtain ⟨image,current⟩ := Creation.activated (addr := request.addr) (code := code)
+    (s := s) (peers := peers) (opening := op)
+  have ready : PairHistory.Ready live slots pairs safe a s :=
+    ⟨PairState.Represents.initial exactSlots zero (cert.disjoint a),valid,good,
+      by rw [zero]; exact fun _ _ => (by decide : 0 < modulus)⟩
+  let start := Creation.activate request.addr code s peers op
+  have initial : PairHistory.Linked request.addr start.ledger.code code
+      (PairHistory.Ready live slots pairs safe) start a :=
+    ⟨⟨image,ready.same current⟩,rfl,rfl⟩
+  obtain ⟨receipts,final,b,ran,path,last⟩ :=
+    PairHistory.history cert initial native direct sep scope world
+  exact ⟨empty,len,rfl,a,b,receipts,final,source,exactSlots,good,zero,ran,path,last,
+    PairHistory.source path⟩
+
+end FormalEVM.IR.Auto.Batch
