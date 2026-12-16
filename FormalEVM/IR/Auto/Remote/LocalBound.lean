@@ -35,6 +35,9 @@ def Trace.quoteLocal : Trace → Option Nat → Option Nat
   | .word k tail, _ => (tail.quoteLocal none).map (3 + memCost (32*k+32) + ·)
   | .mload tail, some off | .mstore tail, some off =>
     (tail.quoteLocal none).map (3 + memCost (off+32) + ·)
+  | .kernel k _ tail, _ => do
+    let cost ← k.limit
+    return cost + (← tail.quoteLocal none)
   | .calc binOp reject tail, _ => (tail.quoteLocal none).map ((Checked.Op.bin binOp).fee reject + ·)
   | .mul tail, _ => (tail.quoteLocal none).map (5 + ·)
   | .shl tail, _ | .shr tail, _ => (tail.quoteLocal none).map (3 + ·)
@@ -49,7 +52,7 @@ def Trace.frontier : Trace → List Trace
   | .op _ tail | .self tail | .word _ tail | .mload tail | .mstore tail
   | .msize tail | .mul tail | .shl tail | .shr tail => tail.frontier
   | .branch _ no yes => no.frontier ++ yes.frontier
-  | .calc _ _ tail => .revert :: tail.frontier
+  | .kernel _ _ tail | .calc _ _ tail => .revert :: tail.frontier
   | edge => [edge]
 
 variable {σ : Type} {j entry : State} {f : World.Frame} {held : Bool}
@@ -75,6 +78,30 @@ private theorem Within.checkedPath {after paid : Nat} {ys : List Nat}
   obtain ⟨r,segment,k⟩ := tail q point staged
   exact ⟨r,(Segment.linear (q:=q) (a:=paid)
     (fun n => Gate.Linear.pure (p:=fund p n) path) rfl rfl).join segment,k⟩
+
+/-- The budget and the return or denial path come from one certificate
+over this image. An unpriced subroutine cannot discharge this rule. -/
+theorem Within.checkedKernel {k : Kernel} {ret cap : Nat}
+    {bad : Prop} {cont : List Nat → Prop}
+    (ok : k.check (j.ledger.code f.codeAt)
+      (jumpdests (j.ledger.code f.codeAt)) pc ret = true)
+    (model : k.eval ret xs bad cont)
+    (priced : k.limit = some cap)
+    (deny : ∀ ys : List Nat, Region.sees (j.ledger.code f.codeAt) k.reject
+      [.op 91,.op 95,.op 95,.op 253] = true → ys.length ≤ 1022 → bad →
+      Within j f held entry K 0 k.reject ys ws t)
+    (next : ∀ ys, cont ys → Within j f held entry K budget ret ys ws t) :
+    Within j f held entry K (cap + budget) pc xs ws t := by
+  apply Kernel.resumePriced (Pure.input f) (payload ws) ok model
+  · intro paid ys fit path bytes lim failed
+    have seen : Region.sees (j.ledger.code f.codeAt) k.reject
+        [.op 91,.op 95,.op 95,.op 253] = true := by
+      simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true]
+      exact ⟨bytes.label,bytes.offset,bytes.size,bytes.revert⟩
+    exact ((deny ys seen lim failed).checkedPath path).weaken
+      (Nat.add_le_add (fit cap priced) (Nat.zero_le _))
+  · intro paid ys fit path pass
+    exact ((next ys pass).checkedPath path).weaken (Nat.add_le_add_right (fit cap priced) _)
 
 /-- The same checked arithmetic block precedes a continuation on success
     and a verified rejection boundary on overflow, underflow or zero divisor.
@@ -276,6 +303,22 @@ private theorem Trace.within {top : Option Nat}
           rw [show 32 * (off/32) = off by omega] at put
           simp only [EVM.step,ok.1,put]
         · have := expand_le (payload ws) off; omega
+  | kernel k ret tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    simp only [quoteLocal,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
+    obtain ⟨cap,priced,n,rest,rfl⟩ := bound
+    rw [eval] at proof
+    apply Within.checkedKernel first proof priced
+    · intro ys deny lim bad
+      apply Within.stop
+      intro p pt staged
+      apply finish .revert (by simp [frontier]) _ _ _ _ p _ _ pt staged
+      · exact deny
+      · unfold Models
+        rw [eval]
+        exact ⟨lim,bad⟩
+    · intro ys pass
+      exact ih last pass rest unknown (fun e mem => finish e (List.mem_cons_of_mem _ mem))
   | «calc» op reject tail ih =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
@@ -293,7 +336,6 @@ private theorem Trace.within {top : Option Nat}
         exact ⟨lim,bad⟩
     · intro ys pass
       exact ih last pass rest unknown (fun e mem => finish e (List.mem_cons_of_mem _ mem))
-  | kernel => contradiction
   | invoke | direct | reply | done | revert =>
     simp only [quoteLocal,Option.some.injEq] at bound
     subst limit

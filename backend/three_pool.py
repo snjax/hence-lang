@@ -405,7 +405,8 @@ end FormalEVM.ThreePool
     proposals = lift.guarded_module(ns, runtime_code, [bodies[n] for n in scheduled],
                                     name="proposals", arithmetic=True)
     amp = lift_kernel.Kernel("amplifier", ramp, reject, 5, 25,
-                             "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime")
+                             "DSL.ThreePool.Math.ramp", "Math.runRamp", "checkTime",
+                             price=("Math.limitRamp", (live, up, reject)))
     amp_plan = _amp_arms()
     (change, _), (freeze, _) = amp_plan["uses"]
     surplus, donate, withdraw = _series_arms().rows
