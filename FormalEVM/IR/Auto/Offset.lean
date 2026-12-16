@@ -55,24 +55,28 @@ theorem trace_eq (c : Bytes) (labels : List Nat) (t : Trace) (pc : Nat) :
     t.check c labels pc = trace c labels t pc := by
   induction t generalizing pc <;> simp only [Trace.check, trace, wordReturn, shortReply, test_eq, *]
 
-def reads (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
+def readsAt (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
     List (FieldRead σ) → List Nat → List Trace → Bool
   | [], [], [] => true
   | r::rs, tag::tags, t::ts =>
     let size := r.endpoint.header.size
     p.methods.any (fun m => decide (m.tag = tag) &&
-      gate c m.pc size (GatedBucket.rejectPC p) &&
+      gate c m.pc size (GatedBucket.rejectPC p guarded) &&
       trace c labels t (Bucket.body m.pc size)) &&
-    reads c p labels rs tags ts
+    readsAt guarded c p labels rs tags ts
   | _, _, _ => false
 
-theorem reads_eq (c : Bytes) (p : Bucket.Plan) (labels : List Nat)
+abbrev reads {σ : Type} := @readsAt σ true
+
+theorem reads_eq (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List Nat)
     (rs : List (FieldRead σ)) (tags : List Nat) (ts : List Trace) :
-    Surface.check c p labels rs tags ts = reads c p labels rs tags ts := by
+    Surface.checkAt guarded c p labels rs tags ts = readsAt guarded c p labels rs tags ts := by
   induction rs generalizing tags ts <;> cases tags <;> cases ts <;>
-    simp only [Surface.check,reads,gate_eq,trace_eq, *]
+    simp only [Surface.checkAt,readsAt,gate_eq,trace_eq, *]
 
 end FormalEVM.IR.Auto.Offset
 
 macro "verify_read_paths" : tactic =>
-  `(tactic| (rw [FormalEVM.IR.Auto.Offset.reads_eq]; decide +kernel))
+  `(tactic| (try unfold FormalEVM.IR.Auto.Surface.check
+             rw [FormalEVM.IR.Auto.Offset.reads_eq]
+             decide +kernel))

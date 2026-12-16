@@ -31,13 +31,13 @@ private def groupOf (cert : Expr) : TermElabM Expr := do
   let bounds := fun (ready : Expr) => do
     unless ready.isAppOfArity ``Eventful.Ready 3 do throwError "expected word and storage bounds"
     pure ready.appFn!.appArg!
-  let mode ← if b.isAppOfArity ``Surface.View 5 && b.appArg!.isAppOf ``Surface.Represents then
-      pure (mkApp2 (mkConst ``Mode.getter) σ b.appArg!.appArg!)
+  let mode ← if b.isAppOfArity ``Surface.View 6 && args[4]!.isAppOf ``Surface.Represents then
+      pure (mkApp2 (mkConst ``Mode.getter) σ args[4]!.appArg!)
     else if b.isAppOfArity ``Query.Linked 6 then
       pure (mkApp3 (mkConst ``Mode.query) σ (← bounds args[3]!) args[4]!)
     else if b.isAppOfArity ``FrameProof.Linked 5 then pure (mkApp (mkConst ``Mode.write) σ)
     else if b.isAppOfArity ``Eventful.Linked 7 then pure (mkApp2 (mkConst ``Mode.emit) σ args[2]!)
-    else if b.isAppOfArity ``WidthGuard.LinkedHeader 6 then
+    else if b.isAppOfArity ``WidthGuard.LinkedHeader 7 then
       pure (mkApp2 (mkConst ``Mode.acknowledged) σ (← bounds args[3]!))
     else if b.isAppOfArity ``WidthGuard.Linked 6 then
       if args[3]!.isAppOfArity ``Eventful.Ready 3 then

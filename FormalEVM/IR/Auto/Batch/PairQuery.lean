@@ -9,7 +9,7 @@ namespace FormalEVM.IR.Auto.Batch
 open EVM DSL.Fixed FrameProof
 set_option maxHeartbeats 1000000
 
-variable {σ : Type} {pairs : σ → Nat → Nat → Nat} {c : Bytes} {p : Bucket.Plan}
+variable {guarded : Bool} {σ : Type} {pairs : σ → Nat → Nat → Nat} {c : Bytes} {p : Bucket.Plan}
     {rows : List FixedEntry.Row} {labels tags indices : List Nat}
     {ds : List (Endpoint σ)} {d : Endpoint σ}
 
@@ -17,14 +17,16 @@ namespace Accounts.PairRead
 
 def tests : List WidthGuard.Test := [⟨4,160⟩,⟨36,160⟩]
 
-def check : HeaderValidator Emit :=
+def checkAt (guarded : Bool) : HeaderValidator Emit :=
   fun c p labels tag h ops =>
     p.methods.any fun m =>
       let pc := Bucket.body m.pc h.size
-      let reject := GatedBucket.rejectPC p
+      let reject := GatedBucket.rejectPC p guarded
       decide (m.tag = tag) && Offset.gate c m.pc h.size reject &&
         Offset.widths c reject tests pc &&
         Offset.readMemory c labels ops (WidthGuard.endPC pc tests)
+
+abbrev check := checkAt true
 
 end Accounts.PairRead
 
@@ -46,8 +48,8 @@ def report (pairs : σ → Nat → Nat → Nat) : Surface.Report σ :=
     ((x < 2^160 ∧ y < 2^160 → s.current k = pairs a x y) → pairs a x y < modulus →
       Surface.Agrees d a ctx i s rev data t)
 
-def Linked (pairs : σ → Nat → Nat → Nat) (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) :=
-  endpoint pairs d.header.name = d ∧ Surface.ViewFor (report pairs) c p d (fun _ _ => True)
+def Linked (pairs : σ → Nat → Nat → Nat) (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (guarded : Bool := true) :=
+  endpoint pairs d.header.name = d ∧ Surface.ViewFor (report pairs) c p d (fun _ _ => True) guarded
 
 def matchesSource (pairs : σ → Nat → Nat → Nat) (d : Endpoint σ) (ops : Emit) :=
   endpoint pairs d.header.name = d ∧
@@ -100,24 +102,24 @@ def limit (ops : Emit) := 25 * tests.length + ReadMemory.maxGas 0 ops
 /-- Both the ordinary receipt and the gas certificate use this execution of
 the checked read. The frame bound covers rejection of either dirty address. -/
 theorem checkedBody {ops : Emit} {tag : Nat}
-    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (wire : FixedEntry.tag d.header = tag)
-    (checked : Accounts.PairRead.check c p labels tag d.header ops = true)
+    (checked : (Accounts.PairRead.checkAt guarded) c p labels tag d.header ops = true)
     (body : matchesSource pairs d ops) :
     ∃ m ∈ p.methods, m.tag = FixedEntry.tag d.header ∧
-      Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p) = true ∧
+      Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p guarded) = true ∧
       ∀ (a : σ) (s : Storage.State) (ctx : Context) (e : Storage.Env) (i : Input),
-        Surface.Entered c p d.header (Bucket.body m.pc d.header.size) i e s →
+        Surface.Entered c p d.header (Bucket.body m.pc d.header.size) i e s guarded →
         ∃ rev data t, report pairs d a ctx i s rev data t ∧
-          FinishedFrom Surface.origin c i e s (Surface.entryCost p d.header i + limit ops) rev data t := by
-  simp only [Accounts.PairRead.check, ← Offset.gate_eq, ← Offset.widths_eq, ← Offset.readMemory_eq,
+          FinishedFrom (Surface.origin guarded) c i e s (Surface.entryCost p d.header i + limit ops) rev data t := by
+  simp only [Accounts.PairRead.checkAt, ← Offset.gate_eq, ← Offset.widths_eq, ← Offset.readMemory_eq,
     List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at checked
   obtain ⟨m,mem,⟨⟨tagged,gate⟩,widths⟩,path⟩ := checked
   refine ⟨m,mem,tagged.trans wire.symm,gate,?_⟩
   intro a s ctx e i reached
   rw [limit, ← Nat.add_assoc]
   have deny := GatedBucket.deny ok.router
-  have dest : GatedBucket.rejectPC p ∈ jumpdests c := of_decide_eq_true (Bool.and_eq_true_iff.mp deny).2
+  have dest : GatedBucket.rejectPC p guarded ∈ jumpdests c := of_decide_eq_true (Bool.and_eq_true_iff.mp deny).2
   have pathWidth := WidthGuard.path (i := i) (ts := tests) widths dest
   have bound : WidthGuard.charge i tests ≤ 25 * tests.length := by
     simp only [tests, WidthGuard.charge, List.length_cons, List.length_nil]
@@ -137,11 +139,11 @@ theorem checkedBody {ops : Emit} {tag : Nat}
       (Nat.add_le_add_left (Nat.le_trans (by decide : 5 ≤ 10) (ReadMemory.return_le 0 ops)) _)⟩
 
 theorem link {ops : Emit} {tag : Nat}
-    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (header : d.header ∈ ds.map Endpoint.header) (_ : jumpdests c = labels)
     (wire : FixedEntry.tag d.header = tag)
-    (checked : Accounts.PairRead.check c p labels tag d.header ops = true)
-    (body : matchesSource pairs d ops) : Linked pairs c p d := by
+    (checked : (Accounts.PairRead.checkAt guarded) c p labels tag d.header ops = true)
+    (body : matchesSource pairs d ops) : Linked pairs c p d guarded := by
   obtain ⟨m,mem,tagged,gate,priced⟩ := checkedBody ok wire checked body
   refine ⟨body.1,Surface.certifyFor ok header mem tagged gate ?_⟩
   intro a s ctx e i _ reached
@@ -150,14 +152,14 @@ theorem link {ops : Emit} {tag : Nat}
 /-- Selection is checked against the original router and method list. Each
 row must have a matching trace and an exact DSL endpoint, including its ABI. -/
 theorem certify {queries : List Emit} (pairs : σ → Nat → Nat → Nat)
-    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (count : (pick ds indices).length = indices.length)
-    (code : verifyHeaders Accounts.PairRead.check c p labels (pick ds indices) (pick tags indices) queries = true)
+    (code : verifyHeaders (Accounts.PairRead.checkAt guarded) c p labels (pick ds indices) (pick tags indices) queries = true)
     (replay : obligations (matchesSource pairs) (pick ds indices) queries) :
-    ∀ d ∈ pick ds indices, Linked pairs c p d :=
-  (FrameProof.certifyHeaders Accounts.PairRead.check (Q := Linked pairs c p)
+    ∀ d ∈ pick ds indices, Linked pairs c p d guarded :=
+  (FrameProof.certifyHeaders (Accounts.PairRead.checkAt guarded) (Q := fun d => Linked pairs c p d guarded)
     ok scan wire count code replay link).2
 
 macro "replay_pair_reads" : tactic => `(tactic|

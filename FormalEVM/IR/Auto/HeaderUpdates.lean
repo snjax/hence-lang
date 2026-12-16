@@ -4,7 +4,7 @@ import FormalEVM.IR.Auto.UpdateReplay
 namespace FormalEVM.IR.Auto.Update
 open EVM DSL.Fixed FrameProof
 
-variable {σ : Type} {events : List Event} {encode : σ → List Nat}
+variable {guarded : Bool} {σ : Type} {events : List Event} {encode : σ → List Nat}
 
 /-- The decoded word stream remains symbolic while evaluating a method.
     Both its source-level reply and the EVM suffix follow the same header. -/
@@ -47,18 +47,18 @@ theorem certifySelectedHeaders
     {ds : List (Endpoint σ)} {labels tags : List Nat}
     {pre : σ → Storage.State → Prop}
     (indices : List Nat) (ts : List WidthGuard.Trace)
-    (entry : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (entry : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (count : (pick ds indices).length = indices.length)
-    (paths : verifyHeaders WidthGuard.checkHeader c p labels (pick ds indices) (pick tags indices) ts = true)
+    (paths : verifyHeaders (WidthGuard.checkHeaderAt guarded) c p labels (pick ds indices) (pick tags indices) ts = true)
     (model : obligations (WidthGuard.Implements pre (Eventful.WithReply events encode))
       (pick ds indices) ts) :
     (pick ds indices).length = indices.length ∧
-    ∀ d ∈ pick ds indices, WidthGuard.LinkedHeader c p pre (Eventful.WithReply events encode) d :=
-  certifyHeaders WidthGuard.checkHeader
+    ∀ d ∈ pick ds indices, WidthGuard.LinkedHeader c p pre (Eventful.WithReply events encode) d guarded :=
+  certifyHeaders (WidthGuard.checkHeaderAt guarded)
     (P := WidthGuard.Implements pre (Eventful.WithReply events encode))
-    (Q := WidthGuard.LinkedHeader c p pre (Eventful.WithReply events encode))
+    (Q := fun d => WidthGuard.LinkedHeader c p pre (Eventful.WithReply events encode) d guarded)
     entry scan wire count paths model (fun h m s id ok imp => WidthGuard.linkHeader h m s id ok imp)
 
 end FormalEVM.IR.Auto.Update

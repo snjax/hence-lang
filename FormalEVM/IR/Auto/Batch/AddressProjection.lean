@@ -4,7 +4,7 @@ import FormalEVM.IR.Auto.Batch.Local
 
 namespace FormalEVM.IR.Auto.Batch.AddressReads
 open EVM DSL.Fixed Surface FrameProof
-variable {σ : Type} {rt : Bytes} {router : Bucket.Plan} {ds : List (Endpoint σ)}
+variable {guarded : Bool} {σ : Type} {rt : Bytes} {router : Bucket.Plan} {ds : List (Endpoint σ)}
     {layout rs : List (FieldRead σ)} {rows : List FixedEntry.Row}
     {labels tags reads : List Nat} {ts : List WP.Trace}
 
@@ -50,12 +50,12 @@ theorem agreesAt {a : σ} {s : Storage.State} {r : FieldRead σ}
       exact Or.inl ⟨rfl,rfl,rfl,admitted⟩
   · exact Surface.agrees mem rep
 
-private theorem checked (ok : FixedEntry.Checked rt router (ds.map Endpoint.header) rows)
+private theorem checked (ok : FixedEntry.Checked rt router (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests rt = labels)
-    (bytes : Surface.check rt router labels rs tags ts = true) (lifted : semantics rs ts)
+    (bytes : Surface.checkAt guarded rt router labels rs tags ts = true) (lifted : semantics rs ts)
     (member : rs ⊆ layout) (known : rs.map endpoint ⊆ ds)
     (wire : rs.map (fun r => FixedEntry.tag (endpoint r).header) = tags) :
-    Surface.Views rt router layout (rs.map endpoint) := by
+    Surface.Views rt router layout (rs.map endpoint) guarded := by
   subst tags
   induction rs generalizing ts with
   | nil => simp [Surface.Views]
@@ -63,7 +63,7 @@ private theorem checked (ok : FixedEntry.Checked rt router (ds.map Endpoint.head
     cases ts with
     | nil => contradiction
     | cons t ts =>
-      simp only [List.map_cons, Surface.check, Bool.and_eq_true, List.any_eq_true,
+      simp only [List.map_cons, Surface.checkAt, Bool.and_eq_true, List.any_eq_true,
         decide_eq_true_eq, size] at bytes
       obtain ⟨⟨m,mem,⟨tag,gate⟩,trace⟩,rest⟩ := bytes
       obtain ⟨realized,tail⟩ := lifted
@@ -79,13 +79,13 @@ private theorem checked (ok : FixedEntry.Checked rt router (ds.map Endpoint.head
 /-- Check selectors against the actual DSL header. Only the byte length
     and bounded read trace can be shared with the uint-indexed implementation. -/
 theorem readSet
-    (entries : FixedEntry.Checked rt router (ds.map Endpoint.header) rows)
+    (entries : FixedEntry.Checked rt router (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests rt = labels)
-    (paths : Surface.check rt router labels layout (pick tags reads) ts = true)
+    (paths : Surface.checkAt guarded rt router labels layout (pick tags reads) ts = true)
     (trace : semantics layout ts)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (bind : layout.map endpoint = pick ds reads) :
-    Surface.Views rt router layout (pick ds reads) := by
+    Surface.Views rt router layout (pick ds reads) guarded := by
   rw [← bind]
   refine checked entries scan paths trace (fun _ h => h) (bind ▸ pick_subset ds) ?_
   change layout.map ((fun d => FixedEntry.tag d.header) ∘ endpoint) = _

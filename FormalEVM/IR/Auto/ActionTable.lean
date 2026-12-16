@@ -56,14 +56,14 @@ theorem addWrite (head : P d t) (tail : obligations P ds ts) :
 
 /-- A single ABI binding for a group of arbitrary methods. Every requested
 index must be present. Truncating either manifest is rejected. -/
-theorem certifyRows {R : Endpoint σ → α → Prop} (validate : HeaderValidator α)
-    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+theorem certifyRows {guarded : Bool} {R : Endpoint σ → α → Prop} (validate : HeaderValidator α)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (bytes : verifyHeaders validate c p labels (pick ds indices) (pick tags indices) ts = true)
     (proofs : obligations P (pick ds indices) ts)
     (one : ∀ {d : Endpoint σ} {tag : Nat} {t : α},
-      FixedEntry.Checked c p (ds.map Endpoint.header) rows →
+      FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded →
       d.header ∈ ds.map Endpoint.header → jumpdests c = labels →
       FixedEntry.tag d.header = tag → validate c p labels tag d.header t = true →
       P d t → R d t) :
@@ -82,15 +82,15 @@ theorem certifyRows {R : Endpoint σ → α → Prop} (validate : HeaderValidato
       exact ⟨one ok (List.mem_map_of_mem (member List.mem_cons_self)) scan rfl bytes.1 head,
         ih (fun _ h => member (List.mem_cons_of_mem _ h)) bytes.2 tail⟩
 
-theorem certifyHeaders (validate : HeaderValidator α)
-    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+theorem certifyHeaders {guarded : Bool} (validate : HeaderValidator α)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (count : (pick ds indices).length = indices.length)
     (bytes : verifyHeaders validate c p labels (pick ds indices) (pick tags indices) ts = true)
     (proofs : obligations P (pick ds indices) ts)
     (one : ∀ {d : Endpoint σ} {tag : Nat} {t : α},
-      FixedEntry.Checked c p (ds.map Endpoint.header) rows →
+      FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded →
       d.header ∈ ds.map Endpoint.header → jumpdests c = labels →
       FixedEntry.tag d.header = tag → validate c p labels tag d.header t = true →
       P d t → Q d) :

@@ -4,20 +4,22 @@ namespace FormalEVM.IR.Auto.Surface
 open EVM DSL.Fixed WP
 set_option maxHeartbeats 1400000
 
-variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header} {rows : List FixedEntry.Row}
+variable {guarded : Bool} {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header} {rows : List FixedEntry.Row}
   {d : Endpoint σ} {m : Bucket.Method} {s : Storage.State}
   {i : Input} {layout rs : List (FieldRead σ)} {labels tags : List Nat} {ts : List Trace}
 
-def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
+def checkAt (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
     List (FieldRead σ) → List Nat → List Trace → Bool
   | [], [], [] => true
   | r::rs, tag::tags, t::ts =>
     let size := r.endpoint.header.size
     p.methods.any (fun m => decide (m.tag = tag) &&
-      Bucket.gate c m.pc size (GatedBucket.rejectPC p) &&
+      Bucket.gate c m.pc size (GatedBucket.rejectPC p guarded) &&
       t.check c labels (Bucket.body m.pc size)) &&
-    check c p labels rs tags ts
+    checkAt guarded c p labels rs tags ts
   | _, _, _ => false
+
+abbrev check {σ : Type} := @checkAt σ true
 
 def semantics : List (FieldRead σ) → List Trace → Prop
   | [], [] => True
@@ -26,14 +28,14 @@ def semantics : List (FieldRead σ) → List Trace → Prop
 
 /-- Universal scope over a specified set of endpoints. A permutation of the
 actual bytecode dispatch table has no effect on the correspondence. -/
-def Views (c : Bytes) (p : Bucket.Plan) (layout : List (FieldRead σ)) (ds : List (Endpoint σ)) :=
-  ∀ d ∈ ds, View c p d (Represents layout)
+def Views (c : Bytes) (p : Bucket.Plan) (layout : List (FieldRead σ)) (ds : List (Endpoint σ)) (guarded : Bool := true) :=
+  ∀ d ∈ ds, View c p d (Represents layout) guarded
 
-theorem checked (ok : FixedEntry.Checked c p hs rows) (scan : jumpdests c = labels)
-    (bytes : check c p labels rs tags ts = true) (lifted : semantics rs ts)
+theorem checked (ok : FixedEntry.Checked c p hs rows guarded) (scan : jumpdests c = labels)
+    (bytes : checkAt guarded c p labels rs tags ts = true) (lifted : semantics rs ts)
     (member : rs ⊆ layout) (known : rs.map (fun r => r.endpoint.header) ⊆ hs)
     (wire : rs.map (fun r => FixedEntry.tag r.endpoint.header) = tags) :
-    Views c p layout (rs.map FieldRead.endpoint) := by
+    Views c p layout (rs.map FieldRead.endpoint) guarded := by
   subst tags
   induction rs generalizing ts with
   | nil => simp [Views]
@@ -41,7 +43,7 @@ theorem checked (ok : FixedEntry.Checked c p hs rows) (scan : jumpdests c = labe
     cases ts with
     | nil => contradiction
     | cons t ts =>
-      simp only [List.map_cons,check,Bool.and_eq_true,List.any_eq_true,decide_eq_true_eq] at bytes
+      simp only [List.map_cons,checkAt,Bool.and_eq_true,List.any_eq_true,decide_eq_true_eq] at bytes
       obtain ⟨⟨m,mem,⟨tag,gate⟩,trace⟩,rest⟩ := bytes
       obtain ⟨realized,tail⟩ := lifted
       intro d hd
@@ -56,13 +58,13 @@ theorem checked (ok : FixedEntry.Checked c p hs rows) (scan : jumpdests c = labe
 /-- One theorem for a whole suffix of the published interface. The caller
 has to identify the projection with the genuine DSL endpoints by equality. -/
 theorem link {ds : List (Endpoint σ)} {offset : Nat}
-    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests c = labels)
-    (bytes : check c p labels layout (tags.drop offset) ts = true)
+    (bytes : checkAt guarded c p labels layout (tags.drop offset) ts = true)
     (lifted : semantics layout ts)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (bind : layout.map FieldRead.endpoint = ds.drop offset) :
-    Views c p layout (ds.drop offset) := by
+    Views c p layout (ds.drop offset) guarded := by
   rw [← bind]
   refine checked ok scan bytes lifted (fun _ h => h) ?_ ?_
   · change layout.map (Endpoint.header ∘ FieldRead.endpoint) ⊆ _

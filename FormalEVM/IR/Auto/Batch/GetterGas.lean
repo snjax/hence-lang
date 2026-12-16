@@ -57,7 +57,7 @@ private theorem getterRows (entries : FixedEntry.Checked c p hs rows) (scan : ju
     cases ts with
     | nil => contradiction
     | cons tr ts =>
-      simp only [List.map_cons,Surface.check,Bool.and_eq_true,List.any_eq_true,decide_eq_true_eq,size] at bytes
+      simp only [List.map_cons,Surface.check,Surface.checkAt,Bool.and_eq_true,List.any_eq_true,decide_eq_true_eq,size] at bytes
       obtain ⟨⟨m,mem,⟨tag,gate⟩,trace⟩,rest⟩ := bytes
       refine ⟨⟨rfl,?_⟩,ih (bytes := rest) lifted.2 (fun _ h => member (List.mem_cons_of_mem _ h))⟩
       intro j f a img native hit allow free rep

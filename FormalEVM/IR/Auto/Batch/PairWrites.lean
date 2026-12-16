@@ -6,7 +6,7 @@ Replay relates the entire logical table and the exact physical write. A
 delegated debit needs only its input cell. No global hash axiom is used. -/
 namespace FormalEVM.IR.Auto.Batch.PairWrites
 open EVM DSL.Fixed FrameProof
-variable {σ : Type} {pairs : σ → Nat → Nat → Nat} {events : List Event}
+variable {guarded : Bool} {σ : Type} {pairs : σ → Nat → Nat → Nat} {events : List Event}
   {encode : σ → List Nat}
 
 def cell (h : Header) (sender : Nat) (w : Nat → Nat) : Nat × Nat :=
@@ -47,8 +47,8 @@ def after (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat �
   fun d a ctx i => expected events encode pairs d a ctx (WP.words i)
 
 def Linked (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
-    (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) :=
-  WidthGuard.LinkedHeaderFor c p (premise encode pairs d) (after events encode pairs) d
+    (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (guarded : Bool := true) :=
+  WidthGuard.LinkedHeaderFor c p (premise encode pairs d) (after events encode pairs) d guarded
 
 def Implements (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
     (d : Endpoint σ) :=
@@ -57,15 +57,15 @@ def Implements (events : List Event) (encode : σ → List Nat) (pairs : σ → 
 theorem certify {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
     {ds : List (Endpoint σ)} {labels tags : List Nat}
     (indices : List Nat) (ts : List WidthGuard.Trace)
-    (entry : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (entry : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (count : (pick ds indices).length = indices.length)
-    (paths : verifyHeaders WidthGuard.checkHeader c p labels (pick ds indices) (pick tags indices) ts = true)
+    (paths : verifyHeaders (WidthGuard.checkHeaderAt guarded) c p labels (pick ds indices) (pick tags indices) ts = true)
     (model : obligations (Implements events encode pairs) (pick ds indices) ts) :
-    ∀ d ∈ pick ds indices, Linked events encode pairs c p d :=
-  (certifyHeaders WidthGuard.checkHeader
-    (P := Implements events encode pairs) (Q := Linked events encode pairs c p)
+    ∀ d ∈ pick ds indices, Linked events encode pairs c p d guarded :=
+  (certifyHeaders (WidthGuard.checkHeaderAt guarded)
+    (P := Implements events encode pairs) (Q := fun d => Linked events encode pairs c p d guarded)
     entry scan wire count paths model (fun h m s id ok imp => WidthGuard.linkHeaderFor h m s id ok imp)).2
 
 theorem symbolic {d : Endpoint σ} {a : σ} {ctx : Context} {i : Input} {s : Storage.State}

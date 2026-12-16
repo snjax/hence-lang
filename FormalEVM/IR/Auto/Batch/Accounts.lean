@@ -101,7 +101,7 @@ theorem views {gs : List Getter}
     cases ts with
     | nil => contradiction
     | cons t ts =>
-      simp only [List.map_cons, Surface.check, Bool.and_eq_true,List.any_eq_true,
+      simp only [List.map_cons, Surface.check,Surface.checkAt, Bool.and_eq_true,List.any_eq_true,
         decide_eq_true_eq,sameWidth] at bytes
       obtain ⟨⟨m,mem,⟨tag,gate⟩,path⟩,rest⟩ := bytes
       obtain ⟨body,tail⟩ := trace
