@@ -1,0 +1,52 @@
+{
+  "expected_calls": 50,
+  "images": {
+    "base0": {
+      "compact_pairs": false,
+      "creation_sha256": "a219e6cabc7260229f632dab99c6fe09f4b5988983dd12cfaa72816e3503d489",
+      "init_B": 487,
+      "runtime_B": 443,
+      "runtime_sha256": "3b794cc1baa5adc9bcd6b7076bd7d4183972827bd31bb3c21d8fccc223594541",
+      "scope_native_obligations": 7,
+      "scope_sha256": "ec7dce1beae41fbb160a05d447cb67c727909237a1b5287dc5edbf7ae62d0881",
+      "trust_sha256": "b77b30fc22a5c61fced5b9ffb01c1e7a2df26cd21b13ac32c44075e456480d5d",
+      "zero_transfer_percent": 0
+    },
+    "base20": {
+      "compact_pairs": false,
+      "creation_sha256": "927a59f8f0c641ffca8c6730f4a14ea742115ed447aa755e5ba64dadf83db50b",
+      "init_B": 502,
+      "runtime_B": 458,
+      "runtime_sha256": "a2624e1d8f8d381cca100cb34b761c08d4686a7778a1fd3938a4ae43bcbc0c22",
+      "scope_native_obligations": 7,
+      "scope_sha256": "225f9c8b119dcdff57ba7fb9345cb05ddf043c11dc72c2b77c7a322d1f3a17b7",
+      "trust_sha256": "6cc0cc63afb1199213aed6dcc87873532d9b83f1391e584e86344a427acf732d",
+      "zero_transfer_percent": 20
+    },
+    "pairs0": {
+      "compact_pairs": true,
+      "creation_sha256": "854e96497611fc4be7ce86ebde6dad1bb2a3b980191962481d44784788cb53e6",
+      "init_B": 482,
+      "runtime_B": 438,
+      "runtime_sha256": "1f29695d4605bbe79baefebd91309195787d0444e735227006e6f0d3a7598b07",
+      "scope_native_obligations": 7,
+      "scope_sha256": "72eee0aa02c88375b075c3b5f6a7034e6acfdba353e4f32de2bfce6c13d9cf28",
+      "trust_sha256": "32257d9e7ebbcd8dd4c7d5ffa4ec03bd4cded0598e72629d07598eb53ef616b7",
+      "zero_transfer_percent": 0
+    },
+    "pairs20": {
+      "compact_pairs": true,
+      "creation_sha256": "3b0c9767fff6f76b1cefbd8b3869ff878cf9bdf0ad6d2d0e281cb85396f36c79",
+      "init_B": 497,
+      "runtime_B": 453,
+      "runtime_sha256": "fe6f1100c94ba4484ab871942ab4fe74499f2b01e9b5f3301f8db3db4e56a36f",
+      "scope_native_obligations": 7,
+      "scope_sha256": "bf819164313bcbb975851669af46f807c3c73b36a6d1cbb24b662fa3455b4e57",
+      "trust_sha256": "6b56951a9ad98cde55f4a558c78680d7d349426dd93c80a7362577f94ffb2726",
+      "zero_transfer_percent": 20
+    }
+  },
+  "mixed_inputs_sha256": "f1d15c80275ce10fcf20ea89415fbea833ad39b9d14c20419fb60d36d21d69f3",
+  "scope_requests_sha256": "fac88ce2fb30c312a931edad57790efa1dfb54243f5b610311da4d567de7be3a",
+  "weights": "uniform"
+}
