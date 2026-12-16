@@ -44,13 +44,18 @@ def prelude(path):
     return _prelude(path.stem, path.read_text())
 
 
+def pair_layout(program):
+    return bool(re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*,\s*address\s*\]", program))
+
+
 def address_modules(program):
     # Only a profile hint. Lean checks the complete State type and the
     # resulting theorems refer to the original endpoints and invariant.
     if re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*\]", program):
+        extra = ("IR.Auto.Batch.PairLayout", "IR.Auto.Batch.PairMoves") if pair_layout(program) else ()
         return ("IR.Auto.Batch.AddressLayout", "IR.Auto.Batch.AddressInit",
                 "IR.Auto.Batch.AddressReplay", "IR.Auto.Batch.AddressInvariant",
-                "IR.Auto.Batch.AddressProjection")
+                "IR.Auto.Batch.AddressProjection", *extra)
     return ()
 
 
@@ -64,7 +69,7 @@ def inference_layout(scope, address):
 def _prelude(ns, program):
     fixed.validate_names(ns)
     imports = "".join(f"import FormalEVM.{m}\n" for m in (*MODULES, *shared_modules(program), *address_modules(program)))
-    return imports + program + declarations(ns, address=bool(address_modules(program)))
+    return imports + program + declarations(ns, address=bool(address_modules(program)), pairs=pair_layout(program))
 
 
 def interface(ns):
@@ -74,11 +79,19 @@ def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpo
 """
 
 
-def declarations(ns, *, address=False):
-    layout = (f"""def scalarSlots := address_prefix _root_.{ns}.State
+def declarations(ns, *, address=False, pairs=False):
+    if pairs:
+        if not address:
+            raise ValueError("mixed pair storage requires a Nat[address] balance table")
+        layout = f"""def scalarSlots := pair_prefix _root_.{ns}.State
+def accountBase := pair_book _root_.{ns}.State
+def pairBase := pair_field _root_.{ns}.State
+noncomputable def slots (a : _root_.{ns}.State) := AddressTail.encode (scalarSlots a) (accountBase a)"""
+    else:
+        layout = (f"""def scalarSlots := address_prefix _root_.{ns}.State
 def accountBase := address_field _root_.{ns}.State
 noncomputable def slots (a : _root_.{ns}.State) := AddressTail.encode (scalarSlots a) (accountBase a)"""
-              if address else f"def slots := flat_slots _root_.{ns}.State")
+                  if address else f"def slots := flat_slots _root_.{ns}.State")
     return f"""
 
 namespace FormalEVM.FixedRequest
@@ -96,15 +109,31 @@ def propose(source, ns):
         line for line in path.read_text().splitlines() if not line.startswith("import "))
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
     address = bool(address_modules(source))
+    pairs = pair_layout(source)
     prefix, layout = inference_layout("", address)
     read_rows = "infer_address_reads" if address else "infer_reads"
     select = "def plans := infer_updates localActions using " + prefix
     moves = ""
+    views = "def ordinaryReads := locals.filter fun d => d.header.view"
     if address:
         source = "import FormalEVM.IR.Auto.Batch.AddressMoves\n" + source
+        recognized = "moveIds"
+        extra = ""
+        if pairs:
+            views = """def allReads := locals.filter fun d => d.header.view
+def pairReadIds := infer_pair_reads allReads using pairBase
+def pairReads := IR.Auto.FrameProof.pick allReads pairReadIds
+def ordinaryReads := allReads.zipIdx.filterMap fun (d,i) =>
+  if pairReadIds.contains i then none else some d"""
+            extra = """def pairIds := infer_pair_moves localActions using accountBase with_pairs pairBase with_events events
+def paired := infer_pair_plans (IR.Auto.FrameProof.pick localActions pairIds) using accountBase with_pairs pairBase with_events events
+#eval IO.println (Lean.toJson (pairReads.map (·.header.name))).compress
+#eval IR.Auto.Update.exportPlans paired"""
+            recognized = "(moveIds ++ pairIds)"
         select = f"""def moveIds := infer_address_moves localActions using accountBase with_events events
 def moved := infer_move_plans (IR.Auto.FrameProof.pick localActions moveIds) using accountBase with_events events
-def ordinary := localActions.zipIdx.filterMap fun (d,i) => if moveIds.contains i then none else some d
+{extra}
+def ordinary := localActions.zipIdx.filterMap fun (d,i) => if {recognized}.contains i then none else some d
 def plans := infer_updates ordinary using {prefix}"""
         moves = "#eval IR.Auto.Update.exportPlans moved"
     request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
@@ -115,7 +144,8 @@ def sends := infer_sends _root_.{ns}.methods using {layout}
 def signatures := infer_call_interfaces _root_.{ns}.methods using {layout}
 def locals := _root_.{ns}.methods.filter fun d =>
   !(remotes.any fun r => r.name == d.header.name) && !(sends.any fun r => r.name == d.header.name)
-def fields := {read_rows} (locals.filter fun d => d.header.view) using {layout}
+{views}
+def fields := {read_rows} ordinaryReads using {layout}
 def localActions := locals.filter fun d => !d.header.view
 {select}
 {moves}
@@ -135,6 +165,14 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
+    if pairs:
+        pair_reads = tuple(json.loads(out.splitlines()[-14]))
+        reads.extend([name] for name in pair_reads)
+        reads.sort(key=lambda row: names.index(row[0]))
+        getters = fixed.PairGetters.parse(reads, pair_reads)
+        actions.extend(dict(row, pairBase=plan["width"]) for row in json.loads(out.splitlines()[-13]))
+    else:
+        getters = fixed.Getters.parse(reads)
     if address:
         actions.extend(dict(row, senderBase=plan["width"]) for row in json.loads(out.splitlines()[-12]))
         actions.sort(key=lambda row: names.index(row["name"]))
@@ -174,7 +212,7 @@ end FormalEVM.FixedRequest
     methods, _ = fixed.catalogue(rows)
     if not methods:
         raise ValueError("expected a nonempty Fixed API")
-    return (plan, fixed.Getters.parse(reads), fixed_updates.Updates(actions),
+    return (plan, getters, fixed_updates.Updates(actions),
             {name: methods[name] for name in names}, abi, remotes, sends, calls)
 
 
@@ -611,12 +649,19 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
     if action == "explain":
         suffix = " scalar words and one address table" if address_modules(program) else " storage words"
+        if pair_layout(program):
+            suffix += " and one pair table"
         print(f"Fixed {path.stem}, {plan['width']}{suffix}")
         for row in getters.rows:
+            if row.name in getattr(getters, "pairs", ()):
+                print(f"  {row.name} 0x{methods[row.name][0]:08x} pair(address,address) uint256")
+                continue
             print(f"  {row.name} 0x{methods[row.name][0]:08x} slot {row.slot} "
                   f"{row.kind}" + ("" if row.count is None else f"[{row.count}]"))
         for name, row in updates.rows.items():
             effect = "checked balance transfer" if "senderBase" in row else f"{len(row['writes'])} writes"
+            if "pairBase" in row:
+                effect = "checked delegated transfer" if row["tests"] else "pair assignment"
             print(f"  {name} 0x{methods[name][0]:08x} {effect}, "
                   f"{len(row['logs'])} events")
         for r in remotes:
@@ -650,6 +695,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                 explain_checks(effect["tests"], depth)
                 print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
         return
+    if pair_layout(program):
+        raise ValueError("mixed pair storage requires a separate history certificate")
     if (remotes or sends) and not mixed_built:
         fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp", *("FormalEVM." + m for m in MIXED))
     plan = dict(plan, allow_suffix=allow_constructor_suffix)

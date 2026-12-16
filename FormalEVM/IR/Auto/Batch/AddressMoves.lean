@@ -20,8 +20,10 @@ private def checkState (state post book moved : Expr) : MetaM Unit := do
     let some proj := getProjFnForField? env name field | throwError "missing projection {field}"
     let before ← mkAppM proj #[state]
     let after ← mkAppM proj #[post]
-    if ← isDefEq (← inferType before) (mkConst ``Nat) then
-      unless ← isDefEq before after do throwError "move changes scalar field {field}"
+    let nat := mkConst ``Nat
+    let ty ← inferType before
+    if (← isDefEq ty nat) || (← isDefEq ty (← mkArrow nat (← mkArrow nat nat))) then
+      unless ← isDefEq before after do throwError "move changes unrelated field {field}"
     else
       unless !found && (← isDefEq before (mkApp book state)) && (← isDefEq after moved) do
         throwError "expected the updated address book at {field}"
