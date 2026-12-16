@@ -3,6 +3,8 @@
 The plan is an untrusted hint. The bytecode lifter and FrameProof replay
 consume the original endpoint and the linked image independently.
 """
+from collections import Counter
+
 if __package__:
     from . import checked, fixed
 else:
@@ -268,9 +270,102 @@ def staged_event(row, reject, *, defer_inputs=False):
     return parts
 
 
-def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=False):
+def local_cost(code):
+    """Relative success-path cost and bytes before resolving labels.
+
+    Only compare plans with identical writes, memory expansion and logs.
+    Their common costs and all cold slot surcharges cancel.
+    """
+    gas = size = 0
+    for op in code.split():
+        if op.isdecimal():
+            n = int(op)
+            gas += 3 if n else 2
+            size += 1 + (n.bit_length() + 7) // 8
+        else:
+            gas += {"SLOAD": 100, "CALLER": 2, "TIMESTAMP": 2, "POP": 2,
+                    "MUL": 5, "DIV": 5, "JUMPI": 10}.get(op, 3)
+            size += 2 if op == "@reject" else 1
+    return gas, size
+
+
+def improves(old, new):
+    """Compare straight-line successful paths, leaving cold surcharges out.
+
+    Both paths touch the same set of slots. Label widths cannot increase
+    if we only replace a path with fewer or equal bytes and guards.
+    """
+    if old == new:
+        return False
+    g, n = local_cost(new)
+    h, m = local_cost(old)
+    return g <= h and n <= m and (g < h or n < m)
+
+
+def _retained(row, reject, keep):
+    """Bind selected reads at their first test, before any write or event.
+
+    Temps in the source count arithmetic results only. Renumber them as
+    saved reads are pushed, including every use in the final snapshot.
+    """
+    saved, parts, block = {}, [], []
+    base = depth = result = 0
+
+    def resolve(word):
+        return saved.get(tuple(word), word)
+
+    for op, a, b in row["tests"]:
+        pending = [w for w in dict.fromkeys((tuple(b), tuple(a))) if w in keep and w not in saved]
+        if pending:
+            parts.extend(requirements(block, reject, base, flip_mul=False))
+            block.clear()
+            for word in pending:
+                parts.append(source_word(word))
+                saved[word] = ["temp", depth]
+                depth += 1
+            base = depth
+        block.append([op, resolve(a), resolve(b)])
+        if op in ARITHMETIC:
+            saved["temp", result] = ["temp", depth]
+            depth += 1
+            result += 1
+    parts.extend(requirements(block, reject, base, flip_mul=False))
+    writes = [(k, resolve(v)) for k, v in row["writes"]]
+    logs = [dict(log, args=[(indexed, resolve(v)) for indexed, v in log["args"]]) for log in row["logs"]]
+    parts.extend(_effects(writes, logs, depth, row.get("log_offset", 0), reuse=True))
+    return parts
+
+
+def retained_reads(row, reject, *, stage=False):
+    """Compare bounded alternatives for a local method without external edges."""
+    counts = Counter(tuple(w) for _, a, b in row["tests"] for w in (a, b) if w[0] in ("slot", "arg"))
+    counts.update(tuple(w) for _, w in row["writes"] if tuple(w) in counts)
+    counts.update(tuple(w) for log in row["logs"] for _, w in log["args"] if tuple(w) in counts)
+    slots = {w for w, count in counts.items() if w[0] == "slot" and count > 1}
+    if not slots:
+        return None
+    args = {w for w, count in counts.items() if w[0] == "arg" and count > 1}
+    baseline = staged_event(row, reject) if stage else None
+    baseline = baseline or list(effects(row, reject, flip_mul=False))
+    best = None
+    for keep in (slots, slots | args) if args else (slots,):
+        if len(keep) + results(row["tests"]) > 16:
+            continue
+        try:
+            parts = _retained(row, reject, keep)
+        except ValueError:
+            # A wide snapshot can push a live binding beyond DUP16.
+            continue
+        if improves(" ".join(best or baseline), " ".join(parts)):
+            best = parts
+    return best
+
+
+def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=False, planned=None):
     """The linker may share a LOG and its exit with another action."""
-    parts = staged_event(row, reject, defer_inputs=defer_inputs) if stage else None
+    parts = planned
+    if stage and parts is None:
+        parts = staged_event(row, reject, defer_inputs=defer_inputs)
     for part in parts or effects(row, reject, flip_mul=False):
         if event is not None and part == event_tail(row["logs"][0], row.get("log_offset", 0)):
             label, first = event
@@ -286,7 +381,8 @@ class Updates:
     # Streaming writes requires literal slot indices and the ordinary LOG layout.
     supports_staging = True
 
-    def __init__(self, rows):
+    def __init__(self, rows, *, plans=None):
+        self.plans = plans or {}
         self.rows = {r["name"]: r for r in rows}
         if len(self.rows) != len(rows):
             raise ValueError("ambiguous update labels")
@@ -302,4 +398,5 @@ class Updates:
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
-        emit_effects(row, emit, reject, done, event, stage=stage, defer_inputs=defer_inputs)
+        emit_effects(row, emit, reject, done, event, stage=stage, defer_inputs=defer_inputs,
+                     planned=self.plans.get(name))

@@ -36,7 +36,7 @@ class Calculation:
         new = _schedule(shared, final, reuse=True)
         if old is None and new is None:
             raise ValueError("checked result outside EVM DUP window")
-        if new is None or (old and not _improves(old[0], new[0])):
+        if new is None or (old and not fixed_updates.improves(old[0], new[0])):
             baseline = cls(name, inputs, selector, *old[:2])
         else:
             operations, reads, flipped = new
@@ -47,33 +47,6 @@ class Calculation:
         operations, reads, flipped = cached
         return replace(baseline, operations=operations, reads=reads, commute=commute or flipped,
                        prior=baseline)
-
-
-def _cost(code):
-    gas = size = 0
-    for op in code.split():
-        if op.isdecimal():
-            n = int(op)
-            gas += 3 if n else 2
-            size += 1 + (n.bit_length() + 7) // 8
-        else:
-            gas += {"SLOAD": 100, "CALLER": 2, "TIMESTAMP": 2, "POP": 2,
-                    "MUL": 5, "DIV": 5, "JUMPI": 10}.get(op, 3)
-            size += 2 if op == "@reject" else 1
-    return gas, size
-
-
-def _improves(old, new):
-    """Compare straight-line successful paths, leaving cold surcharges out.
-
-    Both paths touch the same set of slots. Label widths cannot increase
-    if we only replace a path with fewer or equal bytes and guards.
-    """
-    if old == new:
-        return False
-    g, n = _cost(new)
-    h, m = _cost(old)
-    return g <= h and n <= m and (g < h or n < m)
 
 
 def _share(steps, result):
@@ -109,7 +82,7 @@ def _cache(steps, result, baseline):
     if not repeated:
         return None
     last[result] = len(steps)
-    _, limit = _cost(baseline)
+    _, limit = fixed_updates.local_cost(baseline)
     # Keep the best path per stack. Bound search independently of the
     # number of fields in the contract. The previous plan is always valid.
     frontier = {(): (0, 0, "", (), False)}
@@ -142,7 +115,7 @@ def _cache(steps, result, baseline):
                     else:
                         prefix.append("POP")
                     part = " ".join(prefix)
-                    g, n = _cost(part)
+                    g, n = fixed_updates.local_cost(part)
                     score = gas + g, size + n
                     if score[1] > limit or (rest in choices and choices[rest][:2] <= score):
                         continue
@@ -150,7 +123,7 @@ def _cache(steps, result, baseline):
                     choices[rest] = (*score, code + part + " ", reads + slots, flipped or x != a)
         frontier = dict(sorted(choices.items(), key=lambda row: row[1][:2])[:16])
     best = frontier.get((result,))
-    if best and _improves(baseline, best[2].rstrip()):
+    if best and fixed_updates.improves(baseline, best[2].rstrip()):
         return best[2].rstrip(), best[3], best[4]
 
 

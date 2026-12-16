@@ -301,7 +301,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
 
-    def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False,
+    def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, exit_owner=None, getter_layout=None):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
@@ -378,6 +378,15 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
             fixed_updates.staged_event(row, "@reject JUMPI") for row in updates.rows.values()):
         # Archive replay can also select pre-staging layouts.
         variants = [variants[0] | dict(stage=True)] + (variants if match_code is not None else [])
+    if type(updates) is fixed_updates.Updates:
+        # Only ordinary local actions have flat, immutable source keys.
+        # Preserve the preceding plan for exact archived image replay.
+        stage = variants[0].get("stage", False)
+        plans = {name: parts for name, row in updates.rows.items()
+                 if (parts := fixed_updates.retained_reads(row, "@reject JUMPI", stage=stage))}
+        if plans:
+            cached = fixed_updates.Updates(updates.rows.values(), plans=plans)
+            variants = [dict(variants[0], updates=cached)] + (variants if match_code is not None else [])
     for options, (layout, gains) in product(variants, layouts):
         try:
             choice = candidate(False, **layout, **options)
