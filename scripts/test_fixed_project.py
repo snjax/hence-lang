@@ -35,7 +35,10 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replay.gas_column(data, "x", 1)
         tx = next(t for t in history.trace if t["children"] and t["logs"])
+        self.assertIn(", 30000, 987654321, ", replay._transaction(
+            tx | dict(timestamp=987654321), history.roles, 30000))
         for change in (dict(gasLimit=0), dict(gasLimit=True), dict(output="0x0"), dict(value=1),
+                       dict(timestamp=-1), dict(timestamp=True), dict(timestamp=2**256),
                        dict(ok=not tx["ok"]), dict(logs=[{}]), dict(error="out of gas"),
                        dict(children=[tx["children"][0] | dict(output="0xgg")])):
             with self.assertRaises(ValueError):

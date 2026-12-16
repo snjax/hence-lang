@@ -3,7 +3,7 @@ import FormalEVM.IR.Auto.Batch.PairScope
 
 /-! Independent check of finite Cancun traces for local constructors and
 zero-value top-level calls. Addresses are supplied by the environment. Assume
-valid envelopes, empty access lists, timestamp zero and a coinbase outside
+valid envelopes, empty access lists, supplied timestamps and a coinbase outside
 the project. No sender nonce or ETH settlement is modelled. -/
 namespace FormalEVM.IR.Auto.Batch.ProjectReplay
 open World World.Execution
@@ -26,6 +26,7 @@ structure Transaction where
   input : Bytes
   limit : Nat
   used : Nat
+  now : Fin EVM.modulus
   result : Exit
   logs : List EVM.Storage.Log
   children : List Child
@@ -39,7 +40,7 @@ def binds {σ : Type} (ctor : DSL.Fixed.Constructor σ) (targets : σ → List N
   for t in txs do
     if t.deploy == some 0 then
       let args := decode (ctor.inputs.flatMap DSL.Fixed.Field.layout).length t.input
-      let .done s := ctor.init ⟨t.sender.val,t.target.val,0⟩ args | return false
+      let .done s := ctor.init ⟨t.sender.val,t.target.val,t.now.val⟩ args | return false
       return targets s == roles.map (·.2.val) && roles.all deployed.contains
     else if let some i := t.deploy then
       deployed := (i,t.target) :: deployed
@@ -65,7 +66,7 @@ def checkTx (images : Images) (j : State) (t : Transaction) : Except String Stat
     if j.ledger.nonce t.target != 0 || j.ledger.code t.target != [] || t.target == t.sender then
       throw "occupied address"
     let .created code post gas := Creation.run (boot ++ t.input)
-        ⟨0, t.sender, t.target, 0, t.limit, []⟩ | throw "creation failed"
+        ⟨t.now, t.sender, t.target, 0, t.limit, []⟩ | throw "creation failed"
     if code != image || t.result != .returned code then throw "runtime differs"
     if gas != t.used then throw s!"creation used {gas} gas"
     if post.logs != t.logs || !t.children.isEmpty then throw "creation effects differ"
@@ -73,7 +74,9 @@ def checkTx (images : Images) (j : State) (t : Transaction) : Except String Stat
   if j.ledger.code t.target == [] then throw "no runtime"
   let intrinsic := t.input.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
   if t.limit < intrinsic then throw "intrinsic gas"
-  let o : Opening := {warm := fun a => a == t.sender || a == t.target || Calls.precompile a}
+  let o : Opening := {
+    timestamp := t.now
+    warm := fun a => a == t.sender || a == t.target || Calls.precompile a }
   let some a := World.Execution.run (o.enter j)
       ⟨t.target, t.target, t.sender, 0, t.input, t.limit - intrinsic, false⟩
     | throw "unsupported execution"

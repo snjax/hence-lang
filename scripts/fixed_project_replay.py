@@ -48,6 +48,9 @@ def _child(row):
 
 def _transaction(t, roles, used):
     limit = t.get("gasLimit")
+    now = t.get("timestamp", 0)
+    if type(now) is not int or not 0 <= now < 2**256:
+        raise ValueError("expected uint256 timestamp in receipt")
     if type(limit) is not int or not 0 < used <= limit < 2**64 or not isinstance(t.get("logs"), list):
         raise ValueError("expected receipt logs and gas within gasLimit")
     if t["type"] == "CREATE":
@@ -59,7 +62,7 @@ def _transaction(t, roles, used):
         deploy, result = "none", _exit(t)
     logs = ", ".join(map(_log, t["logs"]))
     children = ", ".join(map(_child, t["children"]))
-    return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {result}, [{logs}], [{children}]⟩"
+    return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {now}, {result}, [{logs}], [{children}]⟩"
 
 
 def gas_column(data, name, count):
@@ -92,14 +95,14 @@ class Replay:
         return dict(**self.workload.summary(), gasSha256=self.digest, column=self.column,
                     gasUsed=sum(self.used))
 
-    def render(self, index, fields, indices, client, closed):
+    def render(self, index, fields, indices, client, closed, *, targets="targets"):
         tag = f"trace{index}"
         peers = ", ".join(f"({i}, {self.workload.addresses[f]})"
                           for f, i in zip(fields, indices, strict=True))
         images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices)))
         steps = ",\n  ".join(self.steps)
         definition = f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]"
-        claim = (f"Batch.ProjectReplay.binds {client}.init targets [{peers}] {tag} = true ∧\n    "
+        claim = (f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
                  f"Batch.ProjectReplay.firstFailure [{images}] {tag} = none")
         proof = f"theorem {tag}Checked : {claim} := by\n  {closed}"
         return definition, f"({claim})", proof, tag + "Checked"
