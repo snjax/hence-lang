@@ -312,7 +312,7 @@ end
 """
 
 
-def routed_decoder(key, route, types, start, finish, code):
+def routed_decoder(key, route, types, start, finish, code, *, timed=False):
     """Address narrowing can be interleaved with any checked guards before
     the first external call. Keep the exact stack for the guarded continuation.
     """
@@ -326,19 +326,26 @@ def routed_decoder(key, route, types, start, finish, code):
             current = []
     if current or pc != finish:
         raise ValueError("incomplete guarded route decoder")
-    checks, steps = market_trades.guarded_steps(key, blocks, entry_steps)
+    checks, steps, *fees = market_trades.guarded_steps(key, blocks, entry_steps, timed=timed)
     target = route["target"]
     recipient = "d.caller" if route["recipient"] is None else f"arg d {route['recipient']}"
     conditions = market_trades.guards(route["guards"])
+    start_frame = f"code d ⟨{start},[],[]⟩ (fits {key}.types d.input ∧ {key}.extra d)"
+    stop_frame = f"{finish} reject [arg d {target}, {recipient}]"
+    guarded = f"theorem {key}_guarded (d : Snapshot) :\n    CheckedPath {start_frame}\n      {stop_frame}"
+    claim, forget = guarded, ""
+    if timed:
+        gas, = fees
+        claim = f"""def {key}_cost : Nat × Nat := ({start}, {gas})
+theorem {key}_timed (d : Snapshot) : TimedPath {start_frame} {stop_frame} {gas}"""
+        forget = f"{guarded} := ({key}_timed d).forget\n"
     return f"""def {key} : Decoder := ⟨{json.dumps(route['name'])}, {types}, {start}, {finish}, {conditions}⟩
 {checks}
-theorem {key}_guarded (d : Snapshot) :
-    CheckedPath code d ⟨{start},[],[]⟩ (fits {key}.types d.input ∧ {key}.extra d)
-      {finish} reject [arg d {target}, {recipient}] := by
+{claim} := by
   simp [{key},fits,IR.ServiceRoute.values,Decoder.extra,passes,Guard.holds,arg,
     List.range_succ,DSL.Ty.fits,full,-Nat.reducePow]
 {steps}
-theorem {key}_checked : {key}.Checked code reject :=
+{forget}theorem {key}_checked : {key}.Checked code reject :=
   fun d => ({key}_guarded d).reach (by simp)
 """
 
@@ -363,7 +370,7 @@ def decoder_blocks(row, reject, first):
     return "[" + ", ".join("." + ty for ty in types) + "]", blocks
 
 
-def decoding(plan, code, labels):
+def decoding(plan, code, labels, *, timed_routes=False):
     routes = {r["name"]: r for r in plan["routes"]}
     keys, proofs = [], []
     for i, row in enumerate(plan["surface"]["abi"]):
@@ -372,7 +379,8 @@ def decoding(plan, code, labels):
         types, blocks = decoder_blocks(row, labels["reject"], code[start])
         if name in routes:
             keys.append(key)
-            proofs.append(routed_decoder(key, routes[name], types, start, labels["acquire_" + name], code))
+            proofs.append(routed_decoder(key, routes[name], types, start, labels["acquire_" + name], code,
+                                         timed=timed_routes))
             continue
         body = []
         for j, block in enumerate(blocks):
@@ -407,7 +415,7 @@ theorem {key}_checked : {key}.Checked code reject := by
     paths = "\n".join(f"    · exact {key}_checked" for key in keys)
     return f"""section
 open IR.Auto.ServiceReplay World.Execution
-attribute [local irreducible] CheckedPath
+attribute [local irreducible] CheckedPath{" TimedPath" if timed_routes else ""}
 set_option linter.unusedSimpArgs false
 {chr(10).join(proofs)}
 def readers : List Decoder := [{', '.join(keys)}]
