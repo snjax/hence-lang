@@ -159,6 +159,7 @@ import FormalEVM.ThreePool.Kernels
 import FormalEVM.IR.Auto.GuardArithmetic
 import FormalEVM.IR.Auto.Offset
 import FormalEVM.IR.Auto.Version
+import FormalEVM.IR.Auto.Retention
 import FormalEVM.IR.Checked.Update.Gated
 import FormalEVM.IR.Checked.Update.Record
 import FormalEVM.ThreePool.Events

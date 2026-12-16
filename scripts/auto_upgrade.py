@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 
 import auto_parameter
@@ -20,6 +21,7 @@ class Artifact:
     slots: dict
     batch: bool = False
     packing: tuple = ()
+    contract: dict | None = None
 
     @property
     def parameterized(self):
@@ -40,28 +42,61 @@ class Artifact:
         init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust)
         image = checker.checked_image(package, parsed)
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
-                   auto_parameter.batch(parsed), image.packing)
+                   auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"])
 
 
-def interface(a, b):
+def differences(a, b, *, keep_abi=False, keep_behavior=False):
+    """Explanations for a failed replay. The Lean theorem decides acceptance."""
+    if not (keep_abi or keep_behavior):
+        return
+    for entry in a.abi:
+        if entry["type"] != "constructor" and entry not in b.abi:
+            yield f"removed or changed ABI {entry['type']} {entry['name']}"
+    if not keep_behavior or a.contract is None or b.contract is None:
+        return
+    if a.contract["transient"] != b.contract["transient"]:
+        yield "changed reentrancy policy"
+    for i, inv in enumerate(a.contract["invariants"], 1):
+        if inv not in b.contract["invariants"]:
+            yield f"removed or changed invariant #{i}"
+    methods = {m["name"]: m for m in b.contract["methods"]}
+    for method in a.contract["methods"]:
+        name = method["name"]
+        if name in methods and any(method[k] != methods[name][k] for k in ("body", "result")):
+            yield f"changed DSL body or result of {name}"
+
+
+def interface(a, b, *, keep_abi=False, keep_behavior=False):
     flags = " ".join(str(x.parameterized).lower() for x in (a, b))
+    if keep_abi or keep_behavior:
+        return "FormalEVM.IR.Auto.Retention", f"RetainedVersion {str(keep_behavior).lower()} {flags}"
     return "FormalEVM.IR.Auto.Version", "ReplacementFor " + flags
 
 
-def assemble(a, b, *, trust=None):
+def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False):
     if (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
     tactics = Tactics(trust)
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
-    module, claim = interface(a, b)
+    module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior)
     imports = {"import " + module, "import FormalEVM.DSL.Conservation"}
     if tactics.solver:
         imports.add("import FormalEVM.Automation.Solver")
-    witness = f"""⟨Earlier.spec, Earlier.layout, Later.spec, Later.layout,
+    extra = ""
+    header = ""
+    if keep_abi or keep_behavior:
+        header = f"""by
+  have abi : Retention.KeepsABI ⟨Earlier.spec,[]⟩ ⟨Later.spec,[]⟩ :=
+    Retention.KeepsABI.checked (by {tactics.closed})
+  exact """
+        steps = (f"fun _ => Retention.KeepsBehavior.checked abi (by {tactics.closed})"
+                 if keep_behavior else "by intro h; contradiction")
+        extra = f", abi, {steps}"
+    witness = f"""{header}⟨Earlier.spec, Earlier.layout, Later.spec, Later.layout,
     {a.introduction} Earlier.verified, {b.introduction} Later.verified,
-    stableEarlier, stableLater, compatible⟩"""
+    stableEarlier, stableLater, compatible{extra}⟩"""
     code = []
     for name, item in (("Earlier", a), ("Later", b)):
         prefix, body = item.proof.split("namespace FormalEVM.Generated\n", 1)
@@ -128,8 +163,8 @@ end FormalEVM.AutoUpgrade
     return "\n".join([*sorted(imports), "", *code, proof])
 
 
-def certify(a, b, proof, *, trust=None):
-    module, claim = interface(a, b)
+def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False):
+    module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior)
     expected = f"""import {module}
 import FormalEVM.DSL.Source.Json
 namespace FormalEVM.Request
@@ -158,17 +193,27 @@ end FormalEVM.Request
                                 Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"))
 
 
-def upgrade(old, first, new, second, out=None, *, trust=None):
+def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False):
     auto_trust.check_output(out, trust)
     a = Artifact.read(old, first, trust=trust)
     b = Artifact.read(new, second, trust=trust)
-    imports = [interface(a, b)[0]]
+    policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior)
+    imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
         imports.append("FormalEVM.Automation.Solver")
-    checker.run(checker.ROOT, "build", *imports)
-    proof = assemble(a, b, trust=trust)
+    checker.dependencies(*imports)
+    proof = assemble(a, b, trust=trust, **policy)
     print("Checking both code images and storage compatibility", flush=True)
-    report = certify(a, b, proof, trust=trust)
+    try:
+        report = certify(a, b, proof, trust=trust, **policy)
+    except SystemExit:
+        for difference in differences(a, b, **policy):
+            print(f"upgrade: {difference}", file=sys.stderr)
+        raise
     auto_trust.publish(out, proof, report)
     print("Proved in-place storage compatibility for all reachable states.")
+    if keep_abi or keep_behavior:
+        print("Proved retention of the runtime ABI, events and errors.")
+    if keep_behavior:
+        print("Proved equal DSL plans for prior methods on the same inputs and replies.")
     print("The switch of implementation and its authorization are outside this certificate.")

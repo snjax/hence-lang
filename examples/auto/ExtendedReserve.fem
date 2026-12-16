@@ -1,0 +1,16 @@
+contract ExtendedReserve {
+  state peak, held: Nat
+  invariant held <= 10000
+  invariant peak <= 10000
+  external checkpoint() {
+    require peak < held
+    peak = held
+  }
+  external cancel(amount: Nat) { held -= amount }
+  external view available() = 10000 - held
+  external book(amount: Nat) {
+    require amount <= 10000 - held
+    held += amount
+    return held + amount
+  }
+}
