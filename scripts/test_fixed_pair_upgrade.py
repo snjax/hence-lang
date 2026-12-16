@@ -99,6 +99,9 @@ def run(folder, packages=None):
     assert "Earlier.pairBase (projectState b) = Later.pairBase b" in delivery
     assert "PairHistory.Migration previous current" in delivery
     assert "PairHistory.Continue" in delivery
+    assert "PairHistory.Upgrade " in delivery
+    assert "Earlier.events _root_.EarlierDSL.Grants.methods gsE readsE writesE migrate " in delivery
+    assert "Later.slots Later.pairBase Later.condition routerL Later.events _root_.LaterDSL.Grants.methods" in delivery
     assert "PairScope.Both _root_.EarlierDSL.Grants.methods readsE writesE " \
            "_root_.LaterDSL.Grants.methods readsL writesL scopeInputs" in delivery
     up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=expected + end + """

@@ -708,6 +708,31 @@ python3 scripts/fem.py upgrade examples/fixed/Count.lean .work/Count \
 
 Запусти `python3 scripts/test_fixed_upgrade.py --trust z3` или выбери `cvc5` для проверки перехода с линейной границы на квадратную и отрицательного примера со счётчиком. При `--out` рядом с доказательством появится отчёт `.lean.trust.json` с разделением зависимостей между `Earlier`, `Later` и `FixedUpgrade` при использовании дополнительных доверенных компонентов.
 
+## Обновление пула с разрешениями
+
+Добавим в [SharePool](SharePool.lean) второй способ прочитать общий выпуск долей. Имена, порядок и типы полей сохраняются. У первой версии 13 методов, у второй 14. Для новой версии разрешим дополнительные байты после аргументов конструктора. Каждая сборка проверяет собственное условие на длину.
+
+```sh
+mkdir -p .work/PoolUpgrade
+sed '/^  view totalShares()/a\  view totalSupply() : uint256 => s.supply' \
+  examples/fixed/SharePool.lean > .work/PoolUpgrade/SharePool.lean
+python3 scripts/fem.py build examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
+  --engine fixed --trust native --expected-calls 100
+python3 scripts/fem.py build .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 \
+  --engine fixed --trust native --expected-calls 100 --allow-constructor-suffix
+python3 scripts/fem.py upgrade examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
+  .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 --engine fixed --trust native \
+  --keep-behavior --pair-scope bench/results/share_pool_compilers/strict/requests.json \
+  --out .work/PoolUpgrade/Switch.lean
+python3 -B scripts/test_share_pool_replacement.py .work/PoolUpgrade/v1 .work/PoolUpgrade/v2
+```
+
+[Совместный сертификат](../../FormalEVM/IR/Auto/Batch/PairUpgradeHistory.lean) связывает байты обеих версий с историей пула. После развёртывания и произвольной конечной последовательности поддерживаемых прямых вызовов код заменяется между транзакциями. Сохраняются хранилище, nonce, все балансы и разрешения, выполняется инвариант новой версии. Далее проверяется вторая последовательность вызовов. Для внешних вызовов действуют условия `SupportedSeries` каждой версии. Правила обмена и свойства конкретных внешних токенов нужно проверять для каждой версии отдельно.
+
+Математические разрешения сохраняются для всех пар адресов. Соответствие физическим слотам требует разделения ключей, используемых за обе истории. Здесь Lean проверяет это условие для объединения ключей, полученных обоими декодерами из 57 запросов. Последовательность вызовов может иметь другую длину и порядок, если все нужные пары входят в это множество. Глобальная инъективность Keccak не предполагается.
+
+Последняя команда требует Anvil. Она меняет код через `anvil_setCode` при трёх ненулевых разрешениях, выполняет перевод по разрешению, проверяет откат следующего перевода и погашение долей. Механизм обновления прокси и права на обновление остаются за рамками примера.
+
 ## Чтение до и после перевода
 
 [Receipts](Receipts.lean) сохраняет два снимка баланса контракта при депозите. Внутри одного перехода можно использовать значение, полученное через `let … ← readFrom`, как аргумент следующего вызова или сохранить его в поле. Запись полей клиента происходит после всех внешних обращений. Индексы `reads` в `assumptions.json` отсчитываются от нуля и обозначают позиции `STATICCALL` среди запросов метода. Прочие позиции соответствуют `CALL` с обязательным ответом `true`.

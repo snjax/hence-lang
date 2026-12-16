@@ -10,7 +10,7 @@ import fixed_views as views
 MODULES = ("IR.Auto.Batch.Migration", "IR.Auto.Batch.Extension")
 BEHAVIOR = ("IR.Auto.Batch.Behavior",)
 ADDRESS = ("IR.Auto.Batch.AddressMigration",)
-PAIRS = ("IR.Auto.Batch.PairExtension", "IR.Auto.Batch.PairMigration")
+PAIRS = ("IR.Auto.Batch.PairExtension", "IR.Auto.Batch.PairUpgradeHistory")
 PAIR_SCOPE = ("IR.Auto.Batch.PairUpgradeScope",)
 VERSIONS = ("Earlier", "Later")
 
@@ -86,12 +86,13 @@ theorem behaviorPreserved : {relation} := by
 def pair_upgrade(specs, retention, witness):
     """Bind both image proofs, the switch and the continuation to one layout
     and the actual declared invariants. Each constructor has its own suffix policy."""
-    binders, clauses, terms = [], [], []
+    binders, clauses, terms, images = [], [], [], []
     for version, ns, boot, code, _ in specs:
         tag = version[0]
         binders.append(f"p{tag} router{tag} gs{tag} reads{tag} writes{tag}")
         args = f"""{boot} {code} p{tag} _root_.{ns}.init {version}.slots {version}.pairBase
       {version}.condition router{tag} {version}.events _root_.{ns}.methods gs{tag} reads{tag} writes{tag}"""
+        images.append(args)
         suffix = str(views._suffix_hint(bytes(boot))).lower()
         clauses.append(f"""
     PairCertificate {args} ∧
@@ -101,10 +102,12 @@ def pair_upgrade(specs, retention, witness):
     layout = "Earlier.slots Later.slots Earlier.pairBase Later.pairBase"
     link = layout + " Earlier.condition Later.condition migrate"
     _, ns, _, code, _ = specs[-1]
+    methods = f"routerL Later.events _root_.{ns}.methods gsL readsL writesL"
     delivery = f"""  ∃ {' '.join(binders)},{"".join(clauses)}
     {retention}PairHistory.Migration previous current {link} ∧
-    PairHistory.Continue {link} {code}
-      routerL Later.events _root_.{ns}.methods gsL readsL writesL"""
+    PairHistory.Continue {link} {code} {methods} ∧
+    PairHistory.Upgrade {images[0]} migrate {code}
+      Later.slots Later.pairBase Later.condition {methods}"""
     proof = f"""theorem compatible : PairHistory.Migration previous current {layout}
     Earlier.Safe Later.Safe migrate := by
   refine ⟨rfl, ?_, fun _ => rfl, fun _ => rfl, ?_⟩
@@ -119,7 +122,7 @@ def pair_upgrade(specs, retention, witness):
   rw [← Earlier.safe_eq, ← Later.safe_eq]
   exact ⟨Earlier.certified, Earlier.certified.total, rfl,
     Later.certified, Later.certified.total, rfl, {witness}compatible,
-    compatible.resume Later.certified⟩"""
+    compatible.resume Later.certified, compatible.upgrade Earlier.certified Later.certified⟩"""
     return delivery, proof, verified
 
 
