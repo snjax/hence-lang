@@ -1,0 +1,195 @@
+"""Replay two Fixed projects and a client upgrade from trusted project manifests.
+
+The two linked histories stand separately. The replacement theorem is for
+supported direct client histories at a transaction boundary. Proxy execution
+is outside the theorem.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+import auto_trust
+import fixed_project as project
+import fixed_roles
+import fixed_upgrade as upgrade
+import fixed_views as views
+from verify import unique
+from verify_pair_bundle import compare
+
+
+def read(source, candidates, trust):
+    # The caller supplies both manifests and all their inputs independently.
+    # Never use files in either delivery as source text, rules or a scope.
+    def outside(path):
+        if any(path.resolve().is_relative_to(root.resolve()) for root in candidates):
+            raise ValueError("supply trusted project inputs outside the candidate directories")
+
+    outside(source)
+    spec = json.loads(source.read_text(), object_pairs_hook=unique)
+
+    def check(obj):
+        if isinstance(obj, dict):
+            for value in obj.values():
+                check(value)
+        elif isinstance(obj, str):
+            outside(source.parent / obj)
+
+    if isinstance(spec, dict):
+        check({k: v for k, v in spec.items() if k != "optimization"})
+    plan = project.read(source)
+    fixed_roles.validate(plan.rules.tokens)
+    for path in plan.paths:
+        views.validate("explain", path, None, trust)
+    programs = [path.read_text() for path in plan.paths]
+    if not views.pair_layout(programs[0]):
+        raise ValueError("expected a pair-table client on both sides")
+    return plan, programs
+
+
+def compatible(first, second):
+    old, earlier = first
+    new, later = second
+    if old.roles != new.roles or old.rules != new.rules:
+        raise ValueError("the token roles, provider assignment and flow rules must be unchanged")
+    if earlier[1:] != later[1:] or [p.stem for p in old.paths[1:]] != [p.stem for p in new.paths[1:]]:
+        raise ValueError("provider contracts must be unchanged")
+    if {k: v["rules"] for k, v in old.checks.items()} != {k: v["rules"] for k, v in new.checks.items()}:
+        raise ValueError("additional project rules must be unchanged")
+    # PairScope.Both decodes the union under *both* ABIs, including any
+    # request that first acquires a meaning after replacement.
+    rows = (row for plan in (old, new) for opt in [dict(requests=plan.requests), *plan.checks.values()]
+            for row in opt["requests"] or ())
+    return list(dict.fromkeys(rows)) or None
+
+
+def roles(version, plan, items):
+    """Reconstruct the same field partition as in the two linked proofs."""
+    ns = f"_root_.{version}DSL.{items[0][1]}"
+    prefix, layout = views.inference_layout(version, True)
+    decls = [f"""namespace {version}Peers
+def addresses (s : {ns}.State) :=
+  (infer_targets {ns}.methods using {prefix} at s) ++
+  (infer_call_targets {ns}.methods using {layout} at s)
+def requests :=
+  (infer_interfaces {ns}.methods using {prefix}) ++
+  (infer_call_interfaces {ns}.methods using {layout})"""]
+    for i, (_, _, files) in enumerate(items[1:], 1):
+        for key in ("creation", "runtime"):
+            code = list(bytes.fromhex(files[key + ".hex"]))
+            decls.append(f"def {key}{i} : Bytes := {code}")
+    rows = []
+    for j, (field, i) in enumerate(zip(plan.rules.tokens, plan.indices, strict=True)):
+        decls.append(f"def role{j} := infer_role {ns}.State.{field} from addresses with requests")
+        rows.append(f'("{field}", s.{field}, role{j}, creation{i}, runtime{i})')
+    decls.append(f"""def assigned (s : {ns}.State) : List (String × Nat × List Header × Bytes × Bytes) :=
+  [{", ".join(rows)}]
+end {version}Peers""")
+    return "\n".join(decls)
+
+
+def migration(plans, groups, trust, requests):
+    clients = [items[0] for items in groups]
+    abi, expected, proof, _ = upgrade.assemble(clients, trust, keep_behavior=True, requests=requests)
+    expected = "import FormalEVM.IR.Auto.InferRoles\n" + expected + project.link.REQUEST_HEAD + "\n"
+    for version, plan, items in zip(upgrade.VERSIONS, plans, groups, strict=True):
+        expected += roles(version, plan, items) + "\n"
+    expected += """
+def ProjectDelivery : Prop :=
+  Delivery ∧ ∀ a, EarlierPeers.assigned a = LaterPeers.assigned (migrate a)
+end FormalEVM.Request
+"""
+    binding = """
+namespace FormalEVM.Request
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+theorem delivered : ProjectDelivery := ⟨FixedUpgrade.verified, fun _ => rfl⟩
+#print axioms delivered
+end FormalEVM.Request
+"""
+    files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
+    with TemporaryDirectory() as folder:
+        audit = auto_trust.check(files, Path(folder), expected, "import Expected\nimport Certificate\n" + binding,
+                                 trust, (*upgrade.VERSIONS, "FixedUpgrade"))
+    return expected + proof + binding, audit
+
+
+def bind_images(roots, groups):
+    """Bind every image used for migration to the independent linked build."""
+    for root, items in zip(roots, groups, strict=True):
+        for i, (_, _, files) in enumerate(items):
+            image = root / (f"provider{i}" if i else "client")
+            for key in ("creation.hex", "runtime.hex", "abi.json", "assumptions.json"):
+                if ((key in files) != (image / key).exists() or
+                        key in files and (image / key).read_bytes() != files[key].encode()):
+                    raise ValueError(f"{image.name}/{key} does not match the upgrade proof input")
+            if i and root != roots[0]:
+                compare(roots[0] / image.name, image)
+
+
+def verify(old, first, new, second, *, trust=None, out=None):
+    candidates = (first, second)
+    for path in candidates:
+        if path.is_symlink() or not path.is_dir():
+            raise ValueError("expected two project directories")
+        if out and out.resolve().is_relative_to(path.resolve()):
+            raise ValueError("write the migration proof outside both candidate directories")
+    auto_trust.check_output(out, trust)
+    sources = [read(path, candidates, trust) for path in (old, new)]
+    requests = compatible(*sources)
+    plans = [plan for plan, _ in sources]
+    views.build_modules(*views.MIXED, *project.link.dependencies(plans[0].rules),
+                        *upgrade.dependencies(sources[0][1][0], True, bool(requests)),
+                        *(m for _, programs in sources for p in programs
+                          for m in (*views.address_modules(p), *views.shared_modules(p))))
+
+    def item(plan, i, program):
+        path = plan.paths[i]
+        hints = plan.profiles.get("providers" if i else "client", {})
+        files = views.generate_package("build", path, None, trust, program, mixed_built=True, **hints)
+        return program, path.stem, files
+
+    with TemporaryDirectory() as folder, ThreadPoolExecutor(max_workers=views.workers()) as pool:
+        roots = [Path(folder) / name for name in upgrade.VERSIONS]
+        for root in roots:
+            root.mkdir()
+        pending = [[pool.submit(item, plan, i, program) for i, program in enumerate(programs)]
+                   for plan, programs in sources]
+        groups = [[f.result() for f in group] for group in pending]
+        builds = [pool.submit(project.compile_project, *source, trust, root)
+                  for source, root in zip(sources, roots, strict=True)]
+        replay = pool.submit(migration, plans, groups, trust, requests)
+        for build, root, candidate in zip(builds, roots, candidates, strict=True):
+            build.result()
+            compare(root, candidate)
+        bind_images(roots, groups)
+        proof, report = replay.result()
+    auto_trust.publish(out, proof, report)
+    print("Verified both linked projects independently and preserved provider images, interfaces and addresses.")
+    print("Client storage and ABI are preserved. Original methods agree on identical inputs and transcripts.")
+    print("Direct histories require coverage, separated keys and supported child frames in both versions.")
+    if requests:
+        print(f"Verified pair-key separation for {len(requests)} requests decoded under both client ABIs.")
+    else:
+        print("A common separated key domain covering both client histories is required.")
+    print("No proxy execution or joint client/provider history across replacement was proved.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("old_manifest", "old_project", "new_manifest", "new_project"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--trust", choices=auto_trust.POLICIES, help="same policy as both builds, default kernel")
+    parser.add_argument("--out", type=Path, help="save the migration theorem and its optional trust report")
+    args = parser.parse_args()
+    try:
+        verify(args.old_manifest, args.old_project, args.new_manifest, args.new_project,
+               trust=args.trust, out=args.out)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+if __name__ == "__main__":
+    main()
