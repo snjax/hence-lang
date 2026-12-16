@@ -173,6 +173,13 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
                 scheme, options = settings[best]
                 yield scheme, best + "-preflight", dict(options, failures=samples)
 
+            # Sharing a write suffix trades deployment bytes for an extra
+            # forward jump. Let measured receipts decide the tradeoff.
+            if not generated and profile["deployWeight"]:
+                best = min(results, key=rank)
+                scheme, options = settings[best]
+                yield scheme, best + "-tail", dict(options, tails=True)
+
         for scheme, label, options in search():
             path = tmp / label
             path.mkdir()
@@ -195,7 +202,7 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
                 raise ValueError(f"{label} differs from the requested layout")
             key = scheme, creation, image.runtime
             if key in seen:
-                if "failures" not in options:
+                if "failures" not in options and not options.get("tails"):
                     skipped[label] = "identical to "+seen[key]
                 continue
             seen[key] = label

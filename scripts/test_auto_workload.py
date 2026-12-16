@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 import auto_tune
 import auto_workload
-from verify_auto import ROOT, WORK, obj, parse
+from verify_auto import ROOT, WORK, audit, obj, parse
 
 EXAMPLES = ROOT / "examples/auto"
 SOURCE = EXAMPLES / "Redemption.fem"
@@ -37,6 +37,64 @@ def score(report):
     assert (best["total"], best["runtimeBytes"]) == min(
         (v["total"], v["runtimeBytes"]) for v in report["candidates"].values())
     return best
+
+
+LOTS = b"""contract Lots {
+  state tickets: Nat
+  constructor() { tickets = 400 }
+  error Exhausted(Nat)
+  external take(n: Nat) {
+    require 0 < n
+    require n <= tickets else Exhausted(n)
+    tickets -= n
+  }
+  external capped(n: Nat, limit: Nat) {
+    require n <= limit
+    require n <= tickets else Exhausted(n)
+    tickets -= n
+  }
+  external debit(n: Nat, authorized: bool) {
+    require authorized == true
+    require n <= tickets else Exhausted(n)
+    tickets -= n
+  }
+}
+"""
+
+
+def shared_tails(linked):
+    parsed = parse(LOTS)
+    calls = [dict(name=name, method=method, args=args, expect=outcome) for name, method, args, outcome in (
+        ("first", "take", [1], "success"), ("limit", "capped", [5, 4], "revert"),
+        ("second", "capped", [10, 15], "success"), ("third", "debit", [4, True], "success"),
+        ("zero", "take", [0], "revert"), ("large", "take", [1000], "revert"),
+        ("denied", "debit", [3, False], "revert"), ("missing", "capped", [1000, 1000], "revert"),
+        ("empty", "debit", [1000, True], "revert"))]
+    with TemporaryDirectory(dir=WORK) as tmp:
+        root = Path(tmp)
+        winner, report = auto_tune.select(root, LOTS, parsed, obj(dict(version=1, calls=calls)))
+        check_shared(report)
+        if linked:
+            from test_auto import trial
+            audit(winner, LOTS, parsed, create=True, gas=True)
+
+            def wrong(image):
+                # Reverse the inventory comparison at the shared target.
+                marker = bytes.fromhex("5b5f54808211")
+                assert image.runtime.count(marker) == 1
+                image.runtime = image.runtime.replace(marker, marker[:-1] + b"\x10")
+
+            trial(root/"wrong", "Incorrect shared check", LOTS, fault=wrong, router="grouped",
+                  reject=True, tails=True)
+
+
+def check_shared(report):
+    shared = score(report)
+    assert report["winner"].endswith("-tail")
+    plain = report["candidates"][report["winner"].removesuffix("-tail")]
+    assert shared["runtimeBytes"] < plain["runtimeBytes"] and shared["deploy"] < plain["deploy"]
+    assert sum(shared["gas"].values()) > sum(plain["gas"].values())
+    assert shared["total"] < plain["total"]
 
 
 def scenarios():
@@ -106,6 +164,16 @@ def scenarios():
         assert all(tx["state"]["fields"]["x"] == limit for tx in report["observed"]["calls"].values())
 
     report, best = profile(recorded)
+    check_shared(report)
+    # The same transactions, with much more weight on calls. The unshared
+    # code now wins even though it costs more to deploy.
+    frequent = json.loads(recorded)
+    for call in frequent["calls"]:
+        call["weight"] = 100
+    hot, direct = profile(obj(frequent))
+    assert hot["observed"] == report["observed"]
+    alternative = hot["candidates"][hot["winner"] + "-tail"]
+    assert direct["deploy"] > alternative["deploy"] and direct["total"] < alternative["total"]
     assert report["sequence"] == list(archive["cases"])
     for name, record in archive["measurements"].items():
         if name == "before":
@@ -195,6 +263,7 @@ if __name__ == "__main__":
     parser.add_argument("--linked", action="store_true", help="also rebuild and replay a fresh package")
     args = parser.parse_args()
     scenarios()
+    shared_tails(args.linked)
     if args.linked:
         replay()
     print("Scalar workloads passed")

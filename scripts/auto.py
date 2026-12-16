@@ -13,7 +13,7 @@ import verify_auto as checker
 
 
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
-            weights=None, early_exits=False, pack=False, balance=True, failures=None):
+            weights=None, early_exits=False, pack=False, balance=True, failures=None, tails=False):
     fixed = banks = ()
     if isinstance(pinned, auto_pack.Locked):
         pinned, fixed, banks = pinned.slots, pinned.packing, pinned.banks
@@ -25,6 +25,9 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_gua
         image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
                             weights=weights, early_exits=early_exits, pack=pack, fixed=fixed,
                             balance=balance, failures=failures, banks=banks)
+        if tails:
+            from backend import auto_tails
+            image = auto_tails.merge(image, parsed["ast"]["contract"]["methods"])
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)

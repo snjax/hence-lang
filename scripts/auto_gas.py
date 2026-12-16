@@ -80,10 +80,10 @@ def _paths(code, after, entries):
         elif 0x5f <= op <= 0x7f:
             cost = 2 if op == 0x5f else 3
             literals = (*args[-1:], int.from_bytes(code[pc+1:end], "big"))
-        elif op == 0x57:
+        elif op in (0x56, 0x57):
             if not args or args[-1] not in after or not code.startswith(b"\x5b", args[-1]):
                 raise ValueError(f"invalid Auto jump at {pc}")
-            cost, successors = 10, (end, args[-1])
+            cost, successors = (8, (args[-1],)) if op == 0x56 else (10, (end, args[-1]))
         elif op == 0x59:
             if not (code.startswith(b"\x52", end) or code.startswith(b"\x5f\xf3", end)):
                 raise ValueError(f"unexpected Auto MSIZE at {pc}")
@@ -152,6 +152,7 @@ if __name__ == "__main__":
                                     starts=[9, 4, 9])
             self.assertEqual(limits(image, [{"inputs": []}]*3), [235+2102+18, 235+2+18, 235+2102+18])
             self.assertEqual(sample("3360055700 5b5f5fa05b5f5ffd"), 235+15+5+375+5)
+            self.assertEqual(sample("600456 ff 5b 00"), 235+3+8+1)
             # Both outcomes go to the same JUMPDEST. Do not enumerate 2^1000 paths.
             dag = "".join(f"3361{6*i+5:04x}575b" for i in range(1000))
             self.assertEqual(sample(dag+"00"), 235+16*1000)
@@ -175,7 +176,7 @@ if __name__ == "__main__":
                              235 + 24*2 + 22*8 + 8 + 750 + 8*704 + 8 + 1125 + 9 + 6)
 
         def test_reject(self):
-            for code in ("61ff", "ff", "5b3360005700", "335700", "3360065700615b00",
+            for code in ("61ff", "ff", "5b600056", "600456615b00", "5b3360005700", "335700", "3360065700615b00",
                          "3360045700", "5f5260405ff3", "60205fa1", "60505200",
                          "00"*24577):
                 with self.subTest(code=code[:20]), self.assertRaises(ValueError):

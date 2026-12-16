@@ -467,7 +467,7 @@ def starts_pair(code, pc, *, modulo=False):
     second = False
     depth = 0
     for op in opcodes(code, pc):
-        if op in (0x00, 0x52, 0x55, 0x57):
+        if op in (0x00, 0x52, 0x55, 0x56, 0x57):
             return False
         if op == 0x17:
             return second and (not modulo or depth == 1)
@@ -552,8 +552,16 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  have {hyp} := tickLeft {path} (by rfl) (by decide) (by simp)"
             yield f"  rw [show ((2:Nat)^{k}*{literal})%modulus = {stack[0]} by {closed}] at {hyp}"
             cost = None
-        elif op == 0x5b and failure is not None:
-            cost = 1  # fall-through to an encoder shared with another guard
+        elif op == 0x56:
+            # Each incoming edge keeps its own stack, storage and facts.
+            # Restrict traversal to forward edges even on untrusted images.
+            dest = int(stack[0]) if stack and stack[0].isdigit() else -1
+            if not nxt < dest < len(code) or code[dest] != 0x5b:
+                raise ValueError("expected a forward jump to JUMPDEST")
+            stack.pop(0)
+            nxt, cost = dest, 8
+        elif op == 0x5b:
+            cost = 1  # shared guard encoder or write suffix
         elif 0x5f <= op <= 0x7f:
             nxt += op-0x5f
             stack.insert(0, str(int.from_bytes(code[pc+1:nxt], "big")))
