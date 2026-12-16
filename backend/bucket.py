@@ -188,7 +188,8 @@ def prefix(targets, fallback, mode, *, gate=False, sized_arms=False, absolute=Fa
     return bytes(code)
 
 
-def score(tags, fallback, mode, weights=None, *, sized_arms=False, max_depth=None):
+def costs(tags, fallback, mode, *, sized_arms=False, max_depth=None):
+    """Prices from selector extraction to a landing, excluding the common lock."""
     buckets = groups(tags, mode, sized_arms=sized_arms)
     if max_depth is not None and any(len(b) > max_depth for b in buckets):
         raise ValueError("bucket exceeds the dispatcher gas budget")
@@ -196,11 +197,16 @@ def score(tags, fallback, mode, weights=None, *, sized_arms=False, max_depth=Non
     hits = {t: paid + 1 + 22 * (i+1) for b in buckets for i, t in enumerate(b)}
     failed = [paid + (12 + 22 * len(b) if b else 0) + (19 if fallback else 0)
               for k, b in enumerate(buckets) if type(mode) is not int or k < mode]
+    return hits, failed, sum(map(bool, buckets))
+
+
+def score(tags, fallback, mode, weights=None, *, sized_arms=False, max_depth=None):
+    hits, failed, occupied = costs(tags, fallback, mode, sized_arms=sized_arms, max_depth=max_depth)
     size = len(prefix(dict.fromkeys(tags, 0), 0 if fallback else None, mode, sized_arms=sized_arms))
     return {"bytes": size, "hits": hits, "sum": sum(g * (1 if weights is None else weights[t])
                                                     for t, g in hits.items()),
             "worst": max(hits.values()), "empty": failed[0], "unknownMax": max(failed),
-            "occupied": sum(map(bool, buckets))}
+            "occupied": occupied}
 
 
 def choose(tags, fallback, weights=None, metric="sum", *, sized_arms=False, max_depth=None):
@@ -226,6 +232,66 @@ class Image:
     fallback: int | None
     code: bytes
     size: int
+
+
+def sample_costs(tags, fallback, mode, selectors):
+    """Include misses, even for empty or short calldata (right-pad selectors with zeros)."""
+    hits, misses, _ = costs(tags, fallback is not None, mode, sized_arms=True)
+    return {t: hits[t] if t in hits else misses[index(mode, t)] for t in selectors}
+
+
+def tune(code, targets, fallback, mode, weights, *, compact_tail=False):
+    """Optimize an already linked gated table using measured selector counts.
+
+    Targets are physical landing PCs, including any short-input guards.
+    The returned order and mode are required for the independent router replay.
+    Keep the full suffix at its original PC, and do not raise the maximum
+    chain length or the constructor calldata cost for a verbatim runtime.
+    """
+    if not targets or not weights or not any(weights.values()) or any(
+            type(k) is not int or not 0 <= k < 2**32 or type(w) is not int or w < 0
+            for k, w in weights.items()):
+        raise ValueError("expected methods and nonnegative selector counts with positive total")
+    options = dict(gate=True, sized_arms=True, compact_tail=compact_tail)
+    head = prefix(targets, fallback, mode, **options)
+    destinations = list(targets.values()) + ([] if fallback is None else [fallback])
+    if (not code.startswith(head) or len(set(destinations)) != len(destinations) or
+            any(type(pc) is not int or not len(head) <= pc < len(code) or code[pc] != 0x5b
+                for pc in destinations)):
+        raise ValueError("expected the generated gated table and distinct external destinations")
+    tags = list(targets)
+    depth = max(map(len, groups(tags, mode, sized_arms=True)))
+
+    def total(order, m):
+        fees = sample_costs(order, fallback, m, weights)
+        return sum(fees[k] * n for k, n in weights.items())
+
+    best = (total(tags, mode), -head.count(0))
+    result = Image(mode, targets, fallback, code, len(head))
+    positions = {t: i for i, t in enumerate(tags)}
+    for m in MODES:
+        chains = groups(tags, m, sized_arms=True)
+        if max(map(len, chains)) > depth:
+            continue
+        # For each fixed index all comparisons have the same cost. Sort only
+        # within a chain so ties preserve the original order of the ABI.
+        order = tags.copy()
+        for chain in chains:
+            for tag, ranked in zip(chain, sorted(chain, key=lambda t: -weights.get(t, 0))):
+                order[positions[tag]] = ranked
+        ordered = {t: targets[t] for t in order}
+        try:
+            emitted = prefix(ordered, fallback, m, **options)
+        except BranchOverflow:
+            continue
+        if len(emitted) > len(head):
+            continue
+        padded = emitted.ljust(len(head), b"\0")
+        price = (total(order, m), -padded.count(0))
+        if padded.count(0) >= head.count(0) and price < best:
+            best = price
+            result = Image(m, ordered, fallback, padded + code[len(head):], len(head))
+    return result
 
 
 def link(bodies, fallback=None, *, mode=None, weights=None, metric="sum"):
