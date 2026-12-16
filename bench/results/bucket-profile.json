@@ -1,0 +1,240 @@
+{
+  "anvil": "1.4.4+05794498",
+  "hardfork": "Cancun",
+  "routerCheck": "GatedBucket.check and costs, method permutation, fallback and suffix equality via native_decide",
+  "market": {
+    "runtimeBytes": 3188,
+    "prefixBudget": 569,
+    "compact": {
+      "mode": 31,
+      "sha256": "faeecc3f3791b344d6522c2cc7d8cbcf984947227dbe4f1dd52482b402710b0a"
+    },
+    "profile": {
+      "mode": 31,
+      "sha256": "484ba383cebad3ca6185e8dd4b0dca781e7d43b175bc0d74c372d65a889ae78b"
+    },
+    "entries": 189,
+    "changedDispatches": [
+      {
+        "method": "tokenToEthSwapOutput",
+        "count": 3,
+        "savedEach": -22
+      },
+      {
+        "method": "getTokenToEthInputPrice",
+        "count": 6,
+        "savedEach": 22
+      },
+      {
+        "method": "tokenToExchangeTransferOutput",
+        "count": 4,
+        "savedEach": 22
+      },
+      {
+        "method": "tokenToExchangeSwapInput",
+        "count": 4,
+        "savedEach": 22
+      },
+      {
+        "method": "ethToTokenSwapInput",
+        "count": 3,
+        "savedEach": -22
+      },
+      {
+        "method": "tokenToTokenTransferOutput",
+        "count": 4,
+        "savedEach": -22
+      }
+    ],
+    "exchanges": {
+      "create": {
+        "compact": 742300,
+        "profile": 742300
+      },
+      "success": {
+        "n": 74,
+        "compact": 3141564,
+        "profile": 3141542,
+        "saved": 22,
+        "cheaper": 4,
+        "costlier": 3
+      },
+      "revert": {
+        "n": 89,
+        "compact": 2623404,
+        "profile": 2623338,
+        "saved": 66,
+        "cheaper": 10,
+        "costlier": 7
+      },
+      "calls": {
+        "n": 163,
+        "compact": 5764968,
+        "profile": 5764880,
+        "saved": 88,
+        "cheaper": 14,
+        "costlier": 10
+      }
+    },
+    "factory": {
+      "create": {
+        "compact": 742300,
+        "profile": 742300
+      },
+      "success": {
+        "n": 2,
+        "compact": 137450,
+        "profile": 137450,
+        "saved": 0,
+        "cheaper": 0,
+        "costlier": 0
+      },
+      "revert": {
+        "n": 0,
+        "compact": 0,
+        "profile": 0,
+        "saved": 0,
+        "cheaper": 0,
+        "costlier": 0
+      },
+      "calls": {
+        "n": 2,
+        "compact": 137450,
+        "profile": 137450,
+        "saved": 0,
+        "cheaper": 0,
+        "costlier": 0
+      }
+    }
+  },
+  "threePool": {
+    "runtimeBytes": 8553,
+    "prefixBudget": 601,
+    "compact": {
+      "mode": "low",
+      "sha256": "ecf8ca8b823e0fcd9364c2dc2fb80f970c76da586a942acf76c901f9f60c462b"
+    },
+    "profile": {
+      "mode": "high",
+      "sha256": "febd036f3a0d92f843fd08466fcdf215aa06e1fdd55e673f0d1a80192603ccbd"
+    },
+    "entries": 34,
+    "changedDispatches": [
+      {
+        "method": "get_dy_underlying",
+        "count": 1,
+        "savedEach": 66
+      },
+      {
+        "method": "revert_new_parameters",
+        "count": 1,
+        "savedEach": 22
+      },
+      {
+        "method": "unkill_me",
+        "count": 1,
+        "savedEach": 22
+      },
+      {
+        "method": "exchange",
+        "count": 6,
+        "savedEach": 22
+      },
+      {
+        "method": "commit_new_fee",
+        "count": 2,
+        "savedEach": -22
+      },
+      {
+        "method": "apply_transfer_ownership",
+        "count": 1,
+        "savedEach": -22
+      },
+      {
+        "method": "revert_transfer_ownership",
+        "count": 1,
+        "savedEach": 44
+      },
+      {
+        "method": "remove_liquidity_imbalance",
+        "count": 1,
+        "savedEach": 22
+      },
+      {
+        "method": "get_virtual_price",
+        "count": 1,
+        "savedEach": 22
+      },
+      {
+        "method": "calc_withdraw_one_coin",
+        "count": 1,
+        "savedEach": 22
+      },
+      {
+        "method": "kill_me",
+        "count": 1,
+        "savedEach": 22
+      }
+    ],
+    "pool": {
+      "create": {
+        "compact": 2125867,
+        "profile": 2125867
+      },
+      "success": {
+        "n": 30,
+        "compact": 2125195,
+        "profile": 2124931,
+        "saved": 264,
+        "cheaper": 12,
+        "costlier": 3
+      },
+      "revert": {
+        "n": 4,
+        "compact": 140625,
+        "profile": 140581,
+        "saved": 44,
+        "cheaper": 2,
+        "costlier": 0
+      },
+      "calls": {
+        "n": 34,
+        "compact": 2265820,
+        "profile": 2265512,
+        "saved": 308,
+        "cheaper": 14,
+        "costlier": 3
+      }
+    },
+    "linked": {
+      "create": {
+        "compact": 2125867,
+        "profile": 2125867
+      },
+      "success": {
+        "n": 30,
+        "compact": 2108776,
+        "profile": 2108512,
+        "saved": 264,
+        "cheaper": 12,
+        "costlier": 3
+      },
+      "revert": {
+        "n": 4,
+        "compact": 140143,
+        "profile": 140099,
+        "saved": 44,
+        "cheaper": 2,
+        "costlier": 0
+      },
+      "calls": {
+        "n": 34,
+        "compact": 2248919,
+        "profile": 2248611,
+        "saved": 308,
+        "cheaper": 14,
+        "costlier": 3
+      }
+    }
+  }
+}

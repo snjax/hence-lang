@@ -34,6 +34,16 @@ end {name}
 """
 
 
+def exchange_run(rpc, common, token, code):
+    with v1.isolated(rpc):
+        info = common.copy()
+        run = v1.Market(rpc, info, token, (v1.init(code), code))
+        run.run(False)
+        pools = info["deployed"]
+        assert pools["poolA"]["gas"] == pools["poolB"]["gas"]
+        return run, pools["poolA"]["gas"]
+
+
 def market(images):
     runs, costs = [], []
     with v1.chain.anvil() as rpc:
@@ -41,14 +51,9 @@ def market(images):
         _, token, common = v1.images(rpc)
         common["users"] = rpc.call("eth_accounts")[:3]
         for code in images:
-            with v1.isolated(rpc):
-                info = common.copy()
-                run = v1.Market(rpc, info, token, (v1.init(code), code))
-                run.run(False)
-                runs.append(run)
-                pools = info["deployed"]
-                assert pools["poolA"]["gas"] == pools["poolB"]["gas"]
-                costs.append(pools["poolA"]["gas"])
+            run, cost = exchange_run(rpc, common, token, code)
+            runs.append(run)
+            costs.append(cost)
     a, b = runs
     assert (a.rows, a.probes, a.evidence) == (b.rows, b.probes, b.evidence)
     # Include transactions to either exchange. Exclude token fixture transactions.
@@ -81,6 +86,16 @@ def report(images, costs, histories):
         "savedPerCreate": costs[0] - costs[1], "identicalCalls": histories}
 
 
+def check_routers(examples):
+    lean = """import FormalEVM.IR.GatedBucket
+open FormalEVM
+set_option maxRecDepth 80000
+set_option maxHeartbeats 80000000
+"""
+    v1.market.fixed._lake("build", "FormalEVM.IR.GatedBucket")
+    v1.market.fixed._lake("env", "lean", "--stdin", source=lean + examples)
+
+
 def compare():
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
@@ -88,11 +103,7 @@ def compare():
     source = (v1.toolchain.ROOT / "examples/historical/ExchangeActions.fem").read_text()
     plan, = v1.market.trade_plans([source])
     exchanges, pools = [], []
-    lean = """import FormalEVM.IR.GatedBucket
-open FormalEVM
-set_option maxRecDepth 80000
-set_option maxHeartbeats 80000000
-"""
+    lean = ""
     for opt, label in [(False, "Default"), (True, "Compact")]:
         x = v1.market.link_runtime(plan, compact_tail=opt)
         y = curve.poolgen.runtime(compact_tail=opt)
@@ -101,8 +112,7 @@ set_option maxHeartbeats 80000000
         exchanges.append(x[0])
         pools.append(y[0])
     assert exchanges[0] == v1.hexfile(v1.toolchain.ROOT / "backend/market.runtime.hex")
-    v1.market.fixed._lake("build", "FormalEVM.IR.GatedBucket")
-    v1.market.fixed._lake("env", "lean", "--stdin", source=lean)
+    check_routers(lean)
     return {"anvil": version, "hardfork": "Cancun", "routerCheck": "GatedBucket.check native_decide",
             "market": market(exchanges), "threePool": pool(pools)}
 
