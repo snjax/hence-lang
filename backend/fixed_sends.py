@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import partial
 
-from . import fixed_updates
+from . import checked, fixed_updates
 from .fixed_remote import SOURCES, STRICT_WORD, direct_word
 
 
@@ -553,10 +553,37 @@ def _cache(call, budget, reuse):
     return keep
 
 
+def _paired_effect(effect, saved, resolve, depth, reject):
+    """Two checked changes by the same amount, stored in reverse order.
+
+    Keep the saved second operand and one copy of the amount under the
+    first calculation. SWAP2 puts the second operand on top of the amount
+    and leaves the first result ready under the second. Nothing is written
+    until both calculations succeed.
+    """
+    tests, writes = effect["tests"], effect["writes"]
+    if len(tests) != 2 or len(writes) != 2:
+        return
+    (op, a, n), (other, b, m) = tests
+    if (op not in ("add", "sub") or other not in ("add", "sub") or a[0] != "slot" or b[0] != "slot"
+            or n != m or n[0] != "arg" or tuple(b) not in saved
+            or writes != [[b[1], ["temp", depth + 1]], [a[1], ["temp", depth]]]):
+        return
+    top = resolve(b, depth)
+    # A live slot on top can be consumed directly. The effect has no
+    # remaining readers after the two results have reached the stack.
+    extra = int(top != "DUP1")
+    prefix = top if extra else ""
+    first_guard = checked.GUARDS[op.upper()+"!"]
+    second_guard = checked.GUARDS[other.upper()+"!"]
+    amount, first = resolve(n, depth + extra), resolve(a, depth + extra + 2)
+    return f"{prefix} {amount} DUP1 {first} {first_guard} {reject} SWAP2 {second_guard} {reject}"
+
+
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
          exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
-         reuse_checks=True, cache_books=True):
+         reuse_checks=True, cache_books=True, pair_effects=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -840,7 +867,12 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             continue
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
-        if call.effect and (keys or saved or pending or call.sender_base is not None):
+        if pair_effects and call.sender_base is not None and call.effect and not pending and (
+                pair := _paired_effect(call.effect, saved, resolve, depth, reject)):
+            emit(pair)
+            for k, _ in call.effect["writes"]:
+                emit(f"{key(k, depth)} SSTORE")
+        elif call.effect and (keys or saved or pending or call.sender_base is not None):
             depth = checks(call.effect["tests"], depth)
             writes = call.effect["writes"]
             for pos, (_, v) in enumerate(reversed(writes)):

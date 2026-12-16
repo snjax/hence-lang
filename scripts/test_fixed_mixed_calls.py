@@ -154,14 +154,16 @@ def settlement(*, late=False, padding=0, after=False):
     return old, current
 
 
-def caller_snapshot():
+def caller_snapshot(first="add", second="add", *, reverse=False):
     # The caller's entry and the scalar supply are staged simultaneously.
     # The quota and the peer should each be loaded only once.
     slot, n = ["slot", 2], ["arg", 0]
     payment = dict(target=0, tag=0xabc12345, args=["sender", "temp1"],
                    before=[["div", ["temp", 0], slot]])
-    effect = dict(tests=[["add", ["slot", 3], n], ["add", slot, n]],
+    effect = dict(tests=[[first, ["slot", 3], n], [second, slot, n]],
                   writes=[[2, ["temp", 3]], [3, ["temp", 2]]], logs=[])
+    if reverse:
+        effect["writes"].reverse()
     row = dict(name="mint", types=["uint256"], reads=[0], writes=[], target=0,
                tag=0xe1e2e3e4, args=["self"], before=[["lt", ["lit", 0], slot]],
                following=[payment], senderBase=3, effect=effect)
@@ -173,13 +175,20 @@ def caller_snapshot():
     emit = fixed_sends.emit
     with patch.object(fixed_sends, "emit", lambda *a, **kw: emit(*a, **(kw | dict(cache_books=False)))):
         old = build()
+    with patch.object(fixed_sends, "_paired_effect", return_value=None):
+        saved = build()
     current = build()
-    assert len(current.code) < len(old.code)
-    for image in (old, current):
+    assert len(saved.code) < len(old.code)
+    assert current == saved if reverse else len(current.code) < len(saved.code)
+    for image in (old, saved, current):
         assert build(match_code=image.code) == image
         trace = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True, arithmetic=True)
-        assert trace.count(".next .load") == (3 if image == current else 6)
+        assert trace.count(".next .load") == (6 if image == old else 3)
         assert (".calc .div " in trace) == (image == old)
+        # Both checked transitions must precede the first storage write.
+        start = trace.index(f".calc .{first} ")
+        assert trace.index(f".calc .{second} ", start + 1) < trace.index(".op .store ")
+        assert trace.count(".op .store ") == 2
 
 
 def compare_slots(rpc, images):
@@ -403,6 +412,9 @@ if __name__ == "__main__":
     read_pair(different=True)
     snapshot_facts()
     caller_snapshot()
+    caller_snapshot("sub", "sub")
+    caller_snapshot("sub", "add")
+    caller_snapshot(reverse=True)
     early = settlement()
     late = settlement(late=True)
     settlement(after=True)
