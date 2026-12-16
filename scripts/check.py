@@ -241,6 +241,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.TimedPath.forget", "IR.Auto.ServiceSettlement.Certificate.funded",
     "IR.Auto.ServiceReplay.TimedPath.fundedMax", "IR.Auto.ServiceTradeEntry.timedPrefix",
     "IR.Auto.ServiceTradeEntry.continuationFunded", "IR.Auto.ServiceTradeEntry.frameFunded",
+    "IR.Auto.ServiceQuotes.queryCold", "IR.Auto.ServiceSwapGas.underQuery",
+    "IR.Auto.ServicePeerGas.funded", "IR.Auto.ServicePeerGas.policy_bounded",
     "IR.Auto.ServicePayout.invokeThen_success", "IR.Auto.ServicePayEth.sendThen_success",
     "IR.Auto.ServicePaymentResult.sent", "IR.Auto.ServicePaymentResult.transferred",
     "IR.Auto.ServiceLPResult.certify", "IR.Auto.ServiceLPResult.Settlements.more",
@@ -947,7 +949,7 @@ def main():
 MARKET_TESTS = (
     "entry", "replay", "liquidity_execution", "surface", "segments", "pc",
     "trade", "reserve", "trades", "price_inputs", "price_limits",
-    "quote_result", "quote_gas", "swap_gas", "settlement", "payout", "pay_eth", "direct_eth",
+    "quote_result", "quote_gas", "swap_gas", "peer_gas", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "peer_payment", "completion", "receipt", "peer_completion",
     "proportion", "liquidity_entry", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",

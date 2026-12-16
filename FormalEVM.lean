@@ -12,6 +12,7 @@ import FormalEVM.IR.Auto.ServicePayout
 import FormalEVM.IR.Auto.ServiceRoutes
 import FormalEVM.IR.Auto.ServiceFind
 import FormalEVM.IR.Auto.ServicePeerQuote
+import FormalEVM.IR.Auto.ServicePeerGas
 import FormalEVM.IR.Auto.ServiceInstall
 import FormalEVM.IR.Auto.QuoteReplay
 import FormalEVM.IR.Auto.MarketSurface
