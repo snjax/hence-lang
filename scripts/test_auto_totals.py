@@ -1,0 +1,108 @@
+"""Conservation across issuance, mint, burn and transfers with arbitrary owners."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+
+import auto
+import lake_build
+from test_auto import trial
+import verify_auto as check
+
+
+TOTAL = b"  invariant sum(Wallet.balance) = supply\n"
+ISSUE = 10**24
+
+
+def images(path):
+    return check.literal(path, "creation.hex", 49152), check.literal(path, "runtime.hex", 24576)
+
+
+def unbalanced(base, raw):
+    # Retain the constructor and both views. Removing mint and transfer
+    # isolates conservation from the upper bounds those credits also need.
+    before, actions = raw.split(b"  external mint")
+    burn = actions.split(b"  external burn")[1].split(b"  external transfer")[0]
+    assert burn.count(b"    supply -= amount\n") == 1
+    broken = before + b"  external burn" + burn.replace(b"    supply -= amount\n", b"") + b"}\n"
+    plain, checked = base / "plainBurn", base / "checkedBurn"
+    trial(plain, "Debit without reducing supply, no invariant", broken.replace(TOTAL, b""))
+    checked.mkdir()
+    data = check.parse(broken)
+    auto.prepare(checked, broken, data)
+    assert images(checked) == images(plain)
+    _, _, proof, _ = check.evidence(checked, broken, data, create=True)
+    result = lake_build.run(check.ROOT, "env", "lean", "--trust=0", str(checked / "AutoProof.lean"),
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # A generator crash or an unrelated Lean failure must not count as a rejection.
+    errors = re.findall(r"AutoProof\.lean:(\d+):\d+: error: (.*)", result.stdout)
+    assert result.returncode == 1 and len(errors) == 1, result.stdout
+    (line, reason), = errors
+    lines = proof.decode().splitlines()
+    prefix = "\n".join(lines[:int(line)])
+    assert "omega could not prove" in reason and "theorem runtime" not in prefix, result.stdout
+    assert prefix.rfind("have agree :") > prefix.rfind("have conserved0 : FieldTotal") >= 0
+    assert lines[int(line)].strip().startswith("rw [agree]"), result.stdout
+    print("The same burn bytecode fails the sum check", flush=True)
+
+
+def transactions(rpc, creation, runtime):
+    from auto_tune import GAS, send
+    alice, bob = rpc.call("eth_accounts")[:2]
+    tx = dict(gas=hex(GAS))
+    cost, address, receipt = send(rpc, {**tx, "from": alice, "data": "0x" + creation.hex()})
+    assert receipt == dict(result="success", output="0x"+runtime.hex(), logs=[])
+    paid = {"deploy": cost}
+
+    def call(name, sender, selector, *args, expected=None):
+        data = "0x" + selector + "".join(f"{arg:064x}" for arg in args)
+        gas, _, result = send(rpc, {**tx, "from": sender, "to": address, "data": data})
+        output = "0x" if expected is None else f"0x{expected:064x}"
+        assert result == dict(result="success", output=output, logs=[]), (name, result)
+        paid[name] = gas
+
+    call("initialSupply", alice, "18160ddd", expected=ISSUE)
+    call("initialBalance", alice, "70a08231", int(alice, 16), expected=ISSUE)
+    call("mint", alice, "a0712d68", 17)
+    call("transfer", alice, "a9059cbb", int(bob, 16), 9, expected=1)
+    call("self", bob, "a9059cbb", int(bob, 16), 3, expected=1)
+    call("burn", bob, "42966c68", 5)
+    call("totalSupply", alice, "18160ddd", expected=ISSUE+12)
+    call("alice", alice, "70a08231", int(alice, 16), expected=ISSUE+8)
+    call("bob", alice, "70a08231", int(bob, 16), expected=4)
+    return paid
+
+
+def main(anvil):
+    check.WORK.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=check.WORK) as tmp:
+        base = Path(tmp)
+        source = check.ROOT / "examples/auto/Shares.fem"
+        raw = source.read_bytes()
+        assert raw.count(TOTAL) == 1
+        package = auto.build(source, base / "Shares")
+        check.verify(source, package)
+        # Only compare the compiler output here. Without the invariant the
+        # credit operations also lose their proof of word representability.
+        plain = base / "plain"
+        plain.mkdir()
+        stripped = raw.replace(TOTAL, b"")
+        auto.prepare(plain, stripped, check.parse(stripped))
+        assert images(package) == images(plain)
+        print("Identical creation/runtime byte lengths", *map(len, images(package)), flush=True)
+        if anvil:
+            from auto_tune import sandbox
+            with sandbox() as (rpc, isolated, _):
+                with isolated(rpc):
+                    paid = transactions(rpc, *images(package))
+                with isolated(rpc):
+                    assert transactions(rpc, *images(plain)) == paid
+                print("Identical Cancun receipts and gas", paid, flush=True)
+        unbalanced(base, raw)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--anvil", action="store_true", help="measure gas on the pinned Cancun node")
+    main(cli.parse_args().anvil)
