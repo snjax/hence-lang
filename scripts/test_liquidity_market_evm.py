@@ -21,7 +21,7 @@ METHODS = {**VIEWS, "seed": 2, "addLiquidity": 3, "removeLiquidity": 3, "sellX":
 PUBLIC = {name: name+"("+",".join(["uint256"]*n)+")" for name, n in METHODS.items()}
 
 
-def exercise(rpc, package, token_package=None, *, history_only=False):
+def exercise(rpc, package, token_package=None, *, history_only=False, interleave=False):
     """Use the same valid-ABI calls, balances and allowance checks for other compilers."""
     f = TokenChain(rpc)
     f.base["gas"] = hex(2_000_000)
@@ -57,8 +57,7 @@ def exercise(rpc, package, token_package=None, *, history_only=False):
         assert rpc.call("eth_getCode", pool, "latest") == "0x"+runtime.hex()
         return pool
 
-    # Approve the future client before activation. No direct token transaction
-    # is interleaved with the linked market history.
+    # Approve the future client before activation.
     pool = next_creation(rpc, creator) if linked else deploy(assets)
     signatures = [*PUBLIC.values(), "transfer(address,uint256)", "transferFrom(address,address,uint256)",
                   "approve(address,uint256)", "allowance(address,address)", "balanceOf(address)", "totalSupply()"]
@@ -73,6 +72,7 @@ def exercise(rpc, package, token_package=None, *, history_only=False):
 
     balances = {u: {a: issued[a] if u == owner else 0 for a in assets} for u in (owner, alice, pool)}
     limits = {u: dict.fromkeys(assets, 0) for u in (owner, alice)}
+    extra_limits = {(lp, owner, alice): 7, (lp, alice, owner): 0} if linked else {}
     reserve = balances[pool]
     supply = 0
 
@@ -84,9 +84,7 @@ def exercise(rpc, package, token_package=None, *, history_only=False):
                 reads.append((a, data("totalSupply"), issued[a]))
             reads.extend((a, data("balanceOf", u), wallet[a]) for u, wallet in balances.items())
             reads.extend((a, data("allowance", u, pool), allowed[a]) for u, allowed in limits.items())
-        if linked:
-            reads.extend([(lp, data("allowance", owner, alice), 7),
-                          (lp, data("allowance", alice, owner), 0)])
+        reads.extend((a, data("allowance", u, spender), n) for (a, u, spender), n in extra_limits.items())
         rpc.check([("eth_call", [{"to": dst, "data": query}, "latest"], "0x"+word(value))
                    for dst, query, value in reads], label)
 
@@ -151,7 +149,7 @@ def exercise(rpc, package, token_package=None, *, history_only=False):
     if linked:
         fund(lp, pool, capacity)
         approve(alice, y, 60_000)
-        # This cell is touched during setup only, never by the market.
+        # The market never touches this setup allowance.
         assert not f.send(owner, lp, data("approve", alice, 7), reply=TRUE,
                           logs=[log(lp, "Approval", owner, alice, 7)])
         assert deploy(assets) == pool
@@ -220,6 +218,60 @@ def exercise(rpc, package, token_package=None, *, history_only=False):
     assert supply == reserve[x] == reserve[y] == 0
     call(owner, "totalShares", answer=0)
     call(alice, "seed", 37, 41, moves=[(x, 37), (y, 41), (lp, -37)])
+    if interleave:
+        assert linked
+        spender = rpc.call("eth_accounts")[3]
+        balances[spender] = dict.fromkeys(assets, 0)
+        # Include both LP keys in the direct invocation history, not just eth_call snapshots.
+        for (a, u, delegate), amount in extra_limits.items():
+            assert not f.send(owner, a, data("allowance", u, delegate), reply="0x"+word(amount))
+
+        # X enters outside the market. The next quote must use this new opening
+        # reserve. The stale minimum rolls back only the market's own debit.
+        n = 11
+        old_quote = payout(reserve[x], reserve[y], n, 997)
+        call(alice, "quoteX", n, answer=old_quote)
+        fund(x, pool, 17)
+        state("direct donation")
+        fresh = payout(reserve[x], reserve[y], n, 997)
+        assert 0 < fresh < old_quote
+        refused = call(alice, "sellX", n, old_quote)
+        debit, = [frame for frame in refused if frame["type"] == "CALL"]
+        assert not check_call(debit, "CALL", pool, x, data("transferFrom", alice, pool, n), TRUE)
+
+        # The next pull must respect a direct revocation, then the exact grant.
+        approve(alice, x, 0)
+        refused = call(alice, "sellX", n, fresh)
+        debit, = [frame for frame in refused if frame["type"] == "CALL"]
+        assert not check_call(debit, "CALL", pool, x, data("transferFrom", alice, pool, n), ok=False)
+        approve(alice, x, n)
+        trade(alice, x, y, "X", n)
+        assert limits[alice][x] == 0
+
+        # The spender is an EOA, never the market. This introduces exactly one
+        # additional allowance key on X and changes the reserve for the Y sale.
+        old_quote = payout(reserve[y], reserve[x], 9, 997)
+        call(alice, "quoteY", 9, answer=old_quote)
+        key = (x, alice, spender)
+        assert not f.send(alice, x, data("approve", spender, 9), reply=TRUE,
+                          logs=[log(x, "Approval", alice, spender, 9)])
+        extra_limits[key] = 9
+        state("direct approval")
+        assert not f.send(spender, x, data("transferFrom", alice, pool, 7), reply=TRUE,
+                          logs=[log(x, "Transfer", alice, pool, 7)])
+        extra_limits[key] -= 7
+        balances[alice][x] -= 7
+        reserve[x] += 7
+        state("delegated donation")
+        assert not f.send(spender, x, data("transferFrom", alice, pool, 3), ok=False)
+        state("excess delegated debit rolled back")
+        assert payout(reserve[y], reserve[x], 9, 997) > old_quote
+        trade(alice, y, x, "Y", 9)
+        dx, dy = reserve[x], reserve[y]
+        call(alice, "removeLiquidity", supply, dx, dy, moves=[(lp, supply), (x, -dx), (y, -dy)])
+        assert supply == reserve[x] == reserve[y] == 0
+        print("Direct Token calls between market trades OK, fresh quotes, revocation, "
+              "delegated transfer, rollback and full redemption")
     if history_only:
         return
     check_abi(f, package, pool, assets, init, data)

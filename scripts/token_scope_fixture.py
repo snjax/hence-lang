@@ -14,9 +14,10 @@ PULL = "transferFrom(address,address,uint256)"
 class ScopeTrace:
     """Observe Cancun call frames and batched allowance reads in both histories."""
 
-    def __init__(self, rpc, pool, token, client, provider, local_pairs):
+    def __init__(self, rpc, pool, token, client, provider, local_pairs, *, direct_pulls=False):
         self.rpc = rpc
         self.client, self.provider = client, provider
+        self.direct_spenders = set(rpc.call("eth_accounts")) if direct_pulls else set()
         self.images = {"0x"+hexfile(path / "runtime.hex").hex(): name
                        for name, path in ((client, pool), (provider, token))}
         self.addresses = {}
@@ -34,14 +35,14 @@ class ScopeTrace:
         if method == "eth_getCode" and result in self.images:
             self.addresses[args[0]] = self.images[result]
         if method == "debug_traceTransaction":
-            self.trace(result)
+            self.trace(result, direct=True)
         return result
 
-    def trace(self, frame):
+    def trace(self, frame, *, direct=False):
         # Include reverted children too. The immediate caller spends the
         # allowance, even when the outer transaction originated elsewhere.
         if frame["type"] in ("CALL", "STATICCALL"):
-            self.record(frame, frame["input"])
+            self.record(frame, frame["input"], direct=direct)
         for child in frame.get("calls", []):
             self.trace(child)
 
@@ -51,7 +52,7 @@ class ScopeTrace:
             if method == "eth_call":
                 self.record(params[0], params[0]["data"])
 
-    def record(self, frame, data):
+    def record(self, frame, data, *, direct=False):
         sig = self.tags.get(data[:10])
         if sig is None or int(frame.get("value", "0x0"), 16):
             return
@@ -69,7 +70,10 @@ class ScopeTrace:
         key = {APPROVE: (actor, x), PULL: (x, actor), ALLOWANCE: (x, y)}[sig]
         name = self.addresses[frame["to"]]
         if name == self.provider and sig == PULL:
-            assert self.addresses[sender] == self.client
+            if direct:
+                assert sender in self.direct_spenders
+            else:
+                assert self.addresses[sender] == self.client
         self.rows[name].setdefault(key, {}).setdefault(sig, {"from": sender, "data": data})
 
     def fixtures(self, folder, write):
@@ -91,7 +95,7 @@ class ScopeTrace:
             print(f"{path} covers {len(pairs)} allowance keys in {len(requests)} requests")
 
 
-def run(exercise, description, *, client, provider, local_pairs, optional=False):
+def run(exercise, description, *, client, provider, local_pairs, optional=False, direct_pulls=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("pool", type=Path)
     parser.add_argument("token", type=Path, nargs="?" if optional else None)
@@ -106,7 +110,7 @@ def run(exercise, description, *, client, provider, local_pairs, optional=False)
         parser.error("scope checks require a Token package")
     with chain.anvil() as rpc:
         if folder:
-            rpc = ScopeTrace(rpc, args.pool, args.token, client, provider, local_pairs)
+            rpc = ScopeTrace(rpc, args.pool, args.token, client, provider, local_pairs, direct_pulls=direct_pulls)
         exercise(rpc, args.pool, args.token)
         if folder:
             rpc.fixtures(folder, args.write_scope is not None)
