@@ -37,6 +37,29 @@ def creation(data, image):
     return constructor.creation(image.runtime, data["constructor"]["inputs"], fields)
 
 
+def equations(image, *, batch):
+    """Scalar constructor writes must leave every owner's field at zero."""
+    if image.banks:
+        # auto_proof dispatches to this module via auto_parameter. Reuse the
+        # runtime key split without relying on the fixed Genesis assignments.
+        from auto_proof import field_equations
+        simplify = ", empty, slot, Deployment.initial"
+        if batch:
+            simplify += ", Batch.apply, bindings, Batch.Source.value"
+        yield "  · unfold DSL.Equations"
+        yield from field_equations(image, "    ", simplify)
+        return
+    yield """  · apply namedEquations (l := layout) rfl
+    · simp [layout, Update.target]
+    · intros; rfl
+    · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,"""
+    if batch:
+        yield """        Batch.apply, bindings, Batch.Source.value, Storage.State.store, slot,
+        Deployment.initial, Storage.State.touch]"""
+    else:
+        yield "        Storage.State.store, slot, Deployment.initial, Storage.State.touch]"
+
+
 def certificate(data, image, init, *, closed="decide +kernel"):
     bindings, updates = [], []
     arity = len(data["constructor"]["inputs"])
@@ -80,12 +103,6 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
   · change ctor.execute {{args := {args}, sender := sender}} [] = some _
     simp only [Method.execute, accepts]
     simp [ctor, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key, Expr.eval,
-      List.foldlM, bind, Option.bind, pure] <;> rfl
-  · apply namedEquations (l := layout) rfl
-    · simp [layout, Update.target]
-    · intros; rfl
-    · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,
-        Batch.apply, bindings, Batch.Source.value, Storage.State.store, slot,
-        Deployment.initial, Storage.State.touch]
-
-#print axioms verified"""
+      List.foldlM, bind, Option.bind, pure] <;> rfl"""
+    yield from equations(image, batch=True)
+    yield "\n#print axioms verified"
