@@ -22,6 +22,7 @@ def Trace.quoteLocal : Trace → Option Nat → Option Nat → Option Nat
     return 10 + max a b
   | .self tail, _, _ | .msize tail, _, _ => (tail.quoteLocal none none).map (2 + ·)
   | .word k tail, _, _ => (tail.quoteLocal none none).map (3 + memCost (32*k+32) + ·)
+  | .boundedLoad k tail, _, _ => (tail.quoteLocal none none).map (3 + memCost (32*k+32) + ·)
   | .mload tail, some off, _ | .mstore tail, some off, _ =>
     (tail.quoteLocal none none).map (3 + memCost (off+32) + ·)
   | .log k tail, some off, some n =>
@@ -41,7 +42,7 @@ def Trace.localLimit (tr : Trace) : Option Nat := tr.quoteLocal none none
 /-- All possible continuations of this segment. A branch costs the maximum
     of its arms, with duplicate continuations harmless. -/
 def Trace.frontier : Trace → List Trace
-  | .op _ tail | .self tail | .word _ tail | .mload tail | .mstore tail
+  | .op _ tail | .self tail | .word _ tail | .boundedLoad _ tail | .mload tail | .mstore tail
   | .log _ tail | .msize tail | .mul tail | .shl tail | .shr tail => tail.frontier
   | .branch _ no yes => no.frontier ++ yes.frontier
   | .kernel _ _ tail | .calc _ _ tail => .revert :: tail.frontier
@@ -168,6 +169,25 @@ private theorem Trace.within {top second : Option Nat}
           rw [show 32 * (off/32) = off by omega] at read mem
           simp only [EVM.step,ok.1,read,mem]
         · have := expand_le (payload ws) off; omega
+  | boundedLoad k tail ih =>
+    rcases xs with _|⟨off,xs⟩ <;> try contradiction
+    simp only [quoteLocal,Option.map_eq_some_iff] at bound
+    obtain ⟨n,rest,rfl⟩ := bound
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      refine ((ih ok.2 proof rest unknown unknown finish).pureOp
+        (g:=3 + expand (payload ws) off 32) ?_ (by omega) h.2.1).weaken ?_
+      · obtain ⟨read,mem⟩ := Sparse.load_payload ws (off/32)
+        rw [show 32 * (off/32) = off by omega] at read mem
+        simp only [EVM.step,ok.1,read,mem]
+      · have le : EVM.words (off+32) ≤ EVM.words (32*k+32) := by unfold EVM.words; omega
+        have cost : memCost (off+32) ≤ memCost (32*k+32) :=
+          Nat.add_le_add (Nat.mul_le_mul_left _ le)
+            (Nat.div_le_div_right (Nat.pow_le_pow_left le 2))
+        have := expand_le (payload ws) off
+        omega
   | mstore tail ih =>
     rcases xs with _|⟨off,_|⟨v,xs⟩⟩ <;> try contradiction
     cases top with

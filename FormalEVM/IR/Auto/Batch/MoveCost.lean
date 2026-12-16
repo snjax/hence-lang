@@ -46,17 +46,25 @@ def movePlan : List Header → Trace → Option (List FuelStep)
 def moveEstimate (methods : List Header) (tr : Trace) :=
   (movePlan methods tr).bind (fun steps => estimate steps)
 
+def queryBill (rate : Header → Nat) (h : Header) (ret : StaticRead.Resume) :=
+  Remote.Reserve.call 2602 (rate h) (rate h) ret.cost
+
+def writeBill (limit : Nat) (mode : AbiCall.Ack) :=
+  Remote.Reserve.call 2602 limit limit (mode.price (.returned (write 32 1)))
+
 /-- Each step must fund the continuation actually selected by the model.
 The fixed schedule and the variable-length tree use the same rule. -/
-def Covers : List Header → Trace → Nat → Prop
+def CoversBy (rate : Header → Nat) (limit : Nat) : List Header → Trace → Nat → Prop
   | [], tr, gas => ∃ n, tr.localLimit = some n ∧ n + 104 ≤ gas
   | h::hs, tr, gas => ∃ n b, tr.localLimit = some n ∧ n + b ≤ gas ∧
       ∀ edge ∈ exits tr, if h.view then
         ∀ ret more, nextQuery edge = some (ret,more) →
-          ∃ k, queryBudget h ret k ≤ b ∧ Covers hs more k
+          ∃ k, queryBill rate h ret k ≤ b ∧ CoversBy rate limit hs more k
       else
         ∀ mode more, nextMove edge = some (mode,more) →
-          ∃ k, moveBudget mode k ≤ b ∧ Covers hs more k
+          ∃ k, writeBill limit mode k ≤ b ∧ CoversBy rate limit hs more k
+
+abbrev Covers := CoversBy queryCost Token.MaxGas.reserve
 
 private theorem finalPrice {xs : List Trace} {k : Nat}
     (ok : commonPlan xs lastExit = some k) : k = 104 := by
@@ -86,7 +94,7 @@ theorem planCovers {hs : List Header} {tr : Trace} {steps : List FuelStep}
       intro mode more got
       obtain ⟨t,steps,call,plan,bound⟩ := Branch.forkPlan_at all mem
       obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj (got.symm.trans call))
-      exact ⟨_,by unfold moveBudget Remote.Reserve.call; omega,ih plan⟩
+      exact ⟨_,by unfold moveBudget writeBill Remote.Reserve.call; omega,ih plan⟩
     · refine ⟨n,queryBudget h r (rest.foldr FuelStep.before 0),price,
         by simp [FuelStep.before, Remote.Reserve.localCost],?_⟩
       intro edge mem
@@ -94,7 +102,7 @@ theorem planCovers {hs : List Header} {tr : Trace} {steps : List FuelStep}
       intro ret more got
       obtain ⟨t,steps,call,plan,bound⟩ := Branch.forkPlan_at all mem
       obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj (got.symm.trans call))
-      exact ⟨_,by simp only [queryBudget,Remote.Reserve.call]; omega,ih plan⟩
+      exact ⟨_,by simp only [queryBudget,queryBill,Remote.Reserve.call]; omega,ih plan⟩
 
 namespace MoveTree
 
@@ -103,14 +111,18 @@ one of these prices, and PredictedMoves checks support at each step. -/
 def readCap := max (max (173 + Storage.sloadCost false) (266 + Storage.sloadCost false))
     (Token.fee .totalSupply + Token.Metadata.cost .totalSupply)
 
-def read (ret : StaticRead.Resume) := Remote.Reserve.call 2602 readCap readCap ret.cost
+def readBill (cap : Nat) (ret : StaticRead.Resume) := Remote.Reserve.call 2602 cap cap ret.cost
 
-def edgeCost (next : Trace → Option Nat) : Trace → Option Nat
+abbrev read := readBill readCap
+
+def edgeCostBy (reader writer : Nat) (next : Trace → Option Nat) : Trace → Option Nat
   | .done => some 104
-  | .invoke _ ret t => (next t).map (read (.jump ret))
-  | .direct _ t => (next t).map (read (.direct 0 false))
-  | .move mode _ _ t => (next t).map (moveBudget mode)
+  | .invoke _ ret t => (next t).map (readBill reader (.jump ret))
+  | .direct _ t => (next t).map (readBill reader (.direct 0 false))
+  | .move mode _ _ t => (next t).map (writeBill writer mode)
   | _ => none
+
+abbrev edgeCost := edgeCostBy readCap Token.MaxGas.reserve
 
 def maximum (price : Trace → Option Nat) : List Trace → Option Nat
   | [] => some 104
@@ -118,27 +130,25 @@ def maximum (price : Trace → Option Nat) : List Trace → Option Nat
 
 /-- Bound the recursion by the actual call nesting of the lifted tree. -/
 def levels : Trace → Nat
-  | .op _ t | .self t | .word _ t | .mload t | .mstore t | .log _ t
+  | .op _ t | .self t | .word _ t | .boundedLoad _ t | .mload t | .mstore t | .log _ t
   | .msize t | .mul t | .shl t | .shr t | .calc _ _ t | .kernel _ _ t => levels t
   | .branch _ a b => max (levels a) (levels b)
   | .invoke _ _ t | .direct _ t | .move _ _ _ t => levels t + 1
   | .done | .revert | .reason => 1
 
-def price : Nat → Trace → Option Nat
+def priceBy (reader writer : Nat) : Nat → Trace → Option Nat
   | 0, _ => none
   | fuel+1, tr => do
     let here ← tr.localLimit
     let edges := exits tr
     if edges.isEmpty then none else
-      return here + (← maximum (edgeCost (price fuel)) edges)
+      return here + (← maximum (edgeCostBy reader writer (priceBy reader writer fuel)) edges)
 
-private theorem read_bound (h : Header) (ret : StaticRead.Resume) (tail : Nat) :
-    queryBudget h ret tail ≤ read ret tail := by
-  have le : queryCost h ≤ readCap := by
-    unfold readCap queryCost
-    split <;> omega
-  simp only [queryBudget,read,Remote.Reserve.call,Remote.Reserve.inverse]
-  omega
+abbrev price := priceBy readCap Token.MaxGas.reserve
+
+theorem queryCap (h : Header) : queryCost h ≤ readCap := by
+  unfold readCap queryCost
+  split <;> omega
 
 private theorem bounded {f : Trace → Option Nat} {xs : List Trace} {n : Nat}
     (ok : maximum f xs = some n) :
@@ -156,12 +166,14 @@ private theorem bounded {f : Trace → Option Nat} {xs : List Trace} {n : Nat}
     obtain ⟨m,got,le⟩ := hi _ later
     exact ⟨m,got,by omega⟩
 
-theorem covers {fuel n : Nat} {tr : Trace} (ok : price fuel tr = some n) (hs : List Header) :
-    Covers hs tr n := by
+theorem coversBy {fuel n reader writer : Nat} {rate : Header → Nat} {tr : Trace}
+    (limit : ∀ h, rate h ≤ reader)
+    (ok : priceBy reader writer fuel tr = some n) (hs : List Header) :
+    CoversBy rate writer hs tr n := by
   induction fuel generalizing tr n hs with
   | zero => contradiction
   | succ fuel ih =>
-    rw [price] at ok
+    rw [priceBy] at ok
     simp only [bind,pure,Option.bind_eq_some_iff] at ok
     obtain ⟨a,localEq,ok⟩ := ok
     split at ok <;> try contradiction
@@ -176,21 +188,27 @@ theorem covers {fuel n : Nat} {tr : Trace} (ok : price fuel tr = some n) (hs : L
       obtain ⟨m,bill,le⟩ := all _ mem
       split
       · intro ret more call
-        have eq : (price fuel more).map (read ret) = some m := by
+        have eq : (priceBy reader writer fuel more).map (readBill reader ret) = some m := by
           unfold nextQuery at call
           split at call <;> try contradiction
           all_goals
             obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj call)
             exact bill
         obtain ⟨k,p,rfl⟩ := Option.map_eq_some_iff.mp eq
-        exact ⟨k,Nat.le_trans (read_bound h ret k) le,ih p hs⟩
+        refine ⟨k,Nat.le_trans ?_ le,ih p hs⟩
+        have := limit h
+        simp only [queryBill,readBill,Remote.Reserve.call,Remote.Reserve.inverse]
+        omega
       · intro mode more call
         unfold nextMove at call
         split at call <;> try contradiction
         obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj call)
-        rw [edgeCost] at bill
+        rw [edgeCostBy] at bill
         obtain ⟨k,p,rfl⟩ := Option.map_eq_some_iff.mp bill
         exact ⟨k,le,ih p hs⟩
+
+theorem covers {fuel n : Nat} {tr : Trace} (ok : price fuel tr = some n) (hs : List Header) :
+    Covers hs tr n := coversBy queryCap ok hs
 
 end MoveTree
 

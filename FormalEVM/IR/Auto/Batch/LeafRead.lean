@@ -28,7 +28,7 @@ def ReadPeer.table (peer : ReadPeer Scope) (c : Bytes) (p : Bucket.Plan)
   readEstimatesWith (priceSchedule peer.rate) peer.profile.code
     (fun hs => hs.all (fun h => decide (h ∈ peer.headers))) c p ds indices ts image hs
 
-private theorem paidReceipt {repr : Leaf.Relation} {logs : Leaf.Events} {output : Nat → Bytes}
+theorem paidReceipt {repr : Leaf.Relation} {logs : Leaf.Events} {output : Nat → Bytes}
     {cap : Nat} {ans : Leaf.Result} {o : Outcome}
     (bill : Leaf.Receipt repr logs output cap j f s ans) (ran : World.Execution.run j f = some o)
     (response : ans.1.result = .success n) (enough : cap ≤ f.gas) :

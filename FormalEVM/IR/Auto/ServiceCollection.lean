@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceVisit
 import FormalEVM.IR.Auto.ServiceRouteRefusal
-import FormalEVM.IR.Auto.ServiceTransferFailure
+import FormalEVM.IR.Auto.ServiceCallFailure
 
 /-! Follow both checked continuations to the payment point. This works for
     any list of compiled hops, including user-defined guards and limits.
@@ -12,7 +12,8 @@ open DSL.Exchange.Full
 open ServiceRoutes (Hop Sites Settlements)
 open ServiceRouteSource (bounded ambient answers history sameFactory Reads)
 open ServiceRouteRefusal (Source Stopped rollback)
-open ServiceRouteSettlement (accepts stack target Paths)
+open ServiceRouteSettlement (accepts stack target Paths mode value)
+open ServicePaymentResult (Payments)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 500000
 
@@ -40,11 +41,11 @@ theorem refused {s : DSL.State} (coin : DSL.Exchange.token s = token.val)
   rfl
 
 def Reflected (prog : Program) (r : Hop) (p : Process) (token peer : Address)
-    (reserve x n : Nat) (ex : Exit) (s : DSL.State) : Prop :=
+    (reserve n : Nat) (replies : List Answer) (tr : Liquidity.Trace) (s : DSL.State) : Prop :=
   let d := snapshot p
   let reads := history r d s peer.val ++ ServiceRoutePrice.effects p token peer r.exact n reserve
   Stopped prog d (fun rs => answers r peer.val (ServiceRoutePrice.answers r.exact n reserve ++
-    answer ex :: rs)) (reads ++ [.call (call r d x token) (answer ex)]) s
+    replies ++ rs)) (reads ++ tr) s
 
 theorem reflect (link : Source prog r (snapshot p))
     (ready : ServiceRoutes.Ready code sites j f r token peer to p)
@@ -52,21 +53,55 @@ theorem reflect (link : Source prog r (snapshot p))
     (nw : n < EVM.modulus) (rw : reserve < EVM.modulus)
     (input : r.exact = .input → n = arg (snapshot p) 0)
     (price : DSL.Exchange.price r.exact reserve (snapshot p).balance n = .success x)
-    (bad : Wire.decode .bool ex ≠ .value 1)
+    {replies : List Answer} {tr : Liquidity.Trace}
+    (stop : ∀ {s : DSL.State}, DSL.Exchange.token s = token.val → ∀ rs before,
+      ServiceRouteSettlement.forward (snapshot p) peer to s r.exact x n (replies ++ rs) before =
+        Liquidity.stop s rs (before ++ tr))
     {s : DSL.State} (slot : sameFactory j f r s)
     (clean : DSL.Ambient.Clean s) (valid : DSL.Exchange.Valid s)
     (coin : DSL.Exchange.token s = token.val) :
-    Reflected prog r p token peer reserve x n ex s := by
+    Reflected prog r p token peer reserve n replies tr s := by
   obtain ⟨_,_,shape⟩ := link.shape
   refine link.stoppedMatches clean valid ?_
   intro rs
   rw [link.args.pricing shape link.scope s false peer.val ready.direct
     (ServiceRouteSource.observed ready slot).1 peer.isLt ready.tests]
-  have h := ServiceRouteModel.replay (rs:=answer ex :: rs) (tr:=history r (snapshot p) s peer.val)
+  have h := ServiceRouteModel.replay (rs:=replies ++ rs) (tr:=history r (snapshot p) s peer.val)
     link.args shape ready.direct ready.to accepted link.valid clean valid coin nw rw input price
   dsimp only at h
-  rw [refused (r:=r) coin bad] at h
+  rw [stop coin] at h
+  rw [List.append_assoc]
   exact h
+
+def ack : Answer := .abi (.returned 1)
+def peerReply := ServiceReserveHistory.answer
+
+theorem peerRefused {a : Process} {s : DSL.State}
+    (same : a.env.data = p.env.data)
+    (coin : DSL.Exchange.token s = token.val)
+    (bad : PeerCall.result ex = none) (rs : List Answer) (tr : Liquidity.Trace) :
+    ServiceRouteSettlement.forward (snapshot p) peer to s r.exact x n
+        (ack :: peerReply ex :: rs) tr =
+      Liquidity.stop s rs (tr ++ [.call (call r (snapshot p) x token) ack,
+        .call ((mode r.exact x).request a (value r.exact x n) peer to) (peerReply ex)]) := by
+  unfold ServiceRouteSettlement.forward Route.forward peerReply
+  rw [coin]
+  rcases ServiceReserveHistory.answer_cases bad with bad | bad <;> rw [bad] <;>
+    simp only [ack,Liquidity.ask,Route.payABI,List.append_assoc,List.cons_append,List.nil_append,
+      Bool.false_and,Bool.false_eq_true,↓reduceIte]
+  all_goals unfold call sold
+  all_goals cases r.exact <;> simp only [mode,Market.Peer.Mode.request,Market.Peer.Mode.args,
+    Market.Peer.word,Pure.input,same] <;> rfl
+
+def Matches (prog : Program) (r : Hop) (j : State) (f : World.Frame)
+    (token peer : Address) (p b : Process) (n : Nat) (replies : List Answer)
+    (tr : Liquidity.Trace) : Prop :=
+  ∃ reserve, ∀ s, sameFactory j f r s →
+    Reads f.owner (answers r peer.val (ServiceRoutePrice.answers r.exact n reserve))
+      (history r (snapshot p) s peer.val ++ ServiceRoutePrice.effects p token peer r.exact n reserve)
+      b.observations ∧
+    (DSL.Ambient.Clean s → DSL.Exchange.Valid s → DSL.Exchange.token s = token.val →
+      Reflected prog r p token peer reserve n replies tr s)
 
 /-- Every arrival at a funded collection point uses this exact request and
     frame. No successful top-level result or token behaviour is required. -/
@@ -81,17 +116,20 @@ def Check (prog : Program) (r : Hop) (j : State) (f : World.Frame)
   run j f = eval j b ∧
   call r (snapshot p) x token = Market.Request.write token req ∧
   q.observations = b.observations ∧
-  (Transfer.fee q token ≤ q.env.gas → ∀ ex fin launched,
-    ServiceCharge.Refusal q token req (k::tail) ex fin launched →
-    ServiceCharge.Observed q token req ex fin launched ∧
-    ∃ o, run j f = some o ∧ Gate.rejected j fin 46 = some o ∧ o.pending = j ∧
-      o.exit.success = false ∧ o.observed = fin.observations ∧
-      ∃ reserve, ∀ s, sameFactory j f r s →
-        Reads f.owner (answers r peer.val (ServiceRoutePrice.answers r.exact n reserve))
-          (history r (snapshot p) s peer.val ++ ServiceRoutePrice.effects p token peer r.exact n reserve)
-          b.observations ∧
-        (DSL.Ambient.Clean s → DSL.Exchange.Valid s → DSL.Exchange.token s = token.val →
-          Reflected prog r p token peer reserve x n ex s))
+  (Transfer.fee q token ≤ q.env.gas →
+    (∀ ex fin launched, ServiceCharge.Refusal q token req (k::tail) ex fin launched →
+      ServiceCharge.Observed q token req ex fin launched ∧
+      (∃ o, run j f = some o ∧ Gate.rejected j fin 46 = some o ∧ o.pending = j ∧
+        o.exit.success = false ∧ o.observed = fin.observations) ∧
+      Matches prog r j f token peer p b n [answer ex] [.call (call r (snapshot p) x token) (answer ex)]) ∧
+    (q.journal.depth + 1 ≤ 1024 → ∀ a, ServiceCharge.Returned q token req k tail a →
+      run j f = eval j a ∧
+      Payments b.env.owner b.observations [ack] [.call (call r (snapshot p) x token) ack]
+        a.observations a.journal.ledger.state.logs ∧
+      ServicePeerPayment.Refusals j f a (mode r.exact x) (value r.exact x n) peer to
+        fun ex => Matches prog r j f token peer p b n [ack,peerReply ex]
+          [.call (call r (snapshot p) x token) ack,
+           .call ((mode r.exact x).request a (value r.exact x n) peer to) (peerReply ex)]))
 
 variable {paid left right : Nat} {fee : ServiceRouteSettlement.Fee}
 
@@ -151,17 +189,38 @@ theorem checked {query exit peerGas : Nat}
   have openDest : ServicePaymentResult.Open code dest := opened.next _ _
   obtain ⟨invoke,width⟩ := chargeAt (r:=r) (peer:=peer) (to:=to) (n:=n) charge payment
     openDest rfl size slot fit j
-  refine ⟨ran,?_,rfl,?_⟩
-  · rw [←same]
-    rfl
-  intro access ex fin launched refused
-  obtain ⟨failure,bad,obs⟩ := refused.checked charge.shared openDest width access j (eval j)
-  obtain ⟨o,out,restore,denied,record⟩ := rollback j fin 46
-  refine ⟨obs,o,ran.trans (invoke.trans (failure.trans out)),out,restore,denied,record,reserve,?_⟩
-  intro s factory
+  have binding : call r (snapshot p) x token =
+      Market.Request.write token (ServiceCharge.request dest (sold r (snapshot dest) x)) := by
+    rw [←same]; rfl
+  refine ⟨ran,binding,rfl,?_⟩
   rw [same] at accepted
-  exact ⟨seen s factory,fun clean valid coin =>
-    reflect link ready accepted nw rw input price bad factory clean valid coin⟩
+  have fail {replies : List Answer} {tr : Liquidity.Trace}
+      (stop : ∀ {s : DSL.State}, DSL.Exchange.token s = token.val → ∀ rs before,
+        ServiceRouteSettlement.forward (snapshot p) peer to s r.exact x n (replies ++ rs) before =
+          Liquidity.stop s rs (before ++ tr)) :
+      Matches prog r j f token peer p dest n replies tr :=
+    ⟨reserve,fun s factory => ⟨seen s factory,fun clean valid coin =>
+      reflect link ready accepted nw rw input price stop factory clean valid coin⟩⟩
+  intro access
+  constructor
+  · intro ex fin launched refusedAt
+    obtain ⟨failure,bad,obs⟩ := refusedAt.checked charge.shared openDest width access j (eval j)
+    obtain ⟨o,out,restore,denied,record⟩ := rollback j fin 46
+    refine ⟨obs,⟨o,ran.trans (invoke.trans (failure.trans out)),out,restore,denied,record⟩,fail ?_⟩
+    exact fun coin rs tr => refused (r:=r) coin bad (snapshot p) rs tr
+  · intro depth a returned
+    obtain ⟨resumed,started,frame,pc,items,hist⟩ :=
+      returned.resume charge.shared openDest width access depth j (eval j)
+    have parent := ran.trans (invoke.trans resumed)
+    refine ⟨parent,by rw [binding]; exact hist,
+      payment.refusals _ started ?_ items j parent _ ?_⟩
+    · rw [pc]
+      cases r.exact <;> rfl
+    intro ex bad
+    have data : a.env.data = p.env.data :=
+      (congrArg (fun f : World.Frame => f.data) frame).trans
+        (congrArg (fun d : Snapshot => d.input.data) same)
+    exact fail fun coin rs tr => peerRefused (r:=r) data coin bad rs tr
 
 /-- The prefix is the same verified executable prefix for all continuations.
     The dependent conclusion turns any visit to a payment into a check of

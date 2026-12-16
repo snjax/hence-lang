@@ -137,6 +137,9 @@ def main():
         assert prices == {name: "input" if first == "balanceOf" else "output" for name, first in reads.items()}
         charged = coverage["routedGuardFailures"]["collectionFailures"]["bySignature"]
         assert charged == dict.fromkeys(routes, "transferFrom")
+        peers = coverage["routedGuardFailures"]["peerPaymentFailures"]["bySignature"]
+        assert peers == {name: "ethToTokenTransferInput" if first == "balanceOf" else "ethToTokenTransferOutput"
+                         for name, first in reads.items()}
         limits = coverage["routedGuardFailures"]["priceLimitFailures"]["bySignature"]
         assert limits == {name: ["price >= arg[2]"] if first == "balanceOf"
                           else ["peerQuote < arg[2]", "price <= arg[1]"] for name, first in reads.items()}

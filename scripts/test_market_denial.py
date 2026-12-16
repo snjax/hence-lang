@@ -82,25 +82,29 @@ def routed_denials(rpc, m, tx, routes):
     failures = [(b"", 0xf3, 32), (word[:31], 0xf3, 32), (word, 0xfd, 32), (b"", 0xfe, 32)]
     factory_read = ("STATICCALL", pool, factory, query, 0, None, "0x" + word.hex())
 
-    def check(target, query, previous, faults, *, payment=False):
+    def check(target, query, previous, faults, *, payment=False, peer_value=None):
         nonlocal checks
+        sending = payment or peer_value is not None
+
+        def snapshot():
+            return tuple(account(rpc, addr) for addr in {pool, target, v1.address(m.t[0])})
+
         original = rpc.call("eth_getCode", target, "latest")
         try:
             for payload, halt, cost in faults:
                 code = view_call + v1.push(int.from_bytes(payload.ljust(32, b"\0"), "big")) + bytes.fromhex("5f52")
                 code += v1.push(len(payload)) + bytes([0x5f, halt])
-                if payment:
-                    # Return the correct reserve on balanceOf. Before refusing
-                    # transferFrom, change token storage and emit a log so
-                    # even a successful child must be rolled back by the pool.
-                    reserve = v1.push(2 * eth) + bytes.fromhex("5f5260205ff3")
+                if sending:
+                    # A normal reserve or quote on STATICCALL. On CALL, first
+                    # change storage and emit an event to exercise rollback.
+                    reserve = v1.push(2 * eth if payment else 1) + bytes.fromhex("5f5260205ff3")
                     branch = bytes.fromhex("602436141560") + bytes([8 + len(reserve), 0x57])
                     code = branch + reserve + bytes.fromhex("5b606460f1555f5fa0") + code
                 rpc.call("anvil_setCode", target, "0x" + code.hex())
-                before = account(rpc, pool), account(rpc, target)
+                before = snapshot()
                 receipt = rpc.send(request)
                 assert receipt["status"] == "0x0" and not receipt["logs"]
-                assert before == (account(rpc, pool), account(rpc, target))
+                assert before == snapshot()
                 digest = receipt["transactionHash"]
                 trace = rpc.call("debug_traceTransaction", digest, {"tracer": "callTracer"})
                 assert trace["error"] == "execution reverted" and trace.get("output", "0x") == "0x"
@@ -108,15 +112,19 @@ def routed_denials(rpc, m, tx, routes):
                 assert children[:len(previous)] == previous, children
                 read, nested = children[len(previous):]
                 assert nested == ("STATICCALL", target, pool, view, 0, "execution reverted", "0x"), nested
-                assert read[:5] == ("CALL" if payment else "STATICCALL", pool, target, query, 0), read
+                assert read[:5] == ("CALL" if sending else "STATICCALL", pool, target, query, peer_value or 0), read
                 assert bool(read[5]) == (halt != 0xf3) and read[6] == "0x" + payload.hex(), read
                 steps = rpc.call("debug_traceTransaction", digest, {
                     "disableStorage": True, "disableMemory": True})["structLogs"]
                 parent = [step for step in steps if step["depth"] == 1]
                 resumes = [i + 1 for i, step in enumerate(parent) if step["op"] in ("STATICCALL", "CALL")]
-                if payment:
-                    assert [step["op"] for step in steps if step["depth"] == 2 and
-                            step["op"] in ("SSTORE", "LOG0")] == ["SSTORE", "LOG0"]
+                if sending:
+                    effects = [step["op"] for step in steps if step["depth"] == 2 and
+                               step["op"] in ("SSTORE", "LOG0", "LOG3")]
+                    assert effects[-2:] == ["SSTORE", "LOG0"], effects
+                    if peer_value is not None:
+                        # A successful transferFrom precedes the failed peer payment.
+                        assert "SSTORE" in effects[:-2] and "LOG3" in effects[:-2], effects
                 assert len(resumes) == sum(call[1] == pool for call in previous) + 1
                 resume = resumes[-1]
                 # Check each nested view independently, including the one inside a
@@ -226,15 +234,24 @@ def routed_denials(rpc, m, tx, routes):
             sold = 10 if exact_in else v1.quote(True, 2 * eth, eth, 1)
             data = v1.calldata(m.s, "transferFrom", [m.users[0], m.p[0], sold])
             check(target, data, previous, charge_faults, payment=True)
+            # Restore the real token. Only the final child refuses the payment.
+            assert rpc.query(request) == v1.result(1 if exact_in else sold)
+            previous.append(("CALL", pool, target, data, 0, None, v1.result(1)[1]))
+            receiver = m.users[1] if "Transfer" in method else m.users[0]
+            selector = "ethToTokenTransferInput" if exact_in else "ethToTokenTransferOutput"
+            transfer = v1.calldata(m.s, selector, [1, v1.FUTURE, receiver])
+            fee = v1.quote(False, 2 * eth, eth, 10) if exact_in else 1
+            check(exchange, transfer, previous, failures, peer_value=fee)
     finally:
         rpc.call("anvil_setCode", exchange, original)
     assert strict_quotes in (0, 4)
     limits = 4 + 4 * 2 + strict_quotes
     reads, prices = 4 * 5 + 8 * 4 + 4 * 4, 4 * 3 + 4 * 4
     payments = len(routes) * len(charge_faults)
-    assert checks == reads + prices + limits + payments
-    print(f"Verified {reads} read, {prices} arithmetic, {limits} limit and {payments} transferFrom "
-          "failures with blocked views, gas and rollback")
+    peers = len(routes) * len(failures)
+    assert checks == reads + prices + limits + payments + peers
+    print(f"Verified {reads} read, {prices} arithmetic, {limits} limit, {payments} transferFrom "
+          f"and {peers} peer payment failures with blocked views, gas and rollback")
 
 
 def exercise(plan, strict):

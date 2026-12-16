@@ -19,6 +19,7 @@ inductive Trace where
   | word (k : Nat) (tail : Trace)
   | mstore (tail : Trace)
   | mload (tail : Trace)
+  | boundedLoad (lastWord : Nat) (tail : Trace)
   | invoke (d ret : Nat) (tail : Trace)
   | direct (d : Nat) (tail : Trace)
   | kernel (k : Kernel) (ret : Nat) (tail : Trace)
@@ -41,7 +42,7 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .msize tail, pc => Region.sees c pc [.op 89] && tail.check c labels (pc+1)
   | .word _ tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
   | .mstore tail, pc => Region.sees c pc [.op 82] && tail.check c labels (pc+1)
-  | .mload tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
+  | .mload tail, pc | .boundedLoad _ tail, pc => Region.sees c pc [.op 81] && tail.check c labels (pc+1)
   | .direct d tail, pc =>
       let ret := World.Execution.StaticRead.Resume.after pc false
       checkedRead c labels pc d (.direct ret false) && tail.check c labels ret
@@ -104,6 +105,11 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     else False
   | .mload tail, off::xs, t, ws, prog =>
     if off % 32 = 0 ∧ xs.length < 1024 then
+      tail.eval data i e time logs Q (Sparse.get ws (off/32) % modulus :: xs)
+        t (Sparse.extend ws (off/32)) prog
+    else False
+  | .boundedLoad lastWord tail, off::xs, t, ws, prog =>
+    if off % 32 = 0 ∧ xs.length < 1024 ∧ off / 32 ≤ lastWord then
       tail.eval data i e time logs Q (Sparse.get ws (off/32) % modulus :: xs)
         t (Sparse.extend ws (off/32)) prog
     else False
@@ -276,6 +282,13 @@ theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c
     split at proof <;> try contradiction
     next h =>
       exact Through.loadAligned (ih img ready proof ok.2) (by rw [img];exact ok.1) h.1 h.2
+  | boundedLoad lastWord tail ih =>
+    rcases xs with _|⟨off,xs⟩ <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      exact Through.loadAligned (ih img ready proof ok.2) (by rw [img];exact ok.1) h.1 h.2.1
   | invoke d ret tail ih =>
     cases prog <;> try contradiction
     obtain ⟨call,last⟩ := Bool.and_eq_true_iff.mp ok

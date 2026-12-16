@@ -201,6 +201,9 @@ def graphs(code):
         reason = next(n for n in g.nodes if n.kind == "reason")
         assert reason.stack[-2:] in ((100,28), (132,28))
         term = g.lean("Remote.Sequence")
+        if name == SINGLE:
+            assert term.count(".boundedLoad 20 ") == 2
+            assert g.lean("Remote.Sequence",bound_loads=False) == term.replace(".boundedLoad 20 ", ".mload ")
         assert term.count(".move ") == moves and term.count(".invoke ") == reads
         assert term.count("let g") == joins
         refuse(lambda: g.lean("Remote"))
