@@ -47,8 +47,8 @@
     "total": 2632674
   },
   "pool": {
-    "runtime": 8555,
-    "deployment": 2126311,
+    "runtime": 8553,
+    "deployment": 2125867,
     "tokens": [
       758571,
       758595,
@@ -94,8 +94,8 @@
     "total": 2267231
   },
   "linked": {
-    "runtime": 8555,
-    "deployment": 2126311,
+    "runtime": 8553,
+    "deployment": 2125867,
     "tokens": [
       427058,
       427034,
