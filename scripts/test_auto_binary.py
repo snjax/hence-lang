@@ -2,9 +2,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_auto import WORK, trial
+from test_auto import WORK, parse, sample, trial
 from test_auto_branches import ops
-from backend.auto_stack import capacity_plan, wide_radices
+from backend.auto_stack import binary_bounds, capacity_plan, wide_radices
 
 
 INPUT = b"""contract Binary {
@@ -52,6 +52,41 @@ def capacity_widths():
     assert not fuse(256, {x: 0})
 
 
+def preflight(base):
+    n, total = ("arg", 0), ("add", ("arg", 0), ("scalar", "held"))
+    tests = [("lt", total, ("lit", 2**255)), ("le", n, ("lit", 2**80-1))]
+    other = [("le", total, ("lit", 2**255)), ("lt", n, ("lit", 2**80-1)),
+             ("le", total, ("lit", 2**256-1))]
+    assert binary_bounds(tests + other) == dict(zip(tests, (255, 80)))
+
+    def shifts(image, bits):
+        return [i for i, op in ops(image.runtime, image.starts[0])
+                if op == 0x1c and image.runtime[i-2:i] == bytes([0x60, bits])]
+
+    def verify(label, raw, bits):
+        tag = parse(raw)["selectors"][0]
+        failures = {tag: [(2**bits,)]}
+        image = trial(base / label, label, raw, failures=failures)
+        # Reject oversized inputs before SLOAD. A second check must
+        # validate the actual sum even when each operand fits alone.
+        first, second = shifts(image, bits)
+        body = [op for i, op in ops(image.runtime, first) if i < second]
+        assert body.index(0x57) < body.index(0x54) < body.index(0x01)
+        return failures
+
+    def corrupt(image):
+        # Narrow only the sum test, preserving the first calldata check.
+        code = bytearray(image.runtime)
+        _, second = shifts(image, 128)
+        code[second-1] -= 1
+        image.runtime = bytes(code)
+
+    strict = verify("strict-preflight", STRICT, 128)
+    verify("inclusive-preflight", sample("curves/Boundary"), 112)
+    trial(base / "wrong-sum", "Invalid shifted sum guard", STRICT, failures=strict,
+          fault=corrupt, reject=True, reason="unsolved goals")
+
+
 def shrink_limit(image):
     # The opcode structure remains valid. A prior x < 2^255 cannot justify
     # testing x+n against 2^254, even with a matching deployment suffix.
@@ -68,6 +103,7 @@ def main():
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
+        preflight(base)
         image = trial(base/"good", "Mixed inclusive and strict bounds", INPUT)
         body = [op for _, op in ops(image.runtime, image.starts[0])]
         assert body.count(0x1c) == 3 and 0x17 in body and 4 not in body

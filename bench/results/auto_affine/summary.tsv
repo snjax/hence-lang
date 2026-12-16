@@ -16,7 +16,7 @@ Sharing	solar	derived	solar/gas/1	99	74719	139654	146075	305851	666299	-5572
 Sharing	lithe	derived	lithe/prague	114	78070	139681	146045	305737	669533	-8806
 Rate	auto	generated	auto/pack/default-preflight	116	78329	69851	173896	285524	607600	0
 Rate	auto	generated	auto/default	101	97273	76064	192378	295786	661501	-53901
-Rate	auto	generated	auto/default-preflight	107	98569	76064	192510	287475	654618	-47018
+Rate	auto	generated	auto/default-preflight	94	95755	76064	192510	287475	651804	-44204
 Rate	auto	generated	auto/pack/default	104	75735	69851	173674	291818	611078	-3478
 Rate	solc	stored	solc/viaIR/200	174	113233	70004	234580	296392	714209	-106609
 Rate	solc	derived	solc/viaIR/200	169	112153	76382	192882	296449	677866	-70266

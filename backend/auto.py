@@ -628,14 +628,17 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                                facts=m.get("path_conditions", ()), derived=derived, **opts)
         return plan, heads, exits
 
-    def candidate(order):
+    def candidate(order, *, shifts=None):
         direct = attempt(order)
-        if not wide:
+        options = [dict(wide=wide, compact_masks=c) for c in (True, False)] if wide else []
+        if shifts:
+            options.append(dict(wide=wide, shifts=shifts))
+        if not options:
             return direct
         choices = [direct]
         before = tuple(auto_guards.path_charges(direct[0])) if direct[0] is not None else ()
-        for compact in (True, False):
-            trial = attempt(order, wide=wide, compact_masks=compact)
+        for option in options:
+            trial = attempt(order, **option)
             body = trial[0]
             if body is None:
                 continue
@@ -667,7 +670,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     if planned is not None and writes and not (implicit or any(reasons.values())):
         summed = auto_guards.bounded_sums(checks, writes, prior)
         if summed != checks:
-            trial, warmed, exits = candidate(summed)
+            # bounded_sums established that ADD fits on both exits.
+            # Try high-bit checks alongside literal bounds, keeping the
+            # first calldata rejection before any fresh storage access.
+            trial, warmed, exits = candidate(summed, shifts=auto_stack.binary_bounds(summed))
             if trial is not None and len(trial) <= len(planned):
                 old, new = (tuple(auto_guards.path_charges(c)) for c in (planned, trial))
                 if (len(old) == len(new) and all(x <= y for x, y in zip(new, old))
