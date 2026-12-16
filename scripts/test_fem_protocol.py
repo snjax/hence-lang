@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from protocol_package import PROTOCOLS, ROOT
+from test_three_pool_rebuild import images
 import verify_market as market
 import verify_three_pool as three
 
@@ -15,6 +16,8 @@ import verify_three_pool as three
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--round-trip", choices=PROTOCOLS, action="append", default=[])
+    parser.add_argument("--specialize", choices=["three-pool", "three-pool-linked"],
+                        help="build and replay a pool with the lpRate formula from ThreePool.fem")
     opts = parser.parse_args()
     with TemporaryDirectory() as tmp:
         cwd = Path(tmp)
@@ -68,6 +71,45 @@ def main():
         (variant / "Invariant.fem").write_bytes(b"")
         fem("explain", variant, "--engine", "three-pool", reject="Invalid solver in Invariant.fem")
         print("Checked both selected recurrences before listing the ABI", flush=True)
+        rule = original / three.RATE
+        expected = rule.read_bytes()
+        changed = cwd / three.RATE
+        flags = ["--engine", opts.specialize or "three-pool-linked"]
+        explanation = fem("explain", rule, *flags)
+        assert "Internal lpRate(fee) = fee * 301 / 800" in explanation
+        public = explanation.split("Methods  ")[1].strip().split(", ")
+        assert len(public) == 38 and "lpRate" not in public
+        if flags[-1] == "three-pool-linked":
+            flags += ["--trust", "native"]
+        for old, new, reason in (
+            (b"800", b"0", "positive denominator"),
+            (b"301", str(2**256).encode(), "literal outside checked range"),
+            (b"lpRate", b"other", "internal rule"),
+            (b"fee * 301 / 800", b"fee / 800 * 301", "multiplied and divided"),
+            (b"}", b"checked x(fee: Nat) = fee * 3 / 8 }", "multiplied and divided"),
+        ):
+            assert expected.count(old) == 1
+            changed.write_bytes(expected.replace(old, new))
+            fem("build", changed, "bad", *flags, reject=reason)
+            assert not (cwd / "bad").exists()
+        print("Checked the internal lpRate rule, ABI and five invalid source edits", flush=True)
+        if opts.specialize:
+            package = cwd / "specialized"
+            built = json.loads(fem("build", rule, package, *flags).splitlines()[-1])
+            assert built["lpRate"] == {"numerator": 301, "denominator": 800}
+            assert built["sha256"] == {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for p in package.iterdir()}
+            assert (package / three.RATE).read_bytes() == expected
+            deployed = market.read(package, market.IMAGES)
+            for key, data in zip(market.IMAGES, market.images(deployed), strict=True):
+                assert data != images(ROOT)[key]
+            abi = json.loads((package / "abi.json").read_bytes())
+            assert [e["name"] for e in abi if e["type"] == "function"] == public
+            changed.write_bytes(expected.replace(b"301", b"302"))
+            fem("verify", changed, package, *flags, reject="Packaged DSL differs")
+            replayed = json.loads(fem("verify", rule, package, *flags).splitlines()[-1])
+            assert built == replayed
+            print("Replayed the new pool and rejected a mismatched fee formula", flush=True)
         for engine, (source, count, scope) in cases.items():
             flags = ["--engine", engine]
             explanation = fem("explain", source, *flags)

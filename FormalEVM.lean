@@ -46,6 +46,7 @@ import FormalEVM.IR.Auto.Batch.AccountWrites
 import FormalEVM.IR.Auto.Batch.Accounts
 import FormalEVM.IR.Auto.Batch.LedgerPeer
 import FormalEVM.DSL.Fixed.PostExpr
+import FormalEVM.DSL.Checked.Scale
 import FormalEVM.DSL.Fixed.Post
 import FormalEVM.IR.Auto.Batch.Post
 import FormalEVM.IR.Auto.Remote.Sequence.EventReplay

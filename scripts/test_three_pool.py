@@ -31,6 +31,19 @@ def selected_formulas(files, folder):
     checked = pool.load(source, package)
     assert pool.certify(checked) == files["abi.json"]
     rejected(lambda: pool.load(pool.APPROVED, package), "Packaged DSL differs")
+    # Same rational number, different overflow boundary. A valid parsed
+    # replacement must not certify the reference image, even without load().
+    rate = b"contract ThreePool { checked lpRate(x: Nat) = x * 3 / 8 }"
+    (source / pool.RATE).write_bytes(rate)
+    (package / pool.RATE).write_bytes(rate)
+    priced = pool.load(source, package)
+    assert pool.certify(priced) == files["abi.json"]
+    changed = rate.replace(b"3 / 8", b"6 / 16")
+    assert pool.parse_rate(changed) == (6, 16)
+    (package / pool.RATE).write_bytes(changed)
+    rejected(lambda: pool.load(source, package), "Packaged DSL differs")
+    rejected(lambda: pool.certify({**priced, pool.RATE: changed}), "rfl")
+    print("Checked lpRate on all inputs and rejected rescaling with a different overflow boundary", flush=True)
     # Both changes parse. A changed operation must affect code generation
     # and the old image cannot be certified against the changed recurrence.
     bad = edits["Reserve.fem"].replace(b"2 * r", b"3 * r")

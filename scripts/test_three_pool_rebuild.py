@@ -4,20 +4,17 @@ Run python3 scripts/test_three_pool_rebuild.py [--rename] [--reverse] [--extend]
 exercise the compiler and generated images without the full Lean replay.
 """
 import argparse
-from contextlib import nullcontext
-import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE = Path("FormalEVM/DSL/ThreePool")
+from pool_workspace import ROOT, SOURCE, stage
+
 CODE = Path("FormalEVM/ThreePool/Code.lean")
 # Keccak-256 of NAME(address,uint256[3],uint256[3],uint256,uint256).
 OLD_TOPIC = bytes.fromhex("423f6495a08fc652425cf4ed0d1f9e37e571d9b9529b1c1c23cce780b2e7df0d")
@@ -32,28 +29,6 @@ EXTRA = {
     "postpone_fee": bytes.fromhex("1d278440"),
     "FeePostponed": bytes.fromhex("27eb9732837005668da19b9c08521eb18df33457650351c804b7d356507635cf"),
 }
-
-
-def stage(root):
-    """Use only local sources. Never hard-link mutable files or inherit .work."""
-    for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "FormalEVM.lean"):
-        shutil.copy2(ROOT / name, root / name)
-    for name in ("experiment/dispatch/erc20.selectors.json", "experiment/curve/abi.json"):
-        (root / name).parent.mkdir(parents=True)
-        shutil.copy2(ROOT / name, root / name)
-    ignore = shutil.ignore_patterns(".git", ".work", ".lake", "__pycache__")
-    for name in ("FormalEVM", "backend", "scripts", "examples"):
-        shutil.copytree(ROOT / name, root / name, ignore=ignore)
-    # Reuse Lake's dependency hashes, but leave the checkout and its lock untouched.
-    cache = ROOT / ".lake"
-    lock = cache / "fem-build.lock"
-    if (cache / "build").is_dir():
-        with lock.open("rb") if lock.is_file() else nullcontext() as stream:
-            if stream:
-                fcntl.flock(stream, fcntl.LOCK_SH)
-            (root / ".lake").mkdir()
-            subprocess.run(["cp", "-a", "--reflink=auto", cache / "build", root / ".lake"], check=True)
-    assert not (root / ".work").exists() and not (root / ".git").exists()
 
 
 def mutate(root, rename, reorder=False, extend=False):

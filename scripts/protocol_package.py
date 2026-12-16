@@ -18,6 +18,8 @@ def selected(engine, source):
     import verify_market as market
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
+        if source.is_file() or source.is_symlink():
+            return {pool.RATE: pool.bounded(source, 4096)}
         return pool.approved(source)
     files = market.read(source, market.SOURCES)
     if engine == "market":
@@ -32,6 +34,11 @@ def explain(engine, files):
     import verify_market as market
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
+        if pool.RATE in files:
+            n, d = pool.parse_rate(files[pool.RATE])
+            print(f"Internal lpRate(fee) = fee * {n} / {d}")
+            if files.keys() == {pool.RATE}:
+                files = pool.approved(pool.APPROVED)
         modules = ("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.Fixed.Json",
                    "FormalEVM.ThreePool.Solvers")
         program = pool.formula_sources(files) + """
@@ -86,6 +93,9 @@ def linked_pool(source, folder, create):
 
 
 def replay(engine, source, folder, create):
+    if engine in ("three-pool", "three-pool-linked") and not (source / "Contract.lean").exists():
+        from pool_workspace import specialize
+        return specialize(engine, source, folder, create)
     if engine == "three-pool-linked":
         return linked_pool(source, folder, create)
     if engine == "market-slices":

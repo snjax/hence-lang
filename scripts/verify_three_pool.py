@@ -4,6 +4,7 @@ Treat shipped source as bytes. Never add its directory to the import path.
 The independent model and certificate modules come from the local checkout.
 """
 import argparse
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -23,6 +24,40 @@ RECURRENCES = ("Invariant.fem", "Reserve.fem")
 FORMULAS = ROOT / "examples/checked/solvers"
 FILES = {*SOURCES, *RECURRENCES, *IMAGES, "abi.json"}
 MODULE = "FormalEVM.ThreePool.External"
+RATE = "ThreePool.fem"
+RATE_MODULE = "FormalEVM.DSL.Checked.Scale"
+
+
+@lru_cache(maxsize=8)
+def parse_rate(raw):
+    """Only a compilation hint. The proof below rechecks the exact input."""
+    if len(raw) > 4096:
+        raise ValueError(f"Oversized {RATE}")
+    lake_build.build(RATE_MODULE, stdout=subprocess.DEVNULL)
+    query = f'''import {RATE_MODULE}
+open FormalEVM
+set_option maxRecDepth 64000
+#eval show IO Unit from do
+  match DSL.Checked.Scale.parse {list(raw)} "ThreePool" "lpRate" with
+  | .ok s => IO.println s!"RATE {{s.numerator}} {{s.denominator}}"
+  | .error e => throw (IO.userError e)
+'''
+    result = lake_build.run(ROOT, "env", "lean", "--stdin", text=True, input=query, capture_output=True)
+    if result.returncode:
+        raise ValueError((result.stdout + result.stderr).strip())
+    line, = (x for x in result.stdout.splitlines() if x.startswith("RATE "))
+    n, d = map(int, line.split()[1:])
+    if not (0 <= n < 2**256 and 0 < d < 2**256):
+        raise ValueError("Invalid lpRate operands")
+    return n, d
+
+
+def rate_binding(raw):
+    n, d = parse_rate(raw)
+    return (f"import {RATE_MODULE}\n",
+            f"def rateSource : List Nat := {list(raw)}\n",
+            '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n',
+            f"  refine ⟨⟨⟨{n}, {d}⟩, by decide +kernel, fun _ => rfl⟩, ?_⟩\n")
 
 
 def literal(name, bs):
@@ -63,6 +98,12 @@ def request(files, *, peers=None, native_images=False):
   rw [lpBytes,coinBytes]
   refine ⟨ThreePool.link (by native_decide), ?_⟩
 """
+    if RATE in files:
+        mod, source, constraint, binding = rate_binding(files[RATE])
+        imports += mod
+        defs += source
+        claim += constraint
+        proof += binding
 
     expected = f"""import {MODULE}
 import FormalEVM.ThreePool.Solvers
@@ -118,16 +159,20 @@ def approved(source):
     files = read(source, SOURCES)
     if files != read(APPROVED, SOURCES):
         raise ValueError("Selected DSL differs from the local certified modules")
+    if (source / RATE).exists() or (source / RATE).is_symlink():
+        files[RATE] = bounded(source / RATE, 4096)
     local = any((source / k).exists() or (source / k).is_symlink() for k in RECURRENCES)
     folder = source if local else FORMULAS
     return files | {k: bounded(folder / k, 4096) for k in RECURRENCES}
 
 
 def load(source, folder, *, extra=()):
-    if folder.is_symlink() or {p.name for p in folder.iterdir()} != FILES.union(extra):
+    selected = approved(source)
+    expected = FILES.union(extra, selected)
+    if folder.is_symlink() or {p.name for p in folder.iterdir()} != expected:
         raise ValueError("Unexpected package contents")
-    files = read(folder, FILES.union(extra))
-    if any(files[k] != data for k, data in approved(source).items()):
+    files = read(folder, expected)
+    if any(files[k] != data for k, data in selected.items()):
         raise ValueError("Packaged DSL differs from the selected source")
     return files
 
