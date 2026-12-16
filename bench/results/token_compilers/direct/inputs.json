@@ -1,0 +1,222 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "totalSupply",
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "allowance",
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "transfer",
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "approve",
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "transferFrom",
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "Transfer",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "Approval",
+      "type": "event"
+    }
+  ],
+  "assumptions_sha256": "2adbd7bd401211d5dc2ea8f56d72ba589d3faa983603b159ae7274e03170ac4b",
+  "expected_calls": 47,
+  "hardfork": "Cancun",
+  "history_sha256": "ca83ba53c8e91ec91ec6f84521a0cd0bb4713abf371410605ea8211e9d66f1b5",
+  "images": {
+    "baseline": {
+      "creation_sha256": "a6cc068edd98c23177f4ff51410709f51e48b62c0f2f247d08e95f74b4ca21ee",
+      "direct_entry": false,
+      "init_B": 543,
+      "native_obligations": 6,
+      "runtime_B": 499,
+      "runtime_sha256": "c6498e68c99bc1322310f28aa640fd159a6980e3b7e459449f09622d9e5b94b2",
+      "scope_native_obligations": 7,
+      "scope_sha256": "20e593a8306d2b002826907e9dc08867b5f27d4091270242b3dea0b4b3c6647d",
+      "trust_sha256": "03f267ffab4681370aca5bc8d1f6d40aacabb2c9739ff11273c54d250e7f25e3"
+    },
+    "candidate": {
+      "creation_sha256": "0eea77d335f25e39172b2d1917bf5fc12865e24b556564c3859483ead7b2cf1a",
+      "direct_entry": true,
+      "init_B": 536,
+      "native_obligations": 6,
+      "runtime_B": 492,
+      "runtime_sha256": "9f2a13e7e8c4eb8b7a1ce4f834a9fa42084151fb7886a9efc329d715c5215126",
+      "scope_native_obligations": 7,
+      "scope_sha256": "8014163facc1e9d6806b439cd906601c8c41d8e9561bcdb160fde4f85044eae2",
+      "trust_sha256": "bcd290b9a0c4b6d13f4cc17fbdfe8c451c16096a2c0d7465e49f71b740272017"
+    }
+  },
+  "requests_sha256": "1783b711dc86b712bc6475f79fdbe0cc82686ebc302838efd8f05bc40e14eddf",
+  "source_sha256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742",
+  "strict_static": true,
+  "supply": "1000000000000000000000000",
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  },
+  "weights": {
+    "allowance": 5,
+    "approve": 7,
+    "balanceOf": 3,
+    "totalSupply": 1,
+    "transfer": 13,
+    "transferFrom": 18
+  },
+  "zero_transfer_percent": 20
+}
