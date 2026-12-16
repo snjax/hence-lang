@@ -15,11 +15,11 @@ structure Scale where
 def Scale.source (raw : List Nat) (model rule : String) : Except String Expr := do
   let (name,ts) ← BinarySource.header raw
   unless name = model do throw s!"expected contract {model}"
-  let "checked"::fn::"("::x::":"::"Nat"::")"::"="::tokens := ts
+  let "checked"::fn::"("::x::":"::"Nat"::")"::tokens := ts
       | throw s!"expected checked {rule}(fee: Nat) = expression"
   unless fn = rule && BinarySource.identifier x && x != "checked" do
     throw s!"expected the internal rule {rule} with one argument"
-  let (e,["}"]) ← expression [x] tokens
+  let (e,["}"]) ← formula [x] tokens
       | throw "expected one rule with an argument multiplied and divided by constants"
   return e
 

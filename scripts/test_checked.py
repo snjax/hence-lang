@@ -72,6 +72,20 @@ example : accepts (.bin .sub (.arg 1) (.arg 0))
     meter = checked.loads(package["meter.json"])
     rt = list(bytes.fromhex(package["runtime.hex"]))
     params = f"{rt} {meter['selector']} {meter['successFrame']} {checked.hint(package['plan.json'])}"
+    named = b"let sum = x + y let scale = 2 * 9 - 1 return sum / scale"
+    def block(body):
+        return raw.replace(b"= (x + y) / 17", b"{ " + body + b" }")
+
+    assert checked.propose(block(named), checked.describe(block(named))) == package
+    yield f"example : validates {list(block(named))} {params} = true := by decide +kernel"
+    for invalid in (b"let x = y return x", b"let a = a return a",
+                    b"let a = y let a = x return a", b"let a = x / 0 return (x + y) / 17",
+                    b"return x return y", b"let a = y", b"let a = y return z",
+                    b"let a0 = x " + b" ".join(f"let a{i+1} = a{i} + a{i}".encode()
+                                               for i in range(11)) + b" return a11"):
+        yield f"example : (FormalEVM.DSL.Checked.parse {list(block(invalid))}).toOption.isNone = true := by decide +kernel"
+    changed = block(named.replace(b"2 * 9", b"2 * 8"))
+    yield f"example : validates {list(changed)} {params} = false := by decide +kernel"
     for data in (raw, raw.replace(b'17', b'16'), raw.replace(b'+', b'-'),
                  raw.replace(b'checked', b'pure'), raw.replace(b'y: Nat', b'x: Nat')):
         yield f"example : validates {list(data)} {params} = {str(raw == data).lower()} := by decide +kernel"

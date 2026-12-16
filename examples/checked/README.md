@@ -10,6 +10,20 @@ contract Split {
 
 This profile accepts one pure method with 1–16 distinct `Nat` arguments, decimal word literals, parentheses and the four binary operators. Arithmetic uses naturals with a check at **each** operator. Addition and multiplication can exceed the word bound. Subtraction requires a nonnegative difference. Division requires a positive denominator and rounds down. A failed check reverts with empty data. For example, multiplying the largest word by two in `portion` fails even though the quotient would fit.
 
+A method can name intermediate values. The same syntax works inside a bounded iteration and in the internal ThreePool fee rule.
+
+```text
+contract Split {
+  external checked portion(quantity: Nat, basisPoints: Nat) {
+    let numerator = quantity * basisPoints
+    let scale = 100 * 100
+    return numerator / scale
+  }
+}
+```
+
+Each block allows up to 16 distinct bindings. Each binding must be used and may refer to parameters and earlier bindings. The expanded expression is limited to 2048 nodes when substituting bindings. A name adds no ABI parameter or storage slot. The compiler can keep, recompute or share its value. Lean checks the resulting bytes against the source.
+
 The compiler evaluates constant arithmetic in expressions and loop updates before scheduling the stack. For example, `fee * (300 + 1) / (8 * 100)` gives the same plan as `fee * 301 / 800`. Lean checks the original expression for all arguments, including failures. The optimizer keeps `0 * (1 / 0)` as a failing expression and keeps the original multiplier in `fee * 6 / 16`. Cancelling the common factor would incorrectly accept some large inputs.
 
 The ABI uses `uint256` inputs and output. A successful call returns one 32-byte word. All positive call values, wrong selectors and short payloads revert with empty data. Trailing calldata is accepted.

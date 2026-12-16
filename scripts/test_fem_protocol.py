@@ -79,6 +79,11 @@ def main():
         assert "Internal lpRate(fee) = fee * 301 / 800" in explanation
         changed.write_bytes(expected.replace(b"301 / 800", b"(300 + 1) / (8 * 100)"))
         assert fem("explain", changed, *flags) == explanation
+        expr = b"= fee * 301 / 800"
+        block = b"{ let base = 300 let k = base + 1 let d = 8 * 100 return fee * k / d }"
+        assert expr in expected
+        changed.write_bytes(expected.replace(expr, block))
+        assert fem("explain", changed, *flags) == explanation
         public = explanation.split("Methods  ")[1].strip().split(", ")
         assert len(public) == 38 and "lpRate" not in public
         if flags[-1] == "three-pool-linked":
@@ -91,6 +96,8 @@ def main():
             (b"800", b"(1 / 0)", "valid checked constants"),
             (b"301", b"(0 * fee)", "valid checked constants"),
             (b"lpRate", b"other", "internal rule"),
+            (expr, b"{ let fee = 3 return fee * 301 / 800 }", "fresh local binding"),
+            (expr, b"{ let z = 1 / 0 return fee * 301 / 800 }", "unused local binding"),
             (b"fee * 301 / 800", b"fee / 800 * 301", "multiplied and divided"),
             (b"}", b"checked x(fee: Nat) = fee * 3 / 8 }", "multiplied and divided"),
         ):
@@ -98,7 +105,7 @@ def main():
             changed.write_bytes(expected.replace(old, new))
             fem("build", changed, "bad", *flags, reject=reason)
             assert not (cwd / "bad").exists()
-        print("Checked lpRate folding, ABI and nine invalid source edits", flush=True)
+        print("Checked lpRate folding, ABI and eleven invalid source edits", flush=True)
         if opts.specialize:
             package = cwd / "specialized"
             built = json.loads(fem("build", rule, package, *flags).splitlines()[-1])

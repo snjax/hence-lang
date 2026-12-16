@@ -66,11 +66,16 @@ private def parseTail (xs : List String) (minPrec : Nat) :
     parseTail xs minPrec fuel (.bin b lhs rhs) rest
 end
 
-def wireHead (ts : List String) (marker : String) (wire : Bool) :
+private def signature (ts : List String) (wire : Bool) :
     Except String (String × List String × List Nat × List String) := do
   let "external"::"checked"::method::"("::rest := ts | throw "expected external checked method(...)"
   unless binder method do throw "invalid method name"
-  let (names,signed,t::expr) ← params wire 16 rest [] [] | throw ("expected " ++ marker)
+  let (names,signed,body) ← params wire 16 rest [] []
+  return (method,names,signed,body)
+
+def wireHead (ts : List String) (marker : String) (wire : Bool) :
+    Except String (String × List String × List Nat × List String) := do
+  let (method,names,signed,t::expr) ← signature ts wire | throw ("expected " ++ marker)
   unless t == marker do throw ("expected " ++ marker)
   return (method,names,signed,expr)
 
@@ -86,9 +91,52 @@ def head (raw : List Nat) (marker : String := "=") : Except String (String × St
 def expression (names tokens : List String) : Except String (Expr × List String) :=
   parseTerm names 1 (2*tokens.length + 2) tokens
 
+-- Immutable bindings. Substitution is exact for pure checked
+-- terms when every binding is used. Bound the expanded tree as well as the
+-- original bytes so chains of aliases cannot create exponential work.
+private def weight : Expr → Nat
+  | .bin _ x y | .test _ x y => 1 + weight x + weight y
+  | _ => 1
+
+private def substitute (i : Nat) (value : Expr) (size : Nat) : Expr → Expr × Nat × Bool
+  | .arg j => if j == i then (value,size,true) else (.arg j,1,false)
+  | .lit v => (.lit v,1,false)
+  | .bin b x y =>
+    let (x,n,l) := substitute i value size x
+    let (y,m,r) := substitute i value size y
+    (.bin b x y,1+n+m,l || r)
+  | .test b x y =>
+    let (x,n,l) := substitute i value size x
+    let (y,m,r) := substitute i value size y
+    (.test b x y,1+n+m,l || r)
+
+private def bindings : Nat → List String → List String → Except String (Expr × List String)
+  | _, names, "return" :: ts => do
+    let (result,"}" :: rest) ← expression names ts | throw "expected end of checked body"
+    return (result,rest)
+  | n+1, names, "let" :: name :: "=" :: ts => do
+    unless binder name && !["let","return"].contains name &&
+        !names.contains name do throw "expected a fresh local binding"
+    let (value,ts) ← expression names ts
+    let (body,rest) ← bindings n (names ++ [name]) ts
+    let (result,size,used) := substitute names.length value (weight value) body
+    unless used do throw "unused local binding"
+    unless size ≤ 2048 do throw "expanded expression exceeds expression budget"
+    return (result,rest)
+  | _, _, _ => throw "expected up to 16 let bindings followed by return"
+
+def arithmeticBlock (names tokens : List String) : Except String (Expr × List String) :=
+  bindings 16 names tokens
+
+def formula (names : List String) : List String → Except String (Expr × List String)
+  | "=" :: ts => expression names ts
+  | "{" :: ts => arithmeticBlock names ts
+  | _ => .error "expected = expression or a checked block"
+
 def parse (raw : List Nat) : Except String Source := do
-  let (contract, method, names, expr) ← head raw
-  let (result,["}"]) ← expression names expr | throw "expected end of contract"
+  let (contract,ts) ← BinarySource.header raw
+  let (method,names,_,tokens) ← signature ts false
+  let (result,["}"]) ← formula names tokens | throw "expected end of contract"
   return {contract,method,names,result}
 
 end FormalEVM.DSL.Checked
