@@ -122,7 +122,7 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
     if layout is not None and engine != "update":
         raise ValueError("--layout requires a checked state method (update)")
     if layout_from and engine != "auto":
-        raise ValueError("--layout-from requires a scalar contract (auto)")
+        raise ValueError("--layout-from requires an auto contract")
     if smt and engine != "auto":
         raise ValueError("--smt requires a scalar contract (auto)")
     if engine in ("checked", "solver", "prepared", "pipeline", "update"):
@@ -367,7 +367,7 @@ def main():
         if name == "build":
             expected_calls(cmd)
             cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
-            cmd.add_argument("--layout-from", type=Path, help="reuse named slots from an auto package")
+            cmd.add_argument("--layout-from", type=Path, help="reuse named slots and entity banks from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),
                              help="choose a small-contract dispatcher in auto")
             cmd.add_argument("--smt", choices=("z3", "cvc5"),

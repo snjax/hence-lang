@@ -31,6 +31,18 @@ class Pair:
 class Locked:
     slots: dict
     packing: tuple[Pair, ...]
+    banks: tuple[str, ...] = ()
+
+
+def bank_order(plan, fields):
+    """Physical bank i starts at (i+1) << 160. Legacy plans use declaration order."""
+    order = plan.get("banks", list(fields))
+    if (not isinstance(order, list) or len(order) != len(fields) or len(order) > 255
+            or any(not isinstance(k, str) or not k for k in order)
+            or len(set(order)) != len(order) or set(order) != set(fields)
+            or ("banks" in plan and not order)):
+        raise ValueError("expected one bank per entity field")
+    return tuple(order)
 
 
 def read(plan):

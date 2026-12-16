@@ -272,9 +272,10 @@ def initial(d):
     return list(values.items())
 
 
-def initial_plan(contract, slots, packing=()):
-    # Independent writes can be grouped by addressing mode. Bank tags
-    # follow field declaration order, just as for a runtime field access.
+def initial_plan(contract, slots, packing=(), banks=None):
+    # Deployment and runtime must use the same tags after a layout is pinned.
+    if banks is None:
+        banks = contract.get("fields", ())
     pairs = initial(contract)
     if packing:
         if __package__:
@@ -284,7 +285,7 @@ def initial_plan(contract, slots, packing=()):
         pairs = physical(pairs, packing)
     return dict(slots=list(slots), callers=[k for k, n in pairs if n is None],
                 initial=[(k, n) for k, n in pairs if isinstance(k, str) and n is not None],
-                endowed=[(1 + contract["fields"].index(k[1]), n)
+                endowed=[(1 + banks.index(k[1]), n)
                          for k, n in pairs if isinstance(k, tuple) and n])
 
 

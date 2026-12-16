@@ -34,8 +34,10 @@ def header(raw, data, image, closed):
     for k, tree in image.derived.items():
         rhs = decode(formula(tree, fields))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
-    for i, name in enumerate(image.banks, 1):
-        locations.append(f"({quote(name)}, .bank {i << 160})")
+    # BankLayout records the names in source order, with independent bases.
+    for name in d.get("fields", ()):
+        tag = 1 + image.banks.index(name)
+        locations.append(f"({quote(name)}, .bank {tag << 160})")
     layout = seq(locations)
     if image.mode not in ("linear", "compact", "fused", "local", "grouped"):
         yield "import FormalEVM.IR.Auto.Indexed"
@@ -1254,7 +1256,7 @@ theorem runtime : Runtime spec layout code := by
     elif init is not None:
         d = data["ast"]["contract"]
         pairs = initial(d)
-        plan = initial_plan(d, image.slots, image.packing)
+        plan = initial_plan(d, image.slots, image.packing, image.banks)
         fixed = seq(f"({quote(k)}, {v})" for k, v in plan["initial"])
         callers = seq(map(quote, plan["callers"]))
         endowed = seq(plan["endowed"])

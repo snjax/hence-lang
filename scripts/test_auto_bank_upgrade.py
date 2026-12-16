@@ -87,10 +87,10 @@ def totals():
 
 
 def linked_shares():
-    from test_auto_address_upgrade import WORK, compile_source
+    from test_auto_address_upgrade import WORK, auto, compile_source
     raw = (ROOT / "examples/auto/Shares.fem").read_bytes()
     later = (raw.replace(b"contract Shares", b"contract MoreShares")
-             .replace(b"{ balance: Nat }", b"{ balance: Nat reserved: Nat }")
+             .replace(b"{ balance: Nat }", b"{ reserved: Nat balance: Nat }")
              .replace(b"  state supply: Nat", b"  state supply: Nat\n  state held: Nat")
              .replace(b"  constructor()", b"  invariant sum(Wallet.reserved) = held\n  constructor()")
              .replace(b"  external mint", b"  external view locked(w: Wallet) = w.reserved\n  external mint"))
@@ -99,9 +99,10 @@ def linked_shares():
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
         before = compile_source(base / "before", raw)
-        after = compile_source(base / "after", later, before.slots)
+        after = compile_source(base / "after", later, auto.previous(base / "before"))
+        assert auto.previous(base / "after").banks == ("balance", "reserved")
         assert after.slots == {**before.slots, "held": 1} and before.runtime != after.runtime
-        certify(before, after, assemble(before, after))
+        certify(before, after, assemble(before, after, keep_behavior=True), keep_behavior=True)
         print("Shares upgrade verified", len(before.runtime), len(after.runtime), flush=True)
 
 

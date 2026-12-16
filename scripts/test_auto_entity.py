@@ -47,6 +47,30 @@ def wrong_store_key(image):
     image.runtime = image.runtime[:pc] + bytes([op-1]) + image.runtime[pc+1:]
 
 
+def check_bank_plan(package, raw, data):
+    path = package / "plan.json"
+    plan = json.loads(path.read_bytes())
+    assert plan["banks"] == ["points", "locked"]
+    old = {k: v for k, v in plan.items() if k != "banks"}
+    path.write_bytes(check.obj(old))
+    assert auto.previous(package).banks == ("points", "locked")
+    assert check.checked_image(package, data).banks == ("points", "locked")
+    for invalid in (None, {}, [], ["points"], ["points", "points"], ["points", "other"],
+                    ["points", []], ["locked", "points", "third"]):
+        path.write_bytes(check.obj(dict(plan, banks=invalid)))
+        try:
+            check.checked_image(package, data)
+        except ValueError as error:
+            assert "bank" in str(error)
+        else:
+            raise AssertionError(f"accepted invalid bank plan {invalid!r}")
+    # A permutation is a valid proposal. Its certificate must still match
+    # the code for the supplied source, including the two distinct getters.
+    path.write_bytes(check.obj(dict(plan, banks=["locked", "points"])))
+    reject_key(package, raw, data)
+    path.write_bytes(check.obj(plan))
+
+
 def wrong_bank(package, raw, data):
     # Change only the bank used for pointsOf. Keep the address argument,
     # dispatch and ABI checks intact. The other bank is a real field.
@@ -64,6 +88,10 @@ def wrong_bank(package, raw, data):
     assert init.endswith(image.runtime)
     for filename, buf in (("runtime.hex", code), ("creation.hex", init[:-len(code)] + code)):
         (package / filename).write_text(f"0x{buf.hex()}\n")
+    reject_key(package, raw, data)
+
+
+def reject_key(package, raw, data):
     check.evidence(package, raw, data, create=True)
     proc = subprocess.run(["lake", "env", "lean", "--trust=0", str(package / "AutoProof.lean")],
                           cwd=check.ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -101,6 +129,7 @@ def main():
             abi = json.loads((package / "abi.json").read_bytes())
             assert {m["name"]: [x["type"] for x in m["inputs"]] for m in abi} == inputs
             if source == locker:
+                check_bank_plan(package, raw, data)
                 wrong_bank(package, raw, data)
         trial(base / "bad-key", "Incorrect saved store key", LOCKER,
               fault=wrong_store_key, reject=True, reason="unsolved goals")

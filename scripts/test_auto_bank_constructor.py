@@ -52,6 +52,19 @@ ISSUE = b"""contract Issuer {
 MIXED = (check.ROOT / "examples/auto/Funded.fem").read_bytes()
 
 
+def reordered(base):
+    """A reordered entity with two constructor writers has identical bytes."""
+    first = base / "Funded"
+    source = base / "Reordered.fem"
+    source.write_bytes(MIXED.replace(b"points: Nat", b"held: Nat").replace(
+        b"locked: Nat", b"points: Nat").replace(b"held: Nat", b"locked: Nat"))
+    second = auto.build(source, base / "Reordered", pinned=auto.previous(first))
+    check.verify(source, second)
+    for name in ("creation.hex", "runtime.hex"):
+        assert (first / name).read_bytes() == (second / name).read_bytes()
+    assert auto.previous(second).banks == ("points", "extra", "locked")
+
+
 def distinct_owners(base):
     raw = (check.ROOT / "examples/auto/Grant.fem").read_bytes()
     trial(base / "grant", "Two grants sharing a field", raw)
@@ -158,6 +171,7 @@ def main():
             ctor = json.loads((package / "abi.json").read_bytes())[0]
             assert ctor["type"] == "constructor" and [x["type"] for x in ctor["inputs"]] == inputs
             assert json.loads((package / "plan.json").read_bytes())["slots"] == slots
+        reordered(base)
         distinct_owners(base)
         shared_owners(base)
         guarded_credits(base)

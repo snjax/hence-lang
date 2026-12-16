@@ -14,9 +14,9 @@ import verify_auto as checker
 
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
             weights=None, early_exits=False, pack=False, balance=True, failures=None):
-    fixed = ()
+    fixed = banks = ()
     if isinstance(pinned, auto_pack.Locked):
-        pinned, fixed = pinned.slots, pinned.packing
+        pinned, fixed, banks = pinned.slots, pinned.packing, pinned.banks
     if "constructor" in parsed:
         pinned = auto_parameter.reserve(parsed, pinned)
     sys.path.insert(0, str(checker.ROOT))
@@ -24,16 +24,18 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_gua
         from backend.auto import compile_ast
         image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
                             weights=weights, early_exits=early_exits, pack=pack, fixed=fixed,
-                            balance=balance, failures=failures)
+                            balance=balance, failures=failures, banks=banks)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
+    if image.banks:
+        plan["banks"] = list(image.banks)
     if image.packing:
         plan["packing"] = [vars(p) for p in image.packing]
     if "constructor" in parsed:
         init = auto_parameter.creation(parsed, image)
     else:
-        boot = initial_plan(parsed["ast"]["contract"], image.slots, image.packing)
+        boot = initial_plan(parsed["ast"]["contract"], image.slots, image.packing, image.banks)
         init = creation(boot, image.slots, image.runtime, reject=image.reject)
     (folder / "source.fem").write_bytes(raw)
     (folder / "abi.json").write_bytes(checker.obj(parsed["abi"]))
@@ -49,7 +51,9 @@ def previous(package):
     if not isinstance(plan, dict) or not isinstance(plan.get("slots"), dict):
         raise ValueError("expected a scalar layout in plan.json")
     pairs = auto_pack.read(plan)
-    return auto_pack.Locked(plan["slots"], pairs) if pairs else plan["slots"]
+    declared = checker.parse((package / "source.fem").read_bytes())["ast"]["contract"]["fields"]
+    banks = auto_pack.bank_order(plan, declared)
+    return auto_pack.Locked(plan["slots"], pairs, banks) if pairs or banks else plan["slots"]
 
 
 def frontend(raw, candidate=None):

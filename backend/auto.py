@@ -907,7 +907,8 @@ def field_layout(slots, fields, inputs):
 
 
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
-                weights=None, early_exits=False, pack=False, fixed=(), balance=True, failures=None):
+                weights=None, early_exits=False, pack=False, fixed=(), balance=True, failures=None,
+                banks=()):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -927,7 +928,10 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         raise ValueError("packing requires literal initializers")
     slots, logical, packing = allocate(spec, invariants, compact, {} if pinned is None else pinned,
                                        pack=pack, fixed=fixed)
-    fields = spec.get("fields", [])
+    declared = spec.get("fields", [])
+    if not set(banks) <= set(declared):
+        raise ValueError("an earlier entity field is missing")
+    fields = [*banks, *(name for name in declared if name not in banks)]
     methods = spec["methods"]
     layouts = [field_layout(slots, fields, m["inputs"]) for m in methods]
     derived = auto_lanes.decoders(logical, packing)

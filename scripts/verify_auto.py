@@ -46,7 +46,7 @@ def parse(raw):
 def checked_image(package, parsed):
     raw = (package / "plan.json").read_bytes()
     plan = json.loads(raw, object_pairs_hook=unique)
-    if (not isinstance(plan, dict) or set(plan) - {"packing"} != {"slots", "mode", "entries", "derived"}
+    if (not isinstance(plan, dict) or set(plan) - {"packing", "banks"} != {"slots", "mode", "entries", "derived"}
             or raw != obj(plan)):
         raise ValueError("invalid plan")
     if (package / "abi.json").read_bytes() != obj(parsed["abi"]):
@@ -79,10 +79,11 @@ def checked_image(package, parsed):
     terminal = entries.index(min(entries))
     starts = [pc + body_offset(mode, tag, m, last=j == terminal)
               for j, (pc, tag, m) in enumerate(zip(entries, parsed["selectors"], methods))]
-    # Bank order comes only from the DSL, never from the proposed plan.
+    # The plan proposes physical locations. Replay checks the bytecode against
+    # that layout and the original DSL, including the constructor writes.
     return Image(rt, {k: slots[k] for k in names if k in slots}, mode, entries,
                  starts, {k: formula(v, fields) for k, v in derived.items()}, packing,
-                 tuple(spec.get("fields", ())))
+                 auto_pack.bank_order(plan, spec.get("fields", ())))
 
 
 def deployment(abi, batch):
