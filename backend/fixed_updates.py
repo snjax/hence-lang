@@ -43,16 +43,7 @@ def source_word(x, depth=0):
     return {"caller": "CALLER", "time": "TIMESTAMP"}[kind]
 
 
-def address_checks(types, reject, *, retained=()):
-    checks = []
-    for i, kind in enumerate(types):
-        if kind == "uint256":
-            continue
-        if kind != "address" or 4 + i*32 >= 256:
-            raise ValueError("unsupported ABI width guard")
-        keep = " DUP1" if i in retained else ""
-        checks.append(f"{4 + i*32} LOAD{keep} 160 SHR {reject}")
-    return " ".join(checks)
+address_checks = fixed.address_checks
 
 
 ARITHMETIC = ("add", "sub", "mul", "div")
@@ -400,27 +391,65 @@ def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=Fa
     emit(done)
 
 
+def _indexed_row(row):
+    """Translate only the recognised account plans, never literal pseudo-slot 2."""
+    if "pairBase" not in row and "senderBase" not in row:
+        return row
+    pair = "pairBase" in row
+    base = row["pairBase" if pair else "senderBase"]
+    # The last balance key must be below every bit-161-tagged pair.
+    limit = 2**160 if pair else 2**256 - 2**160
+    if type(base) is not int or not 0 < base <= limit:
+        raise ValueError("invalid address range for local move")
+    if (row.get("before") or type(row.get("ack", False)) is not bool or len(row["logs"]) > 1
+            or any(kind not in ("arg", "caller", "time", "lit")
+                   or (kind == "arg" and (type(i) is not int or not 0 <= i < len(row["types"])))
+                   for log in row["logs"] for _, (kind, i) in log["args"])):
+        raise ValueError("unsupported local move plan")
+    if not pair:
+        if row["types"] != ["address", "uint256"] or row["tests"] or row["writes"]:
+            raise ValueError("unsupported local move plan")
+        return row
+    grant = (row["types"] == ["address", "uint256"] and not row["tests"]
+             and row["writes"] == [[2, ["arg", 1]]])
+    delegated = (row["types"] == ["address", "address", "uint256"]
+                 and row["writes"] == [[2, ["temp", 0]]]
+                 and any(row["tests"] == [[op, ["slot", 2], ["arg", 2]]]
+                         for op in ("sub", "subFinite")))
+    if "senderBase" in row or not (grant or delegated):
+        raise ValueError("unsupported pair update plan")
+    # The hash input remains in the first two words through the log.
+    return dict(row, log_offset=64)
+
+
+def _pair_effects(row, emit, reject):
+    if not row["tests"]:
+        emit(f"36 LOAD {fixed.pair_key('CALLER', '4 LOAD')} SSTORE")
+        return
+    base = row["pairBase"]
+    # Keep the original amount below the key and the checked operands.
+    emit(f"68 LOAD {fixed.pair_key('4 LOAD', 'CALLER')}")
+    if row["tests"][0][0] == "subFinite":
+        # Shift the allowance debit by 256 iff the stored word is max.
+        emit("DUP1 SLOAD DUP3 DUP2 1 ADD ISZERO 8 SHL SHR SWAP1")
+    else:
+        emit("DUP2 DUP2 SLOAD")
+    debit = f"{checked.GUARDS['SUB!']} {reject} SWAP1 SSTORE"
+    emit(debit)
+    emit(f"4 LOAD {base} ADD DUP2 DUP2 SLOAD {debit}")
+    # Read after debit, including when owner == dst. All failed checks revert.
+    emit(f"36 LOAD {base} ADD SWAP1 DUP2 SLOAD {checked.GUARDS['ADD!']} {reject} SWAP1 SSTORE")
+
+
 class Updates:
     # Streaming writes requires literal slot indices and the ordinary LOG layout.
     supports_staging = True
 
     def __init__(self, rows, *, plans=None):
         self.plans = plans or {}
-        self.rows = {r["name"]: r for r in rows}
+        self.rows = {r["name"]: _indexed_row(r) for r in rows}
         if len(self.rows) != len(rows):
             raise ValueError("ambiguous update labels")
-        for row in self.rows.values():
-            if "senderBase" not in row:
-                continue
-            base = row["senderBase"]
-            if type(base) is not int or not 0 < base <= 2**256 - 2**160:
-                raise ValueError("invalid address range for local move")
-            if (row["types"] != ["address", "uint256"] or row["tests"] or row["writes"]
-                    or row.get("before") or type(row.get("ack", False)) is not bool
-                    or any(kind not in ("arg", "caller", "time", "lit")
-                           or (kind == "arg" and (type(i) is not int or i not in (0, 1)))
-                           for log in row["logs"] for _, (kind, i) in log["args"])):
-                raise ValueError("unsupported local move plan")
 
     @property
     def names(self):
@@ -433,6 +462,10 @@ class Updates:
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
+        if "pairBase" in row:
+            _pair_effects(row, emit, reject)
+            emit_effects(dict(row, tests=[], writes=[]), emit, reject, done, event)
+            return
         if "senderBase" in row:
             # Read dst after the debit so aliases still check available funds.
             # No call can observe the debit, and a failed credit rolls it back.

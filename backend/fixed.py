@@ -238,6 +238,23 @@ def load(module, interface):
                                "FormalEVM.DSL.Fixed.Core", "FormalEVM.EVM.Keccak"))
 
 
+def address_checks(types, reject, *, retained=()):
+    checks = []
+    for i, kind in enumerate(types):
+        if kind == "uint256":
+            continue
+        if kind != "address" or 4 + i*32 >= 256:
+            raise ValueError("unsupported ABI width guard")
+        keep = " DUP1" if i in retained else ""
+        checks.append(f"{4 + i*32} LOAD{keep} 160 SHR {reject}")
+    return " ".join(checks)
+
+
+def pair_key(owner, spender):
+    """LP.limit hashes two ABI words, with the balance range excluded by bit 161."""
+    return f"{owner} 0 STORE {spender} 32 STORE 64 0 KECCAK 1 161 SHL OR"
+
+
 @dataclass(frozen=True)
 class Getter:
     name: str
@@ -265,6 +282,11 @@ class Getters:
     @property
     def names(self):
         return tuple(r.name for r in self.rows)
+
+    @property
+    def ordinary(self):
+        """Only these getters can share the exit for unexpanded memory."""
+        return self
 
     @property
     def scalars(self):
@@ -304,6 +326,54 @@ class Getters:
             else:
                 guard = f"{r.count} {arg} LT ISZERO"
             emit(f"{guard} {reject} {arg} {offset}{read(r.name)}")
+
+
+@dataclass(frozen=True)
+class PairGetter:
+    """An ordered pair of addresses has no scalar slot."""
+    name: str
+
+
+@dataclass(frozen=True)
+class PairGetters(Getters):
+    rows: tuple[Getter | PairGetter, ...]
+    pairs: tuple[str, ...]
+
+    def __post_init__(self):
+        if len(set(self.names)) != len(self.rows):
+            raise ValueError("ambiguous getter labels")
+        names = {row.name for row in self.rows if isinstance(row, PairGetter)}
+        if len(names) != len(self.pairs) or set(self.pairs) != names:
+            raise ValueError("pair getter names disagree with rows")
+
+    @classmethod
+    def parse(cls, data, pairs):
+        data, pairs = tuple(data), tuple(pairs)
+        ordinary = iter(Getters.parse([row for row in data if row[0] not in pairs]).rows)
+        rows = tuple(PairGetter(row[0]) if row[0] in pairs else next(ordinary) for row in data)
+        return cls(rows, pairs)
+
+    @property
+    def ordinary(self):
+        return Getters(tuple(row for row in self.rows if isinstance(row, Getter)))
+
+    @property
+    def scalars(self):
+        return self.ordinary.scalars
+
+    @property
+    def first(self):
+        return self.ordinary.first if self.ordinary.rows else self.pairs[0]
+
+    def arity(self, row):
+        return 2 if isinstance(row, PairGetter) else super().arity(row)
+
+    def emit(self, arm, emit, *, arg, reject, reply):
+        self.ordinary.emit(arm, emit, arg=arg, reject=reject, reply=reply)
+        for name in self.pairs:
+            arm(name, address_checks(["address", "address"], reject))
+            # MSIZE would return the second hash operand as a second ABI word.
+            emit(f"{pair_key(arg, '36 LOAD')} SLOAD 0 STORE 32 0 RETURN")
 
 
 def load_getters(module, fields):

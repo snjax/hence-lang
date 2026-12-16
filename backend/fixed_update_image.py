@@ -242,7 +242,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     # A local word return costs 5 bytes vs 6 + 3*n for a helper.
     # Prefer fallthrough at a tie. Shared STATICCALL paths require a
     # common reply label regardless of the number of local getters.
-    shared_reply = remote_reply or len(getters.names) > 3
+    ordinary = getters.ordinary
+    shared_reply = remote_reply or len(ordinary.names) > 3
     # A release costs 4 bytes vs 5 + 3*n for a helper. At the end of
     # a CALL or an inline STATICCALL we can omit the final STOP.
     final_release = bool(calls or (len(reads) == 1 and reads[0].output is not None))
@@ -386,7 +387,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         savings = {r.name: 47 if r.args else 50 for r in plain}
         # Local getters also lose the shared 32-byte reply. A private
         # exit saves the round trip (12) plus one PUSH1 to MSIZE (1).
-        savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
+        ordinary = getters.ordinary
+        savings.update(dict.fromkeys(ordinary.names, 13 if len(ordinary.names) <= 3 else 1))
         layouts.append((dict(inline=True), savings))
     profiled = expected_calls is not None or call_weights is not None or match_code is not None
     if fixed_dispatch.supported(len(methods)) and (savings := fixed_remote.join_savings(reads)):
@@ -510,7 +512,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         count = len(features) if any(c.reads for c in calls) else 2
         variants.extend(dict.fromkeys(features[:n], True) for n in reversed(range(count)))
     if updates.supports_staging and any(
-            fixed_updates.staged_event(row, "@reject JUMPI") for row in updates.rows.values()):
+            fixed_updates.staged_event(row, "@reject JUMPI")
+            for row in updates.rows.values() if "pairBase" not in row):
         # Archive replay can also select pre-staging layouts.
         variants = [variants[0] | dict(stage=True)] + (variants if match_code is not None else [])
     if type(updates) is fixed_updates.Updates:
@@ -518,7 +521,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         # Preserve the preceding plan for exact archived image replay.
         stage = variants[0].get("stage", False)
         plans = {name: parts for name, row in updates.rows.items()
-                 if (parts := fixed_updates.retained_reads(row, "@reject JUMPI", stage=stage))}
+                 if "pairBase" not in row and
+                 (parts := fixed_updates.retained_reads(row, "@reject JUMPI", stage=stage))}
         if plans:
             cached = fixed_updates.Updates(updates.rows.values(), plans=plans)
             variants = [dict(variants[0], updates=cached)] + (variants if match_code is not None else [])
@@ -571,7 +575,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)
     # State values consumed by arithmetic and event payloads need
     # canonical word bounds beyond simple correspondence with storage.
-    bounded = any("senderBase" in r or any(t[0] in fixed_updates.ARITHMETIC for t in r["tests"]) or
+    bounded = any("senderBase" in r or "pairBase" in r or
+                  any(t[0] in fixed_updates.ARITHMETIC for t in r["tests"]) or
                   any(x[0] == "slot" for log in r["logs"] for _, x in log["args"])
                   for r in updates.rows.values())
     send_names = {r.name for r in calls}
