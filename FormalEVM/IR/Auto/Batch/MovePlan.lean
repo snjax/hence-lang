@@ -120,14 +120,15 @@ private theorem atMove
   exact next _ ready' (step.advance (p:=fund p g) before pt.owner rw abi paid) depth img ctx _ _ slots
     (by simp [Kind.after,writeTransient,project,ans.pending]) _ pt'
 
-private theorem liveExit {edge : Trace} (mem : edge ∈ tr.frontier)
-    (model : Remote.Sequence.Models j f Q edge xs t ws prog) (pr : prog ≠ .fail) :
+/-- A predicted call can reach neither a plain revert nor a typed revert.
+    Both are still replayed against the bytes and the failure semantics. -/
+private theorem liveExit {edge : Trace} {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)}
+    (mem : edge ∈ tr.frontier)
+    (model : Remote.Sequence.Models j f Q edge xs t ws (.call req k)) :
     edge ∈ exits tr := by
   refine List.mem_filter.mpr ⟨mem,?_⟩
   cases edge <;> try rfl
-  unfold Remote.Sequence.Models at model
-  rw [Trace.eval] at model
-  exact absurd model.2 pr
+  all_goals simp [Remote.Sequence.Models,Trace.eval] at model
 
 private def boundary : Trace → Prop
   | .invoke .. | .direct .. | .move .. | .done | .revert | .reason => True
@@ -180,7 +181,7 @@ theorem runMoves
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
     have valid := atBoundary mem
-    have funds := shared _ (liveExit mem body (fun h => nomatch h))
+    have funds := shared _ (liveExit mem body)
     simp only [isView,↓reduceIte] at funds
     have call : ∃ resume more, nextQuery edge = some (resume,more) := by
       unfold Remote.Sequence.Models at body
@@ -225,7 +226,7 @@ theorem runMoves
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,t,guard,body,point,_⟩ := edge
     have valid := atBoundary mem
-    have funds := shared _ (liveExit mem body (fun h => nomatch h))
+    have funds := shared _ (liveExit mem body)
     simp only [isView,Bool.false_eq_true,↓reduceIte] at funds
     have call : ∃ ack more, nextMove edge = some (ack,more) := by
       unfold Remote.Sequence.Models at body

@@ -9,7 +9,7 @@ set_option maxHeartbeats 1200000
 set_option maxRecDepth 16000
 
 private def live : Trace → Bool
-  | .revert => false
+  | .revert | .reason => false
   | _ => true
 
 def exits (tr : Trace) := tr.frontier.filter live
