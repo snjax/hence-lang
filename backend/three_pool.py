@@ -347,9 +347,13 @@ def runtime(*, updates=None, compact_tail=False):
 
 
 @_plans.compile
-def artifacts():
+def artifacts(*, compact_tail=False):
     plans = recurrence_plans()
-    runtime_code, labels, mode = runtime(updates=plans)
+    return _artifacts(runtime(updates=plans, compact_tail=compact_tail), plans)
+
+
+def _artifacts(build, plans):
+    runtime_code, labels, mode = build
     init = creation(runtime_code)
     methods, _ = catalogue()
     entries = _entries(methods)
@@ -576,11 +580,14 @@ def sync(generated, *, write):
 
 
 @_plans.compile
-def candidate(*, write=False, check=False):
-    code, _, mode = runtime()
+def candidate(*, write=False, check=False, compact_tail=False):
+    """Bind the exported bytes and every proof hint to the same resolved layout."""
+    plans = recurrence_plans()
+    build = runtime(updates=plans, compact_tail=compact_tail)
+    code, _, mode = build
     init = creation(code)
     if write or check:
-        sync(artifacts(), write=write)
+        sync(_artifacts(build, plans), write=write)
     return init, code, mode
 
 
