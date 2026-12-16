@@ -64,4 +64,41 @@ theorem regular : Coverage.Proofs code router slots events {dsl}.methods groups 
 theorem certified : Batch.PairCertificate boot code creationPlan {dsl}.init slots pairBase Safe
     router events {dsl}.methods groups pairReadIds pairWriteIds :=
   ⟨deployed, ⟨rows, entries⟩, (by intro s; simp [slots, scalarSlots]), preserved, bounded,
-   boundedPairs, unchangedPairs, regular.1, regular.2, pairQueries, pairUpdates, by decide +kernel⟩"""
+   boundedPairs, unchangedPairs, regular.1, regular.2, pairQueries, pairUpdates, by decide⟩"""
+
+
+def indices(methods, getters, updates):
+    """Indices are in the declared ABI, before any dispatcher permutation."""
+    reads = [i for i, name in enumerate(methods) if name in getters.pairs]
+    writes = [i for i, name in enumerate(methods) if "pairBase" in updates.rows.get(name, {})]
+    return reads, writes
+
+
+def obligations(source, ns, boot, code):
+    """A method-coverage test. It deliberately cannot discharge Timed.TotalWithPeers."""
+    dsl = "_root_." + ns
+    expected = "import FormalEVM.IR.Auto.Batch.PairCertificate\n" + source + f"""
+namespace FormalEVM.Request
+open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
+set_option maxRecDepth 64000
+def Delivery : Prop :=
+  ∃ p router gs reads writes,
+    Batch.PairCertificate {list(boot)} {list(code)} p {dsl}.init slots pairBase condition
+      router events {dsl}.methods gs reads writes ∧ p.allowSuffix = false
+#eval IO.println ("ABI " ++ abi.json.compress)
+end FormalEVM.Request
+"""
+    binding = """import Expected
+import Certificate
+namespace FormalEVM.Request
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 64000
+theorem delivered : Delivery := by
+  refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
+    FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_, rfl⟩
+  rw [← FixedRequest.safe_eq]
+  exact FixedRequest.certified
+#print axioms delivered
+end FormalEVM.Request
+"""
+    return expected, binding
