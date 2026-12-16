@@ -57,7 +57,7 @@ def rate_binding(raw):
     return (f"import {RATE_MODULE}\n",
             f"def rateSource : List Nat := {list(raw)}\n",
             '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n',
-            f"  refine ⟨⟨⟨{n}, {d}⟩, by decide +kernel, fun _ => rfl⟩, ?_⟩\n")
+            f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n")
 
 
 def literal(name, bs):

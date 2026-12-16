@@ -95,14 +95,17 @@ def replay(engine, source, folder, create):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
-        if raw != pool.bounded(pool.APPROVED / pool.RATE, 4096):
+        n, d = pool.parse_rate(raw)
+        # Reuse verified bytes for the same checked operands. Reducing the
+        # fraction here would silently change the multiplication boundary.
+        # The delivery still proves equality to the unmodified input AST.
+        if (n, d) != pool.parse_rate(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
             from pool_workspace import specialize
             return specialize(engine, source, folder, create)
         if not (source / "Contract.lean").exists():
             for name, data in pool.approved(pool.APPROVED).items():
                 if name != pool.RATE:
                     (source / name).write_bytes(data)
-        n, d = pool.parse_rate(raw)
         report = replay_reference(engine, source, folder, create)
         report["lpRate"] = {"numerator": n, "denominator": d}
         return report

@@ -33,12 +33,13 @@ def selected_formulas(files, folder):
     rejected(lambda: pool.load(pool.APPROVED, package), "Packaged DSL differs")
     # Same rational number, different overflow boundary. A valid parsed
     # replacement must not certify the reference image, even without load().
-    rate = b"contract ThreePool { checked lpRate(x: Nat) = x * 3 / 8 }"
+    rate = b"contract ThreePool { checked lpRate(x: Nat) = x * (1 + 2) / (2 * 4) }"
+    assert pool.parse_rate(rate) == (3, 8)
     (source / pool.RATE).write_bytes(rate)
     (package / pool.RATE).write_bytes(rate)
     priced = pool.load(source, package)
     assert pool.certify(priced) == files["abi.json"]
-    changed = rate.replace(b"3 / 8", b"6 / 16")
+    changed = rate.replace(b"(1 + 2) / (2 * 4)", b"6 / 16")
     assert pool.parse_rate(changed) == (6, 16)
     (package / pool.RATE).write_bytes(changed)
     rejected(lambda: pool.load(source, package), "Packaged DSL differs")
@@ -129,7 +130,7 @@ def peer_controls(package, proof, *, native_images=False):
     assert base.count("native_decide") == 1
     # Only the four byte comparisons may change. Both formulas remain
     # checked by the kernel, even with native image checks.
-    assert fast.count("(by decide +kernel)") == 2
+    assert fast.count("(by decide +kernel)") == 3
     assert fast == base.replace(":= by decide +kernel", ":= by native_decide")
     assert fast.count("native_decide") == 5
     assert "native_decide" not in pool.request(files)[1]

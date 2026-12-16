@@ -405,6 +405,29 @@ class Graph:
         return None
 
 
+def fold_constants(expr):
+    """Fold successful checked operations only, on a validated AST.
+
+    Return the input object when unchanged so the usual case schedules
+    just once. Lean independently recovers every constant from the DSL.
+    """
+    if len(expr) == 2:
+        return expr
+    op, left, right = expr
+    x, y = fold_constants(left), fold_constants(right)
+    if x[0] == y[0] == "lit":
+        l, r = x[1], y[1]
+        match op:
+            case "add": n = l + r
+            case "sub": n = l - r
+            case "mul": n = l * r
+            case "div" if r: n = l // r
+            case _: n = None
+        if n is not None and 0 <= n < 2**256:
+            return ("lit", n)
+    return expr if x is left and y is right else (op, x, y)
+
+
 def compile_ast(arity, expr, *, optimize=True, budget=12000):
     """Compile tuples or JSON arrays ('arg',i), ('lit',n), ('add'|'sub'|'mul'|'div',a,b).
 
@@ -416,6 +439,10 @@ def compile_ast(arity, expr, *, optimize=True, budget=12000):
     if type(budget) is not int or budget < 0:
         raise ValueError("expected nonnegative search budget")
     graph = Graph(arity, expr)
+    if optimize:
+        folded = fold_constants(expr)
+        if folded is not expr:
+            graph = Graph(arity, folded)
     return schedule(arity, graph, optimize, budget)
 
 
@@ -465,6 +492,8 @@ def compile_loop(arity, expr, limit, *, epsilon=1, order=None, optimize=True, bu
         return e if op == "lit" else (op, shift(x), shift(ys[0]))
 
     Graph(arity, expr)  # validate the original AST before adding a counter
+    if optimize:
+        expr = fold_constants(expr)
     graph = Graph(arity+1, shift(expr), keep=True)
     body = schedule(arity, graph, optimize, budget)
     return Iteration(arity, body.steps, limit, epsilon)

@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Checked.Fold
 import FormalEVM.IR.Checked.Symbolic
 import FormalEVM.IR.Checked.End
 import FormalEVM.IR.Checked.World
@@ -9,28 +10,26 @@ namespace FormalEVM.IR.Checked
 open DSL.Checked (Expr)
 open EVM
 
-def acceptsTo (e : Expr) (keep : List Expr) : List Step → List Expr → Bool
+def exactTo (e : Expr) (keep : List Expr) : List Step → List Expr → Bool
   | [], s => decide (s = e::keep)
   | o :: rest, s => match o.symbol e s with
     | none => false
-    | some next => acceptsTo e keep rest next
-
-def accepts (e : Expr) := acceptsTo e []
+    | some next => exactTo e keep rest next
 
 def inputs (arity : Nat) := (List.range arity).map Expr.arg
 
-theorem reflectsTo {e : Expr} {keep : List Expr} {a : List Nat} {plan : List Step} {s : List Expr}
-    (ok : acceptsTo e keep plan s = true) (known : Known a s) :
+private theorem exactRun {e : Expr} {keep : List Expr} {a : List Nat} {plan : List Step} {s : List Expr}
+    (ok : exactTo e keep plan s = true) (known : Known a s) :
     Ops.run (plan.map Step.op) (vals a s) = (do let n ← e.eval a; return n :: vals a keep) := by
   induction plan generalizing s with
   | nil =>
-    simp [acceptsTo] at ok
+    simp [exactTo] at ok
     subst s
     have h := known e (by simp)
     change some ((e.eval a).getD 0 :: vals a keep) = _
     cases he : e.eval a <;> first | contradiction | rfl
   | cons o os ih =>
-    rw [acceptsTo] at ok
+    rw [exactTo] at ok
     cases step : o.symbol e s with
     | none => simp [step] at ok
     | some t =>
@@ -40,6 +39,19 @@ theorem reflectsTo {e : Expr} {keep : List Expr} {a : List Nat} {plan : List Ste
       · rw [go]
         exact ih ok h
       · rw [stop,bad]; rfl
+
+/-- Keep existing plans valid. Only retry on a strictly changed tree. -/
+def acceptsTo (e : Expr) (keep : List Expr) (plan : List Step) (s : List Expr) : Bool :=
+  exactTo e keep plan s || (decide (e.fold ≠ e) && exactTo e.fold keep plan s)
+
+def accepts (e : Expr) := acceptsTo e []
+
+theorem reflectsTo {e : Expr} {keep : List Expr} {a : List Nat} {plan : List Step} {s : List Expr}
+    (ok : acceptsTo e keep plan s = true) (known : Known a s) :
+    Ops.run (plan.map Step.op) (vals a s) = (do let n ← e.eval a; return n :: vals a keep) := by
+  rcases Bool.or_eq_true_iff.mp ok with direct | reduced
+  · exact exactRun direct known
+  · simpa only [Expr.eval_fold] using exactRun (Bool.and_eq_true_iff.mp reduced).2 known
 
 theorem reflects {e : Expr} {a : List Nat} {plan : List Step} {s : List Expr}
     (ok : accepts e plan s = true) (known : Known a s) :

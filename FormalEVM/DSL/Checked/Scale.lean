@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Checked.Source
+import FormalEVM.DSL.Checked.Fold
 import Lean.Elab.BuiltinTerm
 
 /-! A checked, internal scaling rule in an imported contract. The parser
@@ -11,15 +12,23 @@ structure Scale where
   denominator : Nat
   deriving DecidableEq, Repr
 
-def Scale.parse (raw : List Nat) (model rule : String) : Except String Scale := do
+def Scale.source (raw : List Nat) (model rule : String) : Except String Expr := do
   let (name,ts) ← BinarySource.header raw
   unless name = model do throw s!"expected contract {model}"
   let "checked"::fn::"("::x::":"::"Nat"::")"::"="::tokens := ts
       | throw s!"expected checked {rule}(fee: Nat) = expression"
   unless fn = rule && BinarySource.identifier x && x != "checked" do
     throw s!"expected the internal rule {rule} with one argument"
-  let (.bin .div (.bin .mul (.arg 0) (.lit n)) (.lit d),["}"]) ← expression [x] tokens
-      | throw "expected an argument multiplied and divided by decimal constants"
+  let (e,["}"]) ← expression [x] tokens
+      | throw "expected one rule with an argument multiplied and divided by constants"
+  return e
+
+def Scale.term (s : Scale) : Expr :=
+  .bin .div (.bin .mul (.arg 0) (.lit s.numerator)) (.lit s.denominator)
+
+def Scale.parse (raw : List Nat) (model rule : String) : Except String Scale := do
+  let .bin .div (.bin .mul (.arg 0) (.lit n)) (.lit d) := (← source raw model rule).fold
+      | throw "expected an argument multiplied and divided by valid checked constants"
   unless d > 0 do throw "expected a positive denominator"
   return ⟨n,d⟩
 
@@ -29,7 +38,15 @@ def Scale.eval (s : Scale) (x : Nat) : Option Nat := do
 /-- Bind the exact text to the rule used by all endpoints, including
     failure at the intermediate multiplication. -/
 def Scale.Realizes (raw : List Nat) (model rule : String) (f : Nat → Option Nat) : Prop :=
-  ∃ s, (parse raw model rule).toOption = some s ∧ ∀ x, f x = s.eval x
+  ∃ e, (source raw model rule).toOption = some e ∧ ∀ x, f x = e.eval [x]
+
+theorem Scale.realizes {raw model rule f} (s : Scale)
+    (ok : (source raw model rule).toOption.map Expr.fold = some s.term ∧ s.denominator > 0)
+    (same : ∀ x, f x = s.eval x) : Realizes raw model rule f := by
+  obtain ⟨e,parsed,folded⟩ := Option.map_eq_some_iff.mp ok.1
+  refine ⟨e,parsed,fun x => ?_⟩
+  rw [← Expr.eval_fold,folded,same]
+  rfl
 
 open Lean in
 /-- Proposal only. The delivery proves Realizes again from the original bytes. -/

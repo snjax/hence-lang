@@ -10,6 +10,8 @@ contract Split {
 
 This profile accepts one pure method with 1–16 distinct `Nat` arguments, decimal word literals, parentheses and the four binary operators. Arithmetic uses naturals with a check at **each** operator. Addition and multiplication can exceed the word bound. Subtraction requires a nonnegative difference. Division requires a positive denominator and rounds down. A failed check reverts with empty data. For example, multiplying the largest word by two in `portion` fails even though the quotient would fit.
 
+The compiler evaluates constant arithmetic in expressions and loop updates before scheduling the stack. For example, `fee * (300 + 1) / (8 * 100)` gives the same plan as `fee * 301 / 800`. Lean checks the original expression for all arguments, including failures. The optimizer keeps `0 * (1 / 0)` as a failing expression and keeps the original multiplier in `fee * 6 / 16`. Cancelling the common factor would incorrectly accept some large inputs.
+
 The ABI uses `uint256` inputs and output. A successful call returns one 32-byte word. All positive call values, wrong selectors and short payloads revert with empty data. Trailing calldata is accepted.
 
 ## Compile and verify

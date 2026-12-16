@@ -77,6 +77,8 @@ def main():
         flags = ["--engine", opts.specialize or "three-pool-linked"]
         explanation = fem("explain", rule, *flags)
         assert "Internal lpRate(fee) = fee * 301 / 800" in explanation
+        changed.write_bytes(expected.replace(b"301 / 800", b"(300 + 1) / (8 * 100)"))
+        assert fem("explain", changed, *flags) == explanation
         public = explanation.split("Methods  ")[1].strip().split(", ")
         assert len(public) == 38 and "lpRate" not in public
         if flags[-1] == "three-pool-linked":
@@ -84,6 +86,10 @@ def main():
         for old, new, reason in (
             (b"800", b"0", "positive denominator"),
             (b"301", str(2**256).encode(), "literal outside checked range"),
+            (b"301", b"(" + str(2**256 - 1).encode() + b" + 1)", "valid checked constants"),
+            (b"301", b"(0 - 1)", "valid checked constants"),
+            (b"800", b"(1 / 0)", "valid checked constants"),
+            (b"301", b"(0 * fee)", "valid checked constants"),
             (b"lpRate", b"other", "internal rule"),
             (b"fee * 301 / 800", b"fee / 800 * 301", "multiplied and divided"),
             (b"}", b"checked x(fee: Nat) = fee * 3 / 8 }", "multiplied and divided"),
@@ -92,7 +98,7 @@ def main():
             changed.write_bytes(expected.replace(old, new))
             fem("build", changed, "bad", *flags, reject=reason)
             assert not (cwd / "bad").exists()
-        print("Checked the internal lpRate rule, ABI and five invalid source edits", flush=True)
+        print("Checked lpRate folding, ABI and nine invalid source edits", flush=True)
         if opts.specialize:
             package = cwd / "specialized"
             built = json.loads(fem("build", rule, package, *flags).splitlines()[-1])
@@ -130,6 +136,9 @@ def main():
                 out = fem(command, source, folder, *flags)
                 report = json.loads(out.splitlines()[-1])
                 assert report["scope"] == scope
+                if source == pool:
+                    assert report["lpRate"] == {"numerator": 3, "denominator": 8}
+                    assert (folder / three.RATE).read_bytes() == (pool / three.RATE).read_bytes()
                 assert report["trust"]["policy"] == ("native" if source == edited or linked else "kernel")
                 assert report["sha256"] == {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                             for p in folder.iterdir()}
