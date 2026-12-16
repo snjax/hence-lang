@@ -39,6 +39,7 @@ private theorem covered (s : State) (src dst n : Nat) :
     underfunded s [.unknown (.field "units" src),.credit (.field "units" dst) n] = false := by
   by_cases same : src = dst <;>
     simp [underfunded,equation,Update.target,Equation.underfunded,same]
+  simp [Ne.symm same]
 
 private theorem coveredSpend (s : State) (src dst caller n : Nat) (h : n ≤ allowance s src caller) :
     underfunded s [.unknown (.field "units" src),.credit (.field "units" dst) n,
@@ -47,7 +48,7 @@ private theorem coveredSpend (s : State) (src dst caller n : Nat) (h : n ≤ all
   by_cases same : src = dst
   · subst dst
     simp [underfunded,equation,Update.target,Equation.underfunded,Nat.not_lt_of_ge h]
-  · simp [underfunded,equation,Update.target,Equation.underfunded,same,Nat.not_lt_of_ge h]
+  · simp [underfunded,equation,Update.target,Equation.underfunded,same,Ne.symm same,Nat.not_lt_of_ge h]
 
 set_option maxHeartbeats 1500000 in
 theorem transfer_iff (h : Valid s) (sender : src < 2^160) (recipient : dst < 2^160)

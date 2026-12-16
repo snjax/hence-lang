@@ -50,6 +50,7 @@ private theorem covered (s : State) (owner dst n : Nat) :
     underfunded s [.unknown (.field "balance" owner), .credit (.field "balance" dst) n] = false := by
   by_cases alias : owner = dst <;>
     simp [underfunded,equation,Update.target,Equation.underfunded,alias]
+  simp [Ne.symm alias]
 
 private theorem coveredDebit (s : State) (owner dst spender n : Nat)
     (allowed : n ≤ s (.relation "limit" owner spender)) :
@@ -58,7 +59,7 @@ private theorem coveredDebit (s : State) (owner dst spender n : Nat)
   by_cases alias : owner = dst
   · subst dst
     simp [underfunded,equation,Update.target,Equation.underfunded,Nat.not_lt_of_ge allowed]
-  · simp [underfunded,equation,Update.target,Equation.underfunded,alias,Nat.not_lt_of_ge allowed]
+  · simp [underfunded,equation,Update.target,Equation.underfunded,alias,Ne.symm alias,Nat.not_lt_of_ge allowed]
 
 set_option maxHeartbeats 3000000 in
 theorem from_execute (pre : Token.invariant s) (sender : spender < 2^160)

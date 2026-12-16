@@ -68,6 +68,7 @@ private theorem covered (s : State) (a b n : Nat) :
     underfunded s [.unknown (.field "units" a),.credit (.field "units" b) n] = false := by
   by_cases same : a = b <;>
     simp [underfunded,equation,Update.target,Equation.underfunded,same]
+  simp [Ne.symm same]
 
 private theorem coveredSpend (s : State) (a b caller n : Nat) (h : n ≤ LP.allowance s a caller) :
     underfunded s [.unknown (.field "units" a),.credit (.field "units" b) n,
@@ -75,7 +76,7 @@ private theorem coveredSpend (s : State) (a b caller n : Nat) (h : n ≤ LP.allo
   by_cases same : a = b
   · subst b
     simp [underfunded,equation,Update.target,Equation.underfunded,allowanceEq,Nat.not_lt_of_ge h]
-  · simp [underfunded,equation,Update.target,Equation.underfunded,same,allowanceEq,Nat.not_lt_of_ge h]
+  · simp [underfunded,equation,Update.target,Equation.underfunded,same,Ne.symm same,allowanceEq,Nat.not_lt_of_ge h]
 
 theorem transferFrom_iff (v : Valid s) (sender : caller < 2^160) (src : a < 2^160)
     (dst : b < 2^160) (word : n < 2^256) :

@@ -76,7 +76,8 @@ theorem covered (h : n ≤ balance s src) :
   rw [underfunded,List.any_eq_false]
   intro u mem
   have spec := eq u.target
-  generalize equation u.target (writes src a b n cut) = e at spec ⊢
+  have resolved := no_unknown (k := u.target) (writes := writes src a b n cut) (by simp [writes])
+  generalize equation u.target (writes src a b n cut) = e at spec resolved ⊢
   unfold Equation.holds at spec
   unfold Equation.underfunded
   split at spec <;> simp_all

@@ -54,7 +54,7 @@ theorem send_execute (pre : Token.invariant s) (sender : src < 2^160)
     by_cases alias : src = dst
     · subst dst
       simp [Nat.not_lt_of_ge enough]
-    · simp [Nat.not_lt_of_ge enough,alias]
+    · simp [Nat.not_lt_of_ge enough,alias,Ne.symm alias]
   · simp [srcZero,dstZero,enough,Frame.fail,Frame.close]
 
 def sendNext (s : State) (src dst value : Nat) (isStatic : Bool) : State :=
