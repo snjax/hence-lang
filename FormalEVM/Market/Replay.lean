@@ -1,6 +1,8 @@
 import FormalEVM.IR.Auto.ServiceTradeFrame
 import FormalEVM.IR.Auto.ServiceTradeTiming
 import FormalEVM.IR.Auto.ServiceRouteTiming
+import FormalEVM.IR.Auto.ServiceRouteFrame
+import FormalEVM.IR.Auto.ServiceRouteCosts
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceEarly
@@ -202,6 +204,15 @@ def Witness.swapBudget (w : Witness) (actions : List Nat) (body : EVM.Bytes)
     (call : ServiceTradeEntry.Call) (c : ServiceSwapGas.Limits) : Nat :=
   frameBudget w.plan w.receiver w.gates w.guardCosts actions imports body w.priceExit
     w.limits w.ethPaid w.tokenPaid call c
+
+def Witness.routeSuffix (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (r : ServiceRoutes.Hop) (a : ServiceRouteGas.Budgets) : Nat :=
+  ServiceRouteGas.suffix r a w.reject w.priceExit (ServiceRoutes.priceCost w.routePrices r)
+    (ServiceSwapGas.ethTail actions imports body w.ethPaid)
+
+def Witness.routeBudget (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (r : ServiceRoutes.Hop) (a : ServiceRouteGas.Budgets) : Nat :=
+  ServiceRoutes.frameBudget w.plan w.gates w.routeCosts r a.factory (w.routeSuffix actions body r a)
 
 def Witness.swapFunding (w : Witness) (actions : List Nat) (body : EVM.Bytes) : Prop :=
   ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
