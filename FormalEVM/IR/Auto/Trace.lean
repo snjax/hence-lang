@@ -154,10 +154,19 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (s : Storage.S
   | .revert, xs, _ => if xs.length ≤ 1022 then Q true [] s else False
   | _, _, _ => False
 
-theorem Trace.sound {tr : Trace} {labels : List Nat} {cap : Nat}
+/-- Price every reachable branch of a read trace. The two accepted
+    one-word returns cost 12 and 13. SLOAD includes a cold access. -/
+def Trace.maxGas : Trace → Nat
+  | .next op tail => op.maxGas + tail.maxGas
+  | .go _ tail => 8 + tail.maxGas
+  | .branch _ no yes => 10 + max no.maxGas yes.maxGas
+  | .word => 13
+  | .revert => 5
+
+theorem Trace.priced {tr : Trace} {labels : List Nat} {cap : Nat}
     (scan : jumpdests c = labels) (ok : tr.check c labels pc = true)
     (p : ReachedFrom o c i e s cap ⟨pc,xs,[]⟩ t) (proof : tr.eval (words i) i e s Q xs t) :
-    ∃ b r d u, Q r d u ∧ FinishedFrom o c i e s b r d u := by
+    ∃ b, b ≤ cap + tr.maxGas ∧ ∃ r d u, Q r d u ∧ FinishedFrom o c i e s b r d u := by
   subst labels
   induction tr generalizing pc cap xs t with
   | next op tail ih =>
@@ -167,8 +176,10 @@ theorem Trace.sound {tr : Trace} {labels : List Nat} {cap : Nat}
     next ys u eq =>
       split at proof <;> try contradiction
       next lim =>
-        obtain ⟨g,pos,step⟩ := Op.simulate first eq
-        exact ih (ok := last) (p.trans (Storage.Path.cons step ⟨pos,lim⟩ (.refl _ _)) (Nat.le_refl _)) proof
+        obtain ⟨g,pos,price,step⟩ := Op.simulateCap [] first eq
+        obtain ⟨b,bound,done⟩ := ih (ok := last)
+          (p.trans (Storage.Path.cons step ⟨pos,lim⟩ (.refl _ _)) price) proof
+        exact ⟨b,by rw [maxGas,← Nat.add_assoc]; exact bound,done⟩
   | go d tail ih =>
     cases xs with
     | nil => contradiction
@@ -178,6 +189,7 @@ theorem Trace.sound {tr : Trace} {labels : List Nat} {cap : Nat}
       split at proof <;> try contradiction
       next h =>
         obtain ⟨rfl,room⟩ := h
+        rw [maxGas,← Nat.add_assoc]
         exact ih (ok := ok.2) (p.fixed (Storage.Path.ofPure (Checked.jump room ok.1.1 ok.1.2))) proof
   | branch d no yes ih jh =>
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
@@ -190,17 +202,27 @@ theorem Trace.sound {tr : Trace} {labels : List Nat} {cap : Nat}
           (by simp [room]) (.refl _)))
       by_cases eq : x = 0
       · rw [ite_eq_left eq] at path
-        exact ih (ok := ok.1.2) path (proof.1 eq)
+        obtain ⟨b,bound,done⟩ := ih (ok := ok.1.2) path (proof.1 eq)
+        exact ⟨b,by rw [maxGas]; omega,done⟩
       rw [ite_eq_right eq] at path
-      exact jh (ok := ok.2) path (proof.2 eq)
+      obtain ⟨b,bound,done⟩ := jh (ok := ok.2) path (proof.2 eq)
+      exact ⟨b,by rw [maxGas]; omega,done⟩
   | word =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     rcases Bool.or_eq_true_iff.mp ok with fixed | sized
-    · exact answered p ⟨fixed,proof⟩
-    exact ⟨_,_,_,_,proof,answeredShort p sized⟩
+    · exact ⟨cap+13,Nat.le_refl _,_,_,_,proof,p.reply (len:=0) (fee:=6) (tail:=[]) fixed rfl rfl
+        (by simp [put,slice]) (Nat.le_refl _)⟩
+    exact ⟨cap+12,by rw [maxGas]; omega,_,_,_,proof,answeredShort p sized⟩
   | revert =>
     rw [eval] at proof
     split at proof <;> try contradiction
-    next lim => exact denied p ⟨ok,lim,proof⟩
+    next lim => exact ⟨cap+5,Nat.le_refl _,_,_,_,proof,p.abort ok lim (Nat.le_refl _)⟩
+
+theorem Trace.sound {tr : Trace} {labels : List Nat} {cap : Nat}
+    (scan : jumpdests c = labels) (ok : tr.check c labels pc = true)
+    (p : ReachedFrom o c i e s cap ⟨pc,xs,[]⟩ t) (proof : tr.eval (words i) i e s Q xs t) :
+    ∃ b r d u, Q r d u ∧ FinishedFrom o c i e s b r d u := by
+  obtain ⟨b,_,r,d,u,h⟩ := priced scan ok p proof
+  exact ⟨b,r,d,u,h⟩
 
 end FormalEVM.IR.Auto.WP

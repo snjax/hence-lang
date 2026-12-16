@@ -42,9 +42,18 @@ LOCAL = {
         "leaves entry gas minus cost. Neither number is exported."
     ),
 }
-# A peer profile carries numerical rows from a proof-carrying schedule.
-# The local witness belongs to Prop and cannot supply a numerical row.
+# Numerical rows come only from checked tables. The local progress theorem
+# alone supplies no price, even if eligibility holds for a view.
 PROFILES = {
+    "getters": {
+        "local": True,
+        "pricing": "Maximum over checked trace branches with cold slot reads.",
+        "table": "FormalEVM.ThreePool.GetterGas.checked",
+        "conditions": [
+            "Surface.Represents holds for the getter layout and the owner's storage.",
+            "The bound covers successful returns and reverts on out-of-range indices.",
+        ],
+    },
     "coins": {
         "peer": "coin",
         "pricing": "Calls.queryCost for the resolved token getter, allowing cold storage.",
@@ -123,7 +132,8 @@ def parse(output):
 
 
 def evaluate():
-    lake_build.build(PROOFS, "FormalEVM.ThreePool.MoveGas", "FormalEVM.ThreePool.Ready",
+    lake_build.build(PROOFS, "FormalEVM.ThreePool.GetterGas", "FormalEVM.ThreePool.MoveGas",
+                     "FormalEVM.ThreePool.Ready",
                      "FormalEVM.IR.Auto.Progress", stdout=sys.stderr)
     run = lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/ThreePoolGas.lean",
                          capture_output=True, text=True)
@@ -142,28 +152,35 @@ def methods(data):
         if (type(h["local"]) is not bool or type(h["staticLocal"]) is not bool
                 or (h["staticLocal"] and not (h["local"] and h["view"]))):
             raise ValueError("Invalid local eligibility")
-        if h["local"]:
-            h.update(profile="local", status="existential")
-            del h["reason"]
     for key, profile in PROFILES.items():
+        local = profile.get("local", False)
         group = data[key]
         indices, rows = group["indices"], group["rows"]
         if rows is None:
             rows = [None] * len(indices)
         for i, row in zip(indices, rows, strict=True):
-            if not 0 <= i < len(result) or result[i]["profile"] is not None:
+            if type(i) is not int or not 0 <= i < len(result):
                 raise ValueError("Invalid or duplicate method index")
             h = result[i]
+            if h["profile"] is not None or local != h["local"] or (local and not h["staticLocal"]):
+                raise ValueError("Invalid or duplicate method index")
             h["profile"] = key
             if row is None:
                 h["reason"] = "No complete estimate for this group"
                 continue
             if (row["signature"] != h["signature"]
-                    or (not profile.get("variablePaths") and not row.get("reads"))):
+                    or (not local and not profile.get("variablePaths") and not row.get("reads"))
+                    or (local and row.get("reads") is not None)):
                 raise ValueError("Estimate does not match the checked method")
             if row["frame"] < h["entryFee"] + row["body"]:
                 raise ValueError("Frame estimate omits entry or body cost")
+            if local and row["frame"] != h["entryFee"] + row["body"]:
+                raise ValueError("Getter frame must equal entry plus body cost")
             h.update(status="conditional", body=row["body"], frame=row["frame"], reads=row.get("reads"))
+            del h["reason"]
+    for h in result:
+        if h["local"] and h["frame"] is None:
+            h.update(profile="local", status="existential")
             del h["reason"]
     return result
 
@@ -184,13 +201,13 @@ def report(runtime=None, coin=COIN, lp=LP):
                         "for a matching, unlocked, allowed call with enough gas for this prefix. "
                         "Excludes the action lock write and method body. Included in frame where "
                         "known. This is not a sufficient budget for the call.",
-            "frame": "Sufficient gas at EVM frame entry for successful execution with the "
-                     "predicted DSL result, including dispatch. Excludes transaction intrinsic "
+            "frame": "Sufficient gas at EVM frame entry for the predicted DSL outcome, "
+                     "including dispatch. Excludes transaction intrinsic "
                      "gas, deployment and any parent frame. Actual consumption may be lower.",
             "body": "Includes lock release for actions. Already included in frame.",
             "reads": "Ordered getter schedule for fixed peer reads. Null otherwise.",
             "peerGas": "Child budget from the certified peer profile, included in body.",
-            "conditional": "Numerical peer-call bound subject to profile conditions.",
+            "conditional": "Numerical frame bound subject to profile conditions.",
             "existential": "Local progress for each successful DSL execution. No numerical estimate.",
             "local": "Local progress policy for a writable frame.",
             "staticLocal": "Local progress policy for a read-only frame.",

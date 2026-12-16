@@ -2,6 +2,7 @@ import FormalEVM.IR.Auto.Progress
 import FormalEVM.ThreePool.Ready
 import FormalEVM.ThreePool.MoveGas
 import FormalEVM.ThreePool.ReadGas
+import FormalEVM.ThreePool.GetterGas
 
 /-! Only computed results leave Lean. Keep the indices and ordered calls
     paired with the original checked tables. See three_pool_gas.py for
@@ -59,6 +60,12 @@ private def moveGroup {P : List Calls.MoveEstimate → Prop} (indices : List Nat
     [("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]
   Json.mkObj [("indices",toJson indices), ("rows",toJson rows)]
 
+private def getterGroup (indices : List Nat) (bs : List Calls.GetterEstimate) : Json :=
+  let rows := bs.map fun b => Json.mkObj
+    [("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]
+  Json.mkObj [("indices",toJson indices), ("rows",toJson rows)]
+
+#print axioms GetterGas.checked
 #print axioms localProgress
 #print axioms entryFee_eq
 #print axioms MoveGas.checked
@@ -76,6 +83,7 @@ private def moveGroup {P : List Calls.MoveEstimate → Prop} (indices : List Nat
   ("client",toJson (code.map UInt8.toNat)), ("coin",toJson (Token.code.map UInt8.toNat)),
   ("lp",toJson (CurveLP.code.map UInt8.toNat)),
   ("methods",toJson (methods.zipIdx.map fun (d,i) => method d.header i)),
+  ("getters",getterGroup readRows GetterGas.checked.val),
   ("moves",moveGroup sequenceRows MoveGas.checked),
   ("trade",moveGroup tradeRows MoveGas.tradeChecked),
   ("coins",group remoteRows Calls.queryCost Coins.checked),

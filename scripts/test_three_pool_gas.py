@@ -32,18 +32,24 @@ def main():
     rows = report["methods"]
     assert len(rows) == len(data["methods"])
     expected = {i for profile in gas.PROFILES for i in data[profile]["indices"]}
-    local = {i for i, h in enumerate(data["methods"]) if h["local"]}
+    eligible = {i for i, h in enumerate(data["methods"]) if h["local"]}
+    getters = set(data["getters"]["indices"])
+    assert getters and getters <= eligible
+    local = eligible - getters
     assert expected and local and expected.isdisjoint(local)
-    assert {rows[i]["staticLocal"] for i in local} == {True, False}
+    assert {rows[i]["staticLocal"] for i in eligible} == {True, False}
     for i, (method, row) in enumerate(zip(data["methods"], rows, strict=True)):
         assert row["signature"] == method["signature"]
         assert int(row["selector"], 16) == method["selector"]
         assert row["entryFee"] == method["entryFee"] > 0
-        assert row["staticLocal"] == (i in local and method["view"])
+        assert row["staticLocal"] == (i in eligible and method["view"])
         if i in expected:
             assert row["status"] == "conditional" and row["profile"] in gas.PROFILES
             assert row["body"] > 0 and row["frame"] >= row["entryFee"] + row["body"]
-            if gas.PROFILES[row["profile"]].get("variablePaths"):
+            if i in getters:
+                assert row["reads"] is None and method["view"] and row["profile"] == "getters"
+                assert row["frame"] == row["entryFee"] + row["body"]
+            elif gas.PROFILES[row["profile"]].get("variablePaths"):
                 assert row["reads"] is None and not method["view"]
             else:
                 assert row["reads"] and all(r["peerGas"] > 0 for r in row["reads"])
@@ -70,7 +76,8 @@ def main():
     rejected(lambda: rewrite(writable, staticLocal=True), "Invalid local eligibility")
     rejected(lambda: rewrite(writable, local=1), "Invalid local eligibility")
     rejected(lambda: rewrite(writable, entryFee=0), "Invalid entry fee")
-    rejected(lambda: rewrite(next(iter(expected)), local=True), "duplicate method index")
+    rejected(lambda: rewrite(next(iter(expected - getters)), local=True), "duplicate method index")
+    rejected(lambda: rewrite(next(iter(getters)), staticLocal=False), "duplicate method index")
     # Losing eligibility cannot turn an existential threshold into a gas estimate.
     absent = rewrite(writable, local=False)[writable]
     assert absent["profile"] is None and absent["status"] == "unknown"
@@ -82,12 +89,16 @@ def main():
         first, *rest = group["rows"]
         altered = dict(first, frame=first["frame"] + 1)
         shifted = dict(data, **{profile: dict(group, rows=[altered, *rest])})
-        assert gas.methods(shifted)[i]["frame"] == altered["frame"]
+        if i in getters:
+            rejected(lambda: gas.methods(shifted), "must equal entry plus body")
+        else:
+            assert gas.methods(shifted)[i]["frame"] == altered["frame"]
         short = dict(first, frame=first["body"] + rows[i]["entryFee"] - 1)
         low = dict(data, **{profile: dict(group, rows=[short, *rest])})
         rejected(lambda: gas.methods(low), "omits entry or body cost")
         missing = gas.methods(dict(data, **{profile: dict(group, rows=None)}))
-        assert all(missing[j]["frame"] is None and missing[j]["status"] == "unknown"
+        fallback = "existential" if i in getters else "unknown"
+        assert all(missing[j]["frame"] is None and missing[j]["status"] == fallback
                    for j in group["indices"])
         different = dict(first, signature="different()")
         wrong = dict(data, **{profile: dict(group, rows=[different, *rest])})
