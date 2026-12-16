@@ -1,13 +1,15 @@
 import FormalEVM.Proof.Inventory.BootFlexible
+import FormalEVM.IR.Auto.Genesis.Endow
 
 namespace FormalEVM.IR.Auto
 open EVM Proof.Inventory.Boot
 
-/-- The constructor may write the creator to any number of address slots.
-    The two groups of writes are disjoint, so they may be scheduled in batches. -/
+/-- Physical writes in order of execution. The initialization proof
+    relates this schedule to the simultaneous equations in the DSL. -/
 structure Genesis where
   callers : List String
   fixed : Assignments
+  endowed : Genesis.Endow.Entries := []
 
 namespace Genesis
 open Region
@@ -18,8 +20,11 @@ def stamp (slot : String → Nat) (sender : Nat) : List String → Storage.State
   | [], s => s
   | x::xs, s => stamp slot sender xs (s.store {} (slot x) sender)
 
-def apply (slot : String → Nat) (g : Genesis) (sender : Nat) (s : Storage.State) :=
+def scalars (slot : String → Nat) (g : Genesis) (sender : Nat) (s : Storage.State) :=
   applyAll slot g.fixed (stamp slot sender g.callers s)
+
+def apply (slot : String → Nat) (g : Genesis) (sender : Nat) (s : Storage.State) :=
+  Endow.apply sender g.endowed (scalars slot g sender s)
 
 def fee (slot : String → Nat) (sender : Nat) : List String → Storage.State → Nat
   | [], _ => 0
@@ -57,17 +62,18 @@ theorem freshStamp {fixed : Assignments}
 theorem fresh (sender : Nat) (keys : (g.targets.map slot).Nodup)
     (empty : ∀ k, s.current k = 0) :
     Fresh slot g.fixed (stamp slot sender g.callers s) ∧
-    (apply slot g sender s).refund = s.refund := by
+    (scalars slot g sender s).refund = s.refund := by
   have a : Fresh slot (g.callers.map (fun x => (x,sender)) ++ g.fixed) s := by
     refine ⟨?_,fun _ _ => empty _⟩
     simpa [targets,List.map_map,Function.comp_def] using keys
   obtain ⟨h,r⟩ := freshStamp a
   exact ⟨h,(refund h).trans r⟩
 
-theorem untouched {key : Nat} (outside : ∀ x ∈ g.targets, key ≠ slot x) :
+theorem untouched {key : Nat} (outside : ∀ x ∈ g.targets, key ≠ slot x)
+    (other : ∀ x ∈ g.endowed, key ≠ Endow.key sender x.1) :
     (apply slot g sender s).current key = s.current key := by
   simp only [targets,List.forall_mem_append,List.forall_mem_map] at outside
-  rw [apply,Proof.Inventory.Boot.untouched outside.2]
+  rw [apply,Endow.untouched other,scalars,Proof.Inventory.Boot.untouched outside.2]
   have h := outside.1
   generalize g.callers = names at h ⊢
   induction names generalizing s with

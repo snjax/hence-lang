@@ -207,15 +207,23 @@ def preconditions(items):
 def initial(d):
     values = {}
     for op, name, x in rules(d["creation"]):
+        # A let binding of Entity(msg.sender) records this total check.
+        if op == "check" and x == ("sender", None):
+            continue
         if op != "assign" or x[0] not in ("lit", "addr", "sender") or name in values:
             raise ValueError("expected one literal or msg.sender per initializer")
+        if isinstance(name, tuple):
+            _, field, owner = name
+            if (owner != ("sender", None) or field not in d["fields"]
+                    or x[0] != "lit" or not 0 <= x[1] < 1 << 256):
+                raise ValueError("expected a uint256 literal for the creator's field")
         values[name] = x[1]
     return list(values.items())
 
 
 def initial_plan(contract, slots, packing=()):
-    # Constructor expressions cannot reference other stores. Group the
-    # dynamic writes so the literal suffix can use the inventory checker.
+    # Independent writes can be grouped by addressing mode. Bank tags
+    # follow field declaration order, just as for a runtime field access.
     pairs = initial(contract)
     if packing:
         if __package__:
@@ -224,7 +232,9 @@ def initial_plan(contract, slots, packing=()):
             from auto_pack import physical
         pairs = physical(pairs, packing)
     return dict(slots=list(slots), callers=[k for k, n in pairs if n is None],
-                initial=[(k, n) for k, n in pairs if n is not None])
+                initial=[(k, n) for k, n in pairs if isinstance(k, str) and n is not None],
+                endowed=[(1 + contract["fields"].index(k[1]), n)
+                         for k, n in pairs if isinstance(k, tuple) and n])
 
 
 @dataclass

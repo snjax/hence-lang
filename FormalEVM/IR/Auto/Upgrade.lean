@@ -26,7 +26,12 @@ theorem Verified.fresh (v : Verified raw d l xs init rt) {sender addr value gas 
     · contradiction
     cases h
     intro key outside
-    exact Genesis.untouched fun x hx h => outside (.inl (h.symm ▸ v.inBounds x hx))
+    refine Genesis.untouched (fun x hx h => outside (.inl (h.symm ▸ v.inBounds x hx))) ?_
+    intro x hx eq
+    obtain ⟨inside,fit⟩ := v.fields x hx
+    obtain ⟨p,member,base⟩ := List.mem_map.mp inside
+    rw [Genesis.Endow.address caller fit,←base] at eq
+    exact outside (.inr ⟨p,member,by omega⟩)
   · split at h <;> first | contradiction | split at h <;> contradiction
 
 /-- Every call, including failed dispatch and out of gas, preserves the

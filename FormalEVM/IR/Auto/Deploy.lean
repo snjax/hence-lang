@@ -21,6 +21,8 @@ structure Verified (raw : List Nat) (d : DSL.Contract) (l : Layout) (xs : Genesi
     d.initializes sender [] {result := .success 0} (state l s) ∧ Good d l s
   runtime : Runtime d l rt
   inBounds : ∀ x ∈ xs.targets, slot l x ∈ occupied l
+  fields : ∀ x ∈ xs.endowed, Genesis.Endow.base x.1 ∈ (banks l).map Prod.snd ∧
+    Genesis.Endow.base x.1 + 2^160 ≤ modulus
 
 theorem Verified.installed {raw d l xs init rt} (v : Verified raw d l xs init rt)
     {sender addr value gas access c s paid} (caller : sender < 2^160)

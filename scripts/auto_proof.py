@@ -1,6 +1,6 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints, wide_coefficient
-from auto_ast import Split, formula, initial, paths, preconditions, rules
+from auto_ast import Split, formula, initial, initial_plan, paths, preconditions, rules
 import auto_parameter
 import auto_pack
 import auto_probe
@@ -963,7 +963,7 @@ def coefficients(node, *, additive=False):
 
 def field_equations(image, indent, pure="", *, initial=False, owners=()):
     """Eliminate the universal key by declaration, leaving its owner arbitrary."""
-    extra = (", empty, Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, "
+    extra = (", empty, Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, "
              "slot, Deployment.initial" if initial else "")
     yield indent + "all_goals intro key"
     yield indent + "all_goals cases key with"
@@ -975,7 +975,7 @@ def field_equations(image, indent, pure="", *, initial=False, owners=()):
             for i, name in enumerate(names):
                 yield indent + f"  all_goals try by_cases name{i} : name = {quote(name)}"
                 yield indent + f"  all_goals first | (have revName{i} := Ne.symm name{i}; have notKey{i} := beq_false_of_ne name{i}) | subst name | skip"
-            if variant.startswith("field") and not initial:
+            if variant.startswith("field") and (not initial or owners):
                 yield indent + "  all_goals by_cases inRange : owner < 2^160"
                 for i, owner in enumerate(owners):
                     yield indent + f"  all_goals try by_cases owner{i} : owner = {owner}"
@@ -1114,6 +1114,12 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             yield indent + "all_goals " + hints.tactics.arithmetic
 
 
+def constructor_update(key, value):
+    if isinstance(key, tuple):
+        return f".assign (.field {quote(key[1])} sender) {value}"
+    return f".assign (.scalar {quote(key)}) {value if value is not None else 'sender'}"
+
+
 def generate(raw, data, image, init=None, *, trust=None):
     tactics = Tactics(trust)
     closed = tactics.closed
@@ -1148,37 +1154,50 @@ theorem runtime : Runtime spec layout code := by
     if init is not None and "constructor" in data:
         yield from auto_parameter.certificate(data, image, init, closed=closed)
     elif init is not None:
-        pairs = initial(data["ast"]["contract"])
-        physical = auto_pack.physical(pairs, image.packing)
-        fixed = seq(f"({quote(k)}, {v})" for k, v in physical if v is not None)
-        callers = seq(quote(k) for k, v in pairs if v is None)
-        updates = seq(f".assign (.scalar {quote(k)}) {v if v is not None else 'sender'}" for k, v in pairs)
-        init_equations = "\n".join(field_equations(image, "    ", initial=True))
+        d = data["ast"]["contract"]
+        pairs = initial(d)
+        plan = initial_plan(d, image.slots, image.packing)
+        fixed = seq(f"({quote(k)}, {v})" for k, v in plan["initial"])
+        callers = seq(map(quote, plan["callers"]))
+        endowed = seq(plan["endowed"])
+        updates = seq(constructor_update(k, v) for k, v in pairs)
+        owners = ["sender"] if any(isinstance(k, tuple) for k, _ in pairs) else []
+        addresses = "".join(
+            f"  have bank{tag} : Genesis.Endow.key sender {tag} = {tag << 160} + sender := "
+            f"Genesis.Endow.address valid (by {closed})\n"
+            for tag, _ in plan["endowed"])
+        execute = "rfl" if not owners else """simp [spec, Contract.initializer, Method.execute,
+      Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key,
+      Expr.eval, DSL.Frame.close, underfunded, Equation.underfunded, equation, Update.target,
+      Method.outputValue, Expr.output, List.foldlM, List.zip, bind, Option.bind, pure]"""
+        init_equations = "\n".join(field_equations(image, "    ", initial=True, owners=owners))
         init_equations = "  · unfold DSL.Equations\n" + init_equations if image.banks else """  · apply namedEquations (l := layout) rfl
     · simp [layout, Update.target]
     · intros; rfl
     · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,
-        Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.store, slot, Deployment.initial,
+        Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.store, slot, Deployment.initial,
         Storage.State.touch]"""
         yield f"""def creation : Bytes := {seq(init)}
-def assignments : Genesis := ⟨{callers}, {fixed}⟩
+def assignments : Genesis := ⟨{callers}, {fixed}, {endowed}⟩
 
 theorem verified : Verified source spec layout assignments creation code := by
-  refine ⟨parsed, Genesis.run (by {closed}) (by {closed}), ?_, runtime, by {closed}⟩
+  refine ⟨parsed, Genesis.run (by {closed}) (by {closed}), ?_, runtime, by {closed}, by {closed}⟩
   intro sender addr access valid
   dsimp only
-  have good : Good spec layout
+{addresses}  have good : Good spec layout
       (Genesis.apply (slot layout) assignments sender (Deployment.initial addr access)) := by
     constructor
-    · simp [Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.Valid, Storage.State.store,
+    · simp [Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.Valid, Storage.State.store,
         Deployment.initial, Storage.State.touch, slot, layout, List.lookup, modulus]
       all_goals intro k _ <;> repeat' first | split | decide | omega
-    · simp [Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant, Ty.fits,
+    · simp [Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant, Ty.fits,
         Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
-        Storage.State.touch, Deployment.initial, bind, Option.bind, pure, valid] <;> omega
+        Storage.State.touch, Deployment.initial, bind, Option.bind, pure, valid, *]
+      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]
+      all_goals omega
   refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},
     ?_,rfl,?_,good.2⟩,good⟩
-  · rfl
+  · {execute}
 {init_equations}
 
 #print axioms verified"""

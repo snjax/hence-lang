@@ -819,8 +819,6 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     slots, logical, packing = allocate(spec, invariants, compact, {} if pinned is None else pinned,
                                        pack=pack, fixed=fixed)
     fields = spec.get("fields", [])
-    if fields and any(isinstance(k, tuple) for k, _ in initial(spec)):
-        raise ValueError("address fields require zero initialization")
     methods = spec["methods"]
     layouts = [field_layout(slots, fields, m["inputs"]) for m in methods]
     derived = auto_lanes.decoders(logical, packing)

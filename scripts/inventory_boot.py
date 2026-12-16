@@ -36,6 +36,11 @@ def creation(plan: dict, slots: dict[str, int], runtime: bytes, *, reject: int |
         literal = push(value)
         if value:
             body += literal + push(slots[name]) + b"\x55"
+    for bank, value in plan.get("endowed", ()):
+        if not 1 <= bank <= 255 or bank in seen or not value:
+            raise ValueError("expected a distinct field tag and a positive creator balance")
+        seen.add(bank)
+        body += push(value) + push(bank) + bytes.fromhex("60 a0 1b 33 01 55")
     body += push(len(runtime)) + b"\x80"
     tail = bytes.fromhex("5f 39 5f f3")
     # A wider jump may also widen the copy offset. Each threshold is crossed once.
