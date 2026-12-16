@@ -103,11 +103,16 @@ class Replay:
         images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices)))
         steps = ",\n  ".join(self.steps)
         definition = f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]"
-        model = f"{{ctor := {client}.init, methods := {client}.methods, slots := {slots}}}"
-        if tables:
-            model = (f"(Batch.ProjectReplay.withTables {model} Client.accountBase Client.pairBase "
-                     f"Client.pairReadIds Client.pairWriteIds {tag})")
-        claim = (f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
-                 f"Batch.ProjectReplay.firstDivergence [{images}] {model} {tag} = none")
-        proof = f"theorem {tag}Checked : {claim} := by\n  {closed}"
-        return definition, f"({claim})", proof, tag + "Checked"
+        def statement(ids):
+            model = f"{{ctor := {client}.init, methods := {client}.methods, slots := {slots}}}"
+            if tables:
+                model = (f"(Batch.ProjectReplay.withTables {model} Client.accountBase Client.pairBase "
+                         f"{ids} {tag})")
+            return (f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
+                    f"Batch.ProjectReplay.firstDivergence [{images}] {model} {tag} = none")
+
+        # Required quantifies the table ids of the same PairCertificate. Only
+        # the proof module has the compiled witnesses that instantiate them.
+        concrete = statement("Client.pairReadIds Client.pairWriteIds")
+        proof = f"theorem {tag}Checked : {concrete} := by\n  {closed}"
+        return definition, f"({statement('rd0 wr0')})", proof, tag + "Checked"
