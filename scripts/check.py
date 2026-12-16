@@ -860,6 +860,7 @@ def main():
     args = parser.parse_args()
     os.chdir(ROOT)
     WORK.mkdir(exist_ok=True)
+    run(sys.executable, "-B", "scripts/test_audit_output.py")
     sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
     check_imports(sources)
     check_batch_imports.check()
@@ -876,8 +877,13 @@ MARKET_TESTS = (
     "peer_quote", "peer_payment", "completion", "receipt", "peer_completion",
     "proportion", "liquidity_entry", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
-    "trade_entry", "routes", "route_resolution", "views",
+    "trade_entry", "routes", "route_resolution", "views", "boundaries",
 )
+MARKET_BUNDLE_TESTS = ("denial",)  # Requires the pinned Anvil staged by release.py.
+
+
+def market_cases(bundle):
+    return MARKET_TESTS + (MARKET_BUNDLE_TESTS if bundle else ())
 
 
 def market_suite(cases=MARKET_TESTS):
@@ -901,7 +907,7 @@ def checks(args):
     run(sys.executable, "backend/lp.py", "--check")
     run(sys.executable, "backend/exchange.py", "--check")
     run(sys.executable, "backend/market.py", "--check")
-    market_suite()
+    market_suite(market_cases(args.bundle))
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_fem_protocol.py")
@@ -942,7 +948,6 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "-B", "scripts/test_lift_sequence.py")
-    run(sys.executable, "-B", "scripts/test_audit_output.py")
     run(sys.executable, "-B", "scripts/test_account_gate.py")
     run(sys.executable, "backend/v1.py")
     run(sys.executable, "backend/liquidity.py")
