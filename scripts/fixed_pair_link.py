@@ -17,7 +17,7 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
 
 
 def dependencies(rules):
-    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairNet") if rules else ())
+    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairAudit") if rules else ())
 
 
 def asset(i, ns, abi):
@@ -191,13 +191,22 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             v = versions[i]
             base = f"({v}.scalarSlots ({{}} : _root_.{names[i]}.State)).length"
             guarded = "false" if mode else "true"
+            history = evidence[-1]
             clauses += [f"Batch.Asset.Physical {v}.accountBase {v}.slots {base}",
                         f"Batch.Asset.Matches {v}.accountBase {guarded} image{i} {v}.slots "
                         f"{v}.pairBase r{i} {v}.events _root_.{names[i]}.methods gs{i} rd{i} wr{i} "
-                        f"({combined(laws)})"]
-            evidence += [f"Asset.physical (fields := {v}.scalarSlots) (fun _ => rfl)",
-                         f"Asset.net (safe := {v}.Safe) {branch} "
-                         f"(asset{i}.settles {v}.certified.routed)"]
+                        f"({combined(laws)})",
+                        f"Batch.Asset.Audited init{i} image{i} _root_.{names[i]}.methods rd{i} wr{i} "
+                        f"({combined(laws)}) {base}"]
+            physical = f"Asset.physical (fields := {v}.scalarSlots) (fun _ => rfl)"
+            net = (f"Asset.net (safe := {v}.Safe) {branch} "
+                   f"(asset{i}.settles {v}.certified.routed)")
+            evidence += [physical, net,
+                         f"Asset.audit (book := {v}.accountBase) (slots := {v}.slots) "
+                         f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
+                         f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
+                         f"(plan := {v}.creationPlan) (ctor := _root_.{names[i]}.init) "
+                         f"({physical}) ({net}) ({history})"]
     for rows, label, ids, predicate, lemma in (
         (requests, "clientInputs", [0], "Covered", "requests"),
         (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
