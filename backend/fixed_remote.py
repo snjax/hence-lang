@@ -69,6 +69,7 @@ def _request(row, name, inputs, depth):
 def _view(row, inputs, output):
     """Validate operands in execution order. Guards never introduce a binding."""
     if not {"before", "after", "result", "following"}.intersection(row):
+        _request(row, row["name"], inputs, 0)
         return (), (), None, ()
     if output is not None or "result" not in row:
         raise ValueError("a computed remote view needs a result and no output slot")
@@ -87,7 +88,7 @@ def _view(row, inputs, output):
             op, a, b = test
             source(a, depth)
             source(b, depth)
-            if depth and op in fixed_updates.ARITHMETIC:
+            if op in fixed_updates.ARITHMETIC:
                 # Arithmetic.eval requires 24 free words above retained values.
                 if depth + 24 > 1024:
                     raise ValueError("remote view exceeds checked stack capacity")
@@ -96,8 +97,9 @@ def _view(row, inputs, output):
                 raise ValueError("invalid operation in remote view")
         return depth
 
-    check(row.get("before", []), 0)
-    depth = 1  # The strict word read supplies temp0.
+    depth = check(row.get("before", []), 0)
+    _request(row, row["name"], inputs, depth)
+    depth += 1
     following = []
     if not isinstance(row.get("following", []), list):
         raise ValueError("expected a list of following reads")
@@ -146,7 +148,6 @@ class Read:
         inputs = row.get("inputs", 0)
         if type(inputs) is not int or not 0 <= inputs <= 7:
             raise ValueError(f"invalid input width for {name}")
-        _request(row, name, inputs, 0)
         types = row.get("types", ["address"] * inputs)
         if (not isinstance(types, list) or len(types) != inputs or
                 any(t not in ("address", "uint256") for t in types)):
@@ -185,7 +186,7 @@ def _layout(read):
         return None
 
     args = [logical(v) for step in (read, *read.following) for v in step.args]
-    before = [tuple(v) for _, a, b in read.before for v in (a, b) if v[0] == "arg"]
+    before = [tuple(v) for _, a, b in read.before for v in (a, b) if v[0] != "slot"]
     blocks = [step.before for step in read.following] + [read.after]
     after = [tuple(v) for block in blocks for _, a, b in block for v in (a, b)]
     # Keep immutable inputs and results across calls. Never hoist a
@@ -195,7 +196,7 @@ def _layout(read):
     repeated = [v for v, n in uses.most_common() if v and v[0] in eligible and n > 1]
     # Leave room for temp0, all results and the other operand. Long
     # schedules can always use the original reloads without extra stack.
-    room = max(0, 14 - len(read.following) - sum(map(fixed_updates.results, blocks)))
+    room = max(0, 14 - len(read.following) - sum(map(fixed_updates.results, [read.before, *blocks])))
     keep = set(sorted(repeated, key=lambda v: v[0] != "slot")[:room])
     stack = []  # Bottom first. Each live word has a unique logical source.
 
@@ -229,7 +230,7 @@ def _layout(read):
             a, b = tuple(left), tuple(right)
             first, second = (a, b) if op == "mul" else (b, a)
             for v in (first, second):
-                if post or v[0] == "arg":
+                if post or v[0] != "slot":
                     yield from cache(v)
                     uses[v] -= 1
 

@@ -224,12 +224,24 @@ class RemotePrice(unittest.TestCase):
         missing = {k: v for k, v in row.items() if k not in ("before", "after", "result")}
         for bad in (dict(missing, before=[]), dict(missing, after=[]), dict(row, result=None),
                     dict(row, output=0), dict(row, before=[["lt", ["lit", 0], ["temp", 0]]]),
-                    dict(row, before=[["mul", ["arg", 0], ["lit", 1]]]),
+                    dict(row, before=[["mul", ["temp", 0], ["lit", 1]]]),
                     dict(row, after=[["mul", ["temp", 0], ["temp", 1]]]),
                     dict(row, result=["temp", 6]), dict(row, result=["lit", 2**256]),
                     dict(row, result=["arg", 1]), dict(row, result=["slot", -1])):
             with self.subTest(plan=bad), self.assertRaises(ValueError):
                 fixed_remote.Read.parse(bad)
+
+    def test_first_request_uses_computed_argument(self):
+        row, other = prices()
+        row.update(before=[["mul", ["arg", 0], ["lit", 2]]], args=["temp0"],
+                   after=[["sub", ["temp", 1], ["temp", 0]]], result=["temp", 2])
+        out = build([row, other])
+        hint = lift_remote.trace(out.code, out.body_pc[0], arithmetic=True)
+        prefix, end = hint.split("(.direct ")
+        self.assertIn(".mul ", prefix)
+        self.assertIn("(.word 1 ", prefix)
+        self.assertIn(".calc .sub ", end)
+        self.assertIn(".reply", end)
 
     def test_read_series_reuses_answers_not_scratch(self):
         row, other = prices()
