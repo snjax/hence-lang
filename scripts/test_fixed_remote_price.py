@@ -77,6 +77,26 @@ class RemotePrice(unittest.TestCase):
         row["before"] = []
         self.assertNotIn("DIV XOR", product())
 
+    def test_increment_after_scaled_division(self):
+        rows = prices()
+        row = rows[1]
+        x, y, d = ["slot", 1], ["temp", 0], ["temp", 1]
+        q = ["temp", 2]
+        row["result"] = ["temp", 3]
+        def trace(scale, term, increment):
+            row["after"] = [["mul", y, ["lit", scale]], ["div", x, d],
+                            ["add", term, ["lit", increment]]]
+            image = build(rows)
+            return lift_remote.trace(image.code, image.body_pc[1], arithmetic=True)
+
+        # y can be zero. The DIV guard must survive even when ADD is safe.
+        hint = trace(2, q, 1)
+        self.assertIn(".calc .div ", hint)
+        self.assertIn("(.binary .add)", hint)
+        for args in ((1, q, 1), (0, q, 1), (2, x, 1), (2, q, 2)):
+            with self.subTest(args=args):
+                self.assertIn(".calc .add ", trace(*args))
+
     def test_guards_must_dominate_the_exact_difference(self):
         rows = prices()
         def replay():

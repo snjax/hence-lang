@@ -147,6 +147,8 @@ def _layout(read):
     # value or remote answer is imported from an earlier call.
     positive = set()
     strict = set()
+    scaled = set()
+    incrementable = set()
 
     def known(v):
         return v[1] > 0 if v[0] == "lit" else v in positive
@@ -173,7 +175,8 @@ def _layout(read):
             # Lean checks these plain EVM instructions against checked DSL
             # operations, independently of the scheduler's facts.
             difference = op == "sub" and (b, a) in strict
-            if difference or (op == "div" and known(b)):
+            successor = op == "add" and a in incrementable and b == ("lit", 1)
+            if difference or successor or (op == "div" and known(b)):
                 depth = len(stack)
                 rhs = fixed_updates.source_word(operand(b), depth)
                 lhs = fixed_updates.source_word(operand(a), depth + 1)
@@ -191,6 +194,12 @@ def _layout(read):
                 if post:
                     strict.add((a, b))
             if op in fixed_updates.ARITHMETIC:
+                # A successful division by d*k, k >= 2, produces at most
+                # MAX//2. This fact never removes the zero-divisor guard.
+                if op == "mul" and b[0] == "lit" and b[1] >= 2:
+                    scaled.add(("temp", binding))
+                if op == "div" and b in scaled:
+                    incrementable.add(("temp", binding))
                 if (difference or (op == "mul" and known(a) and known(b)) or
                         (op == "add" and (known(a) or known(b)))):
                     positive.add(("temp", binding))

@@ -282,6 +282,22 @@ theorem reverseStrict {x y : Nat} (h : y < x) : ¬ x < y :=
 theorem positiveDifference {x y : Nat} (h : y < x) : x-y ≠ 0 :=
   Nat.ne_of_gt (Nat.sub_pos_of_lt h)
 
+/-- The scaled denominator is zero or at least two. The EVM quotient
+    has room for an increment in both cases. The preceding checked
+    division still has to reject zero separately. -/
+theorem scaledQuotientSucc {x d k : Nat} (hx : x < 2^256) (hk : 2 ≤ k) :
+    x/(d*k) + 1 < 2^256 := by
+  by_cases hd : d = 0
+  · subst d
+    simp
+  have bound : 2 ≤ d*k := Nat.le_trans hk (by simpa using Nat.mul_le_mul_right k (Nat.pos_of_ne_zero hd))
+  have h := Nat.div_le_div_left (a := x) bound (by decide)
+  omega
+
+theorem scaledQuotientWord {x d k : Nat} (hx : x < 2^256) (hk : 2 ≤ k) :
+    (x/(d*k) + 1) % 2^256 = x/(d*k) + 1 :=
+  Nat.mod_eq_of_lt (scaledQuotientSucc hx hk)
+
 /-- Replay a strict read with guarded arithmetic. First discharge the path
     conditions, then project the output record under the resulting bounds. -/
 macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
@@ -300,10 +316,11 @@ macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
         nonzeroLeft, nonzeroRight, Nat.mul_ne_zero,
         arithmeticMul, arithmeticAdd, arithmeticDiv, arithmeticSub,
         DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound,
+        scaledQuotientSucc, scaledQuotientWord,
         Option.bind_eq_bind, checkedBind, refusedBind, $[$rules:ident],*]
       repeat' first | apply And.intro | intro
       all_goals try simp [*, $[$rules:ident],*, DSL.Fixed.accepts, Atom.accepts,
-        Field.layout, cover, -Nat.reducePow, quotientBound]
+        Field.layout, cover, -Nat.reducePow, quotientBound, scaledQuotientSucc]
       all_goals finish_remote)))
 
 end FormalEVM.IR.Auto.FrameProof.Remote
