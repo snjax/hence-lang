@@ -33,13 +33,17 @@ def read(path):
     return result
 
 
+def literals(rows):
+    return ",\n  ".join(f"⟨{sender}, {value}, {list(data)}⟩" for sender, value, data in rows)
+
+
 def obligation(name, files, trust, rows, suffix):
     dsl = "_root_." + name
     closed = auto_trust.Tactics(trust).closed
     boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
     inputs = f"""{boot} {code} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes"""
-    requests = ",\n  ".join(f"⟨{sender}, {value}, {list(data)}⟩" for sender, value, data in rows)
+    requests = literals(rows)
     spec = f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
