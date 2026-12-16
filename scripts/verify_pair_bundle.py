@@ -57,20 +57,20 @@ def compare(reference, candidate):
         os.close(root)
 
 
-def role_claims(path, tokens, distinct):
+def role_claims(path, tokens, distinct, products=(), funded=False):
     if path is None:
-        return tokens, distinct, (), ()
-    if tokens or distinct:
-        raise ValueError("--rules cannot be combined with --token or --distinct")
+        return tokens, distinct, products, (), funded
+    if tokens or distinct or products or funded:
+        raise ValueError("--rules cannot be combined with --token, --distinct, --product or --funded")
     claims = fixed_rules.read(path)
     if not claims.tokens:
         raise ValueError("--rules requires token FIELD")
-    if claims.query is not None or claims.posts or claims.sends or claims.funded:
-        raise ValueError("pair storage does not support measure, post, sends or funded rules")
-    return claims.tokens, claims.distinct, claims.products, claims.liquidity
+    if claims.query is not None or claims.posts or claims.sends:
+        raise ValueError("pair storage does not support measure, post or sends rules")
+    return claims.tokens, claims.distinct, claims.products, claims.liquidity, claims.funded
 
 
-def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=None, rules=None,
+def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), funded=False, pair_scope=None, rules=None,
            expected_calls=None, call_weights=None, allow_constructor_suffix=False):
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("expected the certify output directory, without symlinks")
@@ -81,7 +81,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=Non
             raise ValueError("trusted inputs must be supplied independently of the bundle")
     if expected_calls is not None and expected_calls < 0:
         raise ValueError("--expected-calls must be nonnegative")
-    tokens, distinct, products, liquidity = role_claims(rules, tokens, distinct)
+    tokens, distinct, products, liquidity, funded = role_claims(rules, tokens, distinct, products, funded)
     if not tokens and pair_scope is None:
         raise ValueError("supply --token FIELD, --rules FILE or --pair-scope REQUESTS.json")
     with TemporaryDirectory() as tmp:
@@ -93,7 +93,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=Non
         # Do not announce success on a temporary result before comparison.
         with redirect_stdout(StringIO()):
             fixed_certify.certify(snapshot, reference, None, trust=trust, tokens=tokens, distinct=distinct,
-                                  products=products, liquidity=liquidity,
+                                  products=products, liquidity=liquidity, funded=funded,
                                   pair_scope=pair_scope, expected_calls=expected_calls, call_weights=call_weights,
                                   allow_constructor_suffix=allow_constructor_suffix)
         compare(reference, bundle)
@@ -112,6 +112,8 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=Non
             print(f"Successful creation implies {left} ≠ {right}.")
         if products or liquidity:
             print(f"Rebuilt {len(products)} product and {len(liquidity)} liquidity rules.")
+        if funded:
+            print("Rebuilt conditional frame gas bounds for token methods. See Calls.Ready and schedule.")
     elif assumptions["profile"] == "abi-only":
         print("External contracts are ABI-only. Requires Coverage.SupportedSeries.")
 
@@ -124,8 +126,11 @@ def main():
     parser.add_argument("--trust", choices=auto_trust.POLICIES, help="same policy as certify, default kernel")
     parser.add_argument("--token", action="append", metavar="FIELD", default=[], help="pin repository ERC20 in field")
     parser.add_argument("--distinct", action="append", nargs=2, metavar=("LEFT", "RIGHT"), default=[])
+    parser.add_argument("--product", action="append", nargs=5, default=[],
+                        metavar=("METHOD", "INPUT", "OUTPUT", "FEE", "SCALE"))
+    parser.add_argument("--funded", action="store_true", help="require conditional gas bounds for token methods")
     parser.add_argument("--rules", action="append", type=Path, metavar="FILE",
-                        help="trusted token, distinct, product and liquidity clauses")
+                        help="trusted token, distinct, product, liquidity and funded clauses")
     parser.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json", help="trusted list of direct calls")
     parser.add_argument("--expected-calls", type=int, metavar="N")
     parser.add_argument("--call-weight", action="append", metavar="METHOD=N")
@@ -135,7 +140,7 @@ def main():
         parser.error("specify --rules only once")
     try:
         verify(args.source, args.bundle, trust=args.trust, tokens=args.token, distinct=args.distinct,
-               rules=args.rules[0] if args.rules else None,
+               products=args.product, funded=args.funded, rules=args.rules[0] if args.rules else None,
                pair_scope=args.pair_scope, expected_calls=args.expected_calls, call_weights=method_weights(args.call_weight),
                allow_constructor_suffix=args.allow_constructor_suffix)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:

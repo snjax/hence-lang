@@ -158,7 +158,7 @@ def main():
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
     subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
                    env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
-    run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean"] if args.linked else []))
+    run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
     for name in ("test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")
@@ -178,6 +178,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_local_moves.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
+        run(sys.executable, "-B", "scripts/test_verify_pair_bundle.py")
         run(sys.executable, "-B", "scripts/test_fixed_certify.py", "--roles",
             "examples/fixed/QuotedMarket.lean")
         run(sys.executable, "-B", "scripts/test_fixed_measured_product.py")

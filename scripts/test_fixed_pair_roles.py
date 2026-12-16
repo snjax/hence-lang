@@ -99,7 +99,7 @@ def main():
         pool = ROOT / "examples/fixed/SharePool.lean"
         scope = pool.with_suffix(".calls.json")
         reject(folder, tickets, "supply a unique field", "--token", "asset", "--token", "asset")
-        reject(folder, pool, "pair storage supports certify", "--token", "coinX", "--funded")
+        reject(folder, pool, "--funded requires", "--funded")
         certify(folder, tickets, ["asset"], suffix=True)
         # Verify that even a well-typed state field cannot count as an unused role.
         reject(folder, tickets, "unused external role", "--token", "asset", "--token", "issued")

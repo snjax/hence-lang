@@ -45,9 +45,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         roles.validate(tokens, distinct, products=products, liquidity=liquidity, token_only=True)
     program = source.read_text()
     paired = views.pair_layout(program)
-    if paired and (link_token or funded or
-                   query is not None or posts or sends):
-        raise ValueError("pair storage supports certify with --token, --distinct, --product, liquidity and/or --pair-scope")
+    if paired and (link_token or query is not None or posts or sends):
+        raise ValueError("pair storage supports certify with --token, --distinct, --product, liquidity, --funded and/or --pair-scope")
     requests = None
     if pair_scope is not None:
         import fixed_pair_scope
@@ -75,7 +74,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         if tokens:
             if paired:
                 import fixed_pair_roles
-                modules.extend(fixed_pair_roles.modules(distinct, products, liquidity))
+                modules.extend(fixed_pair_roles.modules(distinct, products, liquidity, funded=funded))
             else:
                 modules.extend(roles.modules((), products, distinct, funded=funded, liquidity=liquidity))
         else:
@@ -113,7 +112,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
                 raise ValueError("token link requires a Fixed client with external requests")
             parts = fixed_pair_roles.obligation(source.stem, files, trust, tokens, (init, peer),
                                                 allow_constructor_suffix, requests=requests, distinct=distinct,
-                                                products=products, liquidity=liquidity)
+                                                products=products, liquidity=liquidity, table=table)
         else:
             parts = roles.obligation((program, source.stem, files), tokens, (init, peer), trust,
                                      products=products, distinct=distinct, table=table, liquidity=liquidity)

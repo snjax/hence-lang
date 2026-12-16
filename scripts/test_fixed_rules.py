@@ -1,6 +1,7 @@
 """Exercise rule batching, a rejected last clause, and the one-proof interface."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -145,14 +146,29 @@ class Rules(unittest.TestCase):
         for key, count in (("Product", 2), ("Shares", 2), ("Seed", 1)):
             self.assertEqual(spec.count(f"Batch.PairHistory.{key}History clientBoot clientRuntime p "), count)
             self.assertEqual(proof.count(f"FixedRequest.certified.{key.lower()}History"), count)
-        for index, (name, field) in enumerate((("removeLiquidity", ".remove"), ("addLiquidity", ".add"),
-                                               ("seed", "_root_.Routing.State.coinX"),
-                                               ("sellY", "_root_.Routing.State.coinY"),
-                                               ("sellX", "_root_.Routing.State.coinX")), 1):
-            self.assertIn(f'Routing.methods[{index}] "{name}" {field}', spec)
+        for index, (method_name, field) in enumerate((
+                ("removeLiquidity", ".remove"), ("addLiquidity", ".add"),
+                ("seed", "_root_.Routing.State.coinX"), ("sellY", "_root_.Routing.State.coinY"),
+                ("sellX", "_root_.Routing.State.coinX")), 1):
+            self.assertIn(f'Routing.methods[{index}] "{method_name}" {field}', spec)
         self.assertEqual(spec.count(" 997 1000 ∧"), 2)
         self.assertEqual(proof.count("verify_product _root_.Routing.methods"), 2)
         self.assertIn("FixedRequest.certified.dialogueSeries fixed routed providers catalog", proof)
+        self.assertNotIn("def funded ", spec)
+        with self.assertRaisesRegex(ValueError, "gas schedule"):
+            fixed_pair_roles.obligation(name, files, "native", rules.tokens, TOKEN, False, table=[])
+        table = [(["quote(uint256)"], [12000]), (["sellX(uint256,uint256)"], [51234])]
+        imports, spec, proof, _ = fixed_pair_roles.obligation(
+            name, files, "native", rules.tokens, TOKEN, False,
+            products=rules.products, liquidity=rules.liquidity, table=table)
+        self.assertIn("import FormalEVM.IR.Auto.Batch.Funded", imports)
+        self.assertIn("funded clientRuntime router FixedRequest.condition ∧", spec)
+        self.assertIn("= some [12000]", spec)
+        self.assertIn("= some [51234]", spec)
+        self.assertIn("theorem schedule : funded FixedRequest.code FixedRequest.router FixedRequest.Safe", proof)
+        self.assertIn("FixedRequest.readSemantics", proof)
+        self.assertIn("FixedRequest.moveSemantics", proof)
+        self.assertIn("providers, schedule,", proof)
 
     def test_markets(self):
         for name in ("QuotedMarket", "LiquidityMarket"):
@@ -270,6 +286,39 @@ class Rules(unittest.TestCase):
                 self.assertNotEqual(p.returncode, 0, p.stdout)
                 self.assertIn("--rules", p.stdout)
                 self.assertFalse(self.out.exists())
+
+    @unittest.skipUnless("--roles" in sys.argv, "requires Lean role replay")
+    def test_paired_replay(self):
+        source = EXAMPLES / "SharePool.lean"
+        text = source.with_suffix(".rules").read_text()
+        scope = ROOT / "bench/results/share_pool_compilers/strict/requests.json"
+        opts = ("--engine", "fixed", "--trust", "native", "--expected-calls", "100", "--pair-scope", scope)
+        for before, after, message in (
+                ("sellX coinX coinY 997", "sellX coinX coinY 995", "--product sellX coinX coinY 995 1000"),
+                ("removeLiquidity coinX coinY", "removeLiquidity coinY coinX",
+                 "liquidity remove removeLiquidity coinY coinX shares[msg.sender] supply")):
+            with self.subTest(before=before):
+                self.assertEqual(text.count(before), 1)
+                self.doc.write_text(text.replace(before, after))
+                bad = self.cli("certify", source, self.out, *opts, "--allow-constructor-suffix")
+                self.assertNotEqual(bad.returncode, 0, bad.stdout)
+                self.assertIn("could not verify " + message, bad.stdout)
+                self.assertFalse(self.out.exists())
+        self.doc.write_text(text + "\nfunded\n")
+        good = self.cli("certify", source, self.out, *opts)
+        self.assertEqual(good.returncode, 0, good.stdout)
+        proof = (self.out / "RoleLink.lean").read_text()
+        statement = proof.split("def RoleDelivery : Prop :=", 1)[1].split("#eval", 1)[0]
+        for kind, count in (("ProductHistory", 2), ("SeedHistory", 1), ("SharesHistory", 2),
+                            ("DialogueSeries", 1), ("WithRoles", 1)):
+            self.assertEqual(statement.count("Batch.PairHistory." + kind + " "), count)
+        self.assertIn("funded clientRuntime router FixedRequest.condition ∧", statement)
+        self.assertIn("Batch.PairScope.Covered ", statement)
+        subprocess.run([sys.executable, "-B", "scripts/verify_pair_bundle.py", source, self.out,
+                        *opts, "--rules", self.doc], cwd=ROOT, check=True)
+        if os.environ.get("FIXED_ANVIL") == "1":
+            subprocess.run([sys.executable, "-B", "scripts/test_share_pool_funding.py", self.out],
+                           cwd=ROOT, check=True)
 
     @unittest.skipUnless("--roles" in sys.argv, "requires Lean role replay")
     def test_linked(self):

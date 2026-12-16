@@ -90,6 +90,7 @@ def exercise(folder, name, text, proof, profile):
     assert f"Verified {name} package and {proof}" in result.stdout
     assert "Key separation covers only pairs" in result.stdout
     assert ("pinned ERC20" in result.stdout) == (proof == "RoleLink.lean")
+    assert ("Rebuilt conditional frame gas bounds" in result.stdout) == (name == "Tickets")
     assert "Coverage.SupportedSeries" not in result.stdout
     reject(lambda: verify(output / "package/Expected.lean", output, pair_scope=SCOPE), "trusted inputs")
     reject(lambda: verify(source, output, pair_scope=output / "package/abi.json"), "trusted inputs")
@@ -103,17 +104,23 @@ def exercise(folder, name, text, proof, profile):
 
 def rule_inputs(folder):
     path = folder / "SharePool.rules"
-    path.write_text((ROOT / "examples/fixed/PoolShares.rules").read_text().replace("\nfunded\n", "\n"))
-    tokens, distinct, products, liquidity = role_claims(path, (), ())
+    path.write_text((ROOT / "examples/fixed/SharePool.rules").read_text())
+    tokens, distinct, products, liquidity, funded = role_claims(path, (), ())
+    assert not funded
     assert tokens == ("coinX", "coinY") and distinct == (("coinX", "coinY"),)
     assert [row[0] for row in products] == ["sellX", "sellY"]
     assert [row[0] for row in liquidity] == ["seed", "add", "remove"]
     reject(lambda: role_claims(path, tokens, ()), "cannot be combined")
     reject(lambda: role_claims(path, (), distinct), "cannot be combined")
+    reject(lambda: role_claims(path, (), (), products), "cannot be combined")
+    reject(lambda: role_claims(path, (), (), funded=True), "cannot be combined")
+    path.write_text(path.read_text() + "\nfunded\n")
+    assert role_claims(path, (), ()) == (tokens, distinct, products, liquidity, True)
+    assert role_claims(None, tokens, distinct, products, True) == (tokens, distinct, products, (), True)
     path.write_text("nondecreasing x*y\n")
     reject(lambda: role_claims(path, (), ()), "requires token FIELD")
     for unsupported in ["nondecreasing x*y", "post sellX x == x",
-                        "sends sellY coinY.transfer(msg.sender, x)", "funded"]:
+                        "sends sellY coinY.transfer(msg.sender, x)"]:
         path.write_text(f"token coinY\n{unsupported}\n")
         reject(lambda: role_claims(path, (), ()), "does not support")
 
@@ -124,7 +131,7 @@ def main():
         rule_inputs(folder)
         exercise(folder, "Grants", GRANTS, "PairScope.lean", ["--call-weight", "approve=7"])
         rules = folder / "Tickets.rules"
-        rules.write_text("token asset\n")
+        rules.write_text("token asset\nfunded\n")
         exercise(folder, "Tickets", TICKETS, "RoleLink.lean", ["--rules", rules, "--allow-constructor-suffix"])
     print("Both pair bundle forms rebuilt. Altered and incomplete trees rejected.")
 

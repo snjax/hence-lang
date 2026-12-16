@@ -2,6 +2,7 @@
 import json
 
 import auto_trust
+import fixed_funding
 import fixed_liquidity_rule
 import fixed_product
 import fixed_roles
@@ -12,14 +13,15 @@ import fixed_views
 MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairDialogue")
 
 
-def modules(distinct, products=(), liquidity=()):
+def modules(distinct, products=(), liquidity=(), *, funded=False):
     return (MODULES + (("IR.Auto.Batch.Apart",) if distinct else ())
             + (("IR.Auto.Batch.PairProduct",) if products else ())
-            + (("IR.Auto.Batch.PairLiquidity",) if liquidity else ()))
+            + (("IR.Auto.Batch.PairLiquidity",) if liquidity else ())
+            + (fixed_funding.MODULES if funded else ()))
 
 
 def obligation(name, files, trust, fields, token, suffix, *, requests=None, distinct=(),
-               products=(), liquidity=()):
+               products=(), liquidity=(), table=None):
     """Generate an independent role request, its bytecode proof and audit binding."""
     fixed_roles.validate(fields, distinct, token_only=True, products=products, liquidity=liquidity)
     if type(suffix) is not bool:
@@ -40,8 +42,20 @@ def obligation(name, files, trust, fields, token, suffix, *, requests=None, dist
     role_defs = "\n".join(f"def {role} := infer_role {dsl}.State.{field} from addresses with requests"
                           for role, field in zip(roles, fields, strict=True))
     effects = " ∧\n    ".join(f"TokenPeer.Effects {role} tokenBody" for role in roles)
-    imports = "".join(f"import FormalEVM.{module}\n" for module in modules(distinct, products, liquidity))
+    dependencies = modules(distinct, products, liquidity, funded=table is not None)
+    imports = "".join(f"import FormalEVM.{module}\n" for module in dependencies)
     claims, witnesses, lemmas = [], [], []
+    funding = ""
+    if table is not None:
+        if not table:
+            raise ValueError("expected a gas schedule for token methods")
+        funding, _, _, schedule = fixed_funding.statements(
+            dsl, "FixedRequest", table, closed, grouped=fixed_funding.grouped_reads(files), address=True)
+        claims.append("funded clientRuntime router FixedRequest.condition ∧\n    ")
+        witnesses.append("schedule,\n    ")
+        lemmas.append(f"""
+theorem schedule : funded FixedRequest.code FixedRequest.router FixedRequest.Safe := by{schedule}
+""")
     for rows, engine in ((products, fixed_product), (liquidity, fixed_liquidity_rule)):
         if rows:
             for claim, witness, lemma in engine.obligations(
@@ -86,7 +100,7 @@ def roles := [{role_names}]
 def tokenInit : Bytes := {token[0]}
 def tokenBody : Bytes := {token[1]}
 def images := [{images}]
-{scope_decl}def RoleDelivery : Prop :=
+{scope_decl}{funding}def RoleDelivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {inputs} ∧
     p.allowSuffix = {str(suffix).lower()} ∧
