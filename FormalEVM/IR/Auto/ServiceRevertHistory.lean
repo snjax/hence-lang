@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ServiceStateHistory
 import FormalEVM.IR.Auto.ServiceAttempt
+import FormalEVM.World.LocalReceipt
 
 /-! Recover the source reason for any selected REVERT in a history. The
     invocation's selector, static flag and observed children come from the
@@ -27,6 +28,18 @@ theorem SourceRevert.blocked (h : SourceRevert p j f s o bs) :
     ∀ obs ∈ o.observed, Gate.Blocked f.owner obs := by
   obtain ⟨_,_,_,trace,_⟩ := h
   exact trace.blocked
+
+/-- A completed local REVERT identifies the branch of its metered receipt.
+    A low budget can only produce an exceptional exit. -/
+theorem localRevert {cap rev data st} (bill : LocalReceipt j f cap rev data st)
+    (ran : run j f = some o) (stop : o.exit = .reverted bs) :
+    rev = true ∧ bs = data ∧ o.observed = [] := by
+  obtain ⟨_,_,_,_,eq⟩ := bill
+  rw [ran] at eq
+  split at eq <;> cases Option.some.inj eq
+  · cases stop
+  cases rev <;> cases stop
+  exact ⟨rfl,rfl,rfl⟩
 
 theorem Rejected.sourceRevert (rejected : Rejected p j f)
     (env : (frameEnv (snapshot (start j f))).Valid) (clean : DSL.Ambient.Clean s)

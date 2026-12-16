@@ -65,6 +65,36 @@ def rejected(rpc, request, labels, route, *, token, slot, reply, error=None):
                              for x in outer if x["pc"] in names}
 
 
+def local_denials(rpc, m, tx):
+    """All local selectors reject value. Updates can also reject after a storage read."""
+    pool, token = m.p[0], m.t[0]
+    sender, other = m.users[:2]
+    args = {**dict.fromkeys(v1.VIEWS, []), "balanceOf": [sender], "allowance": [other, sender],
+            "setup": [token], "transfer": [other, 1], "approve": [other, 1],
+            "transferFrom": [sender, other, 1]}
+    assert len(args) == 12
+
+    def revert(call, *, reads=False):
+        result = rpc.call("debug_traceCall", call, "latest", {
+            "disableStorage": True, "disableMemory": True})
+        steps = result["structLogs"]
+        assert steps[-1]["op"] == "REVERT" and int(steps[-1]["stack"][-2], 16) == 0, call
+        assert all(s["depth"] == 1 for s in steps)
+        assert any(s["op"] == "SLOAD" for s in steps) == reads, call
+
+    for method, values in args.items():
+        revert(tx(pool, method, values, value=1))
+        if values:
+            revert(tx(pool, method, values[:-1]))
+    # Already initialized. Neither an overdraft on a self-transfer nor
+    # a transferFrom against a zero allowance may pass.
+    revert(tx(pool, "setup", [token]), reads=True)
+    revert(tx(pool, "transfer", [sender, v1.MAX]), reads=True)
+    revert(tx(pool, "transferFrom", [sender, other, 1]), reads=True)
+    assert rpc.query(tx(pool, "transfer", [sender, 1])) == v1.result(1)
+    print("Verified 18 local ABI refusals, 3 state-dependent refusals and a funded self-transfer")
+
+
 def routed_denials(rpc, m, tx, routes):
     """Check route reads, arithmetic, limits, nested observations, rollback and costs."""
     pool, factory = v1.address(m.p[0]), v1.address(m.f)
@@ -299,6 +329,7 @@ def exercise(plan, strict):
                       tx(pool, "addLiquidity", [0, reserve, v1.FUTURE], eth)):
             assert rpc.send(setup)["status"] == "0x1", setup
 
+        local_denials(rpc, m, tx)
         routed_denials(rpc, m, tx, plan["routes"])
         target = v1.address(token)
         normal = v1.result(reserve)[1]

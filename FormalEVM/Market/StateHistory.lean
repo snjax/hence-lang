@@ -199,10 +199,16 @@ theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base
     exact h.updateOutcomes tr mem selected allowed img native free fit.1 st.represented st.valid
       st.clean (fit.2 _ (h.decodeUpdate tr allowed mem selected)) sep gas
 
+/-- The reporter uses this very filter on the certified method table. -/
+def Role.classified : Role → Bool
+  | .getter _ | .update _ | .routed _ => true
+  | .quote _ | .direct _ | .liquidity _ => false
+
 /-- Select by calldata alone. The ABI decoder is part of the proof, so
     truncated or ill-typed arguments need no successful decode premise. -/
-def Witness.routedSelector (w : Witness) (f : Frame) : Prop :=
-  4 ≤ f.data.length ∧ ∃ r ∈ w.hops, Region.sig (Pure.input f) = ServiceRoute.tag r.endpoint
+def Witness.classifiedSelector (w : Witness) (f : Frame) : Prop :=
+  4 ≤ f.data.length ∧ ∃ r ∈ w.roles, r.classified = true ∧
+    Region.sig (Pure.input f) = ServiceRoute.tag (w.describe r)
 
 /-- Recover header acceptance from ABI admission and the dispatch table
     for a named method with all argument checks in the decoder. -/
@@ -221,24 +227,16 @@ theorem Chosen.accepts {d : Snapshot} {e : DSL.Service.Endpoint}
     | false => exact .inr (Decidable.byContradiction fun sent => allowed ⟨ep,sent⟩)
   exact ⟨by simp [ServiceReplay.Header.accepts,before,width,pay,size,value],typed⟩
 
-theorem Checked.routedRule (h : Checked actions boot body base total w)
-    (src : DSL.Service.Translation actions imports p) :
-    ServiceReplay.RevertRule body p (Inputs live) (StateAt p live) w.routedSelector := by
-  have pre {j f s} (fit : Inputs live j f) (st : StateAt p live (project j f.owner) s) :
-      p.base.contract.invariant ((Exchange.ambient j f).inject s) := by
-    rw [(h.program src).2]
-    exact (st.valid.inject fit.1).pre
-  apply h.safety.revertRule src (fun fit st => ⟨fit.1,st.clean,pre fit st⟩)
-  intro j f s o bs img fit st scope ran stop free allowed
-  obtain ⟨long,r,mem,hit⟩ := scope
-  have chosen : Chosen p (Pure.input f) r.endpoint := by
-    rcases (h.dispatch src).2 (Pure.input f) with invalid | ⟨empty,_⟩ | ⟨role,_,xs,key,len,_,dec,uniq,_⟩
-    · simp [ServiceReplay.denied,invalid] at allowed
-    · change f.data = [] at empty
-      simp [empty] at long
-    · have roleMem : Role.routed r ∈ w.roles := by simp [Witness.roles,mem]
-      cases (uniq _ roleMem hit).symm
-      exact ⟨hit,len,xs,key,dec⟩
+private theorem Checked.routedRevert (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) {j f s o bs}
+    (img : ServiceReplay.Installed body j f) (fit : Inputs live j f)
+    (st : StateAt p live (project j f.owner) s)
+    (pre : p.base.contract.invariant ((Exchange.ambient j f).inject s))
+    (ran : run j f = some o) (stop : o.exit = .reverted bs)
+    (free : ¬ Gate.locked j f.owner) (allowed : ¬ ServiceReplay.denied p (Pure.input f))
+    (r : ServiceRoutes.Hop) (mem : r ∈ w.hops) (chosen : Chosen p (Pure.input f) r.endpoint) :
+    ServiceReplay.SourceRevert p j f s o bs := by
+  have hit := chosen.hit
   let d := snapshot (start j f)
   by_cases guards : ServiceReplay.passes d r.reader.guards
   · obtain ⟨_,_,shape,_⟩ := h.routedSource.entries src r mem
@@ -270,19 +268,49 @@ theorem Checked.routedRule (h : Checked actions boot body base total w)
       exact .inr (.inl (.inr ⟨r,mem,rfl⟩))
     obtain ⟨_,key,_⟩ := chosen.args
     have rejected := h.earlyFailures src _ row img.image img.native (congrArg Prod.fst key) guards
-    exact rejected.sourceRevert fit.1 st.clean (pre fit st) ran stop
+    exact rejected.sourceRevert fit.1 st.clean pre ran stop
+
+/-- Invert dispatch once for the selected role. The checked table determines
+    the handler independently of names, argument values and gas. -/
+theorem Checked.classifiedRule (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
+    ServiceReplay.RevertRule body p (Inputs live) (StateAt p live) w.classifiedSelector := by
+  have pre {j f s} (fit : Inputs live j f) (st : StateAt p live (project j f.owner) s) :
+      p.base.contract.invariant ((Exchange.ambient j f).inject s) := by
+    rw [(h.program src).2]
+    exact (st.valid.inject fit.1).pre
+  apply h.safety.revertRule src (fun fit st => ⟨fit.1,st.clean,pre fit st⟩)
+  intro j f s o bs img fit st scope ran stop free allowed
+  obtain ⟨long,r,mem,covered,hit⟩ := scope
+  have chosen : Chosen p (Pure.input f) (w.describe r) := by
+    rcases (h.dispatch src).2 (Pure.input f) with invalid | ⟨empty,_⟩ | ⟨role,_,xs,key,len,_,dec,uniq,_⟩
+    · simp [ServiceReplay.denied,invalid] at allowed
+    · change f.data = [] at empty
+      simp [empty] at long
+    · cases (uniq _ mem hit).symm
+      exact ⟨hit,len,xs,key,dec⟩
+  have inherited {m} (localMem : m ∈ GetterReplay.methods ∨ m ∈ UpdateReplay.methods)
+      (c : Chosen p (Pure.input f) (ServiceRoute.endpoint (Exchange.method m))) :=
+    h.localRevert src localMem c allowed img free fit.1 st.represented st.valid st.clean
+      (fit.2 m) sep ran stop
+  cases r with
+  | getter _ => exact inherited (.inl (Witness.member mem)) chosen
+  | update _ => exact inherited (.inr (Witness.member mem)) chosen
+  | routed r =>
+    exact h.routedRevert src img fit st (pre fit st) ran stop free allowed r (Witness.member mem) chosen
+  | quote _ | direct _ | liquidity _ => contradiction
 
 /-- The history and the rejection classifier use the same generated
     selectors, translated imports and representation of persistent state. -/
-theorem Required.routedHistory {lp exchange}
+theorem Required.classifiedHistory {lp exchange}
     (h : Required lp exchange actions boot body base total)
     (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
     ∃ standalone w, Sources lp exchange actions standalone ∧
       StateHistory standalone boot body base total w (dependencies lp exchange) actions ∧
       ∀ {live}, LP.Separate live →
-        ServiceReplay.RevertHistory body p (Inputs live) (StateAt p live) w.routedSelector := by
+        ServiceReplay.RevertHistory body p (Inputs live) (StateAt p live) w.classifiedSelector := by
   obtain ⟨raw,w,sources,checked,_,history⟩ := h.checked
   exact ⟨raw,w,sources,history,fun {_} sep =>
-    (history src sep).reverts (checked.routedRule (sources.translation.mp src))⟩
+    (history src sep).reverts (checked.classifiedRule (sources.translation.mp src) sep)⟩
 
 end FormalEVM.Market.Replay
