@@ -52,19 +52,19 @@ theorem Protection.empty (mode : Protection) : mode.trace j f.owner [] [] [] := 
 /-- Compute the callback policy from the same roles used by Dispatch.
     Empty calldata and unknown or incomplete selectors never select a
     read-only endpoint. A valid selector needs no argument decode here. -/
-def Protection.dispatch {ρ : Type} (rows : List ρ) (describe : ρ → DSL.Service.Endpoint)
-    (select : ρ → Protection) (f : Frame) : Protection :=
+def Protection.dispatch {ρ α : Type} (rows : List ρ) (describe : ρ → DSL.Service.Endpoint)
+    (select : ρ → α) (fallback : α) (f : Frame) : α :=
   if 4 ≤ f.data.length then
     let hit := rows.find? fun r => decide (Region.sig (Pure.input f) = ServiceRoute.tag (describe r))
-    (hit.map select).getD .gated
-  else .gated
+    (hit.map select).getD fallback
+  else fallback
 
-theorem Protection.matched {ρ : Type} {rows : List ρ} {describe : ρ → DSL.Service.Endpoint}
-    (select : ρ → Protection) {r : ρ}
+theorem Protection.matched {ρ α : Type} {rows : List ρ} {describe : ρ → DSL.Service.Endpoint}
+    (select : ρ → α) (fallback : α) {r : ρ}
     (long : 4 ≤ f.data.length) (mem : r ∈ rows)
     (hit : Region.sig (Pure.input f) = ServiceRoute.tag (describe r))
     (unique : ∀ s ∈ rows, Region.sig (Pure.input f) = ServiceRoute.tag (describe s) → s = r) :
-    dispatch rows describe select f = select r := by
+    dispatch rows describe select fallback f = select r := by
   simp only [dispatch,ite_eq_left long]
   cases found : rows.find? (fun s => decide (Region.sig (Pure.input f) = ServiceRoute.tag (describe s))) with
   | none => exact False.elim (List.find?_eq_none.mp found r mem (decide_eq_true hit))
@@ -98,6 +98,18 @@ def Protection.holds (policy : Protection) (j : State) (pool : Address)
   match policy with
   | .gated => ∀ v ∈ os, Gate.Blocked pool v
   | .snapshot => ∃ rs tr, SnapshotReads j pool rs tr os
+
+theorem Protection.noCalls (mode : Protection) (j : State) (pool : Address) :
+    mode.holds j pool [] := by
+  cases mode
+  · exact fun v mem => (List.not_mem_nil mem).elim
+  · exact ⟨[],[],.nil⟩
+
+theorem noLocalCalls {cap rev data st} (bill : LocalReceipt j f cap rev data st)
+    (ran : run j f = some o) : o.observed = [] := by
+  obtain ⟨_,_,_,_,eq⟩ := bill
+  rw [ran] at eq
+  split at eq <;> cases Option.some.inj eq <;> rfl
 
 /-- A completed local REVERT identifies the branch of its metered receipt.
     A low budget can only produce an exceptional exit. -/
@@ -162,15 +174,30 @@ theorem ClassifiedAt.protected {q : RecordedCall} (h : ClassifiedAt p ready q bs
     mode.holds q.entry q.frame.owner q.receipt.observed := by
   obtain ⟨_,_,why,_⟩ := h
   rcases why with ⟨_,eq⟩ | ⟨_,failure⟩
-  · have empty : q.receipt.observed = [] := by rw [eq]; unfold Gate.refusal; split <;> rfl
-    rw [empty]
-    cases mode
-    · exact fun v mem => (List.not_mem_nil mem).elim
-    · exact ⟨[],[],.nil⟩
+  · rw [eq,Gate.refusal_empty]
+    exact mode.noCalls _ _
   cases mode
   · exact failure.blocked
   · obtain ⟨_,rs,tr,seen,_⟩ := failure
     exact ⟨rs,tr,seen⟩
+
+/-- Extract the checked prestate and actual receipt without any condition
+    on the exit, including when an outer call discarded its changes. -/
+theorem Audit.entryAt {step : Relation DSL.State} {owner : Address} {qs : List RecordedCall}
+    {initial last : EVM.Storage.State} {t : DSL.State} {q : RecordedCall}
+    (audit : Audit p ready step s qs t) (record : Recorded body owner allowed initial qs last)
+    (mem : q ∈ qs) :
+    ∃ a b, Installed body q.entry q.frame ∧ allowed q.entry q.frame ∧ ready q.before a ∧
+      run q.entry q.frame = some q.receipt ∧ Transition p step q.entry q.frame a q.receipt b ∧
+      ready q.atExit b := by
+  induction audit generalizing initial with
+  | nil => simp at mem
+  | cons pre ran transition post _ ih =>
+    cases record with
+    | cons _ img fit _ _ tail =>
+      rcases List.mem_cons.mp mem with rfl | rest
+      · exact ⟨_,_,img,fit,pre,ran,transition,post⟩
+      exact ih tail rest
 
 /-- Bind the rule to the actual prestate of an arbitrary recorded call,
     including an invocation whose enclosing transaction was discarded. -/
@@ -180,16 +207,10 @@ theorem Audit.revertAt {step : Relation DSL.State} {owner : Address} {qs : List 
     (rule : RevertRule body p allowed ready policy)
     (mem : q ∈ qs) (stop : q.receipt.exit = .reverted bs) :
     ClassifiedAt p ready q bs (policy q.frame) := by
-  induction audit generalizing initial with
-  | nil => simp at mem
-  | cons pre ran transition post _ ih =>
-    cases record with
-    | cons _ img fit _ _ tail =>
-      rcases List.mem_cons.mp mem with rfl | rest
-      · rcases transition.2 with ⟨_,rollback,rfl⟩ | ⟨ok,_⟩
-        · exact ⟨_,pre,rule img fit pre ran stop,rollback,post⟩
-        · rw [stop] at ok; contradiction
-      exact ih tail rest
+  obtain ⟨_,_,img,fit,pre,ran,transition,post⟩ := audit.entryAt record mem
+  rcases transition.2 with ⟨_,rollback,rfl⟩ | ⟨ok,_⟩
+  · exact ⟨_,pre,rule img fit pre ran stop,rollback,post⟩
+  · rw [stop] at ok; contradiction
 
 open EVM.Deployment
 
@@ -212,7 +233,7 @@ theorem FromCreation.reverts {boot base total} {step : Relation DSL.State}
   exact audit.revertAt record rule mem stop
 
 /-- A single frame-derived policy for every successful or reverted call.
-    Exceptional halts are covered by rollback, not by this observation rule. -/
+    AllOutcomes below also handles exceptional halts for checked roles. -/
 def ProtectedHistory (body : EVM.Bytes) (allowed : Domain) (policy : Frame → Protection) : Prop :=
   ∀ {owner : Address} {qs : List RecordedCall} {access : AccessList} {last q},
     Recorded body owner allowed (initial owner.val access) qs last →
@@ -230,5 +251,33 @@ theorem FromCreation.protected {boot base total} {step : Relation DSL.State}
     obtain ⟨_,_,_,done,_⟩ := audit.successfulAt mem ok
     exact success done
   · exact (failure record mem stop).protected
+
+/-- For checked selectors, locked entry and source-invalid calls the
+    observation guarantee does not depend on gas, exit or rollback. -/
+def AllOutcomes (body : EVM.Bytes) (p : DSL.Service.Program) (allowed : Domain)
+    (policy : Frame → Protection) (covered : Frame → Bool) : Prop :=
+  ∀ {owner : Address} {qs : List RecordedCall} {access : AccessList} {last q},
+    Recorded body owner allowed (initial owner.val access) qs last →
+    q ∈ qs → (Gate.locked q.entry q.frame.owner ∨ denied p (Pure.input q.frame) ∨ covered q.frame) →
+    (policy q.frame).holds q.entry q.frame.owner q.receipt.observed
+
+theorem FromCreation.allOutcomes {boot base total} {step : Relation DSL.State} {covered : Frame → Bool}
+    (deployed : FromCreation boot body base total p allowed ready step s)
+    (safe : Safety raw deps body) (src : DSL.Service.Translation raw deps p)
+    (entered : ∀ {j f s o}, Installed body j f → allowed j f → ready (project j f.owner) s →
+      run j f = some o → ¬ Gate.locked j f.owner → ¬ denied p (Pure.input f) → covered f →
+        (policy f).holds j f.owner o.observed) :
+    AllOutcomes body p allowed policy covered := by
+  intro owner qs access last q record mem scope
+  obtain ⟨_,audit,_⟩ := (deployed 0 owner _ access (Nat.le_refl _)).2.2 record
+  obtain ⟨_,_,img,fit,pre,ran,_⟩ := audit.entryAt record mem
+  by_cases lock : Gate.locked q.entry q.frame.owner
+  · rw [Option.some.inj (ran.symm.trans (safe.locked img.image img.native lock)),Gate.refusal_empty]
+    exact Protection.noCalls _ _ _
+  by_cases bad : denied p (Pure.input q.frame)
+  · obtain ⟨_,eq⟩ := (safe.abi src img.image img.native bad).1
+    rw [eq] at ran
+    split at ran <;> rw [← Option.some.inj ran] <;> exact Protection.noCalls _ _ _
+  exact entered img fit pre ran lock bad ((scope.resolve_left lock).resolve_left bad)
 
 end FormalEVM.IR.Auto.ServiceReplay

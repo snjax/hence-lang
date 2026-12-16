@@ -93,6 +93,19 @@ def selector_denials(rpc, m, tx, mode, labels):
     print(f"Verified {len(payloads)} truncated and unknown selector refusals before method entry")
 
 
+def exhaust(rpc, request, steps=None):
+    """Stop just before the last instruction of a known return or revert."""
+    if steps is None:
+        steps = rpc.call("debug_traceCall", request, "latest", {
+            "disableStorage": True, "disableMemory": True})["structLogs"]
+    last = steps[-1]
+    assert last["depth"] == 1 and last["op"] in ("RETURN", "REVERT")
+    gas = int(request["gas"], 16) - int(str(last["gas"]), 0) - 1
+    low = rpc.call("debug_traceCall", {**request, "gas": hex(gas)}, "latest", {"tracer": "callTracer"})
+    assert "out of gas" in low.get("error", "").lower(), low
+    return list(v1.children(low))
+
+
 def local_denials(rpc, m, tx):
     """All local selectors reject value. Updates can also reject after a storage read."""
     pool, token = m.p[0], m.t[0]
@@ -111,6 +124,7 @@ def local_denials(rpc, m, tx):
         assert any(s["op"] == "SLOAD" for s in steps) == reads, call
 
     for method, values in args.items():
+        assert exhaust(rpc, tx(pool, method, values)) == []
         revert(tx(pool, method, values, value=1))
         if values:
             revert(tx(pool, method, values[:-1]))
@@ -120,7 +134,7 @@ def local_denials(rpc, m, tx):
     revert(tx(pool, "transfer", [sender, v1.MAX]), reads=True)
     revert(tx(pool, "transferFrom", [sender, other, 1]), reads=True)
     assert rpc.query(tx(pool, "transfer", [sender, 1])) == v1.result(1)
-    print("Verified 18 local ABI refusals, 3 state-dependent refusals and a funded self-transfer")
+    print("Verified 18 local ABI refusals, 12 local exceptions, 3 state-dependent refusals and a funded self-transfer")
 
 
 def quote_denials(rpc, m, tx, balance):
@@ -166,11 +180,13 @@ def quote_denials(rpc, m, tx, balance):
                     "disableStorage": True, "disableMemory": True})["structLogs"]
                 assert not any(s["op"] in ("SSTORE", "TSTORE") for s in steps)
                 assert any(s["depth"] == 3 and s["op"] == "SLOAD" for s in steps)
+                if data == v1.word(balance):
+                    assert exhaust(rpc, request, steps) == [read, nested]
                 checks += 1
     finally:
         rpc.call("anvil_setCode", target, original)
     assert successes == 4 and checks == 40
-    print("Verified 36 quotation refusals and 4 successful quotations including 28 successful nested reads")
+    print("Verified 36 quotation refusals, 4 successes and 4 parent exceptions including 32 successful nested reads")
 
 
 def interaction_denials(rpc, m, tx, plan):

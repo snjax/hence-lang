@@ -31,8 +31,31 @@ def Role.protection : Role → Protection
   | .getter _ | .update _ | .routed _ | .direct _ | .liquidity _ => .gated
   | .quote _ => .snapshot
 
-def Witness.protection (w : Witness) : World.Frame → Protection :=
-  Protection.dispatch w.roles w.describe Role.protection
+/-- These roles have a certificate for every exit, even when gas runs
+    out after a nested call. The evaluator also drives the coverage report. -/
+def Role.allExits : Role → Bool
+  | .getter _ | .update _ | .quote _ => true
+  | .direct _ | .routed _ | .liquidity _ => false
+
+def Witness.selected (w : Witness) : World.Frame → Option Role :=
+  Protection.dispatch w.roles w.describe some none
+
+def Witness.protection (w : Witness) (f : World.Frame) : Protection :=
+  ((w.selected f).map Role.protection).getD .gated
+
+def Witness.allExits (w : Witness) (f : World.Frame) : Bool :=
+  ((w.selected f).map Role.allExits).getD false
+
+theorem Checked.selected (h : Checked actions boot body base total w)
+    (src : Translation actions imports p) {f : World.Frame}
+    (ok : ¬ ServiceReplay.denied p (World.Pure.input f)) :
+    (f.data = [] ∧ w.selected f = none) ∨
+      ∃ r ∈ w.roles, Chosen p (World.Pure.input f) (w.describe r) ∧ w.selected f = some r := by
+  rcases (h.dispatch src).2 (World.Pure.input f) with invalid | ⟨empty,_⟩ | ⟨r,mem,xs,key,long,hit,dec,uniq,_⟩
+  · simp [ServiceReplay.denied,invalid] at ok
+  · change f.data = [] at empty
+    exact .inl ⟨empty,by simp [Witness.selected,Protection.dispatch,empty]⟩
+  · exact .inr ⟨r,mem,⟨hit,long,xs,key,dec⟩,Protection.matched some none (f:=f) long mem hit uniq⟩
 
 /-- A single dispatch inversion recovers both the selected method and its
     reentry policy, regardless of whether its execution later succeeds. -/
@@ -41,11 +64,9 @@ theorem Checked.select (h : Checked actions boot body base total w)
     (ok : ¬ ServiceReplay.denied p (World.Pure.input f)) :
     (f.data = [] ∧ w.protection f = .gated) ∨
       ∃ r ∈ w.roles, Chosen p (World.Pure.input f) (w.describe r) ∧ w.protection f = r.protection := by
-  rcases (h.dispatch src).2 (World.Pure.input f) with invalid | ⟨empty,_⟩ | ⟨r,mem,xs,key,long,hit,dec,uniq,_⟩
-  · simp [ServiceReplay.denied,invalid] at ok
-  · change f.data = [] at empty
-    exact .inl ⟨empty,by simp [Witness.protection,Protection.dispatch,empty]⟩
-  · exact .inr ⟨r,mem,⟨hit,long,xs,key,dec⟩,Protection.matched Role.protection (f:=f) long mem hit uniq⟩
+  rcases h.selected src ok with ⟨empty,row⟩ | ⟨r,mem,c,row⟩
+  · exact .inl ⟨empty,by rw [Witness.protection,row]; rfl⟩
+  · exact .inr ⟨r,mem,c,by rw [Witness.protection,row]; rfl⟩
 
 /-- Inherited endpoints are nonpayable. Membership in the parsed base is
     enough to rule out value, independently of any additional methods. -/

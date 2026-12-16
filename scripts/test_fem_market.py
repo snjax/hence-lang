@@ -201,6 +201,8 @@ def main():
             assert set(classified["reentry"]["blocked"]) == {*getters, *updates, *direct, *liquidity, *signatures}
             assert classified["reentry"]["sameEntryLedger"] == quotes
             assert report["coverage"]["storageHistory"]["successfulCalls"]["reentry"] == classified["reentry"]
+            all_exits = report["coverage"]["storageHistory"]["allExitReentry"]
+            assert set(all_exits["signatures"]) == {*getters, *updates, *quotes}
             assert classified["calldata"] == "arbitrary"
             assert classified["requires"] == ["separateKeys"]
             assert classified["locked"] == "gateRefusal"

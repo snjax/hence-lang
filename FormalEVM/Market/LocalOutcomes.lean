@@ -129,10 +129,10 @@ theorem Checked.updateOutcomes (h : Checked actions boot body base total w)
     exact ⟨_,_,h.localAdmission src (.inr mem) c dec env valid clean clean
       ((spec _ _).mpr rfl),⟨rfl,ro,eq⟩⟩
 
-/-- Recover the exact source failure for any admitted local endpoint from
-    the existing metered certificates. No gas hypothesis is required. -/
-theorem Checked.localRevert (h : Checked actions boot body base total w)
-    (src : DSL.Service.Translation actions imports p) {o : Outcome} {bs : EVM.Bytes}
+/-- A local receipt has no observed calls at any gas budget and a unique
+    source failure whenever it reaches REVERT. -/
+theorem Checked.localCalls (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) {o : Outcome}
     (mem : m ∈ GetterReplay.methods ∨ m ∈ UpdateReplay.methods)
     (c : Chosen p (Pure.input f) (ServiceRoute.endpoint (Exchange.method m)))
     (allowed : ¬ ServiceReplay.denied p (Pure.input f))
@@ -141,25 +141,29 @@ theorem Checked.localRevert (h : Checked actions boot body base total w)
     (rep : Exchange.Represents live (project j f.owner) s) (valid : DSL.Exchange.Valid s)
     (clean : DSL.Ambient.Clean s) (uses : Exchange.Decodes m (Pure.input f) →
       Exchange.Uses live (context j f) (Pure.input f) m)
-    (sep : LP.Separate live) (ran : run j f = some o) (stop : o.exit = .reverted bs) :
-    ServiceReplay.SourceRevert p j f s o bs := by
+    (sep : LP.Separate live) (ran : run j f = some o) :
+    o.observed = [] ∧ ∀ {bs}, o.exit = .reverted bs → ServiceReplay.SourceRevert p j f s o bs := by
   rcases mem with mem | mem
   · have dec := h.decodeGetter src allowed mem c
     obtain ⟨_,_,bill⟩ := h.views.run mem img.image img.native (Decidable.of_not_not free)
       dec rep valid (uses dec)
-    exact (Bool.false_ne_true (ServiceReplay.localRevert bill.current ran stop).1).elim
+    exact ⟨ServiceReplay.noLocalCalls bill.current ran,fun stop =>
+      (Bool.false_ne_true (ServiceReplay.localRevert bill.current ran stop).1).elim⟩
   have dec := h.decodeUpdate src allowed mem c
   obtain ⟨out,t,spec,effect⟩ := h.updates.run mem img.image img.native (Decidable.of_not_not free)
     dec rep valid sep (uses dec)
   generalize (out,t) = result at spec effect
   cases effect with
   | success _ _ _ _ _ bill =>
-    exact (Bool.false_ne_true (ServiceReplay.localRevert bill ran stop).1).elim
+    exact ⟨ServiceReplay.noLocalCalls bill ran,fun stop =>
+      (Bool.false_ne_true (ServiceReplay.localRevert bill ran stop).1).elim⟩
   | staticViolation _ eq =>
     rw [eq] at ran
     cases ran
-    cases stop
+    exact ⟨rfl,fun stop => by cases stop⟩
   | failure bill =>
+    refine ⟨ServiceReplay.noLocalCalls bill ran,?_⟩
+    intro bs stop
     obtain ⟨_,empty,blank⟩ := ServiceReplay.localRevert bill ran stop
     refine ⟨empty,[],[],?_,?_⟩
     · rw [blank]; exact .reads .nil

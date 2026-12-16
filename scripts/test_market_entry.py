@@ -64,6 +64,10 @@ def main():
         assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
         success = history["successfulCalls"]
         assert success["reentry"] == classified["reentry"]
+        all_exits = history["allExitReentry"]
+        assert set(all_exits["signatures"]) == set(groups["views"] + groups["updates"] + snapshot)
+        assert len(all_exits["signatures"]) == 16
+        assert all_exits["otherFrames"] == ["lockedEntry", "invalidABI", "nonpayableValue"]
         assert set(success["liquiditySettlement"]) == lp
         admitted = set(success["programAdmits"])
         assert len(success["programAdmits"]) == len(admitted) == 35
@@ -131,6 +135,7 @@ def main():
         # Replacing an endpoint by a duplicate keeps the total method
         # count. It must still fail against the independent ABI.
         audit = entry.MarketAudit()
+        audit.all_exits = list(all_exits["signatures"])
         audit.rows = [(sig, field) for field, names in groups.items()
                       for sig in names if sig != "receive()"]
         audit.classified = [gated.copy(), snapshot.copy()]
@@ -195,6 +200,11 @@ def main():
         audit.classified[0].remove(groups["liquidityRun.success"][0])
         reject(lambda: audit.coverage(abi), "REVERT classifier differs")
         audit.classified = [gated.copy(), snapshot.copy()]
+        first = audit.all_exits[0]
+        for change in (audit.all_exits[1], groups["swap"][0]):
+            audit.all_exits[0] = change
+            reject(lambda: audit.coverage(abi), "all-exit coverage differs")
+        audit.all_exits[0] = first
         # A new role must not silently inherit program admission.
         i = audit.rows.index((groups["views"][0], "views"))
         audit.rows[i] = (groups["views"][0], "other")
