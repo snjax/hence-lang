@@ -36,7 +36,7 @@ class LeanBatch(unittest.TestCase):
         import compiler_regressions as compiler
 
         expected = set("""
-            Underflow Network CodeDirect CodeProbe CodeReceipts ServiceTotal ServiceJournal LocalImages InferUintAction InferRows InferReadRows InferLocalRows PoolABI
+            Underflow Network LiveInputs CodeDirect CodeProbe CodeReceipts ServiceTotal ServiceJournal LocalImages InferUintAction InferRows InferReadRows InferLocalRows PoolABI
             Coverage Bounds Constructor Lifetime Progress RemoteBudget SequenceBudget
             ReadEstimates LeafRead MoveGas LiquidityGas FlowGas QueryGas
             ExternalTotal LocalMethods Stitch Roles RoleEffects LPExternal Projection

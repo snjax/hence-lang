@@ -11,6 +11,21 @@ open World World.Execution EVM.Deployment Proof.Account
 set_option maxHeartbeats 550000
 attribute [local irreducible] project World.Execution.run EVM.Create.address publish initial
 
+def ActiveResult (boot body : EVM.Bytes) (total : Nat) (p : DSL.Service.Program)
+    (ready : EVM.Storage.State → DSL.State → Prop) (step : Relation DSL.State)
+    (s : DSL.State) (policy : Frame → Protection) (paid : Domain)
+    (l : Calls.Ledger Accounts) (sender : Address) (nonce gas : Nat) (access : AccessList)
+    (inputs : List Request) : Prop :=
+    let owner := EVM.Create.address sender nonce
+    let j := publish l owner body (initial owner.val access)
+    EVM.Deployment.run boot sender.val owner.val 0 gas access =
+      .created body (initial owner.val access) (total + accessFee access) ∧
+    launch boot l sender owner gas access = some j ∧
+    ∃ qs k t, driveJournal j inputs = some (qs,k) ∧
+      qs.map (fun q => (q.frame,q.keep)) = inputs.map (fun i => (i.frame,i.keep)) ∧
+      Audit p ready step s qs t ∧ ready (project k owner) t ∧
+      ∀ q ∈ qs, Receipt p ready step policy paid q
+
 def ActiveHistory (boot body : EVM.Bytes) (base total : Nat) (p : DSL.Service.Program)
     (allowed : Domain) (ready : EVM.Storage.State → DSL.State → Prop) (step : Relation DSL.State)
     (s : DSL.State) (policy : Frame → Protection) (paid check : Domain) : Prop :=
@@ -21,13 +36,7 @@ def ActiveHistory (boot body : EVM.Bytes) (base total : Nat) (p : DSL.Service.Pr
     nonce < 2^64 - 1 → Calls.precompile owner = false → vacant l owner →
     max base total + accessFee access ≤ gas →
     Eligible owner allowed check j inputs →
-    EVM.Deployment.run boot sender.val owner.val 0 gas access =
-      .created body (initial owner.val access) (total + accessFee access) ∧
-    launch boot l sender owner gas access = some j ∧
-    ∃ qs k t, driveJournal j inputs = some (qs,k) ∧
-      qs.map (fun q => (q.frame,q.keep)) = inputs.map (fun i => (i.frame,i.keep)) ∧
-      Audit p ready step s qs t ∧ ready (project k owner) t ∧
-      ∀ q ∈ qs, Receipt p ready step policy paid q
+    ActiveResult boot body total p ready step s policy paid l sender nonce gas access inputs
 
 theorem FromCreation.activate {raw deps boot body base total p allowed ready step s policy paid check}
     (deployed : FromCreation boot body base total p allowed ready step s)

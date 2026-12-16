@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceJournal
+import FormalEVM.IR.Auto.ServicePreflight
 
 namespace FormalEVM.TestServiceJournal
 open World World.Execution IR.Auto.ServiceReplay
@@ -41,6 +41,26 @@ private def linked : State :=
 #guard ((driveJournal linked [call 5 true 120000,call 0 false 120000]).map fun (qs,j) =>
   (qs.map (fun q => q.entry.ledger.state.current 77 0), j.ledger.state.current 77 0,
     j.ledger.balance 77,j.ledger.balance owner)) == some ([0,1],1,1,4)
+
+private def test (j : State) (xs : List Request) (fuel := 128) (admit : FrameTest := fun _ _ => true) :=
+  preflight owner fuel admit (fun _ _ => false) j xs
+
+-- Earlier calls need real results for the following balance and slot tests.
+-- The last call is local and requires no VM steps.
+#guard test (world counter) [call 20] 0
+#guard !test (world counter) [call 20,call 0] 0
+#guard !test (world counter) [call 1,call 20]
+#guard test (world counter) [call 1 false,call 20]
+#guard test (world counter) [call 1 true 0,call 20]
+#guard test (world [0x5f,0x5f,0xfd]) [call 1,call 20]
+#guard !test (world [0x41]) [call 1,call 1]
+#guard !test (world counter) [{call 1 with frame := {(call 1).frame with owner := 78}}]
+#guard !test (world counter) [{call 1 with frame := {(call 1).frame with codeAt := 78}}]
+#guard !test (world counter) [{call 1 with frame := {(call 1).frame with readOnly := true}}]
+private def counted : FrameTest := fun j f =>
+  j.ledger.state.current 77 0 == (if f.value == 0 then 1 else 0)
+#guard test linked [call 5 true 120000,call 0 false 120000] 128 counted
+#guard !test linked [call 5 false 120000,call 0 false 120000] 128 counted
 
 example {allowed : Domain} {inputs : List Request} (fit : ReadyJournal owner allowed (world counter) inputs) :
     ∃ qs k, driveJournal (world counter) inputs = some (qs,k) ∧ qs.length = inputs.length := by

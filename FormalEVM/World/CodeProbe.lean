@@ -60,12 +60,41 @@ private theorem stopped (move : step p = .enter t) (last : ends t = true)
     rfl
   exact ⟨_, halt (halt_pure pure (Nat.zero_le _)) entry⟩
 
-private theorem completed (native : precompile f.codeAt = false)
+theorem completed (native : precompile f.codeAt = false)
     (done : drive j n (start j f) = some a) : run j f = some a := by
   have more := drive_more done (Nat.le_max_left n (f.gas+1))
   rw [drive_eval j _ (show (start j f).env.gas < max n (f.gas+1) from
     Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_max_right _ _))] at more
   exact run_of_path native (Path.refl _) more
+
+/-- A bounded run already visited every prefix needed by the checker.
+    Reuse this evidence when the next request needs the resulting state. -/
+theorem inspected (done : drive j n p = some a) : inspect n p = true := by
+  induction n generalizing p j a with
+  | zero => contradiction
+  | succ n ih =>
+    rw [drive] at done
+    rw [inspect]
+    cases move : step p <;> rw [move] at done
+    case unsupported => contradiction
+    case next => exact ih done
+    case enter t =>
+      dsimp only at done ⊢
+      split at done
+      · contradiction
+      next ordinary =>
+        rw [ite_eq_right ordinary]
+        cases child : drive t.entry n (start t.entry t.child) with
+        | none => rw [child] at done; contradiction
+        | some o =>
+          rw [child] at done
+          split
+          · exact Bool.or_eq_true_iff.mpr (.inr (ih child))
+          · exact ih done
+
+theorem of_drive (native : precompile f.codeAt = false)
+    (done : drive j n (start j f) = some a) : checks n j f = true := by
+  simp [checks,native,inspected done]
 
 theorem sound (ok : inspect n p = true) (entry : State) : ∃ a, eval entry p = some a := by
   induction n generalizing p entry with
