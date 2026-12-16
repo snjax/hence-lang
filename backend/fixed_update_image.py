@@ -198,12 +198,12 @@ def _assemble(body, methods, names, tags, mode, width):
         return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
-def arm_gate(image, names, methods, name, checks="", *, local=False):
+def arm_gate(image, names, methods, name, checks="", *, local=False, direct=False):
     label = names[name]
     tag, n, view = methods[name]
     image.emit(bucket.fixed_gate(label, tag, n))
     image.emit(checks)
-    if not view:
+    if not view and not (local and direct):
         # The router has checked that the transient word is zero.
         # A local body cannot yield to a callback, but an early TSTORE
         # still enforces the static exception before any business checks.
@@ -215,7 +215,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
           join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
-          retain_indexed=False, joins=None):
+          retain_indexed=False, joins=None, direct=()):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -262,7 +262,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
     def arm(name, checks=""):
-        arm_gate(image, names, methods, name, checks, local=not lock_local and name in updates.rows)
+        arm_gate(image, names, methods, name, checks, local=not lock_local and name in updates.rows,
+                 direct=name in direct)
 
     load = {"share_load": True} if getter_layout == "shared_load" else {}
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply, **load)
@@ -342,7 +343,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
                   reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False,
-                  retain_indexed=False, joins=None):
+                  retain_indexed=False, joins=None, direct=()):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -352,7 +353,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                              read_helpers=read_helpers, reuse_checks=reuse_checks,
                              cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args,
-                             retain_indexed=retain_indexed, joins=joins)
+                             retain_indexed=retain_indexed, joins=joins, direct=direct)
 
         def link(body):
             return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
@@ -512,7 +513,19 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         kept = [(dict(opts, retain_indexed=True), gains) for opts, gains in latest]
         joins, penalties = fixed_updates.joint_moves(updates.rows)
         joint = [(dict(opts, joins=joins), gains | penalties) for opts, gains in kept] if joins else []
-        layouts = joint + kept + (layouts if match_code is not None else [])
+        latest = joint + kept
+        layouts = latest + (layouts if match_code is not None else [])
+
+    if type(updates) is fixed_updates.Updates:
+        # A plain assignment, including a pair grant, faults in static mode
+        # at SSTORE. Sender transfers have an implicit checked debit first.
+        # Keep the previous layout for archives with an explicit TSTORE.
+        direct = frozenset(name for name, row in updates.rows.items()
+                           if row["writes"] and not row["tests"] and not row.get("before")
+                           and "senderBase" not in row)
+        if direct:
+            latest = [(dict(opts, direct=direct), gains) for opts, gains in latest]
+            layouts = latest + (layouts if match_code is not None else [])
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.

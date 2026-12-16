@@ -54,6 +54,21 @@ def calculation(code, pc):
             return name, dest, end + 1
 
 
+def _direct_write(code, pc):
+    """Require a straight-line write prefix. Lean rechecks Flow.forcesWrite."""
+    while 0 <= pc < len(code):
+        op = code[pc]
+        if op == 0x55 or 0xa0 <= op <= 0xa4:
+            return True
+        if 0x60 <= op <= 0x7f:
+            pc += op - 0x5f
+        elif (op not in OPS and op not in EFFECTS and not 0x80 <= op <= 0x9f
+              and op not in (0x17, 0x1b, 0x20, 0x52)):
+            return False
+        pc += 1
+    return False
+
+
 def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, arithmetic=False,
           memory_arithmetic=False):
     """Follow constant jumps, including chained return addresses on stack.
@@ -72,7 +87,7 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
         raise ValueError("a query cannot acquire the transient lock")
     if kernels and not (effects or query):
         raise ValueError("World context required for subroutines")
-    # Both action entries fault in static context. Only a nonzero
+    # All action entries fault in static context. Only a nonzero
     # transient acquisition requires release before STOP or RETURN.
     # Lean derives the permitted exit independently from the ABI header.
     terminal = (RELEASE, LOCAL + ACK)
@@ -82,8 +97,10 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             terminal = (STOP, ACK)
         elif code.startswith(ACQUIRE, start):
             start += len(ACQUIRE)
+        elif _direct_write(code, start):
+            terminal = (STOP, ACK)
         else:
-            raise ValueError("expected transient acquire or static guard")
+            raise ValueError("expected transient acquire, static guard or direct write")
     left = fuel
 
     def walk(pc, stack, visited):
@@ -201,17 +218,17 @@ def read_memory(code, start):
 
 
 def guarded(code, start, *, arithmetic=False, memory_arithmetic=False):
-    """Read fixed-width calldata checks up to the static guard or acquisition.
+    """Read fixed-width calldata checks before the action body.
 
     Both the jump targets and equivalence with the contract's own ABI are
     checked independently by WidthGuard.link.
     """
     pc = start
     tests = []
-    while not code.startswith((ACQUIRE, LOCAL), pc):
+    while True:
         raw = code[pc:pc + 9]
         if len(raw) != 9 or raw[:1]+raw[2:4]+raw[5:7]+raw[8:] != b"\x60\x35\x60\x1c\x60\x57":
-            raise ValueError(f"unsupported width check at pc {pc}")
+            break
         tests.append(f"⟨{raw[1]},{raw[4]}⟩")
         pc += 9
     path = trace(code, pc, effects=True, arithmetic=arithmetic, memory_arithmetic=memory_arithmetic)

@@ -740,7 +740,10 @@ class RemoteImage(unittest.TestCase):
                          "55b3118c60c5f1f24b8bd527274cc08675b68df824169c64756128ba5531004d")
         self.assertEqual(compile_runtime(LOCAL, **kw, match_code=old).code, old)
         self.assertEqual(compile_runtime(LOCAL, **kw, match_code=out.code), out)
-        self.assertEqual(out.code, old[:out.body_pc[0]] + bytes.fromhex("5f5f5d60043560035500"))
+        body = bytes.fromhex("60043560035500")
+        probed = old[:out.body_pc[0]] + lift.LOCAL + body
+        self.assertEqual(compile_runtime(LOCAL, **kw, match_code=probed).code, probed)
+        self.assertEqual(out.code, old[:out.body_pc[0]] + body)
         for bad in (old[:-1], out.code[:-1], old[:-4] + b"\x00", out.code[:-1] + lift.RELEASE):
             with self.subTest(image=bad), self.assertRaisesRegex(ValueError, "runtime.hex"):
                 compile_runtime(LOCAL, **kw, match_code=bad)
@@ -766,7 +769,7 @@ class RemoteImage(unittest.TestCase):
         self.assertNotIn(lift.RELEASE, out.code)
         self.assertTrue(out.code.endswith(lift.RELEASE[:-1]))
         for pc, old_pc in zip(out.body_pc[:-1], old.body_pc[:-1]):
-            self.assertTrue(out.code.startswith(lift.LOCAL, pc))
+            self.assertTrue(out.code.startswith(bytes.fromhex("60043560035500"), pc))
             self.assertIn(".done", lift.guarded(out.code, pc))
             self.assertIn(".done", lift.guarded(old.code, old_pc))
         for image in (out, old):
@@ -783,9 +786,14 @@ class RemoteImage(unittest.TestCase):
             local = width + lift.LOCAL + body
             self.assertEqual(lift.guarded(guarded + lift.RELEASE, 0),
                              lift.guarded(local + lift.STOP, 0))
+            self.assertEqual(lift.guarded(width + body + lift.STOP, 0),
+                             lift.guarded(local + lift.STOP, 0))
             for invalid in (guarded + lift.STOP, local + lift.RELEASE, local, guarded):
                 with self.subTest(image=invalid), self.assertRaises(ValueError):
                     lift.guarded(invalid, 0)
+        for prefix in ("", "605550", "61a05550", "5f5f52", "5f5ffd", "5f5f575f5f55"):
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, "direct write"):
+                lift.guarded(width + bytes.fromhex(prefix) + lift.STOP, 0)
 
     def test_pure_read_layouts(self):
         def build(count, *, args=("self",), **kwargs):
@@ -849,7 +857,7 @@ class RemoteImage(unittest.TestCase):
         self.assertTrue(code.startswith(lift.REJECT, 49))
         self.assertEqual(code.count(read_helper(49)), 1)
         action, local, view, getter = out.body_pc
-        self.assertTrue(code.startswith(lift.LOCAL, local))
+        self.assertTrue(code.startswith(bytes.fromhex("60043560035500"), local))
         self.assertIn(".done", lift.guarded(code, local, arithmetic=True))
         self.assertRaises(ValueError, lift_remote.trace, code, local, effects=True)
         self.assertIn(".word", lift.trace(code, getter))
