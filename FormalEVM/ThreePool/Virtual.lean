@@ -20,11 +20,15 @@ theorem virtualPaths : verifyWith Remote.validate code plan (jumpdests code)
   rw [destinations]
   verify_remote_paths
 
-theorem virtual : virtualSet code plan := by
-  apply Remote.certify (ts := [(true,virtualBody)]) (indices := virtualRows) entries rfl allTags
-    (by decide +kernel) virtualPaths
+theorem virtualMeaning :
+    obligations (Remote.Semantics (Eventful.Ready virtualWords storage) storage)
+      (pick methods virtualRows) [(true,virtualBody)] := by
   replay_remote_math [virtualBody,storage,virtualWords,ampWords,Triple.Fits,Pool.amp,Pool.supply,
     Assets.read,Assets.totalSupply,amplifier,invariantD,Math.invariantKernel]
     model [getD_mem,norm,mulDiv,rate,unit,precision]
+
+theorem virtual : virtualSet code plan :=
+  Remote.certify (ts := [(true,virtualBody)]) (indices := virtualRows) entries rfl allTags
+    (by decide +kernel) virtualPaths virtualMeaning
 
 end FormalEVM.ThreePool

@@ -34,6 +34,14 @@ private def budgets : List Calls.ReadEstimate :=
 
 private theorem measured : table code CurveLP.code = some budgets := by native_decide
 
+example : estimateChecked.map (·.val) =
+    some [⟨"calc_token_amount(uint256[3],bool)", [Assets.totalSupply], 447550, 447779⟩] :=
+  by native_decide
+
+example : oneChecked.map (·.val) =
+    some [⟨"calc_withdraw_one_coin(uint256,int128)", [Assets.totalSupply], 445248, 445477⟩] :=
+  by native_decide
+
 example : obligations (fun d b => ∃ t : Remote.Hint,
     Calls.PricedFrame code plan (Eventful.Ready virtualWords storage) storage d t.2 ∧
     Calls.priceReadWith (Calls.priceSchedule peer.rate) plan lpMethods d.header t = some b)

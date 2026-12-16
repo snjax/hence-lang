@@ -27,7 +27,7 @@ def readHeaders (hs : List Header) : Remote.Trace → Option Nat → Option (Lis
   | .op .mstore tail, _ | .op .hashPair tail, _ =>
       readHeaders hs tail none
   | .op _ tail, pending | .self tail, pending | .msize tail, pending
-  | .mload tail, pending | .calc _ _ tail, pending | .mul tail, pending
+  | .boundedLoad _ tail, pending | .mload tail, pending | .calc _ _ tail, pending | .mul tail, pending
   | .shl tail, pending | .shr tail, pending => readHeaders hs tail pending
   | .branch _ .revert tail, pending | .branch _ tail .revert, pending =>
       readHeaders hs tail pending

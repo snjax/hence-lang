@@ -17,12 +17,16 @@ theorem singleRejected : ∀ n, ¬ n < 3 → n < 2^256 → singleCase n := by
     reject_index [singleBody]
   exact True.intro
 
-theorem singleOfMachine (ok : ∀ n, n < 3 → singleCase n) : singleSet code plan := by
-  apply Remote.certify (ts := [(true,singleBody)]) (indices := singleRows) entries rfl allTags
-    (by decide +kernel) singlePaths
+theorem singleMeaningOfMachine (ok : ∀ n, n < 3 → singleCase n) :
+    obligations (Remote.Semantics (Eventful.Ready singleWords storage) storage)
+      (pick methods singleRows) [(true,singleBody)] := by
   apply addWrite
   · exact ⟨rfl,Remote.ofGuarded (atByte := 36) (limit := 3)
       (fun n h hn => And.left (singleRejected n h hn)) (fun n h => And.left (ok n h))⟩
   exact True.intro
+
+theorem singleOfMachine (ok : ∀ n, n < 3 → singleCase n) : singleSet code plan :=
+  Remote.certify (ts := [(true,singleBody)]) (indices := singleRows) entries rfl allTags
+    (by decide +kernel) singlePaths (singleMeaningOfMachine ok)
 
 end FormalEVM.ThreePool

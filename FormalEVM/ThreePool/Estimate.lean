@@ -15,11 +15,15 @@ def estimateSet (c : Bytes) (p : Bucket.Plan) : Prop :=
   (pick methods estimateRows).length = 1 ∧ ∀ d ∈ pick methods estimateRows,
     Remote.Linked c p (Eventful.Ready virtualWords storage) storage d
 
-theorem estimated : estimateSet code plan := by
-  apply Remote.certify (ts := [(true,estimateBody)]) (indices := estimateRows) entries rfl allTags
-    (by decide +kernel) estimatePaths
+theorem estimateMeaning :
+    obligations (Remote.Semantics (Eventful.Ready virtualWords storage) storage)
+      (pick methods estimateRows) [(true,estimateBody)] := by
   replay_remote_bool 100 [estimateBody,storage,virtualWords,ampWords,Triple.Fits,Pool.amp,Pool.supply,
     Assets.read,Assets.totalSupply,amplifier,invariantD,Math.invariantKernel]
     model [getD_mem,norm,mulDiv,rate,unit,precision,estimate,lpQuote,zipCoins,triple]
+
+theorem estimated : estimateSet code plan :=
+  Remote.certify (ts := [(true,estimateBody)]) (indices := estimateRows) entries rfl allTags
+    (by decide +kernel) estimatePaths estimateMeaning
 
 end FormalEVM.ThreePool
