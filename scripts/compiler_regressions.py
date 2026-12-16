@@ -197,6 +197,11 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_local_moves.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
+        run(sys.executable, "-B", "scripts/test_fixed_pair_flows.py")
+        run(sys.executable, "-B", "scripts/test_fixed_local_entry.py")
+        run(sys.executable, "-B", "scripts/test_fixed_direct_entry.py")
+        subprocess.run([sys.executable, "-B", "scripts/test_fixed_mixed_jumps.py"],
+                       env={**os.environ, "FIXED_LEAN": "1"}, check=True)
         run(sys.executable, "-B", "scripts/test_verify_pair_bundle.py")
         run(sys.executable, "-B", "scripts/test_fixed_certify.py", "--roles",
             "examples/fixed/QuotedMarket.lean")
