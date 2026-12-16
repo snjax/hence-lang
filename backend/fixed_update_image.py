@@ -403,15 +403,19 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             for opts, gains in layouts.copy():
                 if not opts.get("inline_mixed_reads"):
                     continue
-                windows, penalties = fixed_sends.read_windows(calls, opts.get("prefixes", ()), queries)
-                if windows:
-                    layouts.append((opts | dict(read_helpers=windows), gains | {
-                        name: gains.get(name, 0) + amount for name, amount in penalties.items()}))
-            windows, penalties = fixed_sends.call_windows(calls)
-            if windows:
+                pairs = opts.get("prefixes", ())
+                for forward in ((True, False) if pairs else (False,)):
+                    windows, penalties = fixed_sends.read_windows(calls, pairs, queries, forward=forward)
+                    if windows:
+                        layouts.append((opts | dict(read_helpers=windows), gains | {
+                            name: gains.get(name, 0) + amount for name, amount in penalties.items()}))
+            original = fixed_sends.call_windows(calls)
+            if original[0]:
+                moved = fixed_sends.call_windows(calls, relocate=True)
+                options = [moved, original] if moved != original else [original]
                 layouts += [(opts | dict(join_calls=windows), gains | {
                     name: gains.get(name, 0) + amount for name, amount in penalties.items()})
-                    for opts, gains in layouts]
+                    for windows, penalties in options for opts, gains in layouts]
         elif profiled:
             savings = fixed_sends.inline_savings(calls)
             if savings:

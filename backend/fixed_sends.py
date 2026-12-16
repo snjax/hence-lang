@@ -191,7 +191,15 @@ def inline_read_savings(calls):
     return savings
 
 
-def read_windows(calls, prefixes, queries):
+@dataclass(frozen=True)
+class ReadWindow:
+    label: str
+    owner: tuple[int, int]
+    forward: bool
+    reuse_arg: bool
+
+
+def read_windows(calls, prefixes, queries, *, forward=False):
     """Group repeated constant-context word requests by their actual ABI.
 
     Charge aliases, including views that jump into a mixed action, for the
@@ -205,31 +213,56 @@ def read_windows(calls, prefixes, queries):
         previous = ()
         for j, step in enumerate((call, *call.following)):
             if j in call.reads and step.args in (("self",), ("sender",)):
-                # The helper always stores the argument at offset 32.
-                # Private sites can use MSIZE or retain the previous word.
-                extra = 1 if not peak else 8 if previous[:1] == step.args else 0
-                sites.setdefault((step.tag, step.args), []).append((i, j, extra))
+                # A private site can use MSIZE on its first word or retain
+                # the preceding argument across a one-word response.
+                same = previous[:1] == step.args
+                sites.setdefault((step.tag, step.args), []).append((i, j, not peak, same))
             previous = step.args
             peak = max(peak, len(previous))
     windows, costs = {}, Counter()
+    pairs = {(p.sequence, j): p for p in prefixes for j in range(p.count)}
+
+    def callers(use):
+        i, j = use[:2]
+        common = pairs.get((i, j))
+        return len(groups[i]) + (len(queries[common.query][0]) if common else 0)
+
     for key, uses in sites.items():
-        if len({i for i, _, _ in uses}) < 2 or len(uses) < 4:
+        if len({u[0] for u in uses}) < 2 or len(uses) < 4:
             continue
-        windows[key] = f"readContext{len(windows)}"
-        for pos, (i, j, extra) in enumerate(uses):
+        # The fallthrough site must enter before the argument store.
+        owner = uses[0]
+        if forward:
+            owner = max((u for u in uses if not u[3]), key=callers, default=owner)
+        reuse_arg = forward and not owner[3] and any(u[3] for u in uses)
+        windows[key] = ReadWindow(f"readContext{len(windows)}", owner[:2], forward, reuse_arg)
+        for i, j, fresh, same in uses:
             # PUSH return, DEST, SWAP4, SWAP1, JUMP and return DEST = 19.
-            # Only the first physical site can fall through to the helper.
-            penalty = (30 if pos else 19) + extra
+            # Only the owner site can fall through to the helper.
+            penalty = (30 if (i, j) != owner[:2] else 19) + int(fresh)
+            # A second entry adds DEST for writers and avoids an entire
+            # ADDRESS/CALLER + PUSH1 + MSTORE for an unchanged argument.
+            penalty += int(not same) if reuse_arg else 8 * int(same)
+            common = pairs.get((i, j))
+            # The last read already knows the continuation, eliminating a
+            # whole return hop (DEST, DUP, JUMP) for both kinds of caller.
+            if forward and common and j + 1 == common.count:
+                penalty -= 12
             for c, _ in groups[i]:
                 costs[c.name] -= penalty
-            for p in prefixes:
-                if p.sequence == i and j < p.count:
-                    for view in queries[p.query][0]:
-                        costs[view.name] -= penalty
+            if common:
+                for view in queries[common.query][0]:
+                    costs[view.name] -= penalty
     return windows, costs
 
 
-def call_windows(calls):
+@dataclass(frozen=True)
+class CallWindow:
+    tag: int | None
+    owner: tuple[int, int]
+
+
+def call_windows(calls, *, relocate=False):
     """Factor repeated payment widths within mixed actions, then reuse across methods.
 
     Count physical sites, so aliases of the same body pay for the same
@@ -253,12 +286,13 @@ def call_windows(calls):
         tag = uses[0][2]
         if not all(j and selector == tag for _, j, selector in uses):
             tag = None
-        windows[n] = tag
-        for pos, (i, _, _) in enumerate(uses):
-            # Return PC, DEST, SWAP5, JUMP, DEST cost 16. The first
-            # physical site falls through, later ones add PUSH + JUMP.
+        owner = max(uses, key=lambda u: len(groups[u[0]])) if relocate else uses[0]
+        windows[n] = CallWindow(tag, owner[:2])
+        for i, j, _ in uses:
+            # Return PC, DEST, SWAP5, JUMP, DEST cost 16. Other sites
+            # add PUSH + JUMP, so prefer the site reached by most aliases.
             for call, _ in groups[i]:
-                costs[call.name] -= 27 if pos else 16
+                costs[call.name] -= 16 if (i, j) == owner[:2] else 27
     return windows, costs
 
 
@@ -523,8 +557,6 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
     if exit_owner is not None and not windows[0]:
         raise ValueError("a common release requires a shared CALL window")
     read_window = None
-    payments = set()
-    contexts = set()
     reject = "@reject JUMPI"
     for i, group in enumerate(_groups(calls, share_mixed=share_mixed)):
         call = group[0][0]
@@ -697,7 +729,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             joined = join_calls is not None and j not in call.reads and width in join_calls
             helper = (read_helpers.get((step.tag, step.args))
                       if read_helpers and j in call.reads else None)
-            if not helper and (not joined or join_calls[width] is None):
+            if not helper and (not joined or join_calls[width].tag is None):
                 emit("DUP2 0 STORE" if batch else f"{step.tag} 0 STORE")
             for k, src in enumerate(() if helper else step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
@@ -713,6 +745,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                         carried = True
                     emit(f"{operand} {offset} STORE")
             peak = max(peak, len(step.args))
+            reused = step.args == previous[:1]
             previous = step.args
             # An inline read omits the shared helper's return PC. Unlike
             # CALL it also has no value operand before the address.
@@ -726,18 +759,31 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 target = "DUP6"
             elif not windows[0] and step.target not in cached:
                 target += " SLOAD"
+            end = common and j + 1 == common.count
+            forward = end and helper and helper.forward
             if helper:
                 ret = f"received{i}_{j}"
-                emit(f"@{ret} {target}")
-                if helper in contexts:
-                    emit(f"@{helper} JUMP")
+                # Keep the same stack under the reply. With a shared prefix
+                # the continuation is already below the keys and replies.
+                pc = f"DUP{len(keys) + depth + 1}" if forward else f"@{ret}"
+                emit(f"{pc} {target}")
+                name = helper.label
+                if (i, j) != helper.owner:
+                    entry = name + "Same" if helper.reuse_arg and reused else name
+                    emit(f"@{entry} JUMP")
                 else:
-                    contexts.add(helper)
                     # ABI payload and memory size are identical on both paths.
                     # Preserve the destination below the five call arguments.
-                    emit(f"{helper}: DEST {step.tag} 0 STORE {SOURCES[step.args[0]]} 32 STORE "
-                         f"0 36 28 32 SWAP4 {direct_word()} 0 MLOAD SWAP1 JUMP")
-                emit(f"{ret}: DEST")
+                    selector = f"{step.tag} 0 STORE"
+                    argument = f"{SOURCES[step.args[0]]} 32 STORE"
+                    if helper.reuse_arg:
+                        assert not reused
+                        emit(f"{name}: DEST {argument} {name}Same: DEST {selector}")
+                    else:
+                        emit(f"{name}: DEST {selector} {argument}")
+                    emit(f"0 36 28 32 SWAP4 {direct_word()} 0 MLOAD SWAP1 JUMP")
+                if not forward:
+                    emit(f"{ret}: DEST")
                 depth += 1
             elif direct_read:
                 # Earlier requests can leave memory larger than one word.
@@ -758,13 +804,12 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             elif joined:
                 ret = f"accepted{i}_{j}"
                 emit(f"@{ret} {target}")
-                if width in payments:
+                if (i, j) != join_calls[width].owner:
                     emit(f"@payment{width} JUMP")
                 else:
-                    payments.add(width)
                     emit(f"payment{width}: DEST")
-                    if join_calls[width] is not None:
-                        emit(f"{join_calls[width]} 0 STORE")
+                    if join_calls[width].tag is not None:
+                        emit(f"{join_calls[width].tag} 0 STORE")
                     # SWAP5 puts the address on top and the output size
                     # immediately above the return PC, below all operands.
                     emit(f"0 {4 + 32*width} 28 0 32 SWAP5 {DIRECT} JUMP")
@@ -772,8 +817,10 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             else:
                 _call(emit, step, i, j, *windows, target=target,
                       terminal=terminal and j == len(call.following), saved_target=batch)
-            if common and j + 1 == common.count:
-                emit(f"DUP{len(keys) + depth + 1} JUMP {common.action}: DEST")
+            if end:
+                if not forward:
+                    emit(f"DUP{len(keys) + depth + 1} JUMP")
+                emit(f"{common.action}: DEST")
         if terminal and call.name != exit_owner:
             continue
         if tail:

@@ -229,6 +229,44 @@ class RemoteImage(unittest.TestCase):
                         self.assertEqual(hint.count("(.direct "), n)
                         self.assertEqual(hint.count(".move "), max(1, cached) if i >= 2 else 0)
 
+    def test_shared_prefix_windows(self):
+        # The first action uses both helpers too, but a pair of aliases
+        # and two views reach the second body. Its final read can return
+        # straight to either continuation with the original stack intact.
+        plan = paired_requests(2)
+        for row in plan["remotes"] + plan["sends"]:
+            row["following"][0]["tag"] = row["tag"]
+        action = plan["sends"][0]
+        plan["sends"].insert(0, dict(action, name="other", following=action["following"][:-1]))
+        plan["methods"]["other"] = (0x55883333, 0, False)
+        calls = [fixed_sends.Send.parse(row) for row in plan["sends"]]
+        reads = [fixed_remote.Read.parse(row) for row in plan["remotes"]]
+        pairs, _ = fixed_prefix.discover(reads, calls)
+        contexts, costs = fixed_sends.read_windows(calls, pairs, list(fixed_remote.groups(reads)), forward=True)
+        self.assertEqual(contexts[(0x12345678, ("self",))].owner, (1, 0))
+        self.assertEqual(costs, {"other": -62, "act0": -39, "act1": -39, "view0": -39, "view1": -39})
+        payments, costs = fixed_sends.call_windows(calls, relocate=True)
+        self.assertEqual(payments[1].owner, (1, 2))
+        self.assertEqual(costs, {"other": -27, "act0": -43, "act1": -43})
+
+        def build(**opts):
+            return compile_runtime(fixed_updates.Updates([]), **plan, **opts)
+
+        read, call = fixed_sends.read_windows, fixed_sends.call_windows
+        with (patch.object(fixed_sends, "read_windows", lambda *args, **_: read(*args)),
+              patch.object(fixed_sends, "call_windows", lambda *args, **_: call(*args))):
+            archived = build(expected_calls=100)
+        current = build(expected_calls=100)
+        self.assertLess(len(current.code), len(archived.code))
+        for out in (archived, current):
+            self.assertEqual(build(match_code=out.code), out)
+            self.assertEqual(out.code.count(bytes.fromhex("5afa")), 1)
+            self.assertEqual(out.code.count(bytes.fromhex("5af1")), 1)
+            for i, pc in enumerate(out.body_pc):
+                hint = lift_remote.trace(out.code, pc, effects=i >= 2, mixed=i >= 2, arithmetic=True)
+                self.assertEqual(hint.count("(.direct "), 2)
+                self.assertEqual(hint.count(".move "), (0, 0, 1, 2, 2)[i])
+
     def test_separate_incompatible_prefixes(self):
         for change in ("tag", "args", "guard", "unused", "call"):
             with self.subTest(change=change):

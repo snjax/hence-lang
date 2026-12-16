@@ -1,4 +1,5 @@
 """Check mixed CALL sharing, per-method pricing and independent Lean replay."""
+from dataclasses import replace
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,7 +22,8 @@ def images(*, first_write=False, change_tag=False):
         rows.append(dict(a, name=name, types=[], writes=[], reads=[int(first_write)], following=[b, last]))
     methods = {r["name"]: (0xb3d55660+i, 0, False) for i, r in enumerate(rows)}
     windows, costs = fixed_sends.call_windows([fixed_sends.Send.parse(row) for row in rows])
-    assert windows == {2: None if first_write or change_tag else take["tag"]}
+    tag = None if first_write or change_tag else take["tag"]
+    assert windows == {2: fixed_sends.CallWindow(tag, (0, int(not first_write)))}
     assert costs == {"east": -43, "west": -43}
 
     def build(**kw):
@@ -339,9 +341,9 @@ contract MeasuredPair (s, msg) {
     assert runtime.count(bytes.fromhex("600254")) == 1  # The single load of quota.
     plan = fixed_sends.call_windows
 
-    def changed(calls):
-        windows, penalties = plan(calls)
-        windows[2] ^= 1
+    def changed(calls, **options):
+        windows, penalties = plan(calls, **options)
+        windows[2] = replace(windows[2], tag=windows[2].tag ^ 1)
         return windows, penalties
 
     # A different selector still has the right calldata width. Regenerate
