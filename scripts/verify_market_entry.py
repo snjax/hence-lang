@@ -158,16 +158,15 @@ example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
     (sep : LP.Separate live) :
     ∃ w : Market.Replay.Witness,
-      IR.Auto.ServiceReplay.ProtectedHistory body (Market.Replay.Inputs live) w.protection ∧
-      IR.Auto.ServiceReplay.AllOutcomes body p (Market.Replay.Inputs live) w.protection w.allExits := by
+      IR.Auto.ServiceReplay.AllOutcomes body (Market.Replay.Inputs live) w.protection := by
   obtain ⟨_,w,_,_,history⟩ := delivered.protectedHistory src
   exact ⟨w,history sep⟩
 
 example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
     (sep : LP.Separate live) :
-    IR.Auto.ServiceReplay.AllOutcomes body p (Market.Replay.Inputs live)
-      Candidate.witness.protection Candidate.witness.allExits :=
+    IR.Auto.ServiceReplay.AllOutcomes body (Market.Replay.Inputs live)
+      Candidate.witness.protection :=
   Candidate.stages.verify.allOutcomes (Candidate.sources.translation.mp src) sep
 
 private def condition : IR.Auto.ServiceReplay.Guard → String
@@ -221,7 +220,7 @@ private def coverageField : Market.Replay.Role → String
   let lp := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
     ((m.endpoint w.issueName w.burnName).canonical, (w.lpChecks m).length)
   let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, (r.exact matches .input), r.shared.map routedCondition, r.limits.map routedBound)
-  let allExits := "receive()" :: (w.roles.filter (·.allExits)).map fun r => (w.describe r).canonical
+  let allExits := "receive()" :: w.roles.map fun r => (w.describe r).canonical
   IO.println ("FEM_ROLES " ++ (Lean.toJson ((rows,classified,allExits),guards,("receive()",true,empty) :: price,floor,lp,routes)).compress)
 """
 
@@ -285,8 +284,8 @@ class MarketAudit(auto_trust.Audit):
         protection = dict(blocked=gated, sameEntryLedger=snapshot)
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity,
                          reentry=protection)
-        if Counter(self.all_exits) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"] + snapshot):
-            raise ValueError("Market all-exit coverage differs from the checked method roles")
+        if Counter(self.all_exits) != Counter(returns):
+            raise ValueError("Market all-exit coverage differs from the independent ABI")
         strict, (amount, minimum) = self.floor
         if minimum != (amount + 1 if strict else max(1, amount)):
             raise ValueError("Market initial payment differs from the source condition")
@@ -349,7 +348,7 @@ class MarketAudit(auto_trust.Audit):
                        classifiedReverts=dict(calldata="arbitrary", signatures=gated + snapshot, requires=["separateKeys"],
                                               reentry=protection,
                                               locked="gateRefusal", unlocked="sourceFailureWithObservedCallTree"),
-                       allExitReentry=dict(signatures=self.all_exits,
+                       allExitReentry=dict(calldata="arbitrary", signatures=self.all_exits, reentry=protection,
                                            otherFrames=["lockedEntry", "invalidABI", "nonpayableValue"]),
                        successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])

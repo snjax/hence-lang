@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceRevertHistory
-import FormalEVM.IR.Auto.ServiceRouteObservations
+import FormalEVM.IR.Auto.ServiceLiquidityObservations
 import FormalEVM.IR.Auto.ServiceTradeRevert
 import FormalEVM.DSL.Exchange.Sources
 import FormalEVM.Market.Selection
@@ -378,14 +378,13 @@ theorem Checked.classifiedRule (h : Checked actions boot body base total w)
     exact h.quoteRevert src (Witness.member mem) chosen allowed img free fit.1
       st.represented st.valid st.clean ran stop
 
-/-- All observation paths for the selected classes, independent of status.
+/-- All observation paths for arbitrary calldata, independent of status.
     The child can consume arbitrary gas and return arbitrary bytes. -/
 theorem Checked.allOutcomes (h : Checked actions boot body base total w)
     (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
-    ServiceReplay.AllOutcomes body p (Inputs live) w.protection w.allExits := by
+    ServiceReplay.AllOutcomes body (Inputs live) w.protection := by
   apply (h.stateHistory src sep).allOutcomes h.safety src
-  intro j f s o img fit st ran free allowed covered
-  unfold Witness.allExits at covered
+  intro j f s o img fit st ran free allowed
   unfold Witness.protection
   have direct (call : ServiceTradeEntry.Call) (sel : ServiceTradeEntry.Selected w.trades call f) :
       Observations.Safe f.owner o.observed := by
@@ -399,7 +398,7 @@ theorem Checked.allOutcomes (h : Checked actions boot body base total w)
       (Protection.noCalls .gated j f.owner) eq
   rcases h.selected src allowed with ⟨empty,row⟩ | ⟨r,mem,c,row⟩
   · rw [row]; exact direct none empty
-  rw [row] at covered ⊢
+  rw [row]
   have inherited {m} (localMem : m ∈ GetterReplay.methods ∨ m ∈ UpdateReplay.methods)
       (chosen : Chosen p (Pure.input f) (ServiceRoute.endpoint (Exchange.method m))) :=
     (h.localCalls src localMem chosen allowed img free fit.1 st.represented st.valid st.clean
@@ -436,7 +435,12 @@ theorem Checked.allOutcomes (h : Checked actions boot body base total w)
         (fun _ _ _ => Observations.routedSettlement h.settlement.tokens.shared)
     · exact Observations.output h.settlement.tokens.shared
         (fun _ _ _ => Observations.routedSettlement h.settlement.tokens.shared)
-  | liquidity _ => contradiction
+  | liquidity m =>
+    obtain ⟨_,_,_,_,_,methods⟩ := h.liquidityRun.execution
+    obtain ⟨_,_,_,_,path⟩ := (methods src m).2 j f img.image img.native c.hit live s
+      st.represented st.valid fit.1.balance fit.1.payment
+    exact Observations.completed path ran img.direct
+      (fun _ receipt => Observations.liquidity h.settlement.tokens.shared receipt)
 
 /-- The history and the rejection classifier use the same generated
     selectors, translated imports and representation of persistent state. -/
@@ -456,14 +460,9 @@ theorem Required.protectedHistory {lp exchange}
     (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
     ∃ standalone w, Sources lp exchange actions standalone ∧
       StateHistory standalone boot body base total w (dependencies lp exchange) actions ∧
-      ∀ {live}, LP.Separate live → ServiceReplay.ProtectedHistory body (Inputs live) w.protection ∧
-        ServiceReplay.AllOutcomes body p (Inputs live) w.protection w.allExits := by
+      ∀ {live}, LP.Separate live → ServiceReplay.AllOutcomes body (Inputs live) w.protection := by
   obtain ⟨raw,w,sources,checked,_,history⟩ := h.checked
-  refine ⟨raw,w,sources,history,?_⟩
-  intro live sep
-  have parsed := sources.translation.mp src
-  have deployed := history src sep
-  exact ⟨deployed.protected (fun step => step.protected)
-    (deployed.reverts (checked.classifiedRule parsed sep)),checked.allOutcomes parsed sep⟩
+  exact ⟨raw,w,sources,history,fun {_} sep =>
+    checked.allOutcomes (sources.translation.mp src) sep⟩
 
 end FormalEVM.Market.Replay

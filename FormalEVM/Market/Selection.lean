@@ -31,20 +31,11 @@ def Role.protection : Role → Protection
   | .getter _ | .update _ | .routed _ | .direct _ | .liquidity _ => .gated
   | .quote _ => .snapshot
 
-/-- These roles have a certificate for every exit, even when gas runs
-    out after a nested call. The evaluator also drives the coverage report. -/
-def Role.allExits : Role → Bool
-  | .getter _ | .update _ | .quote _ | .direct _ | .routed _ => true
-  | .liquidity _ => false
-
 def Witness.selected (w : Witness) : World.Frame → Option Role :=
   Protection.dispatch w.roles w.describe some none
 
 def Witness.protection (w : Witness) (f : World.Frame) : Protection :=
   ((w.selected f).map Role.protection).getD .gated
-
-def Witness.allExits (w : Witness) (f : World.Frame) : Bool :=
-  ((w.selected f).map Role.allExits).getD true
 
 theorem Checked.selected (h : Checked actions boot body base total w)
     (src : Translation actions imports p) {f : World.Frame}

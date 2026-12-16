@@ -65,8 +65,10 @@ def main():
         success = history["successfulCalls"]
         assert success["reentry"] == classified["reentry"]
         all_exits = history["allExitReentry"]
-        assert set(all_exits["signatures"]) == set(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"] + snapshot)
-        assert len(all_exits["signatures"]) == 33
+        assert all_exits["calldata"] == "arbitrary"
+        assert all_exits["reentry"] == classified["reentry"]
+        assert set(all_exits["signatures"]) == set(success["returnBytes"])
+        assert len(all_exits["signatures"]) == 35
         assert all_exits["otherFrames"] == ["lockedEntry", "invalidABI", "nonpayableValue"]
         assert set(success["liquiditySettlement"]) == lp
         admitted = set(success["programAdmits"])
@@ -225,7 +227,7 @@ def main():
         reject(lambda: audit.coverage(abi), "REVERT classifier differs")
         audit.classified = [gated.copy(), snapshot.copy()]
         first = audit.all_exits[0]
-        for change in (audit.all_exits[1], groups["liquidityRun.success"][0]):
+        for change in (audit.all_exits[1], "missing()"):
             audit.all_exits[0] = change
             reject(lambda: audit.coverage(abi), "all-exit coverage differs")
         audit.all_exits[0] = first

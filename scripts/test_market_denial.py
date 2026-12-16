@@ -289,6 +289,28 @@ def interaction_denials(rpc, m, tx, plan):
     target = v1.address(m.t[0])
     sender = m.users[0]
     eth = 5 * v1.ETH
+    # The token reads back into the pool on both balanceOf and payment.
+    # Report the real reserve for a 36-byte read and true for a transfer.
+    reserve = v1.push(2 * eth) + bytes.fromhex("5f5260205ff3")
+    offset = len(view_call) + 8 + len(reserve)
+    nested_token = view_call + bytes.fromhex("602436141560") + bytes([offset, 0x57])
+    nested_token += reserve + bytes.fromhex("5b60015f5260205ff3")
+    blocked = ("STATICCALL", target, pool, view, 0, "execution reverted", "0x")
+
+    def interrupted_lp(payment, before):
+        original = rpc.call("eth_getCode", target, "latest")
+        try:
+            rpc.call("anvil_setCode", target, "0x" + nested_token.hex())
+            trace = rpc.call("debug_traceCall", request, "latest", {"tracer": "callTracer"})
+            children = before.copy()
+            if children[0][2] == target:
+                children.insert(1, blocked)
+            children.extend([("CALL", pool, target, payment, 0, None, v1.result(1)[1]), blocked])
+            assert not trace.get("error") and list(v1.children(trace)) == children, trace
+            assert exhaust(rpc, request) == children, method
+        finally:
+            rpc.call("anvil_setCode", target, original)
+
     method = "addLiquidity"
     request = tx(m.p[0], method, [0, 2 * eth, v1.FUTURE], eth)
     assert rpc.query(request) == v1.result(eth)
@@ -300,6 +322,7 @@ def interaction_denials(rpc, m, tx, plan):
     previous = [("STATICCALL", pool, factory, registry, 0, None, v1.result(m.p[0])[1])]
     take = v1.calldata(m.s, "transferFrom", [sender, m.p[0], 2 * eth])
     check(target, take, previous, charge_faults, payment=True)
+    interrupted_lp(take, previous)
     assert rpc.send(request)["status"] == "0x1"
     assert v1.balance(rpc, m.p[0]) == eth
     balance = v1.calldata(m.s, "balanceOf", [m.p[0]])
@@ -309,6 +332,7 @@ def interaction_denials(rpc, m, tx, plan):
     check(target, balance, [], failures)
     take = v1.calldata(m.s, "transferFrom", [sender, m.p[0], 21])
     check(target, take, previous, charge_faults, payment=True)
+    interrupted_lp(take, previous)
 
     # Both products fit exactly. Adding one to the quotient is the only
     # overflowing operation and must not produce a wrapped transfer.
@@ -326,6 +350,8 @@ def interaction_denials(rpc, m, tx, plan):
     previous.append(("CALL", pool, v1.address(sender), "0x", 10, None, "0x"))
     give = v1.calldata(m.s, "transfer", [sender, 20])
     check(target, give, previous, charge_faults, payment=True)
+    interrupted_lp(give, previous)
+    print("Verified 3 LP parent exceptions and 5 blocked nested views after reserve and payment calls")
     assert checks == 33
     print(f"Verified {checks} LP refusals including initial issue, overflow, payment rollback and blocked views")
     checks = 0
@@ -470,14 +496,7 @@ def interaction_denials(rpc, m, tx, plan):
     checks = 0
     sender, recipient = m.users[:2]
     balance = v1.calldata(m.s, "balanceOf", [m.p[0]])
-    # The token reads back into the pool on both balanceOf and payment.
-    # Report the real reserve for a 36-byte read and true for a transfer.
-    reserve = v1.push(2 * eth) + bytes.fromhex("5f5260205ff3")
-    offset = len(view_call) + 8 + len(reserve)
-    nested_token = view_call + bytes.fromhex("602436141560") + bytes([offset, 0x57])
-    nested_token += reserve + bytes.fromhex("5b60015f5260205ff3")
     original = rpc.call("eth_getCode", target, "latest")
-    blocked = ("STATICCALL", target, pool, view, 0, "execution reverted", "0x")
     interrupted = 0
     for row in [*plan["direct"], dict(name="receive", path="ethInput", recipient=None)]:
         method = row["name"]

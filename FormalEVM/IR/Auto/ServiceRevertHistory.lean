@@ -232,43 +232,21 @@ theorem FromCreation.reverts {boot base total} {step : Relation DSL.State}
   obtain ⟨_,audit,_⟩ := (deployed 0 owner _ access (Nat.le_refl _)).2.2 record
   exact audit.revertAt record rule mem stop
 
-/-- A single frame-derived policy for every successful or reverted call.
-    AllOutcomes below also handles exceptional halts for checked roles. -/
-def ProtectedHistory (body : EVM.Bytes) (allowed : Domain) (policy : Frame → Protection) : Prop :=
+/-- Every recorded call satisfies its frame-derived observation policy.
+    There is no precondition on status, gas, ABI decoding or selector. -/
+def AllOutcomes (body : EVM.Bytes) (allowed : Domain) (policy : Frame → Protection) : Prop :=
   ∀ {owner : Address} {qs : List RecordedCall} {access : AccessList} {last q},
     Recorded body owner allowed (initial owner.val access) qs last →
-    q ∈ qs → (q.receipt.exit.success = true ∨ ∃ bs, q.receipt.exit = .reverted bs) →
-    (policy q.frame).holds q.entry q.frame.owner q.receipt.observed
+    q ∈ qs → (policy q.frame).holds q.entry q.frame.owner q.receipt.observed
 
-theorem FromCreation.protected {boot base total} {step : Relation DSL.State}
-    (deployed : FromCreation boot body base total p allowed ready step s)
-    (success : ∀ {j f a o b}, step j f a o b → (policy f).holds j f.owner o.observed)
-    (failure : RevertHistory body p allowed ready policy) :
-    ProtectedHistory body allowed policy := by
-  intro owner qs access last q record mem status
-  rcases status with ok | ⟨bs,stop⟩
-  · obtain ⟨_,audit,_⟩ := (deployed 0 owner _ access (Nat.le_refl _)).2.2 record
-    obtain ⟨_,_,_,done,_⟩ := audit.successfulAt mem ok
-    exact success done
-  · exact (failure record mem stop).protected
-
-/-- For checked selectors, locked entry and source-invalid calls the
-    observation guarantee does not depend on gas, exit or rollback. -/
-def AllOutcomes (body : EVM.Bytes) (p : DSL.Service.Program) (allowed : Domain)
-    (policy : Frame → Protection) (covered : Frame → Bool) : Prop :=
-  ∀ {owner : Address} {qs : List RecordedCall} {access : AccessList} {last q},
-    Recorded body owner allowed (initial owner.val access) qs last →
-    q ∈ qs → (Gate.locked q.entry q.frame.owner ∨ denied p (Pure.input q.frame) ∨ covered q.frame) →
-    (policy q.frame).holds q.entry q.frame.owner q.receipt.observed
-
-theorem FromCreation.allOutcomes {boot base total} {step : Relation DSL.State} {covered : Frame → Bool}
+theorem FromCreation.allOutcomes {boot base total} {step : Relation DSL.State}
     (deployed : FromCreation boot body base total p allowed ready step s)
     (safe : Safety raw deps body) (src : DSL.Service.Translation raw deps p)
     (entered : ∀ {j f s o}, Installed body j f → allowed j f → ready (project j f.owner) s →
-      run j f = some o → ¬ Gate.locked j f.owner → ¬ denied p (Pure.input f) → covered f →
+      run j f = some o → ¬ Gate.locked j f.owner → ¬ denied p (Pure.input f) →
         (policy f).holds j f.owner o.observed) :
-    AllOutcomes body p allowed policy covered := by
-  intro owner qs access last q record mem scope
+    AllOutcomes body allowed policy := by
+  intro owner qs access last q record mem
   obtain ⟨_,audit,_⟩ := (deployed 0 owner _ access (Nat.le_refl _)).2.2 record
   obtain ⟨_,_,img,fit,pre,ran,_⟩ := audit.entryAt record mem
   by_cases lock : Gate.locked q.entry q.frame.owner
@@ -278,6 +256,6 @@ theorem FromCreation.allOutcomes {boot base total} {step : Relation DSL.State} {
   · obtain ⟨_,eq⟩ := (safe.abi src img.image img.native bad).1
     rw [eq] at ran
     split at ran <;> rw [← Option.some.inj ran] <;> exact Protection.noCalls _ _ _
-  exact entered img fit pre ran lock bad ((scope.resolve_left lock).resolve_left bad)
+  exact entered img fit pre ran lock bad
 
 end FormalEVM.IR.Auto.ServiceReplay
