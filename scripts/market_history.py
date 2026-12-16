@@ -57,10 +57,39 @@ def _request(item):
             f"opening := {opening}, keep := {_flag(item.get('keep', True))} }}")
 
 
+def _allocations(items, parties):
+    rows = []
+    for item in _array(items):
+        fields(item, (*parties, "amount"))
+        addresses = tuple(nat(item[k], 160) for k in parties)
+        rows.append((*addresses, nat(item["amount"], 256)))
+    return rows
+
+
+def _seeds(items, codes):
+    installed = {address for address, code in codes if code}
+    seen, seeds = set(), []
+    for item in _array(items):
+        fields(item, ("address", "creator"), ("transfers", "approvals"))
+        address, creator = nat(item["address"], 160), nat(item["creator"], 160)
+        if address not in installed:
+            raise ValueError("Certified token requires an account with nonempty code")
+        if address in seen:
+            raise ValueError("Duplicate certified token address")
+        seen.add(address)
+        transfers = _allocations(item.get("transfers", []), ("to",))
+        approvals = _allocations(item.get("approvals", []), ("owner", "spender"))
+        seeds.append(f"{{ address := {address}, creator := {creator}, "
+                     f"transfers := {transfers}, approvals := {approvals} }}")
+    if not seeds:
+        raise ValueError("Expected at least one certified token")
+    return "\ndef replayTokens : List IR.Auto.TokenSeed.Seed := [" + ",\n  ".join(seeds) + "]\n"
+
+
 def render(data: bytes) -> str:
     """Emit only definitions containing validated literal inputs and fixed expressions."""
     batch = json.loads(data.decode("utf-8"), object_pairs_hook=verify.unique)
-    fields(batch, ("sender", "nonce", "gas", "fuel", "requests"), ("accounts", "access"))
+    fields(batch, ("sender", "nonce", "gas", "fuel", "requests"), ("accounts", "access", "certifiedTokens"))
     sender, nonce = nat(batch["sender"], 160), nat(batch["nonce"], 64)
     if nonce == 2**64 - 1:
         raise ValueError("CREATE must be able to increment the nonce")
@@ -79,6 +108,7 @@ def render(data: bytes) -> str:
     access = _access(batch.get("access", []))
     requests = ",\n      ".join(_request(r) for r in _array(batch["requests"]))
     owner = "  let owner := EVM.Create.address sender nonce\n" if requests else ""
+    seeds = _seeds(batch["certifiedTokens"], codes) if "certifiedTokens" in batch else ""
     return f"""def replayBatch : Market.Replay.Batch :=
   let sender : World.Address := {sender}
   let nonce : Nat := {nonce}
@@ -96,4 +126,4 @@ def render(data: bytes) -> str:
     inputs := [{requests}] }}
 
 def replayFuel : Nat := {fuel}
-"""
+{seeds}"""

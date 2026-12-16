@@ -98,6 +98,59 @@ class MarketHistory(unittest.TestCase):
                 with self.subTest(fields=patch(bad)), self.assertRaises(ValueError):
                     output(**patch(bad))
 
+    def test_certified_tokens(self):
+        accounts = [dict(address=400, code="0x00"), dict(address=600, code="0x1234")]
+        first = dict(address=600, creator=500)
+        second = dict(address=400, creator=101,
+                      transfers=[dict(to=200, amount=60), dict(to=200, amount=1)],
+                      approvals=[dict(owner=200, spender=700, amount=42),
+                                 dict(owner=200, spender=700, amount=0)])
+        base = output(accounts=accounts)
+        self.assertTrue(base.endswith("def replayFuel : Nat := 2048\n"))
+        self.assertNotIn("replayTokens", base)
+        lean = output(accounts=accounts, certifiedTokens=[first, second])
+        self.assertEqual(lean, base + """
+def replayTokens : List IR.Auto.TokenSeed.Seed := [{ address := 600, creator := 500, transfers := [], approvals := [] },
+  { address := 400, creator := 101, transfers := [(200, 60), (200, 1)], approvals := [(200, 700, 42), (200, 700, 0)] }]
+""")
+        self.assertEqual(lean, output(accounts=accounts, certifiedTokens=[
+            dict(first, transfers=[], approvals=[]), second]))
+
+    def test_certified_token_schema(self):
+        token = dict(address=400, creator=500)
+        installed = [dict(address=400, code="0x00")]
+        for accounts in ([], [dict(address=400)], [dict(address=400, code="0x")],
+                         [dict(address=401, code="0x00")]):
+            with self.subTest(accounts=accounts), self.assertRaises(ValueError):
+                output(accounts=accounts, certifiedTokens=[token])
+        for seeds in (None, {}, [], [None], [dict(address=400)], [dict(creator=500)],
+                      [token, dict(token, creator=501)], [dict(token, extra=0)],
+                      [dict(token, transfers=None)], [dict(token, approvals={})],
+                      [dict(token, transfers=[dict(to=1)])],
+                      [dict(token, transfers=[dict(to=1, amount=2, sender=3)])],
+                      [dict(token, approvals=[dict(owner=1, amount=2)])],
+                      [dict(token, approvals=[dict(owner=1, spender=2, amount=3, extra=0)])]):
+            with self.subTest(seeds=seeds), self.assertRaises(ValueError):
+                output(accounts=installed, certifiedTokens=seeds)
+
+    def test_certified_token_widths(self):
+        addr, word = 2**160, 2**256
+        token = dict(address=addr - 1, creator=0)
+        accounts = [dict(address=addr - 1, code="0xff")]
+        for width, patch in (
+            (addr, lambda n: dict(address=n)),
+            (addr, lambda n: dict(creator=n)),
+            (addr, lambda n: dict(transfers=[dict(to=n, amount=0)])),
+            (word, lambda n: dict(transfers=[dict(to=0, amount=n)])),
+            (addr, lambda n: dict(approvals=[dict(owner=n, spender=0, amount=1)])),
+            (addr, lambda n: dict(approvals=[dict(owner=0, spender=n, amount=1)])),
+            (word, lambda n: dict(approvals=[dict(owner=0, spender=0, amount=n)])),
+        ):
+            output(accounts=accounts, certifiedTokens=[dict(token, **patch(width - 1))])
+            for bad in (width, -1, False, 1.0, "1"):
+                with self.subTest(fields=patch(bad)), self.assertRaises(ValueError):
+                    output(accounts=accounts, certifiedTokens=[dict(token, **patch(bad))])
+
     def test_byte_literals(self):
         for bad in ("", "00", "0x0", "0xg0", "0x00 11", "0x00\n", "0x00] }\n#eval 1", 0, []):
             with self.subTest(data=bad), self.assertRaises(ValueError):
