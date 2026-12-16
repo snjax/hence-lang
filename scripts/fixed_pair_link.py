@@ -9,7 +9,7 @@ import fixed_upgrade
 import fixed_views as views
 
 
-MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairService", "IR.Auto.Batch.LocalSeries",
+MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairBooks", "IR.Auto.Batch.LocalSeries",
            "IR.Auto.Batch.Apart")
 
 
@@ -107,6 +107,30 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 f"Batch.PairHistory.WithServices {inputs[0]} targets images ({combined(laws)})"]
     evidence += ["supplied", "services", "Client.certified.withRoles fixed routed supplied",
                  "Client.certified.withServices fixed routed supplied services"]
+    for i in laws:
+        proofs.append(f"""theorem leaf{i} : World.Execution.Coverage.localOnly image{i} = true := by
+  {closed}""")
+    for i in laws:
+        # Only the code running at a visited address can update its book.
+        # Compose the same replay rule over the disjunction of all providers.
+        branches = []
+        for j in laws:
+            if i == j:
+                branches.append(f"(PairHistory.here leaf{i})")
+            else:
+                if specs[i][3] == specs[j][3]:
+                    raise ValueError("ambiguous provider models for identical runtime bytes. "
+                                     "Reuse one source and package for the matching roles")
+                branches.append(f"(PairHistory.elsewhere leaf{j} (by {closed}))")
+        branch = branches.pop()
+        for term in reversed(branches):
+            branch = f"(PairHistory.LocalAt.branch {term} {branch})"
+        clauses.append(laws[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1) +
+                       f" ({combined(laws)})")
+        evidence.append(f"tracked{i}")
+        statement = proved[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1)
+        proofs.append(f"""theorem tracked{i} : {statement} ({combined(proved)}) :=
+  PairHistory.tracks {branch}""")
     claim = " ∧\n    ".join(clauses)
     parts.append(f"""def Delivery : Prop :=
   ∃ {" ".join(binders)},
@@ -161,4 +185,4 @@ def link(client, package, peers, out, trust, distinct):
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
     print("Requires installed images and separated keys covering the accessed pairs. "
-          "Provider receipts require a represented state at each child entry. Calls may revert.")
+          "One initial state per visited provider covers all calls, including parent rollbacks.")
