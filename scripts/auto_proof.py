@@ -253,6 +253,7 @@ class Arithmetic:
         self.image = image
         self.facts = list(facts)
         self.goals = {}
+        self.offsets = []
 
     def emit(self, proofs):
         args, actuals, formals = binders(self.name, self.m, proofs, self.facts)
@@ -261,7 +262,13 @@ class Arithmetic:
             formals.append("(callerBound : e.caller < 2^160)")
         proofs.append("    " + " ".join(formals) + " :")
         proofs.append("    " + " ∧ ".join(f"({t})" for t in self.goals.values()) + " := by")
-        hypotheses(self.image, self.facts, proofs, self.m)
+        if len(self.offsets) == len(self.goals):
+            # Address + bank base cannot depend on storage or conservation
+            # bounds. Only the owner widths and word modulus are needed.
+            proofs.append(f"  have word : modulus = {2**256} := rfl")
+            proofs.extend(f"  {fact}" for fact in self.offsets)
+        else:
+            hypotheses(self.image, self.facts, proofs, self.m)
         names = ", ".join(self.goals)
         call = " ".join([self.name, "s", "e", *args, "good", *actuals])
         if len(self.goals) > 1:
@@ -364,10 +371,14 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         hints.tactics = tactics
         hints.image = image
         hints.owners = []
+        hints.field_owners = {}
         for op, key, _ in rules(leaf["body"]):
             if op in ("assign", "credit", "debit", "unknown", "constrain") and isinstance(key, tuple):
                 owner = key[2]
                 reference = "e.caller" if owner[0] == "sender" else argument(owner[1])
+                owners = hints.field_owners.setdefault(key[1], [])
+                if reference not in owners:
+                    owners.append(reference)
                 if reference not in hints.owners:
                     hints.owners.append(reference)
         hints.returned = None
@@ -660,6 +671,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                             and int(y) >= 1 << 160 and not x.isdigit()):
                         value = f"{y}+{x}"
                         proof = f"(Nat.mod_eq_of_lt (by {bound})).trans (Nat.add_comm _ _)"
+                        if int(y) <= (1 << 256) - (1 << 160) and (x == "e.caller" or any(
+                                ty == "address" and argument(i) == x for i, ty in enumerate(m["inputs"]))):
+                            math.offsets.append(f"have exact{pc} : {t} = {value} := {proof}")
                     math.goals[f"exact{pc}"] = f"{t} = {value}"
                     math.facts.append((None, f"have exact{pc} : {t} = {value} := {proof}"))
                     if commute:
@@ -893,7 +907,10 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     hypotheses(image, facts, proofs, m)
     if image.totals and kind in ("view", "write"):
         extra = ", logOne" if hints.events else ""
-        proofs.extend(auto_totals.preserve(image, st, hints.owners or ["e.caller"], extra))
+        identity = all(word == f"(s.current {slot})" for slot, word in hints.stored.items())
+        fields = {} if identity else hints.field_owners
+        proofs.extend(auto_totals.preserve(image, st, hints.owners, extra,
+                                            field_owners=fields, readonly=not hints.stored))
     # Apply an address alias to all slot reads in both the goal and the
     # guard hypotheses, before unfolding the transition relation.
     if image.banks:
@@ -1213,7 +1230,9 @@ theorem runtime : Runtime spec layout code := by
             extra = (", Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp,"
                      " Proof.Inventory.Boot.applyAll, assignments, slot, Deployment.initial")
             genesis = "(Genesis.apply (slot layout) assignments sender (Deployment.initial addr access))"
-            addresses += "\n".join(auto_totals.preserve(image, genesis, ["sender"], extra, initial=True)) + "\n"
+            field_owners = {key[1]: "sender" for key, n in pairs if isinstance(key, tuple) and n}
+            addresses += "\n".join(auto_totals.preserve(image, genesis, owners, extra, initial=True,
+                                                        field_owners=field_owners)) + "\n"
         execute = "rfl" if not owners else """simp [spec, Contract.initializer, Method.execute,
       Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key,
       Expr.eval, DSL.Frame.close, underfunded, Equation.underfunded, equation, Update.target,

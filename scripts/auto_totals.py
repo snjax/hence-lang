@@ -56,10 +56,14 @@ def entry(image, owners):
         yield f"  simp [{READ}, *] at {' '.join(facts)}"
 
 
-def preserve(image, st, owners, extra="", *, initial=False):
+def preserve(image, st, candidates, extra="", *, initial=False, field_owners=None,
+             readonly=False):
     """Overwrite the candidate keys one by one with their final values.
     The last update proves the frame over *every* other owner. Repeated
     keys are legal. Each step uses the previous key's actual value.
+
+    The owner map narrows the candidate set per field. Omitted fields
+    still need a proof for every owner and for the entire total expression.
     """
     for i, item in enumerate(image.totals):
         f = quote(item["field"])
@@ -68,6 +72,19 @@ def preserve(image, st, owners, extra="", *, initial=False):
         prior = "empty" if initial else "state layout s"
         simp = f"{READ}, Storage.State.store, Storage.State.touch, empty, DSL.replace{extra}"
         yield f"  have conserved{i} : FieldTotal ({final}) {f} {value(item, final)} := by"
+        owners = candidates
+        if field_owners is not None:
+            owners = field_owners.get(item["field"], ())
+            if isinstance(owners, str):
+                owners = [owners]
+        if readonly or not owners:
+            if readonly:
+                # A warm-slot read does not affect any field or scalar projection.
+                yield f"    exact {why}"
+            else:
+                yield from frame(item, final, f, prior, why, simp, initial)
+            yield from normalize(i, simp)
+            continue
         yield f"    let result := {final}"
         mids, changes = ["result"], []
         for j, x in enumerate(owners):
@@ -101,5 +118,30 @@ def preserve(image, st, owners, extra="", *, initial=False):
         yield "      all_goals omega"
         yield f"    rw [agree] at total{j}"
         yield f"    exact total{j}"
-        yield f"  simp [{simp}, *] at conserved{i}"
-        yield f"  try simp (disch := omega) only [ite_eq_right, ite_eq_left] at conserved{i}"
+        yield from normalize(i, simp)
+
+
+def normalize(i, simp):
+    yield f"  simp [{simp}, *] at conserved{i}"
+    yield f"  try simp (disch := omega) only [ite_eq_right, ite_eq_left] at conserved{i}"
+
+
+def frame(item, final, f, prior, why, simp, initial):
+    """Reuse the support after checking the field at every address and the
+    total expression separately. A scalar-only write can change the latter.
+    """
+    yield f"    let result := {final}"
+    yield f"    have frame : ∀ a, result (.field {f} a) = {prior} (.field {f} a) := by"
+    yield "      intro a"
+    yield "      by_cases within : a < 2^160"
+    yield f"      all_goals simp [result, {simp}, *]"
+    yield "      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
+    yield "      all_goals try (intro same; rw [same])"
+    yield "      all_goals omega"
+    old = "0" if initial else value(item, prior)
+    yield f"    have unchanged : {value(item, 'result')} = {old} := by"
+    yield f"      simp [result, {simp}, *]"
+    yield "      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
+    yield "      all_goals omega"
+    yield f"    change FieldTotal result {f} {value(item, 'result')}"
+    yield f"    simpa only [FieldTotal, frame, unchanged] using {why}"

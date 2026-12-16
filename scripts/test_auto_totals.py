@@ -32,6 +32,11 @@ def unbalanced(base, raw):
     data = check.parse(broken)
     auto.prepare(checked, broken, data)
     assert images(checked) == images(plain)
+    reject_at(checked, broken, data, "have agree :", "have conserved0 : FieldTotal", "rw [agree]")
+    print("The same burn bytecode fails the sum check", flush=True)
+
+
+def reject_at(checked, broken, data, obligation, context, following):
     _, _, proof, _ = check.evidence(checked, broken, data, create=True)
     result = lake_build.run(check.ROOT, "env", "lean", "--trust=0", str(checked / "AutoProof.lean"),
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -42,9 +47,39 @@ def unbalanced(base, raw):
     lines = proof.decode().splitlines()
     prefix = "\n".join(lines[:int(line)])
     assert "omega could not prove" in reason and "theorem runtime" not in prefix, result.stdout
-    assert prefix.rfind("have agree :") > prefix.rfind("have conserved0 : FieldTotal") >= 0
-    assert lines[int(line)].strip().startswith("rw [agree]"), result.stdout
-    print("The same burn bytecode fails the sum check", flush=True)
+    assert prefix.rfind(obligation) > prefix.rfind(context) >= 0
+    assert lines[int(line)].strip().startswith(following), result.stdout
+
+
+def untouched(base):
+    # The second sum starts empty. A view and a withdrawal from another
+    # bank must preserve it for every owner, including absent addresses.
+    source = (check.ROOT / "examples/auto/Reservations.fem").read_bytes()
+    header = source.split(b"  external reserve(")[0]
+    header = header.replace(b"  invariant reserved + available == 100\n", b"")
+    raw = header + b"""  external view heldOf(who: Member) = who.held
+  external withdraw(amount: Nat) {
+    let u = Member(msg.sender)
+    u.free -= amount
+    available -= amount
+  }
+}
+"""
+    path = base / "untouched"
+    trial(path, "Withdraw while preserving a second bank", raw)
+    proof = (path / "AutoProof.lean").read_text()
+    view, rest = proof.split("theorem arm0 :", 1)
+    assert "exact sum1" in view and "FieldTotal.update" not in view.split("theorem obligation0_")[1]
+    assert 'have frame : ∀ a, result (.field "held" a) = state layout s' in rest
+    # The old support alone cannot justify a new right hand side.
+    broken = raw.replace(b"    available -= amount", b"    available -= amount\n    reserved = amount")
+    checked = base / "wrongTotal"
+    checked.mkdir()
+    data = check.parse(broken)
+    auto.prepare(checked, broken, data)
+    reject_at(checked, broken, data, "have unchanged :", "have conserved1 : FieldTotal",
+              'change FieldTotal result "held"')
+    print("Lean rejects a scalar-only change to the sum", flush=True)
 
 
 def transactions(rpc, creation, runtime):
@@ -115,6 +150,7 @@ def main(anvil):
                 assert paid["deploy"] < old["deploy"] and paid["burn"] < old["burn"]
                 print("Cancun gas", paid, "savings", {k: old[k] - paid[k] for k in paid}, flush=True)
         unbalanced(base, raw)
+        untouched(base)
 
 
 if __name__ == "__main__":
