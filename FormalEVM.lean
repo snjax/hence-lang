@@ -92,6 +92,7 @@ import FormalEVM.ThreePool.Preservation
 import FormalEVM.ThreePool.CreationBytes
 import FormalEVM.ThreePool.Ready
 import FormalEVM.ThreePool.ReadGas
+import FormalEVM.ThreePool.MoveGas
 import FormalEVM.IR.Auto.Batch.Infer
 import FormalEVM.ThreePool.CreationPlan
 import FormalEVM.ThreePool.Projection
