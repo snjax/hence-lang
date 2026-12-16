@@ -477,6 +477,7 @@ class MoveLayout:
     joint: tuple[str, bool] | None = None
     zero: str | None = None
     reply: tuple[str, bool] | None = None
+    empty_exit: str | None = None
 
 
 def joint_moves(rows):
@@ -525,6 +526,19 @@ def zero_moves(rows, joins, percent):
     return moves, savings
 
 
+def shared_zero(moves, joins, percent):
+    """Use a compatible direct move's empty-memory exit before hashing.
+
+    Private checked debits then need no LOG frame. On a zero transfer
+    this saves 4 gas; on nonzero transfers it saves 14 (including the
+    old join's JUMPDEST). joint_moves has checked the event and reply.
+    """
+    exits = {plan.joint[0]: moves[name].zero for name, plan in joins.items() if plan.joint[1]}
+    changed = {name: MoveLayout(empty_exit=exits[plan.joint[0]])
+               for name, plan in joins.items() if not plan.joint[1]}
+    return moves | changed, dict.fromkeys(changed, 14 - percent // 10)
+
+
 def joint_replies(rows, joins):
     """A grant and a joint move can use one LOG3 and boolean return.
 
@@ -566,7 +580,9 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
     src = 4 if framed else 2
     if row["tests"]:
         emit(f"36 LOAD 4 LOAD {window} 68 LOAD")
-        if zero:
+        if layout and layout.empty_exit:
+            emit(f"DUP1 ISZERO @{layout.empty_exit} JUMPI")
+        elif zero:
             emit(f"DUP1 ISZERO @{zero} JUMPI SWAP2 POP {offset} SWAP2")
         _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed, quotient=quotient)
     else:

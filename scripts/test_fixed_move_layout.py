@@ -1,5 +1,6 @@
 """Cost and replay regressions for the indexed local update scheduler."""
 import os
+import re
 import unittest
 from unittest.mock import patch
 
@@ -23,6 +24,11 @@ def compare(opts):
 def paths(image):
     return tuple(lift.guarded(image.code, image.body_pc[i], arithmetic=True, memory_arithmetic=True)
                  for i in image.action_indices)
+
+
+def first_branch(trace):
+    match = re.search(r"\.branch (\d+)", trace)
+    return match and int(match[1])
 
 
 class MoveLayout(unittest.TestCase):
@@ -65,7 +71,9 @@ class MoveLayout(unittest.TestCase):
                     self.assertLess(len(selected.code), len(prior.code))
                 else:
                     self.assertEqual(selected.code.count(generate.push(1 << 161)), 3)
-                    self.assertEqual(len(selected.code), len(prior.code) + 51 - (2 if unlimited else 0))
+                    self.assertIsNotNone(first_branch(spend))
+                    self.assertEqual(first_branch(spend), first_branch(direct))
+                    self.assertEqual(len(selected.code), len(prior.code) + 3 * 17 - 3 - (2 if unlimited else 0))
             opts["updates"].rows["approve"]["ack"] = False
             self.assertNotIn(".go ", paths(build(**opts, expected_calls=100, compact_indexed=True))[0])
         with self.assertRaisesRegex(ValueError, "compact indexed"):
@@ -177,6 +185,11 @@ class MoveLayout(unittest.TestCase):
                 log["tag"] = 123
             with self.subTest(difference=difference):
                 self.assertNotIn(".go ", paths(fixed_update_image.compile_runtime(**opts))[1])
+                hot = fixed_update_image.compile_runtime(**opts, compact_indexed=True,
+                                                         zero_transfer_percent=20, expected_calls=100_000)
+                _, spend, direct = paths(hot)
+                self.assertIsNotNone(first_branch(spend))
+                self.assertNotEqual(first_branch(spend), first_branch(direct))
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_cancun(self):
@@ -229,7 +242,7 @@ class MoveLayout(unittest.TestCase):
                 joined = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
                                                            compact_debits=True, fuse_widths=True, compact_indexed=True)
                 deltas = [a - b for a, b in zip(exercise(joined.code), baseline, strict=True)]
-                self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, 0, -6, -8, -8])
+                self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, -4, -6, -22, -22])
 
 
 if __name__ == "__main__":

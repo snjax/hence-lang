@@ -662,6 +662,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 if moves:
                     costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
                     latest.append((dict(opts, joins=moves), costs))
+                    if joins and not opts.get("joins") and (compact_indexed or match_code is not None):
+                        shared, extra = fixed_updates.shared_zero(moves, joins, zero_transfer_percent)
+                        adjusted = costs | {name: costs[name] + gas for name, gas in extra.items()}
+                        latest.append((dict(opts, joins=shared), adjusted))
         if compact_indexed or (match_code is not None and b"\x5b\x91\xa3" in match_code):
             for opts, gains in tuple(latest):
                 joint_exit = fixed_updates.joint_replies(updates.rows, opts.get("joins", {}))
