@@ -570,25 +570,25 @@
     },
     "after": {
       "labels": [
-        "grouped"
+        "grouped-preflight"
       ],
-      "deploy": 75723,
-      "success": 214160,
-      "revert": 306714,
-      "total": 596597,
-      "runtime_bytes": 104,
-      "init_sha256": "32fb6dad8ada59c9cc46c65b92581d1ec337a3374a2836ae1ed067be38085002",
-      "runtime_sha256": "91c636bc3ae5f6ba983cfa902572e9cba8aca508569dcd08fb0b8d76c45b9a42",
+      "deploy": 77451,
+      "success": 214248,
+      "revert": 304628,
+      "total": 596327,
+      "runtime_bytes": 112,
+      "init_sha256": "e968cb831435fb74fd811435fbd3213239362c644c175c91744561aac6dde886",
+      "runtime_sha256": "4ef5d8b06da52923cc18e2efe172d2b800f6ca6f5aa79e6f5c8e81d6477f5baf",
       "gas": {
         "initial": 23233,
-        "first": 43464,
-        "again": 26364,
-        "zero": 23540,
-        "maxAmount": 23809,
+        "first": 43486,
+        "again": 26386,
+        "zero": 23562,
+        "maxAmount": 21701,
         "excessCancel": 23564,
         "partial": 26369,
-        "all": 26364,
-        "full": 23437,
+        "all": 26386,
+        "full": 23459,
         "clear": 21561,
         "empty": 23924,
         "final": 23265,
@@ -605,11 +605,11 @@
       }
     },
     "delta": {
-      "runtime_bytes": -4,
-      "deploy": -864,
-      "success": 104,
-      "revert": -226,
-      "total": -986
+      "runtime_bytes": 4,
+      "deploy": 864,
+      "success": 192,
+      "revert": -2312,
+      "total": -1256
     },
     "external_best": {
       "solc": {

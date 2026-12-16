@@ -69,44 +69,48 @@ The layouts describe separate deployments. The compatible upgrade path
 preserves the existing slot, field widths and bias. Migrating a live
 two-word layout to one word would need a separate migration proof.
 
-## Effect of remainder folding and packing
+## Cost of rejecting oversized inputs before loading storage
 
-The baseline at `5d7272a` used physical-slot reuse and derived quotients.
-Replacing a remainder or divisibility calculation with
-`MOD` saved five runtime bytes and 1,080 deployment gas on all three
-constant-divisor examples (`b2b4ba4`). Rate has a variable divisor. Its
-previous total is the ordinary auto image at `b2b4ba4`, also rechecked
-here. Reference images and workloads stayed the same.
+The default images already fold constant divisibility checks into `MOD`.
+With an explicit workload, the planner also tries a `preflight` variant
+of the best image. It checks the constant ceiling on the argument before
+the first cold read and keeps the original state-dependent bound. Sharing
+also checks divisibility before the read. The two auto totals below use
+the same layout and calls. Both Rate totals use the biased packed layout.
 
-| Contract | Runtime bytes | Deploy | Previous total | Current total | Best reference total |
+| Contract | Selected runtime bytes | Selected deploy | Default total | Selected total | Best reference total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Batches | 89 | 72,477 | 667,803 | 666,672 | 667,158 |
-| Tranches | 89 | 72,477 | 667,803 | 666,672 | 667,444 |
-| Sharing | 97 | 74,211 | 666,889 | 665,656 | 666,299 |
-| Rate | 104 | 75,735 | 661,501 | 611,078 | 615,007 |
+| Batches | 97 | 74,211 | 666,672 | 666,474 | 667,158 |
+| Tranches | 97 | 74,211 | 666,672 | 666,474 | 667,444 |
+| Sharing | 105 | 75,939 | 665,656 | 661,192 | 666,299 |
+| Rate | 116 | 78,329 | 611,078 | 607,600 | 615,007 |
 
-Solar gas/1 has the lowest reference total for each history. Comparing
-individual transactions to their separate minima gives a different result.
-Of 35 successful calls across Batches, Tranches and Sharing, 12 getters
-cost 12–16 gas more than the minimum. Of 40 rejections, 21 cost 11–69
-more.
+The reference column uses Solar gas/1, the cheapest single image on each
+history. The following deltas compare the same pairs stage by stage.
+A positive delta means the selected auto image costs more gas.
 
-### Rate
+| Contract | Deploy | Successful calls | Rejected calls | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Batches | +1,226 | +15 | −1,925 | −684 |
+| Tranches | +1,238 | −111 | −2,097 | −970 |
+| Sharing | +1,220 | −49 | −6,278 | −5,107 |
+| Rate | −1,236 | +114 | −6,285 | −7,407 |
 
-Packing costs three additional runtime bytes and saves 21,538 deployment
-gas and 50,423 gas across deployment and the 22 calls. Against the lowest
-cost single reference (Solar gas/1, biased) the packed auto image saves
-3,830 on deployment, 8 on each of three reads and 14 on each of six
-successful writes. Two nonpayable failures cost 47 more each. The net
-saving is 3,929 gas.
+Compared with default auto, the extra check raises the cost of a successful
+write by 22 gas on the first three contracts and by 37 on Rate. Reads cost
+the same. On Batches and Tranches the one rejection before a cold read saves
+2,108, enough to cover an extra 1,734 on deployment and 176 on the other
+calls. On Sharing three such rejections save 6,324. The planner can keep
+the smaller default image when the profile has fewer oversized inputs.
 
-Taking minima separately across reference layouts, all three getters cost
-26 more than reading a stored price. The first nonzero write costs 17,092
-more than updating an already nonzero packed slot. The biased layout
-postpones that initialization cost until the first update. Each of the
-other five writes costs 8 less than the minimum. Eight of 13 failed calls
-cost 23–47 more. These figures depend on the storage history and the ratio
-of reads, writes and failures.
+For Rate, the same search without packing selects a 113-byte image costing
+656,015 including deployment. Packing saves 48,415 on this history. Compared
+with the lowest individual reference cost per transaction, each getter is
+26 more expensive than a stored price. The first nonzero write costs 17,129
+more than updating an already nonzero packed slot. The biased layout avoids
+that initialization cost at deployment. The other five writes cost 29 more
+each. Six of 13 rejected calls cost 23–79 more, while the three rejections
+for oversized inputs save 2,093–2,137 each.
 
 Run `python3 scripts/test_affine_ranges.py --gas --linked` to exercise the
 ordinary and pinned layouts, swapped factors, merged checks in both orders

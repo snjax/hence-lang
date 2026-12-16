@@ -325,7 +325,7 @@
           }
         }
       },
-      "winner": "auto/default",
+      "winner": "auto/default-preflight",
       "measurements": [
         {
           "labels": [
@@ -393,6 +393,86 @@
             "overCap": 23422,
             "last": 26322,
             "excess": 23410,
+            "final.packed": 23272,
+            "final.remaining": 23290,
+            "deliver.short": 21258,
+            "deliver.value": 21281,
+            "deliver.unknown": 21281,
+            "packed.short": 21137,
+            "packed.value": 21153,
+            "packed.unknown": 21153,
+            "remaining.short": 21137,
+            "remaining.value": 21153,
+            "remaining.unknown": 21153,
+            "empty": 21089
+          }
+        },
+        {
+          "labels": [
+            "auto/default-preflight"
+          ],
+          "layout": "generated",
+          "slots": {
+            "received": 0
+          },
+          "derived": {
+            "boxes": [
+              "div",
+              [
+                "scalar",
+                "received"
+              ],
+              [
+                "lit",
+                7
+              ]
+            ],
+            "loose": [
+              "sub",
+              [
+                "scalar",
+                "received"
+              ],
+              [
+                "mul",
+                [
+                  "div",
+                  [
+                    "scalar",
+                    "received"
+                  ],
+                  [
+                    "lit",
+                    7
+                  ]
+                ],
+                [
+                  "lit",
+                  7
+                ]
+              ]
+            ]
+          },
+          "init_bytes": 110,
+          "runtime_bytes": 97,
+          "init_sha256": "30b02730677048edf779cc000cd997309397acecc7a61949c0e7f397d8ca285c",
+          "runtime_sha256": "5cf75dde94df48557672adf8587650606f1ff936a673fa7984310927ce47540b",
+          "deploy_value": 54776,
+          "deploy": 74211,
+          "gas": {
+            "initial.packed": 23252,
+            "initial.remaining": 23270,
+            "zero": 23520,
+            "first": 43432,
+            "again": 26352,
+            "fraction": 26332,
+            "carry": 26332,
+            "middle.packed": 23252,
+            "middle.remaining": 23270,
+            "overflow": 21674,
+            "overCap": 23444,
+            "last": 26344,
+            "excess": 23432,
             "final.packed": 23272,
             "final.remaining": 23290,
             "deliver.short": 21258,
@@ -1012,7 +1092,7 @@
           }
         }
       },
-      "winner": "auto/default",
+      "winner": "auto/default-preflight",
       "measurements": [
         {
           "labels": [
@@ -1055,6 +1135,61 @@
             "overCap": 23422,
             "last": 26322,
             "excess": 23410,
+            "final.complete": 23272,
+            "final.progress": 23290,
+            "issue.short": 21258,
+            "issue.value": 21281,
+            "issue.unknown": 21281,
+            "complete.short": 21137,
+            "complete.value": 21153,
+            "complete.unknown": 21153,
+            "progress.short": 21137,
+            "progress.value": 21153,
+            "progress.unknown": 21153,
+            "empty": 21089
+          }
+        },
+        {
+          "labels": [
+            "auto/default-preflight"
+          ],
+          "layout": "generated",
+          "slots": {
+            "issued": 0
+          },
+          "derived": {
+            "tranches": [
+              "div",
+              [
+                "scalar",
+                "issued"
+              ],
+              [
+                "lit",
+                11
+              ]
+            ]
+          },
+          "init_bytes": 110,
+          "runtime_bytes": 97,
+          "init_sha256": "4c4e2debd626af7252052ed066b54e0afb8c25d31bdf57423f991061a24ba5f6",
+          "runtime_sha256": "88ba53e5041d41f1a0297bc31dbaa1d4c1b083a06da39de3cc3b1f306ceedb49",
+          "deploy_value": 54776,
+          "deploy": 74211,
+          "gas": {
+            "initial.complete": 23252,
+            "initial.progress": 23270,
+            "zero": 23520,
+            "first": 43432,
+            "again": 26352,
+            "fraction": 26332,
+            "carry": 26332,
+            "middle.complete": 23252,
+            "middle.progress": 23270,
+            "overflow": 21674,
+            "overCap": 23444,
+            "last": 26344,
+            "excess": 23432,
             "final.complete": 23272,
             "final.progress": 23290,
             "issue.short": 21258,
@@ -1700,7 +1835,7 @@
           }
         }
       },
-      "winner": "auto/default",
+      "winner": "auto/default-preflight",
       "measurements": [
         {
           "labels": [
@@ -1761,6 +1896,79 @@
             "overCap": 23436,
             "last": 26336,
             "excess": 23424,
+            "final.proceeds": 23280,
+            "final.accrued": 23290,
+            "distribute.short": 21258,
+            "distribute.value": 21281,
+            "distribute.unknown": 21281,
+            "proceeds.short": 21137,
+            "proceeds.value": 21153,
+            "proceeds.unknown": 21153,
+            "accrued.short": 21137,
+            "accrued.value": 21153,
+            "accrued.unknown": 21153,
+            "empty": 21089
+          }
+        },
+        {
+          "labels": [
+            "auto/default-preflight"
+          ],
+          "layout": "generated",
+          "slots": {
+            "received": 0
+          },
+          "derived": {
+            "fee": [
+              "div",
+              [
+                "scalar",
+                "received"
+              ],
+              [
+                "lit",
+                3
+              ]
+            ],
+            "net": [
+              "div",
+              [
+                "mul",
+                [
+                  "scalar",
+                  "received"
+                ],
+                [
+                  "lit",
+                  2
+                ]
+              ],
+              [
+                "lit",
+                3
+              ]
+            ]
+          },
+          "init_bytes": 118,
+          "runtime_bytes": 105,
+          "init_sha256": "9279d5f4f4f7cd6225f6aae78eca2d9a1dd3c850f17dcab49be7b10016ee7a8e",
+          "runtime_sha256": "8f0ffddce7c839dc503f0a9346898c1a301a51e67bff2299f57ff56114c76e23",
+          "deploy_value": 54904,
+          "deploy": 75939,
+          "gas": {
+            "initial.proceeds": 23260,
+            "initial.accrued": 23270,
+            "zero": 23534,
+            "first": 43446,
+            "again": 26366,
+            "fraction": 21316,
+            "carry": 26346,
+            "middle.proceeds": 23260,
+            "middle.accrued": 23270,
+            "overflow": 21688,
+            "overCap": 21328,
+            "last": 26358,
+            "excess": 23446,
             "final.proceeds": 23280,
             "final.accrued": 23290,
             "distribute.short": 21258,
@@ -2375,7 +2583,7 @@
           }
         }
       },
-      "winner": "auto/pack/default",
+      "winner": "auto/pack/default-preflight",
       "measurements": [
         {
           "labels": [
@@ -2432,6 +2640,59 @@
         },
         {
           "labels": [
+            "auto/default-preflight"
+          ],
+          "layout": "generated",
+          "slots": {
+            "budget": 0,
+            "units": 1
+          },
+          "derived": {
+            "rate": [
+              "div",
+              [
+                "scalar",
+                "budget"
+              ],
+              [
+                "scalar",
+                "units"
+              ]
+            ]
+          },
+          "init_bytes": 131,
+          "runtime_bytes": 113,
+          "init_sha256": "beea9a21cfddfc701afb97740a5417fa282b4ca1bde38890664b00366f19fe0c",
+          "runtime_sha256": "d30bb980bc48ec4941956c981b3e8e7bb60093fdb64241e4114aa5ef65856046",
+          "deploy_value": 55126,
+          "deploy": 99867,
+          "gas": {
+            "initial.price": 25348,
+            "zero": 25912,
+            "first": 48636,
+            "again": 28756,
+            "incrementUnits": 28724,
+            "unitsOverflow": 21832,
+            "bothOverflow": 22204,
+            "middle.price": 25348,
+            "overflow": 21820,
+            "overCap": 23734,
+            "nearCap": 31848,
+            "last": 28724,
+            "excessUnits": 25712,
+            "excess": 23578,
+            "final.price": 25368,
+            "add.short": 21386,
+            "add.value": 21387,
+            "add.unknown": 21387,
+            "price.short": 21115,
+            "price.value": 21131,
+            "price.unknown": 21131,
+            "empty": 21067
+          }
+        },
+        {
+          "labels": [
             "auto/pack/default"
           ],
           "layout": "generated",
@@ -2472,6 +2733,66 @@
             "last": 26503,
             "excessUnits": 23591,
             "excess": 23591,
+            "final.price": 23297,
+            "add.short": 21386,
+            "add.value": 21387,
+            "add.unknown": 21387,
+            "price.short": 21115,
+            "price.value": 21131,
+            "price.unknown": 21131,
+            "empty": 21067
+          },
+          "packing": [
+            {
+              "bias": 1,
+              "bits": 112,
+              "high": "units",
+              "low": "budget"
+            }
+          ]
+        },
+        {
+          "labels": [
+            "auto/pack/default-preflight"
+          ],
+          "layout": "generated",
+          "slots": {
+            "budget": 0
+          },
+          "derived": {
+            "rate": [
+              "div",
+              [
+                "scalar",
+                "budget"
+              ],
+              [
+                "scalar",
+                "units"
+              ]
+            ]
+          },
+          "init_bytes": 129,
+          "runtime_bytes": 116,
+          "init_sha256": "6cbed1cff1aac2ab53f6d88e449c6fa88d8dad6220d9a739a76a3da0e06fa53b",
+          "runtime_sha256": "e81fddcb508a228e0405ed6ad96a37cb7b47ca7c8a499ae348f9b5e7a4fb565f",
+          "deploy_value": 55094,
+          "deploy": 78329,
+          "gas": {
+            "initial.price": 23277,
+            "zero": 23728,
+            "first": 43652,
+            "again": 26572,
+            "incrementUnits": 26540,
+            "unitsOverflow": 21840,
+            "bothOverflow": 22212,
+            "middle.price": 23277,
+            "overflow": 21828,
+            "overCap": 23784,
+            "nearCap": 26864,
+            "last": 26540,
+            "excessUnits": 23628,
+            "excess": 23628,
             "final.price": 23297,
             "add.short": 21386,
             "add.value": 21387,
