@@ -865,6 +865,7 @@ def main():
     check_imports(sources)
     check_batch_imports.check()
     run("lake", "build")
+    run(sys.executable, "-B", "scripts/check_evm_closure.py")
     with TemporaryDirectory(dir=WORK) as folder, replay(Path(folder), sources):
         checks(args)
     print(f"Replayed {len(sources)} local modules", flush=True)
