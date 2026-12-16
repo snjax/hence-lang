@@ -28,13 +28,16 @@ class Send:
     effect: dict | None = None
     before: tuple = ()
     reads: tuple[int, ...] = ()
+    # An optional final logical slot denotes the caller's cell in an
+    # address-indexed field. The prefix [0, base) stays scalar.
+    sender_base: int | None = None
 
     @classmethod
     def parse(cls, row):
         def word(v):
             return type(v) is int and 0 <= v < 2**256
 
-        if not isinstance(row, dict) or set(row) - {"caller", "following", "effect", "before", "reads"} != {
+        if not isinstance(row, dict) or set(row) - {"caller", "following", "effect", "before", "reads", "senderBase"} != {
                 "name", "target", "tag", "args", "types", "writes"}:
             raise ValueError("invalid external call plan")
         name, target, tag = row["name"], row["target"], row["tag"]
@@ -108,8 +111,22 @@ class Send:
                 not isinstance(w, list) or len(w) != 2 or not word(w[0]) or
                 not isinstance(w[1], str) or w[1] not in sources for w in writes):
             raise ValueError("invalid post-call write")
+        base = row.get("senderBase")
+        if "senderBase" in row:
+            if not word(base) or not 0 < base <= 2**256 - 2**160 or not effect or effect["logs"]:
+                raise ValueError("expected a bounded caller column and checked post-call writes")
+            if any(k >= base for k in [target, *(s.target for s in following), row.get("caller", 0)]):
+                raise ValueError("contract addresses must be in the scalar prefix")
+            keys = [k for k, _ in effect["writes"]]
+            if any(not word(k) or k > base for k in keys) or len(set(keys)) != len(keys):
+                raise ValueError("invalid caller-column destinations")
+            operands = [v for _, v in effect["writes"]]
+            for block in (before, *(s.before for s in following), effect["tests"]):
+                operands.extend(v for _, a, b in block for v in (a, b))
+            if any(kind == "slot" and (not word(k) or k > base) for kind, k in operands):
+                raise ValueError("read beyond caller column")
         return cls(name, target, tag, tuple(args), tuple(types), tuple(map(tuple, writes)), row.get("caller"),
-                   tuple(following), effect, tuple(before), tuple(reads))
+                   tuple(following), effect, tuple(before), tuple(reads), base)
 
 
 # The lifter checks the conjunction at the GAS site, including the exact
@@ -395,7 +412,7 @@ def _groups(calls, *, share_mixed=True):
         else:
             eligible = (eligible and call.effect and fixed_updates.results(call.before) >= 2
                         and not any(s.before for s in call.following))
-        if eligible:
+        if eligible and call.sender_base is None:
             shape, keys = _shape(call)
             if _headroom(call, len(keys)) >= 0:
                 groups.setdefault(shape, []).append((call, keys))
@@ -548,6 +565,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         retired = set()
 
         def key(k, depth):
+            if k == call.sender_base:
+                return f"CALLER {k} ADD"
             if k not in keys:
                 return str(k)
             return fixed_updates.source_word(("temp", keys[k]), len(keys) + len(saved) + depth - len(retired))
@@ -620,7 +639,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             # Only immutable ABI operands and the two stable request words
             # are live. Keep the address on top for both CALL layouts.
             emit(f"{call.tag} {call.target} SLOAD")
-        if compact and not batch and not call.reads and not any(s.before for s in (call, *call.following)):
+        if (compact and not batch and not call.reads and call.sender_base is None
+                and not any(s.before for s in (call, *call.following))):
             tail = [f"{source(src)} {slot} SSTORE" for slot, src in call.writes]
             if call.effect:
                 tail.extend(fixed_updates.effects(call.effect, reject, depth, reuse=reuse, scale=scale, positive=positive))
@@ -763,7 +783,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             continue
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
-        if call.effect and (keys or saved or pending):
+        if call.effect and (keys or saved or pending or call.sender_base is not None):
             depth = checks(call.effect["tests"], depth)
             writes = call.effect["writes"]
             for pos, (_, v) in enumerate(reversed(writes)):
