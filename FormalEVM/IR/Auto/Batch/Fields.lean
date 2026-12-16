@@ -6,30 +6,30 @@ open EVM Region Proof.Inventory.Boot
 
 /-- An entity write is indexed by an address-valued constructor source.
     Resolve it only after ABI validation, in the same frame as its value. -/
-structure Field where
+structure FieldBinding where
   key : Nat
   owner : Source
   src : Source
 
 structure Schedule where
   fixed : List Binding
-  fields : List Field
+  fields : List FieldBinding
 
-def Field.resolve (sender : Nat) (args : List Nat) (b : Field) : Binding :=
+def FieldBinding.resolve (sender : Nat) (args : List Nat) (b : FieldBinding) : Binding :=
   ⟨Genesis.Endow.key (b.owner.value sender args) b.key, b.src⟩
 
-def Field.addPC (b : Field) (pc : Nat) := b.owner.endPC (b.src.endPC pc + 5)
+def FieldBinding.addPC (b : FieldBinding) (pc : Nat) := b.owner.endPC (b.src.endPC pc + 5)
 
 namespace Schedule
 
 def atSender (p : Schedule) (sender : Nat) (args : List Nat) :=
-  p.fields.map (Field.resolve sender args) ++ p.fixed
+  p.fields.map (FieldBinding.resolve sender args) ++ p.fixed
 
-def after (fixed : List Binding) : List Field → Nat → Nat
+def after (fixed : List Binding) : List FieldBinding → Nat → Nat
   | [], pc => endPC fixed pc
   | b::bs, pc => after fixed bs (b.addPC pc + 2)
 
-def stores (c : Bytes) (offset arity : Nat) (fixed : List Binding) : List Field → Nat → Bool
+def stores (c : Bytes) (offset arity : Nat) (fixed : List Binding) : List FieldBinding → Nat → Bool
   | [], pc => Batch.stores c offset arity fixed pc
   | b::bs, pc =>
     b.src.checked c pc offset arity &&
@@ -38,7 +38,7 @@ def stores (c : Bytes) (offset arity : Nat) (fixed : List Binding) : List Field 
       site c (b.addPC pc) [.op 0x01,.op 0x55] &&
       stores c offset arity fixed bs (b.addPC pc + 2)
 
-def pay (sender : Nat) (args : List Nat) (fixed : List Binding) : List Field → Storage.State → Nat
+def pay (sender : Nat) (args : List Nat) (fixed : List Binding) : List FieldBinding → Storage.State → Nat
   | [], s => paid sender args fixed s
   | b::bs, s =>
     let k := Genesis.Endow.key (b.owner.value sender args) b.key
@@ -58,13 +58,13 @@ private theorem bank {pc tag x sender addr : Nat} {c mem : Bytes} {s : Storage.S
   · simp
 
 theorem save {c rt data : Bytes} {pc n : Nat} {s : Storage.State} {i : Input}
-    {fixed : List Binding} {fields : List Field} (sender addr : Nat)
+    {fixed : List Binding} {fields : List FieldBinding} (sender addr : Nat)
     (ok : stores c rt.length n fixed fields pc = true) (full : data.length = 32*n) :
     let args := decode n data
     ∃ need, Storage.Path (c ++ data) i {caller := sender,self := addr}
       ⟨pc,[],rt ++ data⟩ s (pay sender args fixed fields s) need
       ⟨after fixed fields pc,[],rt ++ data⟩
-      (apply sender args (fields.map (Field.resolve sender args) ++ fixed) s) ∧
+      (apply sender args (fields.map (FieldBinding.resolve sender args) ++ fixed) s) ∧
       need ≤ pay sender args fixed fields s + 2301 := by
   induction fields generalizing pc s with
   | nil => exact Batch.save sender addr ok full
@@ -92,7 +92,7 @@ theorem save {c rt data : Bytes} {pc n : Nat} {s : Storage.State} {i : Input}
     change Storage.Path _ _ _ _ _ (price s {} k x) (max 2301 (price s {} k x)) _
       (s.store {} k x) at put
     obtain ⟨_,rest,lim⟩ := ih (s := s.store {} k x) tail
-    simp only [List.map_cons,List.cons_append,Field.resolve,apply,after,pay] at *
+    simp only [List.map_cons,List.cons_append,FieldBinding.resolve,apply,after,pay] at *
     refine ⟨_, (both.trans put).trans rest, ?_⟩
     dsimp only [k,x,who] at *
     omega

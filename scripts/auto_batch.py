@@ -57,7 +57,7 @@ def creation(data, image):
     return constructor.creation(image.runtime, data["constructor"]["inputs"], fixed, fields=fields)
 
 
-BINDINGS = "bindings, Batch.Schedule.atSender, Batch.Field.resolve, Batch.Source.value"
+BINDINGS = "bindings, Batch.Schedule.atSender, Batch.FieldBinding.resolve, Batch.Source.value"
 
 
 def equations(image, *, batch, field_owners=None):
