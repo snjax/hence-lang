@@ -17,7 +17,7 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
 
 
 def dependencies(rules):
-    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairResults") if rules else ())
+    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider") if rules else ())
 
 
 def selection(fields, field):
@@ -191,6 +191,9 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
     for i in laws:
         proofs.append(f"""theorem leaf{i} : World.Execution.Coverage.localOnly image{i} = true := by
   {closed}""")
+    for rows, label in ((requests, "clientInputs"), (peer_requests, "peerInputs")):
+        if rows is not None:
+            parts.append(f"def {label} : List PairScope.Request := [\n  {fixed_pair_scope.literals(rows)}]")
     for i in laws:
         # Only the code running at a visited address can update its book.
         # Compose the same replay rule over the disjunction of all providers.
@@ -227,32 +230,32 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             base = f"({v}.scalarSlots ({{}} : _root_.{names[i]}.State)).length"
             guarded = "false" if mode else "true"
             history = evidence[-1]
-            parts.append(f"def provider{i} (r w : List Nat) := Asset.provider init{i} image{i} "
-                         f"_root_.{names[i]}.methods r w {base}")
+            scoped = peer_requests is not None
+            provider, audit = ("scopedProvider", "scopedAudit") if scoped else ("provider", "audit")
+            parts.append(f"def provider{i} (r w : List Nat) := Asset.{provider} init{i} image{i} "
+                         f"_root_.{names[i]}.methods r w {base}" + (" peerInputs" if scoped else ""))
             clauses += [f"Batch.Asset.Physical {v}.accountBase {v}.slots {base}",
                         f"Batch.Asset.Matches {v}.accountBase {guarded} image{i} {v}.slots "
                         f"{v}.pairBase r{i} {v}.events _root_.{names[i]}.methods gs{i} rd{i} wr{i} "
                         f"({combined(laws)})",
-                        f"Batch.Asset.Audited init{i} image{i} _root_.{names[i]}.methods rd{i} wr{i} "
-                        f"({combined(laws)}) {base}"]
+                        f"Batch.Asset.Complete (provider{i} rd{i} wr{i}) ({combined(laws)})"]
             physical = f"Asset.physical (fields := {v}.scalarSlots) (fun _ => rfl)"
             net = (f"Asset.net (safe := {v}.Safe) {branch} "
                    f"(asset{i}.settles {v}.certified.routed)")
             evidence += [physical, net, f"audit{i}"]
             audits.append(f"theorem audit{i} : Asset.Complete (provider{i} {v}.pairReadIds {v}.pairWriteIds) "
                          f"({combined(proved)}) :=\n  "
-                         f"Asset.audit (book := {v}.accountBase) (slots := {v}.slots) "
+                         f"Asset.{audit} (book := {v}.accountBase) (slots := {v}.slots) "
                          f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
                          f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
                          f"(plan := {v}.creationPlan) (ctor := _root_.{names[i]}.init) "
-                         f"({physical}) ({net}) ({history})")
+                         f"({physical}) ({net}) ({history})" + (f" scope{i}" if scoped else ""))
     for rows, label, ids, predicate, lemma in (
         (requests, "clientInputs", [0], "Covered", "requests"),
         (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
     ):
         if rows is None:
             continue
-        parts.append(f"def {label} : List PairScope.Request := [\n  {fixed_pair_scope.literals(rows)}]")
         for i in ids:
             v = versions[i]
             cond = f"PairScope.{predicate} _root_.{names[i]}.methods"
