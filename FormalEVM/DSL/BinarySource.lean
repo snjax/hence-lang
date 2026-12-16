@@ -1,32 +1,10 @@
+import FormalEVM.DSL.BinarySource.Header
 import FormalEVM.DSL.Core
 
 /- Closed input language for external pure two-argument functions. The lexer,
    precedence rules, binder lookup and resulting AST are plain definitions.
    No Lean parser, elaborator, tactics or user syntax participate in parsing. -/
 namespace FormalEVM.DSL.BinarySource
-
-private def push (word : List Char) (ts : List String) : List String :=
-  if word.isEmpty then ts else String.ofList word.reverse :: ts
-
-private def lex : List Nat → List Char → List String → Except String (List String)
-  | [], word, ts => .ok (push word ts).reverse
-  | 33 :: 61 :: bs, word, ts => lex bs [] ("!=" :: push word ts)
-  | 60 :: 61 :: bs, word, ts => lex bs [] ("<=" :: push word ts)
-  | b :: bs, word, ts => do
-    if b == 9 || b == 10 || b == 13 || b == 32 then
-      return ← lex bs [] (push word ts)
-    unless b < 128 do throw "expected ASCII"
-    let c := Char.ofNat b
-    if c.isAlphanum || c == '_' then return ← lex bs (c :: word) ts
-    unless ['{','}','(',')',':',',','=','+','-','*','/','.','^'].contains c do
-      throw "unexpected character in contract"
-    lex bs [] (String.singleton c :: push word ts)
-
-def identifier (s : String) : Bool :=
-  match s.toList with
-  | [] => false
-  | c :: rest => (c.isAlpha || c == '_') && rest.all (fun t => t.isAlphanum || t == '_') &&
-    !["contract", "external", "pure", "Nat"].contains s
 
 private def atom (x y s : String) : Except String Expr := do
   if s == x then return .arg 0
@@ -85,12 +63,6 @@ private def methods : Nat → List String → List Method → Except String (Lis
     let m : Method := ⟨⟨name, [.uint, .uint], .uint, .pure⟩, [], result⟩
     methods fuel rest (m :: acc)
   | _, _, _ => .error "expected external pure method(x: Nat, y: Nat) = expression or final }"
-
-def header (raw : List Nat) : Except String (String × List String) := do
-  unless raw.length ≤ 4096 do throw "contract exceeds 4096 bytes"
-  let "contract" :: name :: "{" :: ts ← lex raw [] [] | throw "expected contract Name { ... }"
-  unless identifier name && name.toList.head?.any Char.isAlpha do throw "invalid contract name"
-  return (name, ts)
 
 def parse (raw : List Nat) : Except String Contract := do
   let (name, ts) ← header raw

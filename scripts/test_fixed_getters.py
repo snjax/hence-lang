@@ -124,7 +124,7 @@ def clean_runtime():
             "lakefile.toml", "lean-toolchain", "backend/*.py", "scripts/lake_build.py",
             "experiment/dispatch/erc20.selectors.json", "scripts/Fixed*.lean",
             "scripts/CheckedSource.lean", "examples/checked/solvers/*.fem",
-            "FormalEVM/ThreePool/Storage.lean") for p in ROOT.glob(pattern)}
+            "FormalEVM/DSL/ThreePool/ThreePool.fem", "FormalEVM/ThreePool/Storage.lean") for p in ROOT.glob(pattern)}
         pending = [path for path in files if path.suffix == ".lean"]
         while pending:
             imports = re.findall(r"^import (FormalEVM[.\w]*)", pending.pop().read_text(), re.M)

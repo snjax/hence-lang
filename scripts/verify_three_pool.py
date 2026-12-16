@@ -22,9 +22,9 @@ APPROVED = ROOT / "FormalEVM/DSL" / LABEL
 SOURCES = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
 RECURRENCES = ("Invariant.fem", "Reserve.fem")
 FORMULAS = ROOT / "examples/checked/solvers"
-FILES = {*SOURCES, *RECURRENCES, *IMAGES, "abi.json"}
 MODULE = "FormalEVM.ThreePool.External"
 RATE = "ThreePool.fem"
+FILES = {*SOURCES, *RECURRENCES, RATE, *IMAGES, "abi.json"}
 RATE_MODULE = "FormalEVM.DSL.Checked.Scale"
 
 
@@ -98,12 +98,11 @@ def request(files, *, peers=None, native_images=False):
   rw [lpBytes,coinBytes]
   refine ⟨ThreePool.link (by native_decide), ?_⟩
 """
-    if RATE in files:
-        mod, source, constraint, binding = rate_binding(files[RATE])
-        imports += mod
-        defs += source
-        claim += constraint
-        proof += binding
+    mod, source, constraint, binding = rate_binding(files[RATE])
+    imports += mod
+    defs += source
+    claim += constraint
+    proof += binding
 
     expected = f"""import {MODULE}
 import FormalEVM.ThreePool.Solvers
@@ -159,8 +158,8 @@ def approved(source):
     files = read(source, SOURCES)
     if files != read(APPROVED, SOURCES):
         raise ValueError("Selected DSL differs from the local certified modules")
-    if (source / RATE).exists() or (source / RATE).is_symlink():
-        files[RATE] = bounded(source / RATE, 4096)
+    rate = source / RATE
+    files[RATE] = bounded(rate if rate.exists() or rate.is_symlink() else APPROVED / RATE, 4096)
     local = any((source / k).exists() or (source / k).is_symlink() for k in RECURRENCES)
     folder = source if local else FORMULAS
     return files | {k: bounded(folder / k, 4096) for k in RECURRENCES}
@@ -168,7 +167,7 @@ def approved(source):
 
 def load(source, folder, *, extra=()):
     selected = approved(source)
-    expected = FILES.union(extra, selected)
+    expected = FILES.union(extra)
     if folder.is_symlink() or {p.name for p in folder.iterdir()} != expected:
         raise ValueError("Unexpected package contents")
     files = read(folder, expected)

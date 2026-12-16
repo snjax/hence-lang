@@ -75,3 +75,13 @@ text = false
 name = "ExchangeActionsProof"
 roots = ["FormalEVM.DSL.Exchange.Actions"]
 needs = ["exchangeActions"]
+
+[[input_file]]
+name = "threePoolRule"
+path = "FormalEVM/DSL/ThreePool/ThreePool.fem"
+text = false
+
+[[lean_lib]]
+name = "ThreePoolLiquidity"
+roots = ["FormalEVM.DSL.ThreePool.Liquidity"]
+needs = ["threePoolRule"]

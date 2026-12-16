@@ -1,0 +1,3 @@
+contract ThreePool {
+  checked lpRate(fee: Nat) = fee * 3 / 8
+}

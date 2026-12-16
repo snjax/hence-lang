@@ -433,7 +433,7 @@ class Bundle(unittest.TestCase):
             self.write(".work/Pricing/"+n,text)
 
     def test_three_pool_export(self):
-        texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
+        texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.fem")
         loops = ("Invariant.fem", "Reserve.fem")
         files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
                  **{k: "model " + k for k in (*texts, *loops)}}

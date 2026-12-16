@@ -171,7 +171,7 @@ def export_market(source, target, evidence):
 
 
 def export_three_pool(source, target, evidence):
-    texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
+    texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.fem")
     loops = ("Invariant.fem", "Reserve.fem")
     files = {*texts, *loops, "abi.json", "creation.hex", "runtime.hex"}
     data = export_checked(source, target, evidence, "ThreePool", files)

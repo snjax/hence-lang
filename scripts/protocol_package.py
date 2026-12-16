@@ -34,11 +34,10 @@ def explain(engine, files):
     import verify_market as market
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
-        if pool.RATE in files:
-            n, d = pool.parse_rate(files[pool.RATE])
-            print(f"Internal lpRate(fee) = fee * {n} / {d}")
-            if files.keys() == {pool.RATE}:
-                files = pool.approved(pool.APPROVED)
+        n, d = pool.parse_rate(files[pool.RATE])
+        print(f"Internal lpRate(fee) = fee * {n} / {d}")
+        if files.keys() == {pool.RATE}:
+            files = pool.approved(pool.APPROVED)
         modules = ("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.Fixed.Json",
                    "FormalEVM.ThreePool.Solvers")
         program = pool.formula_sources(files) + """
@@ -93,9 +92,24 @@ def linked_pool(source, folder, create):
 
 
 def replay(engine, source, folder, create):
-    if engine in ("three-pool", "three-pool-linked") and not (source / "Contract.lean").exists():
-        from pool_workspace import specialize
-        return specialize(engine, source, folder, create)
+    if engine in ("three-pool", "three-pool-linked"):
+        import verify_three_pool as pool
+        raw = pool.bounded(source / pool.RATE, 4096)
+        if raw != pool.bounded(pool.APPROVED / pool.RATE, 4096):
+            from pool_workspace import specialize
+            return specialize(engine, source, folder, create)
+        if not (source / "Contract.lean").exists():
+            for name, data in pool.approved(pool.APPROVED).items():
+                if name != pool.RATE:
+                    (source / name).write_bytes(data)
+        n, d = pool.parse_rate(raw)
+        report = replay_reference(engine, source, folder, create)
+        report["lpRate"] = {"numerator": n, "denominator": d}
+        return report
+    return replay_reference(engine, source, folder, create)
+
+
+def replay_reference(engine, source, folder, create):
     if engine == "three-pool-linked":
         return linked_pool(source, folder, create)
     if engine == "market-slices":

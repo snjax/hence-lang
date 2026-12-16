@@ -16,13 +16,13 @@ python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
 
 ## Протоколы из нескольких файлов
 
-Для протокола передай каталог исходников и явно выбери профиль. `explain` выводит имена методов из ABI, построенного Lean. В конце успешной команды `build` или `verify` выводится JSON с областью сертификата, политикой доверия и SHA-256 файлов. Пакет содержит только данные. Проверяющий использует локальные модули Lean.
+Передай каталог исходников либо файл комиссии пула и явно выбери профиль. `explain` выводит имена методов из ABI, построенного Lean. В конце успешной команды `build` или `verify` выводится JSON с областью сертификата, политикой доверия и SHA-256 файлов. Пакет содержит только данные. Проверяющий использует локальные модули Lean.
 
 | Профиль | Исходник | Гарантии и ограничения |
 |---|---|---|
 | `market` | [Три эталонных файла](../examples/historical/Exchange.md) | [Market.Delivery](../FormalEVM/Market/Delivery.lean) связывает создание, 34 метода и приём ETH с моделью. Для последовательности вызовов нужны запись поддержанных исполнений и разделение ключей хранилища. |
 | `market-slices` | Три исходника с [проверкой импортов](../FormalEVM/DSL/Exchange/Sources.lean) | **Частичная проверка**. Генератор пересобирает код. Lean проверяет [связь действий с байткодом](../FormalEVM/Market/Replay.lean) и [историю хранилища](../FormalEVM/Market/StateHistory.lean) после развёртывания. Для сборки и проверки требуется `--trust native`. |
-| `three-pool` | [Пять эталонных модулей](../FormalEVM/DSL/ThreePool/Contract.lean) и локальные формулы `Invariant.fem`, `Reserve.fem` | Для 38 методов проверяется [пакет с условиями на внешние интерфейсы](verify_three_pool.py). |
+| `three-pool` | [Формула комиссии](../examples/historical/ThreePool.fem) или каталог [модулей пула](../FormalEVM/DSL/ThreePool/Contract.lean) с формулами | Для 38 методов проверяется [пакет с условиями на внешние интерфейсы](verify_three_pool.py). |
 | `three-pool-linked` | Те же исходники и два образа внешних контрактов | [ThreePool.Linked](../FormalEVM/ThreePool/Linked.lean) связывает пул с LP и тремя экземплярами одной реализации ERC‑20. Для проверки требуется `--trust native`. |
 
 ```sh
@@ -37,7 +37,19 @@ python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/Linked --engine three
 python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
 ```
 
-Можно положить обе формулы рядом с пятью модулями пула. Если там есть только одна формула, команда завершится с ошибкой. Если нет ни одной, используются обе формулы из [библиотеки](../examples/checked/solvers). Внутри шага `iterate` можно назвать повторяющиеся выражения через [`let`](../examples/checked/solvers/factored/Invariant.fem). Имена параметров можно менять с сохранением их позиций.
+В обоих профилях пула можно выбрать [коэффициент комиссии за изменение ликвидности](../examples/historical/ThreePool.fem) одним файлом. Все остальные правила берутся из локальной модели. Внешний интерфейс остаётся тем же.
+
+```sh
+python3 scripts/fem.py explain examples/historical/ThreePool.fem --engine three-pool-linked
+python3 scripts/fem.py build examples/historical/ThreePool.fem .work/Priced --engine three-pool-linked --trust native
+python3 scripts/fem.py verify examples/historical/ThreePool.fem .work/Priced --engine three-pool-linked --trust native
+```
+
+В [штатном файле](../FormalEVM/DSL/ThreePool/ThreePool.fem) задано `checked lpRate(fee: Nat) = fee * 3 / 8`. Сейчас поддерживается форма `x * n / d`, где `n` и `d` — десятичные литералы до 256 бит, `d > 0`. [Ядро Lean проверяет](../FormalEVM/DSL/Checked/Scale.lean) соответствие вычисления исходным байтам при любом аргументе, включая переполнение умножения. Например, замена `3 / 8` на `6 / 16` меняет границу переполнения. Экономическую обоснованность выбранной ставки сертификат не устанавливает.
+
+При изменении `ThreePool.fem` команды `build` и `verify` создают временную копию локальной модели, заново выводят планы и проверяют доказательства. Это может занять несколько минут. При проверке байты создания, исполнения и внешних контрактов читаются из поставленного пакета. Его файлы Lean не исполняются. В отчёт входят `lpRate.numerator`, `lpRate.denominator` и хеш точного файла `ThreePool.fem`.
+
+В каталоге пула рядом с пятью модулями Lean можно положить файл ставки `ThreePool.fem` и обе формулы итераций `Invariant.fem` и `Reserve.fem`. Если файл ставки отсутствует, используется штатная ставка. Если там есть только одна формула, команда завершится с ошибкой. Если нет ни одной, используются обе формулы из [библиотеки](../examples/checked/solvers). Внутри шага `iterate` можно назвать повторяющиеся выражения через [`let`](../examples/checked/solvers/factored/Invariant.fem). Имена параметров можно менять с сохранением их позиций.
 
 ```sh
 mkdir .work/PoolSource

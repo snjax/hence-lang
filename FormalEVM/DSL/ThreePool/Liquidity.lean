@@ -1,4 +1,5 @@
 import FormalEVM.DSL.ThreePool.Math
+import FormalEVM.DSL.Checked.Scale
 
 namespace FormalEVM.DSL.ThreePool.Math
 
@@ -8,7 +9,8 @@ def zipCoins (f : Nat → Nat → Option Nat) (a b : Triple) : Option Triple := 
 def perCoin (f : Nat → Option Nat) : Option Triple := do
   return ⟨← f 0, ← f 1, ← f 2⟩
 
-def lpRate (fee : Nat) := mulDiv fee 3 8
+def lpRate : Nat → Option Nat := by_elab
+  Checked.Scale.quote (include_str "ThreePool.fem") "ThreePool" "lpRate" ``mulDiv
 
 /-- Split a fee in native units. The invariant used for mint/burn excludes
     the entire charge. Only the admin part leaves the LP's reserves. -/

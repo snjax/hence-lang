@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Checked
-import FormalEVM.DSL.BinarySource
+import FormalEVM.DSL.BinarySource.Header
 
 /-! Restricted grammar for a checked expression. Symbols resolve to the
     position of the corresponding Nat in the method's formal parameters.

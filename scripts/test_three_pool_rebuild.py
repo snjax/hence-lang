@@ -39,7 +39,7 @@ def mutate(root, rename, reorder=False, extend=False):
             raise AssertionError(f"expected one {old!r} in {name}")
         path.write_text(text.replace(old, new))
 
-    replace("Liquidity.lean", "mulDiv fee 3 8", "mulDiv fee 301 800")
+    replace("ThreePool.fem", "fee * 3 / 8", "fee * 301 / 800")
     replace("State.lean", '"AddLiquidity"', '"Contributed"')
     if rename:
         replace("Contract.lean", "external add_liquidity(", "external contribute(")
@@ -132,7 +132,7 @@ def check_linked_trust(proof, native_images):
 def check_export(root, package, proof, after, rename, order=None, *, native_images=False):
     for name, data in after.items():
         assert (package / name).read_bytes() == b"0x" + data.hex().encode() + b"\n", name
-    for name in ("Liquidity.lean", "State.lean", "Contract.lean"):
+    for name in ("ThreePool.fem", "State.lean", "Contract.lean"):
         assert (package / name).read_bytes() == (root / SOURCE / name).read_bytes(), name
     abi = json.loads((package / "abi.json").read_text())
     events = [row["name"] for row in abi if row["type"] == "event"]

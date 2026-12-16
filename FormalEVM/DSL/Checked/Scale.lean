@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Checked.Source
+import Lean.Elab.BuiltinTerm
 
 /-! A checked, internal scaling rule in an imported contract. The parser
     preserves both operands even when their ratio could be simplified.
@@ -29,5 +30,14 @@ def Scale.eval (s : Scale) (x : Nat) : Option Nat := do
     failure at the intermediate multiplication. -/
 def Scale.Realizes (raw : List Nat) (model rule : String) (f : Nat → Option Nat) : Prop :=
   ∃ s, (parse raw model rule).toOption = some s ∧ ∀ x, f x = s.eval x
+
+open Lean in
+/-- Proposal only. The delivery proves Realizes again from the original bytes. -/
+def Scale.quote (source model rule : String) (mulDiv : Name) : Elab.Term.TermElabM Lean.Expr := do
+  match parse (source.toUTF8.data.toList.map UInt8.toNat) model rule with
+  | .error e => throwError "{e}"
+  | .ok s =>
+    return mkLambda `x .default (mkConst ``Nat)
+      (mkApp3 (mkConst mulDiv) (mkBVar 0) (toExpr s.numerator) (toExpr s.denominator))
 
 end FormalEVM.DSL.Checked

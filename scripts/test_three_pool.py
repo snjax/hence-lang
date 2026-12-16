@@ -102,7 +102,7 @@ def controls(package):
         folder = Path(tmp)
         for name, data in files.items():
             (folder / name).write_bytes(data)
-        for name in (*pool.SOURCES, *pool.RECURRENCES):
+        for name in (*pool.SOURCES, *pool.RECURRENCES, pool.RATE):
             (folder / name).write_bytes(files[name] + b"\n")
             rejected(lambda: pool.load(pool.APPROVED, folder), "Packaged DSL differs")
             (folder / name).write_bytes(files[name])
