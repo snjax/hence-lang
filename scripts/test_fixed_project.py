@@ -51,13 +51,15 @@ class TestProject(unittest.TestCase):
                 project.run("verify", MARKET, Path(tmp) / "missing", "native")
 
     def test_optimization(self):
+        self.assertTrue(project.read(EXAMPLES / "MarketShared.json").profiles["client"]["share_payments"])
         plan = project.read(EXAMPLES / "MarketProfiled.json")
         self.assertFalse(plan.profiles["providers"]["guarded"])
         self.assertEqual(sum(plan.profiles["providers"]["call_weights"].values()), 47)
         for bad in ({"client": {"directEntry": True}}, {"client": {"expectedCalls": False}},
                     {"providers": {"callWeights": {"ignored": -1}}},
                     {"providers": {"zeroTransferPercent": 5}},
-                    {"providers": {"directEntry": 1}}, {"trust": "z3"}):
+                    {"providers": {"directEntry": 1}}, {"client": {"sharePayments": 1}},
+                    {"providers": {"sharePayments": True}}, {"trust": "z3"}):
             with self.assertRaises(ValueError):
                 project.profiles(bad)
 

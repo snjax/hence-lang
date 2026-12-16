@@ -38,6 +38,8 @@ def profiles(spec):
     result = {}
     for key, hints in spec.items():
         fields = {"expectedCalls", "callWeights", "mixedJumps"}
+        if key == "client":
+            fields.add("sharePayments")
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed"))
         if not isinstance(hints, dict) or hints.keys() - fields:
@@ -45,7 +47,7 @@ def profiles(spec):
         options = {}
         for flag, arg in (("mixedJumps", "mixed_jumps"), ("compactDebits", "compact_debits"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
-                          ("directEntry", "guarded")):
+                          ("sharePayments", "share_payments"), ("directEntry", "guarded")):
             if flag in hints:
                 if type(hints[flag]) is not bool:
                     raise ValueError(f"{flag} must be boolean")

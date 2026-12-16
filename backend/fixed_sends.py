@@ -266,6 +266,33 @@ def read_windows(calls, prefixes, queries, *, forward=False):
 class CallWindow:
     tag: int | None
     owner: tuple[int, int]
+    common: int | None = None
+
+
+def share_payments(calls, windows, costs, weights=None):
+    """Share the fixed CALL arguments and strict return check across widths.
+
+    Each original helper retains its selector, return address and input size.
+    Place the common tail at the busiest width, counting every occurrence
+    including aliases. The linker compares gas with the original shape.
+    """
+    if len(windows) < 2:
+        raise ValueError("sharing payments requires at least two widths")
+    counts = {c.name: Counter(len(step.args) for j, step in enumerate((c, *c.following))
+                             if j not in c.reads and len(step.args) in windows)
+              for c in calls}
+
+    def frequency(n):
+        return sum(row[n] * (weights.get(name, 0) if weights is not None else 1)
+                   for name, row in counts.items())
+
+    entry = max(windows, key=frequency)
+    result = {n: CallWindow(w.tag, w.owner, entry) for n, w in windows.items()}
+    penalty = Counter(costs)
+    for name, row in counts.items():
+        # JUMPDEST for the fallthrough, PUSH/JUMP/JUMPDEST otherwise.
+        penalty[name] -= sum(count * (1 if n == entry else 12) for n, count in row.items())
+    return result, penalty
 
 
 def call_windows(calls, *, relocate=False, share_first=True):
@@ -863,7 +890,14 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                         emit(f"{join_calls[width].tag} 0 STORE")
                     # SWAP5 puts the address on top and the output size
                     # immediately above the return PC, below all operands.
-                    emit(f"0 {4 + 32*width} 28 0 32 SWAP5 {DIRECT} JUMP")
+                    emit(f"0 {4 + 32*width}")
+                    common_width = join_calls[width].common
+                    if common_width is not None and width != common_width:
+                        emit(f"@paymentBody{common_width} JUMP")
+                    else:
+                        if common_width is not None:
+                            emit(f"paymentBody{width}: DEST")
+                        emit(f"28 0 32 SWAP5 {DIRECT} JUMP")
                 emit(f"{ret}: DEST")
             else:
                 _call(emit, step, i, j, *windows, target=target,

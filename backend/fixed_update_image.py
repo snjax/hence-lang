@@ -389,7 +389,7 @@ def _math_replay(calls):
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-                    fuse_widths=False, compact_indexed=False):
+                    fuse_widths=False, compact_indexed=False, share_payments=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -411,8 +411,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     local ABI gates. compact_indexed emits a short unlimited mask and
     compares LOG3 and ordinary getter sharing, including jump costs.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
+    share_payments compares a common acknowledgement across argument sizes
+    with one helper for each size, taking account of call frequencies.
     Replay only needs match_code.
     """
+    if type(share_payments) is not bool:
+        raise ValueError("expected a boolean share payments option")
     if type(compact_indexed) is not bool:
         raise ValueError("expected a boolean compact indexed option")
     if type(fuse_widths) is not bool:
@@ -452,7 +456,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     for batch, fuse in product(batches, modes):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
-                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed)
+                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -460,7 +464,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
-            compact_debits, fuse_widths, compact_indexed):
+            compact_debits, fuse_widths, compact_indexed, share_payments):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -583,6 +587,16 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             if original[0]:
                 moved = fixed_sends.call_windows(calls, relocate=True)
                 options = [moved, original] if moved != original else [original]
+                # Reconstruct the common width from a local search. A matching
+                # byte sequence is only a hint; the entire image must match.
+                if len(original[0]) > 1:
+                    if match_code is not None and b"\x5b\x60\x1c\x5f\x60\x20\x94\x5a\xf1" in match_code:
+                        options = [({n: fixed_sends.CallWindow(w.tag, w.owner, entry)
+                                     for n, w in windows.items()}, costs)
+                                   for windows, costs in options for entry in windows] + options
+                    elif share_payments:
+                        options += [fixed_sends.share_payments(calls, windows, costs, call_weights)
+                                    for windows, costs in options]
                 if match_code is not None:
                     # Older helpers always left first selectors at the call site.
                     for relocate in (True, False):
