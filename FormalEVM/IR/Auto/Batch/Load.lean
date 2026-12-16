@@ -8,8 +8,18 @@ open Proof.Inventory.Boot (copyFee)
 
 def denial := 11
 
-def head (n : Nat) : List Insn :=
-  [.lit 2 n,.op 0x38,.op 0x18,.op 0x34,.op 0x17,.op 0x15,.lit 1 15,.op 0x57]
+/-- Strict constructors require exact arity. Prefix constructors ignore any
+    extra bytes after the fixed ABI words, including partial words. -/
+abbrev acceptsSize (allowSuffix : Bool) (expected actual : Nat) : Prop :=
+  if allowSuffix then expected ≤ actual else actual = expected
+
+theorem acceptsSize.add {b : Bool} {k n m : Nat} :
+    acceptsSize b (k+n) (k+m) ↔ acceptsSize b n m := by
+  cases b <;> simp [acceptsSize]
+
+def head (n : Nat) (allowSuffix := false) : List Insn :=
+  [.lit 2 n,.op 0x38,.op (if allowSuffix then 0x10 else 0x18),.op 0x34,
+    .op 0x17,.op 0x15,.lit 1 15,.op 0x57]
 
 def loader (n src : Nat) : List Insn :=
   [.op 0x5b,.lit 2 n,.lit 2 src,.op 0x5f,.op 0x39]
@@ -20,19 +30,20 @@ variable {c : Bytes} {pc n src : Nat} {i : Input}
 
 /-- The revert block is at byte 11 even for large constructors, so each
     guard fits a PUSH1 destination. No parameter count is baked in. -/
-theorem entry (ok : sees c 0 (head n) = true)
+theorem entry {allowSuffix : Bool} (ok : sees c 0 (head n allowSuffix) = true)
     (target : 15 ∈ jumpdests c) (v : Nat) :
-    Path c ⟨[],v⟩ {} 29 ⟨if v = 0 ∧ c.length = n then 15 else denial,[],[]⟩ := by
+    Path c ⟨[],v⟩ {} 29 ⟨if v = 0 ∧ acceptsSize allowSuffix n c.length then 15 else denial,[],[]⟩ := by
   simp only [head,sees,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨a,b⟩,sz,diff,pay,combo,inv,⟨d,j⟩,cond,_⟩ := ok
   refine Path.first (g := 3) (b := ⟨3,[n],[]⟩) (push2 a b) (by simp) ?_
   refine Path.first (g := 2) (b := ⟨4,[c.length,n],[]⟩) ?_ (by simp) ?_
   · simp only [step,sz]
-  refine Path.first (g := 3) (b := ⟨5,[c.length ^^^ n],[]⟩) ?_ (by simp) ?_
-  · simp only [step,diff]
-  refine Path.first (g := 2) (b := ⟨6,[v,c.length ^^^ n],[]⟩) ?_ (by simp) ?_
+  let mismatch := if allowSuffix then flag (c.length < n) else c.length ^^^ n
+  refine Path.first (g := 3) (b := ⟨5,[mismatch],[]⟩) ?_ (by simp) ?_
+  · cases allowSuffix <;> simp only [step,diff,mismatch,Bool.false_eq_true,↓reduceIte]
+  refine Path.first (g := 2) (b := ⟨6,[v,mismatch],[]⟩) ?_ (by simp) ?_
   · simp only [step,pay]
-  let x := v ||| (c.length ^^^ n)
+  let x := v ||| mismatch
   refine Path.first (g := 3) (b := ⟨7,[x],[]⟩) ?_ (by simp) ?_
   · simp only [step,combo,x]
   refine Path.first (g := 3) (b := ⟨8,[flag (x = 0)],[]⟩) ?_ (by simp) ?_
@@ -41,10 +52,12 @@ theorem entry (ok : sees c 0 (head n) = true)
     (Proof.Steps.push1 d j) (by simp) ?_
   refine Path.first (g := 10) ?_ (by simp) (.refl _)
   rw [Proof.Steps.conditional cond target]
-  simp [x,Nat.or_eq_zero_iff,Proof.xor_zero,flag,denial] <;> split <;> split <;> simp_all
+  have test : mismatch = 0 ↔ acceptsSize allowSuffix n c.length := by
+    cases allowSuffix <;> simp [mismatch,acceptsSize,Proof.xor_zero,flag]
+  simp [x,Nat.or_eq_zero_iff,test,flag,denial] <;> split <;> split <;> simp_all
 
-theorem load {m : Bytes} (ok : sees c 15 (loader n src) = true)
-    (suffix : c.drop src = m) (size : m.length = n) :
+theorem loadPrefix {m : Bytes} (ok : sees c 15 (loader n src) = true)
+    (suffix : (c.drop src).take n = m) (size : m.length = n) :
     Path c i ⟨15,[],[]⟩ (loadFee n) ⟨24,[],m⟩ := by
   subst n
   simp only [loader,sees,Bool.and_eq_true,decide_eq_true_eq] at ok
@@ -59,6 +72,11 @@ theorem load {m : Bytes} (ok : sees c 15 (loader n src) = true)
   refine Path.cons (g := copyFee m.length) ?_ ⟨by unfold copyFee; omega,by simp⟩ (.refl _)
   simp only [step,op,copied]
   rfl
+
+theorem load {m : Bytes} (ok : sees c 15 (loader n src) = true)
+    (suffix : c.drop src = m) (size : m.length = n) :
+    Path c i ⟨15,[],[]⟩ (loadFee n) ⟨24,[],m⟩ :=
+  loadPrefix ok (by rw [suffix,←size,List.take_length]) size
 
 def fetch (off : Nat) : List Insn := [.lit 2 off,.op 0x51]
 

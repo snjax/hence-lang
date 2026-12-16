@@ -19,6 +19,13 @@ structure Plan where
   writes : List Binding
   timed : Bool := true
   distinct : Distinct.Pairs := []
+  allowSuffix : Bool := false
+
+abbrev Plan.acceptsLength (p : Plan) (len : Nat) : Prop :=
+  acceptsSize p.allowSuffix (32*p.types.length) len
+
+theorem Plan.acceptsCanonical (p : Plan) : p.acceptsLength (32*p.types.length) := by
+  simp [Plan.acceptsLength,acceptsSize]
 
 def Plan.pairs (p : Plan) := Nonzero.after p.nonzero (after p.types 24)
 def Plan.clock (p : Plan) := Distinct.after p.distinct p.pairs
@@ -40,7 +47,7 @@ def checked (c rt : Bytes) (p : Plan) : Bool :=
   Deployment.validCode rt && decide (2301 ≤ Deployment.deposit rt) &&
     decide (c.length = off + rt.length) && decide (c.drop off = rt) &&
     decide (15 ≤ c.length) && decide (15 ∈ jumpdests c) && reject c denial &&
-    site c 0 (head (c.length + 32*n)) && site c 15 (loader (rt.length + 32*n) off) &&
+    site c 0 (head (c.length + 32*n) p.allowSuffix) && site c 15 (loader (rt.length + 32*n) off) &&
     guards c p.types 24 rt.length && Nonzero.guards c rt.length n p.nonzero (after p.types 24) &&
     Distinct.guards c rt.length n p.distinct p.pairs &&
     p.schedule c && stores c rt.length n p.writes p.write && site c p.stop (final rt.length) &&
@@ -64,7 +71,7 @@ def receipt (c rt : Bytes) (p : Plan) (data : Bytes) (r : Request) : Deployment.
   let uniqueFee := tested + Distinct.checks p.distinct args
   let deny := fun cost => Deployment.reject r.gas base (base + (cost+5)) []
   if 49152 < (c ++ data).length then .invalid
-  else if r.value = 0 ∧ data.length = 32*p.types.length then
+  else if r.value = 0 ∧ p.acceptsLength data.length then
     if clean p.types args then
       if Nonzero.clean p.nonzero args then
         if Distinct.clean p.distinct args then
@@ -105,7 +112,7 @@ theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
     simp only [reject,sees,Bool.and_eq_true,decide_eq_true_eq] at bad
     exact ⟨bad.1.1,bad.1.2.1,bad.1.2.2.1,bad.1.2.2.2.1⟩
   have pre := entry (site.append h data) (destAppend data jump) r.value
-  simp only [List.length_append,Nat.add_left_cancel_iff] at pre
+  simp only [List.length_append,acceptsSize.add] at pre
   unfold receipt
   dsimp only
   split
@@ -113,26 +120,40 @@ theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
   next small =>
     have size := Nat.le_of_not_gt small
     split
-    · next exactSize =>
-      rw [ite_eq_left exactSize] at pre
-      have words := exactSize.2
-      have copied : (c ++ data).drop (p.stop + 5) = rt ++ data := by
-        rw [List.drop_append_of_le_length (by omega),suffix]
-      have readWords := load (i := ⟨[],r.value⟩) (site.append l data) copied (by rw [List.length_append,words])
+    · next admitted =>
+      rw [ite_eq_left admitted] at pre
+      -- The full input still determines CODESIZE, the initcode limit and
+      -- intrinsic gas. Only the runtime and fixed words reach memory.
+      let args := data.take (32*p.types.length)
+      have enough : 32*p.types.length ≤ data.length := by
+        have len := admitted.2
+        unfold Plan.acceptsLength acceptsSize at len
+        split at len <;> omega
+      have words : args.length = 32*p.types.length := by
+        rw [List.length_take,Nat.min_eq_left enough]
+      have same := decodePrefix (data.drop (32*p.types.length)) words
+      rw [show args ++ data.drop (32*p.types.length) = data from List.take_append_drop ..] at same
+      rw [same]
+      have copied : ((c ++ data).drop (p.stop + 5)).take (rt.length + 32*p.types.length)
+          = rt ++ args := by
+        rw [List.drop_append_of_le_length (by omega),suffix,List.take_append,
+          List.take_of_length_le (by omega),Nat.add_sub_cancel_left]
+      have readWords := loadPrefix (i := ⟨[],r.value⟩) (site.append l data) copied
+        (by rw [List.length_append,words])
       have path := (pre.trans readWords).trans (screen data g dest List.drop_left words)
       split
       · next canonical =>
         rw [ite_eq_left canonical] at path
-        have guardsOk := path.trans (Nonzero.screen data nz dest words)
+        have guardsOk := path.trans (Nonzero.screen args nz dest words)
         split
         · next nonzero =>
           rw [ite_eq_left nonzero] at guardsOk
-          have paired := guardsOk.trans (Distinct.screen data pairs dest words)
+          have paired := guardsOk.trans (Distinct.screen args pairs dest words)
           split
           · next unique =>
             rw [ite_eq_left unique] at paired
-            obtain ⟨out,halt⟩ := output (rt := rt) (data := data) (site.append f data)
-            have input : Input.mk [] r.value = ⟨[],0⟩ := by rw [exactSize.1]
+            obtain ⟨out,halt⟩ := output (rt := rt) (data := args) (site.append f data)
+            have input : Input.mk [] r.value = ⟨[],0⟩ := by rw [admitted.1]
             rw [← input] at out halt
             simp only [Plan.schedule] at schedule
             cases ht : p.timed
@@ -140,9 +161,9 @@ theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
               have fits : r.now.val + p.delay < modulus := by simp [schedule.1]
               rw [ite_eq_left fits]
               obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
-                r.sender.val r.addr.val w words
+                r.sender.val r.addr.val w words data
               have all := rest.trans (Storage.Path.ofPure out)
-              have empty := zeroRefund (p := p) (r := r) (by simp [ht]) keys (decode p.types.length data)
+              have empty := zeroRefund (p := p) (r := r) (by simp [ht]) keys (decode p.types.length args)
               simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,Bool.false_eq_true,↓reduceIte,
                 Nat.zero_add,Nat.add_zero] at all bound empty halt ⊢
               exact (Segment.pure r paired).install size valid empty (by omega) all halt
@@ -154,15 +175,15 @@ theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
             split
             · next fits =>
               obtain ⟨_,first,lim⟩ := Deadline.save (s := start r) (i := ⟨[],r.value⟩)
-                (m := rt ++ data) r.sender.val r.addr.val data d dest r.now fits
+                (m := rt ++ args) r.sender.val r.addr.val data d dest r.now fits
               obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
-                r.sender.val r.addr.val w words
-              have empty := zeroRefund (p := p) (r := r) (fun _ => distinct) keys (decode p.types.length data)
+                r.sender.val r.addr.val w words data
+              have empty := zeroRefund (p := p) (r := r) (fun _ => distinct) keys (decode p.types.length args)
               simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,↓reduceIte] at rest bound out halt empty ⊢
               have all := (first.trans rest).trans (Storage.Path.ofPure out)
               exact ready.install size valid empty (by omega) all halt
             · next over =>
-              have overflow := Deadline.overflow (i := ⟨[],r.value⟩) (m := rt ++ data)
+              have overflow := Deadline.overflow (i := ⟨[],r.value⟩) (m := rt ++ args)
                 data d dest r.now (Nat.le_of_not_gt over)
               exact (ready.thenPure overflow).reject arm (by simp) size
           · next equal =>

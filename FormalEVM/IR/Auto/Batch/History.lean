@@ -114,7 +114,7 @@ def Lifetime (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
     Creation.run (init ++ data) r = .created code s fee →
     (∀ i ∈ calls, Direct r.addr i.frame) →
     series calls (Creation.activate r.addr code s peers op) = some (receipts,final) →
-    r.value = 0 ∧ data.length = 32*plan.types.length ∧ code = rt ∧
+    r.value = 0 ∧ plan.acceptsLength data.length ∧ code = rt ∧
     ∃ a b, invoke ctor r (decode plan.types.length data) = .done a ∧
       Exact (encode a) s ∧ inv a ∧
       Explains (Online r.addr rt ready) (StrictStep router ds groups encode) calls

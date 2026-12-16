@@ -41,10 +41,10 @@ theorem rejectZeroAt {m : Bytes} (ok : sees c pc rejectZero = true)
   rw [Proof.Steps.conditional j dest]
   by_cases h : x = 0 <;> simp [flag,h]
 
-theorem screen {rt : Bytes} (data : Bytes)
+theorem screen {rt suffix : Bytes} (data : Bytes)
     (ok : guards c rt.length n indices pc = true)
-    (dest : denial ∈ jumpdests (c ++ data)) (len : data.length = 32*n) :
-    Path (c ++ data) i ⟨pc,[],rt ++ data⟩ (checks indices (decode n data))
+    (dest : denial ∈ jumpdests (c ++ suffix)) (len : data.length = 32*n) :
+    Path (c ++ suffix) i ⟨pc,[],rt ++ data⟩ (checks indices (decode n data))
       ⟨if clean indices (decode n data) then after indices pc else denial,[],rt ++ data⟩ := by
   induction indices generalizing pc with
   | nil => exact .refl _
@@ -53,9 +53,9 @@ theorem screen {rt : Bytes} (data : Bytes)
     obtain ⟨⟨⟨valid,load⟩,test⟩,tail⟩ := ok
     have fit : rt.length + 32*k + 32 ≤ (rt ++ data).length := by
       rw [List.length_append,len]; omega
-    have start := fetchAt (i := i) (site.append load data) fit
+    have start := fetchAt (i := i) (site.append load suffix) fit
     rw [← List.drop_drop,List.drop_left,← decodeAt data valid] at start
-    have path := start.trans (rejectZeroAt (site.append test data) dest)
+    have path := start.trans (rejectZeroAt (site.append test suffix) dest)
     by_cases bad : (decode n data)[k]?.getD 0 = 0
     · rw [ite_eq_left bad] at path
       simpa [checks,clean,bad] using path

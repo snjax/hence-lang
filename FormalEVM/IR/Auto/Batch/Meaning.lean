@@ -78,7 +78,7 @@ theorem decode_length (n : Nat) (data : Bytes) : (decode n data).length = n := b
 theorem Verified.deployed (v : Verified c rt p ctor encode inv)
     {code : Bytes} {s : Storage.State} {fee : Nat}
     (h : World.Execution.Creation.run (c ++ data) r = .created code s fee) :
-    r.value = 0 ∧ data.length = 32*p.types.length ∧ code = rt ∧
+    r.value = 0 ∧ p.acceptsLength data.length ∧ code = rt ∧
     ∃ a, invoke ctor r (decode p.types.length data) = .done a ∧
       Exact (encode a) s ∧ s.Valid ∧ inv a := by
   rw [run v.bytes] at h
@@ -142,7 +142,7 @@ theorem Verified.progress (v : Verified c rt p ctor encode inv)
   have base : intrinsic (c ++ Batch.encode args) r ≤ r.gas := by
     simp only [required] at enough; omega
   rw [run v.bytes]
-  simp only [receipt,roundtrip abi,List.length_append,encode_length,len,
+  simp only [receipt,roundtrip abi,List.length_append,encode_length,len,Plan.acceptsCanonical,
     Nat.not_lt_of_ge small,empty,abi,nz,unique,fits,and_self,↓reduceIte]
   exact show Deployment.install r.gas (intrinsic (c ++ Batch.encode args) r)
       (required c rt p args r) rt (state p r args) = _ from by

@@ -18,6 +18,17 @@ def decodeUsing (f : Bytes → Nat) : Nat → Bytes → List Nat
 
 def decode := decodeUsing (read 32)
 
+/-- Fixed-width decoding cannot observe bytes after the last argument. -/
+theorem decodePrefix {n : Nat} {args : Bytes} (suffix : Bytes)
+    (full : args.length = 32*n) : decode n (args ++ suffix) = decode n args := by
+  induction n generalizing args with
+  | zero => rfl
+  | succ n ih =>
+    have fits : 32 ≤ args.length := by omega
+    have tail := ih (args := args.drop 32) (by rw [List.length_drop]; omega)
+    unfold decode at *
+    rw [decodeUsing,decodeUsing,readAppend suffix fits,List.drop_append_of_le_length fits,tail]
+
 def encode (args : List Nat) := args.flatMap (write 32)
 
 def clean (ts : List DSL.Ty) (args : List Nat) : Bool :=

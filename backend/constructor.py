@@ -13,7 +13,8 @@ def push(n: int, width=None) -> bytes:
 
 
 def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, int]],
-             *, fields=(), credits=(), nonzero=(), distinct=(), deadline=None) -> bytes:
+             *, fields=(), credits=(), nonzero=(), distinct=(), deadline=None,
+             allow_suffix=False) -> bytes:
     """Bindings are (slot, arg|sender|lit|addr, index-or-literal).
 
     Fields are (bank tag, kind, value, owner argument). The owner index
@@ -25,7 +26,11 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     argument indices or None for the creator, in evaluation order.
     Each pair rejects equal words. A deadline (slot, delay)
     stores the block timestamp plus delay only if that sum fits in a word.
+    With allow_suffix, ignore bytes beyond the fixed ABI arguments. This
+    mode belongs to Fixed scalar plans, not the legacy bank constructor.
     """
+    if type(allow_suffix) is not bool or (allow_suffix and (fields or credits)):
+        raise ValueError("expected a boolean suffix mode on a Fixed constructor")
     if any(ty not in ("uint", "address") for ty in types):
         raise ValueError("unsupported constructor input type")
     size = len(runtime)
@@ -96,21 +101,26 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     offset = 24 + len(guards) + len(stores) + 5
     if offset + copied > 49152:
         raise ValueError("creation code and ABI arguments exceed EIP-3860 size limit")
-    head = push(offset + copied, 2) + bytes.fromhex("3818341715600f575b5f5ffd")
-    # Copy runtime and argument suffix in a single CODECOPY.
+    # CODESIZE < required (LT) or CODESIZE != required (XOR). Both
+    # leave a nonzero error word to combine with CALLVALUE at the same PC.
+    compare = b"\x10" if allow_suffix else b"\x18"
+    head = push(offset + copied, 2) + b"\x38" + compare + bytes.fromhex("341715600f575b5f5ffd")
+    # Copy only the runtime and declared argument words, never the suffix.
     loader = b"\x5b" + push(copied, 2) + push(offset, 2) + b"\x5f\x39"
     init = head + loader + guards + stores + push(size, 2) + b"\x5f\xf3"
     assert len(init) == offset
     return init + runtime
 
 
-def plan_decl(types, bindings, *, nonzero=(), distinct=(), deadline=None):
+def plan_decl(types, bindings, *, nonzero=(), distinct=(), deadline=None, allow_suffix=False):
     """Print proposed IR, with no proof steps or certified facts."""
     def source(kind, n):
         return ".caller" if kind == "sender" else f".{'arg' if kind == 'arg' else 'lit'} {n}"
 
     slot, delay = deadline or (0, 0)
     mode = "" if deadline is not None else "  timed := false\n"
+    if allow_suffix:
+        mode += "  allowSuffix := true\n"
     inputs = ", ".join("." + ty for ty in types)
     pairs = ", ".join(f"({i}, {j})" for i, j in distinct)
     guard = f"  distinct := [{pairs}]\n" if pairs else ""

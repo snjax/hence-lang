@@ -41,10 +41,10 @@ theorem rejectEqualAt {m : Bytes} (ok : sees c pc rejectEqual = true)
   rw [Proof.Steps.conditional j dest]
   by_cases h : y = x <;> simp [flag,h]
 
-theorem screen {rt : Bytes} (data : Bytes)
+theorem screen {rt suffix : Bytes} (data : Bytes)
     (ok : guards c rt.length n indices pc = true)
-    (dest : denial ∈ jumpdests (c ++ data)) (len : data.length = 32*n) :
-    Path (c ++ data) i ⟨pc,[],rt ++ data⟩ (checks indices (decode n data))
+    (dest : denial ∈ jumpdests (c ++ suffix)) (len : data.length = 32*n) :
+    Path (c ++ suffix) i ⟨pc,[],rt ++ data⟩ (checks indices (decode n data))
       ⟨if clean indices (decode n data) then after indices pc else denial,[],rt ++ data⟩ := by
   induction indices generalizing pc with
   | nil => exact .refl _
@@ -52,13 +52,13 @@ theorem screen {rt : Bytes} (data : Bytes)
     obtain ⟨a,b⟩ := pair
     simp only [guards,Bool.and_eq_true,decide_eq_true_eq] at ok
     obtain ⟨⟨⟨⟨⟨va,vb⟩,loadA⟩,loadB⟩,test⟩,tail⟩ := ok
-    have first := fetchAt (m := rt ++ data) (i := i) (site.append loadA data)
+    have first := fetchAt (m := rt ++ data) (i := i) (site.append loadA suffix)
       (by rw [List.length_append,len]; omega)
     have second := fetchOn (m := rt ++ data) (i := i) [(decode n data)[a]?.getD 0]
-      (by simp) (site.append loadB data) (by rw [List.length_append,len]; omega)
+      (by simp) (site.append loadB suffix) (by rw [List.length_append,len]; omega)
     rw [← List.drop_drop,List.drop_left,← decodeAt data va] at first
     rw [← List.drop_drop,List.drop_left,← decodeAt data vb] at second
-    have path := (first.trans second).trans (rejectEqualAt (site.append test data) dest)
+    have path := (first.trans second).trans (rejectEqualAt (site.append test suffix) dest)
     by_cases bad : (decode n data)[a]?.getD 0 = (decode n data)[b]?.getD 0
     · rw [ite_eq_left bad.symm] at path
       simpa [checks,clean,bad] using path

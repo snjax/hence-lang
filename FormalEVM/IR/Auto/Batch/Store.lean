@@ -71,9 +71,9 @@ theorem refund (keys : (bs.map Binding.key).Nodup)
       rw [Storage.State.store_other _ _ neq, fresh.2 _ hk]
 
 theorem save (sender addr : Nat) (ok : stores c rt.length n bs pc = true)
-    (full : data.length = 32*n) :
+    (full : data.length = 32*n) (suffix : Bytes := data) :
     let args := decode n data
-    ∃ need, Storage.Path (c ++ data) i {caller := sender,self := addr}
+    ∃ need, Storage.Path (c ++ suffix) i {caller := sender,self := addr}
       ⟨pc,[],rt ++ data⟩ s (paid sender args bs s) need
       ⟨endPC bs pc,[],rt ++ data⟩ (apply sender args bs s) ∧
       need ≤ paid sender args bs s + 2301 := by
@@ -82,12 +82,12 @@ theorem save (sender addr : Nat) (ok : stores c rt.length n bs pc = true)
   | cons b bs ih =>
     simp only [stores,Bool.and_eq_true] at ok
     obtain ⟨⟨⟨src,key⟩,op⟩,tail⟩ := ok
-    have st := site.append op data
+    have st := site.append op suffix
     simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at st
     let x := b.src.value sender (decode n data)
-    have push := Source.push (sender := sender) (addr := addr) (s := s) (i := i) src full
+    have push := Source.push (sender := sender) (addr := addr) (s := s) (i := i) src full suffix
     have keyPath := pushMemory (i := i) (m := rt ++ data) (xs := [x])
-      (checkedLiteral.append key data) (by change 1 < 1024; decide)
+      (checkedLiteral.append key suffix) (by change 1 < 1024; decide)
     have both := Storage.join push (Storage.Path.ofPure keyPath)
     have put := store (s := s) (i := i) (e := {caller := sender,self := addr})
       (xs := []) (mem := rt ++ data) (k := b.key) (v := x) st.1 rfl (by decide)

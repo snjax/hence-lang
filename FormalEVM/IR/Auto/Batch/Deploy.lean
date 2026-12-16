@@ -75,7 +75,7 @@ theorem run (ok : checked c rt ts bs = true)
   have bad := rejectAppend data safe rejects
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp bad).2
   have pre := entry (site.append h data) (destAppend data jump) value
-  simp only [List.length_append,Nat.add_left_cancel_iff] at pre
+  simp only [List.length_append,acceptsSize,Bool.false_eq_true,↓reduceIte,Nat.add_left_cancel_iff] at pre
   unfold receipt
   dsimp only
   split

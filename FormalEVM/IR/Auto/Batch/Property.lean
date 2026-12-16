@@ -62,7 +62,7 @@ def Property (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
     World.Calls.precompile r.addr = false →
     (∀ i ∈ calls, Direct r.addr i.frame) →
     ∃ receipts final, series calls (Creation.activate r.addr code s peers op) = some (receipts,final) ∧
-      r.value = 0 ∧ data.length = 32*plan.types.length ∧ code = rt ∧
+      r.value = 0 ∧ plan.acceptsLength data.length ∧ code = rt ∧
       ∃ a b, invoke ctor r (decode plan.types.length data) = .done a ∧
         Exact (encode a) s ∧ inv a ∧
         Explains (fun w x => Online r.addr rt ready w x ∧ P x)
