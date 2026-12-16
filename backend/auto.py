@@ -8,7 +8,8 @@ bounds and the equivalence to simultaneous updates from the entry invariant.
 from collections import Counter
 from dataclasses import dataclass, replace
 from itertools import combinations
-from scripts.auto_ast import Image, Split, expr, initial, obligations, paths, preconditions, rules, unconditional
+from scripts.auto_ast import (Image, Split, expr, fold_nat, initial, invariant_terms,
+                              obligations, paths, preconditions, rules, unconditional)
 from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards, auto_lanes, auto_word
 from backend.generate import OPS, push
 
@@ -178,9 +179,9 @@ def simultaneous(items, aliases=None):
             name = aliases.get(name, name)
         bases, plus, minus = groups.setdefault(name, ([], [], []))
         if op == "credit":
-            plus.append(term)
+            plus.append(fold_nat(term))
         elif op == "debit":
-            minus.append(term)
+            minus.append(fold_nat(term))
         else:
             bases.append(term)
     costs, writes = [], {}
@@ -315,7 +316,7 @@ def conditions(m, invariants, skip=None, *, totals=()):
     for test, (explicit, why) in preconditions(items).items():
         if explicit:
             # Relocated payloads must retain their original order.
-            if why is not None or (test not in intervals and not on_path(test, facts)):
+            if why is not None or (test not in intervals and not on_path(fold_nat(test), facts)):
                 normal.setdefault(auto_word.constants(test), why)
         else:
             domain(test)
@@ -504,7 +505,7 @@ def lower_tests(reasons, implicit, prior):
         if key in explicit:
             return reasons, implicit
         if why:
-            why = replace(why, args=tuple(auto_word.quotient(t, known) for t in why.args))
+            why = replace(why, args=tuple(auto_word.quotient(fold_nat(t), known) for t in why.args))
         explicit[key] = why
         known.append(test)
     for test in implicit:
@@ -594,8 +595,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     reasons, implicit = lower_tests(reasons, implicit, prior)
     checks = list(reasons)
     answers = [auto_word.quotient(t, premises) for t in answers]
-    writes = {k: auto_word.quotient(t, premises) for k, t in writes.items()}
-    fields = [auto_word.quotient(t, premises) for t in fields]
+    # Apply the same literal reductions after inference and packing, without
+    # erasing the original expression's debit checks or static barrier.
+    writes = {k: auto_word.quotient(fold_nat(t), premises) for k, t in writes.items()}
+    fields = [auto_word.quotient(fold_nat(t), premises) for t in fields]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
     # For a large binary radix, the remainder can use a short generated
@@ -883,8 +886,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         raise ValueError("expected distinct error selectors")
     if not tags or len(set(tags)) != len(tags) or len(tags) != len(spec["methods"]):
         raise ValueError("expected distinct selectors")
-    invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
-    totals = [(i["sum"]["field"], expr(i["sum"]["total"])) for i in spec["invariants"] if "sum" in i]
+    invariants = invariant_terms(spec)
+    totals = [(i["sum"]["field"], fold_nat(expr(i["sum"]["total"]))) for i in spec["invariants"] if "sum" in i]
     if pack and pinned is not None:
         raise ValueError("automatic packing is not available with a pinned layout")
     if (pack or fixed) and "constructor" in data:

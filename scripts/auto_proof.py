@@ -215,6 +215,12 @@ def hypotheses(image, facts, proofs, method):
             modular = "%" in pred.replace("%modulus", "")
             if modular:
                 proofs.append(f"  try simp [flag, ne_eq, exactMod] at {name}")
+            elif "flag" in pred and not re.search("[A-Za-z]", pred.replace("flag", "")):
+                # A literal guard may make the arm unreachable. Preserve its
+                # arithmetic contradiction for omega instead of closing the
+                # goal before the remaining segment tactics are emitted.
+                proofs.append(f"  simp only [ne_eq, Proof.flag_zero, Decidable.not_not, -eq_self] at {name}")
+                continue
             elif "flag" in pred:
                 proofs.append(f"  simp [flag] at {name}")
             arithmetic_eq = ("flag" in pred and " = " in pred.replace(" = 0", "")

@@ -1,7 +1,7 @@
 """Emit a constructor for a fixed ABI and arbitrary runtime argument values."""
 from functools import cache
 
-from auto_ast import rules
+from auto_ast import constructor_rules
 from auto_spec import quote, seq
 
 
@@ -14,7 +14,7 @@ def distinct(data):
 
     written = False
     pairs = []
-    for op, reason, test in rules(ctor["body"]):
+    for op, reason, test in constructor_rules(ctor["body"]):
         if op in ("assign", "credit"):
             written = True
         if op != "require":
@@ -69,7 +69,7 @@ def schedule(data):
 
     seen, banks = set(), {}
     separated = {frozenset(pair) for pair in distinct(data)}
-    for op, name, x in rules(ctor["body"]):
+    for op, name, x in constructor_rules(ctor["body"]):
         if op == "require" or op == "check" and address(x):
             continue
         field_credit = op == "credit" and isinstance(name, tuple)

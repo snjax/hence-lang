@@ -5,7 +5,7 @@ from itertools import permutations
 import sys
 
 import auto_pack
-from auto_ast import expr
+from auto_ast import invariant_terms
 from verify_auto import ROOT, obj
 
 
@@ -58,7 +58,7 @@ def proposals(parsed, image, calls):
     finally:
         sys.path.pop(0)
     spec = parsed["ast"]["contract"]
-    invariants = [expr(i["holds"]["predicate"]) for i in spec["invariants"] if "holds" in i]
+    invariants = invariant_terms(spec)
     names = [n for n in spec["scalars"] if n in image.slots]
     bounds = auto_lanes.limits(invariants)
     eligible = [n for n in names if n in bounds and 0 <= bounds[n][0] <= bounds[n][1] < 2**256]

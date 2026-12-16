@@ -7,6 +7,8 @@ intermediate sum there would change the DSL. All emitted and omitted guards
 are replayed against the original expression on both exits.
 """
 
+from scripts.auto_ast import nat_step
+
 MAX = (1 << 256) - 1
 
 
@@ -23,17 +25,7 @@ def constants(t):
             and x[2][1] >= y[1]):
         # x*y + d - 1 and x*y + (d-1) have identical definedness for d>0.
         return "add", x[1], ("lit", x[2][1] - y[1])
-    if x[0] == y[0] == "lit":
-        a, b = x[1], y[1]
-        if op == "sub" and b <= a:
-            return "lit", a - b
-        if op == "div" and b:
-            return "lit", a // b
-        if op == "mul":
-            return "lit", a * b
-        if op == "add":
-            return "lit", a + b
-    return op, x, y
+    return nat_step(op, x, y)
 
 
 def upper(t, bounds):

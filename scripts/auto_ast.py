@@ -31,6 +31,32 @@ def expr(item):
     raise ValueError(f"unsupported expression {kind}")
 
 
+def nat_step(op, x, y):
+    """Reduce defined arithmetic only. The intermediate Nat has no word bound."""
+    if x[0] == y[0] == "lit":
+        a, b = x[1], y[1]
+        if op == "sub" and b <= a:
+            return "lit", a - b
+        if op == "div" and b:
+            return "lit", a // b
+        if op == "mul":
+            return "lit", a * b
+        if op == "add":
+            return "lit", a + b
+    return op, x, y
+
+
+def fold_nat(t):
+    """Candidate terms only. Keep expr and rules intact for source replay."""
+    if len(t) != 3:
+        return t
+    return nat_step(t[0], fold_nat(t[1]), fold_nat(t[2]))
+
+
+def invariant_terms(spec):
+    return [fold_nat(expr(i["holds"]["predicate"])) for i in spec["invariants"] if "holds" in i]
+
+
 @dataclass(frozen=True)
 class Notice:
     name: str
@@ -113,7 +139,7 @@ def paths(method, leaf, *, limit=128):
         test, active = None, []
         for r in body:
             for g in r["guards"]:
-                t = expr(g)
+                t = fold_nat(expr(g))
                 if t not in known:
                     if test is None:
                         test = t
@@ -205,9 +231,20 @@ def preconditions(items):
     return tests
 
 
+def constructor_rules(body):
+    for op, name, t in rules(body):
+        if op in ("assign", "credit", "check"):
+            t = fold_nat(t)
+            # let bindings and uint256 result bounds may be closed checks.
+            # A partial subtraction or division never reduces to a literal.
+            if op == "check" and t[0] == "lit":
+                continue
+        yield op, name, t
+
+
 def initial(d):
     values = {}
-    for op, name, x in rules(d["creation"]):
+    for op, name, x in constructor_rules(d["creation"]):
         # A let binding of Entity(msg.sender) records this total check.
         if op == "check" and x == ("sender", None):
             continue

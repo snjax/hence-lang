@@ -1,7 +1,7 @@
 """Propose conservation witnesses from changed owners, never enumerate addresses."""
 from itertools import combinations
 
-from auto_ast import expr
+from auto_ast import expr, fold_nat
 from auto_spec import quote, term
 
 
@@ -16,7 +16,7 @@ def value(item, state):
             symbol = "+" if op == "add" else "*"
             return f"({visit(x)} {symbol} {visit(args[0])})"
         raise ValueError("expected literals, scalars, addition or multiplication in the field total")
-    return visit(expr(item["total"]))
+    return visit(fold_nat(expr(item["total"])))
 
 
 # Keep this rule independent of storage and of the contract. It is checked

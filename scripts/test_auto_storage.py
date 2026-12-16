@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from test_auto import WORK, auto, checked_image, literal, parse, sample, trial
+from auto_ast import initial
 from test_auto_branches import ops
 from test_auto_word import bypass_static
 from verify_auto import audit
@@ -70,6 +71,74 @@ def conditional(base, linked):
               fault=flip_credit_guard, reject=True)
 
 
+STORED = b"""contract Stored {
+  state amount: uint256
+  constructor() { amount = (2^256 + 42) - 2^256 }
+  external write() { amount = (4 * 22 - 3) / 2 }
+  external view read() = amount
+}
+"""
+
+NOTICE = b"""contract Notice {
+  state amount: Nat
+  event Added(Nat)
+  error Limit(Nat)
+  external write(n: Nat) {
+    if n < (117 - 5) {
+      require n < 50 else Limit((4 * 22 - 2) / 2)
+      amount = n + ((4 * 22 - 2) / 2)
+      emit Added((4 * 22 - 2) / 2)
+    }
+  }
+}
+"""
+
+
+def wrong_amount(image):
+    code = bytearray(image.runtime)
+    index = code.index(b"\x60\x2a", min(image.starts))
+    code[index+1] += 1
+    image.runtime = bytes(code)
+
+
+def constants(base, linked):
+    # Byte-for-byte parity includes the creation prefix and all state effects.
+    # Replay the original DSL, so the candidate evaluator is never trusted.
+    shared = sample("SharedGrant")
+    for name, source, direct in (
+        ("Stored", STORED, STORED.replace(b"(2^256 + 42) - 2^256", b"42")
+                                 .replace(b"(4 * 22 - 3) / 2", b"42")),
+        ("Notice", NOTICE, NOTICE.replace(b"(117 - 5)", b"112").replace(b"(4 * 22 - 2) / 2", b"43")),
+        ("Shared", shared.replace(b"= 100", b"= (202 - 2) / 2")
+                         .replace(b"+= 40", b"+= (2^256 + 40) - 2^256")
+                         .replace(b"+= 60", b"+= (2 * 60) / 2"), shared),
+    ):
+        image, init = check(base, name, source, linked)
+        reference, creation = check(base, name + "Literal", direct, False)
+        assert (image.runtime, init) == (reference.runtime, creation)
+    if linked:
+        trial(base / "wrong-amount", "Incorrect folded write", STORED,
+              fault=wrong_amount, reject=True)
+
+    # Multiplying by zero must not erase the failure or the static exception.
+    partial = b"""contract Partial {
+  state amount: Nat
+  external subtract() { amount = 0 * (3 - 4) }
+  external divide() { amount = 0 * (9 / 0) }
+}
+"""
+    image, _ = check(base, "Partial", partial, linked)
+    assert sum(op == 0x57 for _, op in ops(image.runtime, min(image.starts))) == 2
+    for expr in (b"0 * (3 - 4)", b"0 * (9 / 0)"):
+        raw = STORED.replace(b"(2^256 + 42) - 2^256", expr)
+        try:
+            initial(parse(raw)["ast"]["contract"])
+        except ValueError as err:
+            assert "initializer" in str(err)
+        else:
+            raise AssertionError("accepted partial constructor expression")
+
+
 def main(linked):
     WORK.mkdir(exist_ok=True)
     # The absence of a known lowering cannot authorize dropping a guard.
@@ -84,6 +153,7 @@ def main(linked):
         b"total += n", b"total += n let room = 2^256 - 1 - (total + n)")
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
+        constants(base, linked)
         conditional(base, linked)
         image, init = check(base, "Count", raw, linked)
         code = image.runtime
