@@ -33,6 +33,21 @@ def scopedProvider (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat
       PairScope.Selected ds r w qs chunks x ∧
       Origin boot ds r w caller j x (PairScope.scope (PairScope.collect ds r w (qs.map PairScope.probe)))⟩
 
+theorem scopedOrigin {boot code : Bytes} {base : Nat} {caller : World.Address} {j : State}
+    (checked : PairScope.VisitScope ds r w qs)
+    (setup : (scopedProvider boot code ds r w base qs).setup caller j chunks) :
+    ProvenanceWith (fun _ => PairScope.collect ds r w (qs.map PairScope.probe))
+      boot code ds r w caller j chunks := by
+  constructor
+  · intro x image
+    apply (checked chunks x _).1
+    intro vs hv v mem own
+    exact (setup x ⟨vs,hv,v,mem,own⟩ image).1 vs hv v mem own
+  · intro x seen image
+    obtain ⟨selected,origin⟩ := setup x seen image
+    rw [← selectedScope selected] at origin
+    exact origin
+
 theorem scopedAudit {guarded : Bool} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
     {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat} {safe : σ → Prop}
     {p : Bucket.Plan} {events : List Event} {gs : List (Group σ)} {P : Remote.EffectLaw}
@@ -46,14 +61,6 @@ theorem scopedAudit {guarded : Bool} {boot code : Bytes} {plan : Timed.Plan} {ct
   intro caller calls receipts final chunks runtime s peers op j path setup
   let extra := fun (_ : World.Address) => PairScope.collect ds r w (qs.map PairScope.probe)
   apply auditWith extra layout netted history runtime s peers op path
-  constructor
-  · intro x image
-    apply (checked chunks x _).1
-    intro vs hv v mem own
-    exact (setup x ⟨vs,hv,v,mem,own⟩ image).1 vs hv v mem own
-  · intro x seen image
-    obtain ⟨selected,origin⟩ := setup x seen image
-    rw [← selectedScope selected] at origin
-    exact origin
+  exact scopedOrigin checked setup
 
 end FormalEVM.IR.Auto.Batch.Asset

@@ -19,7 +19,8 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.
 
 def dependencies(rules):
     return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
-                       "IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairSupply") if rules else ())
+                       "IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairSupply",
+                       "IR.Auto.Batch.PairStock") if rules else ())
 
 
 def selection(fields, field):
@@ -195,6 +196,7 @@ theorem routed : Routes roles targets {client}.methods := by
     clauses, evidence, binders, args, inputs = [], [], [], [], []
     laws, proved, modes = {}, {}, {}
     audits = []
+    issuers = sorted({indices[fields.index(f)] for f in inventory_roles(rules)}) if rules else []
     if scalar:
         binders.append("inv0")
         args.append("Client.Safe")
@@ -313,13 +315,24 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             net = (f"Asset.net (safe := {v}.Safe) {branch} "
                    f"(asset{i}.settles {v}.certified.routed)")
             evidence += [physical, net, f"audit{i}"]
-            audits.append(f"theorem audit{i} : Asset.Complete (provider{i} {v}.pairReadIds {v}.pairWriteIds) "
-                         f"({combined(proved)}) :=\n  "
-                         f"Asset.{audit} (book := {v}.accountBase) (slots := {v}.slots) "
-                         f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
-                         f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
-                         f"(plan := {v}.creationPlan) (ctor := _root_.{names[i]}.init) "
-                         f"({physical}) ({net}) ({history})" + (f" scope{i}" if scoped else ""))
+            params = (f"(book := {v}.accountBase) (slots := {v}.slots) "
+                      f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
+                      f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
+                      f"(plan := {v}.creationPlan) (ctor := _root_.{names[i]}.init) ")
+            source = f"(provider{i} {v}.pairReadIds {v}.pairWriteIds)"
+            audits.append(f"theorem audit{i} : Asset.Complete {source} ({combined(proved)}) :=\n  "
+                          f"Asset.{audit} {params}({physical}) ({net}) ({history})"
+                          + (f" scope{i}" if scoped else ""))
+            if i in issuers:
+                clauses.append(f"Batch.Asset.CheckedStock (provider{i} rd{i} wr{i}) ({combined(laws)})")
+                evidence.append(f"stock{i}")
+                keys, check = ("(some peerInputs)", f"scope{i}") if scoped else ("none", "True.intro")
+                audits.append(f"theorem stock{i} : Asset.CheckedStock {source} ({combined(proved)}) :=\n  "
+                              f"Asset.checkStock {params}(boot := init{i}) (code := image{i}) "
+                              f"(ds := _root_.{names[i]}.methods) (r := {v}.pairReadIds) "
+                              f"(w := {v}.pairWriteIds) (base := {base}) {keys} ({physical}) {branch} "
+                              f"(asset{i}.settles {v}.certified.routed) "
+                              f"(supply{i}.settles {v}.certified.routed) ({history}) {check}")
     for rows, label, ids, predicate, lemma in (
         (requests, "clientInputs", [0], "Covered", "requests"),
         (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
@@ -340,7 +353,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             clauses.extend(claims)
             evidence.extend(terms)
             proofs.append(proof)
-        for i in sorted({indices[fields.index(f)] for f in inventory_roles(rules)}):
+        for i in issuers:
             claims, terms, proof = supply(i, names[i], abi[i])
             clauses.extend(claims)
             evidence.extend(terms)
@@ -434,6 +447,8 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         if inventory_roles(rules):
             print("Verified successful totalSupply replies equal the sum of account balances for",
                   ", ".join(inventory_roles(rules)))
+            print("Verified zero balances for all other holders when the opening balanceOf "
+                  "and totalSupply replies agree.")
         groups = [r[1:3] for r in rules.products]
         groups.extend((x, y) if lp.endswith(fixed_liquidity_rule.CALLER) else (x, y, lp)
                       for _, _, x, y, lp, _ in rules.liquidity)

@@ -231,6 +231,10 @@ class PairFlows(unittest.TestCase):
         self.assertEqual(statement.count("Asset.InventoryResult "), 1)
         self.assertEqual(statement.count("Batch.Asset.SupplyReceipt "), 1)
         self.assertIn("Batch.Asset.SupplyReceipt Provider1.accountBase Provider1.condition", statement)
+        self.assertEqual(statement.count("Batch.Asset.CheckedStock "), 1)
+        self.assertIn("Batch.Asset.CheckedStock (provider1 rd1 wr1)", statement)
+        self.assertIn("Asset.checkStock ", proof)
+        self.assertIn("none (Asset.physical", proof)
         self.assertIn("supply1.settles Provider1.certified.routed", proof)
         self.assertNotIn("theorem supply3", proof)
         missing = [r for r in json.loads(self.token) if r.get("name") != "totalSupply"]
