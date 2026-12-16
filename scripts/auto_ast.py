@@ -323,12 +323,16 @@ class Image:
         return b""
 
     @property
+    def filter_value(self):
+        return self.mode == "grouped" and self.runtime.startswith(bytes.fromhex("5f3560e01c34"))
+
+    @property
     def uniform(self):
-        return self.mode == "grouped" and (self.runtime[:1] == b"\x5f" or bool(self.preload))
+        return self.mode == "grouped" and not self.filter_value and (self.runtime[:1] == b"\x5f" or bool(self.preload))
 
     @property
     def reject(self):
-        if self.mask or self.uniform or self.mode == "local":
+        if self.mask or self.filter_value or self.uniform or self.mode == "local":
             # Terminal PUSH1 destination JUMPI immediately precedes the handler.
             pc = self.entries[self.terminal]
             if not 3 <= pc < len(self.runtime):

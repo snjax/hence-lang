@@ -182,7 +182,7 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
 
             # With mixed ABI widths, a selector mask can be cheaper on
             # successful calls but postpones short-input rejection. Keep
-            # the original winner and price the best grouped image both ways.
+            # the original winner and also price both CALLVALUE strategies.
             tags = parsed["selectors"]
             widths = {len(m["inputs"]) for m in parsed["ast"]["contract"]["methods"]}
             if not generated and len(tags) <= 8 and all(tags) and len(widths) > 1:
@@ -192,6 +192,7 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
                 best = min(groups or results, key=rank)
                 scheme, options = settings[best]
                 yield scheme, best + "-filtered", dict(options, router="filtered")
+                yield scheme, best + "-filtered-value", dict(options, router="value")
 
         for scheme, label, options in search():
             path = tmp / label

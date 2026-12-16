@@ -51,10 +51,10 @@ private theorem monotone (ks : List α) (ok : dispatch entry width consume filte
       exact Nat.le_trans le (ih rest.2 h)
 
 def word (filterSizes : Bool) (lower : Nat) (i : Input) : Nat :=
-  if filterSizes = true ∧ i.data.length < lower then 0 else sig i
+  if filterSizes = true ∧ (i.value ≠ 0 ∨ i.data.length < lower) then 0 else sig i
 
 private theorem pass {n : Nat} (le : limit ≤ n) (ok : test filterSizes c bad pc limit n = true)
-    (reject : Region.reject c bad = true) (free : i.value = 0)
+    (reject : Region.reject c bad = true) (free : filterSizes = true ∨ i.value = 0)
     (prev : filterSizes = true ∨ limit ≤ i.data.length) :
     Path c i ⟨pc,[word filterSizes limit i],[]⟩ (fee filterSizes limit n)
       ⟨if filterSizes = true ∨ n ≤ i.data.length then advance filterSizes pc limit n else bad,
@@ -65,6 +65,7 @@ private theorem pass {n : Nat} (le : limit ≤ n) (ok : test filterSizes c bad p
     exact .refl _
   cases filterSizes
   · simp only [test,same,Bool.false_eq_true,↓reduceIte] at ok
+    have free := free.resolve_left (by decide)
     have p := Compact.checkSize (i := i) ok reject (fun _ => free)
     have eq : allowed n i ↔ n ≤ i.data.length := by simp [allowed,free]
     simp only [eq] at p
@@ -81,8 +82,10 @@ private theorem pass {n : Nat} (le : limit ≤ n) (ok : test filterSizes c bad p
   · simp only [step,d]
   refine Path.first (g := 5) ?_ (by simp) (.refl _)
   have small : sig i < modulus := Nat.lt_trans (show sig i < 2^32 from read_lt 4 _) (by decide)
+  by_cases unpaid : i.value = 0
+  case neg => simp [step,m,x,word,unpaid]
   by_cases ready : n ≤ i.data.length
-  · simp [step,m,x,word,flag,show i.data.length > n-1 by omega,
+  · simp [step,m,x,word,unpaid,flag,show i.data.length > n-1 by omega,
       Nat.not_lt.mpr ready,Nat.not_lt.mpr (Nat.le_trans le ready),Nat.mod_eq_of_lt small]
   simp [step,m,x,word,flag,show ¬ i.data.length > n-1 by omega,Nat.lt_of_not_ge ready]
 
@@ -98,7 +101,7 @@ def Routed (filterSizes : Bool) (c : Bytes) (i : Input) (bad pc limit : Nat) (ks
 theorem route (ks : List α)
     (ok : dispatch entry width consume filterSizes c bad pc limit ks = true)
     (reject : Region.reject c bad = true)
-    (free : i.value = 0) (prev : filterSizes = true ∨ limit ≤ i.data.length) :
+    (free : filterSizes = true ∨ i.value = 0) (prev : filterSizes = true ∨ limit ≤ i.data.length) :
     Routed entry width consume filterSizes c i bad pc limit ks := by
   induction ks generalizing pc limit with
   | nil => simp [dispatch] at ok
@@ -124,8 +127,12 @@ theorem route (ks : List α)
     rw [ite_eq_left ready] at p
     have matched : word filterSizes (width k) i = (entry k).tag ↔
         sig i = (entry k).tag ∧ allowed (width k) i := by
+      by_cases unpaid : i.value = 0
+      case neg =>
+        have on := free.resolve_right unpaid
+        simp [word,allowed,on,unpaid,Ne.symm (nz on)]
       by_cases enough : width k ≤ i.data.length
-      · simp [word,allowed,enough,Nat.not_lt.mpr enough,free]
+      · simp [word,allowed,enough,Nat.not_lt.mpr enough,unpaid]
       have on := ready.resolve_right enough
       simp [word,on,Nat.lt_of_not_ge enough,Ne.symm (nz on),allowed,enough]
     by_cases last : ks = []
@@ -201,12 +208,14 @@ structure Grouped (α : Type) (d : DSL.Contract) (c : Bytes) where
   floor : Nat := 0
   rule : Compact.Rule := .zero
   filterSizes : Bool := false
-  header : (if floor = 0 then Region.Compact.entry c fail else
+  filterValue : Bool := false
+  header : (if filterValue then filterSizes && decide (floor = 0) && Compact.maskEntry c .zero
+    else if floor = 0 then Region.Compact.entry c fail else
     Compact.uniformEntry c floor rule && order.all (fun k => rule.accepts (entry k).tag) &&
     Compact.dispatch entry (fun _ => 4) consume c fail (11+rule.width) order && decide (order.length ≤ 8)) = true
   checked : Grouped.dispatch entry (fun k => Grouped.threshold (method k) (entry k).tag) consume filterSizes c fail
-    (if floor = 0 then 9 else 11+rule.width) floor order = true
-  bounded : (if floor = 0 then 26 else 24+rule.cost) +
+    (if filterValue then 8 else if floor = 0 then 9 else 11+rule.width) floor order = true
+  bounded : (if filterValue then 21 else if floor = 0 then 26 else 24+rule.cost) +
     Grouped.budget (fun k => Grouped.threshold (method k) (entry k).tag) filterSizes floor order + 1 ≤ 235
   reject : Region.reject c fail = true
   unique : ∀ k j, (entry k).tag = (entry j).tag → k = j
@@ -216,10 +225,20 @@ structure Grouped (α : Type) (d : DSL.Contract) (c : Bytes) where
   names : ∀ k, d.method (method k).name = some (method k)
 
 private theorem Grouped.gate {α d c} (r : Grouped α d c) {i : Input}
-    (ok : allowed r.floor i) :
-    Path c i {} (if r.floor = 0 then 26 else 24+r.rule.cost)
-      ⟨if r.floor = 0 then 9 else 11+r.rule.width,[sig i],[]⟩ := by
+    (ok : r.filterValue = true ∨ allowed r.floor i) :
+    Path c i {} (if r.filterValue then 21 else if r.floor = 0 then 26 else 24+r.rule.cost)
+      ⟨if r.filterValue then 8 else if r.floor = 0 then 9 else 11+r.rule.width,
+        [Grouped.word r.filterSizes r.floor i],[]⟩ := by
   have h := r.header
+  by_cases mask : r.filterValue = true
+  · simp only [mask,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at h
+    obtain ⟨⟨sizes,z⟩,head⟩ := h
+    by_cases empty : i.value = 0 <;>
+      simpa [mask,Grouped.word,sizes,z,empty,Compact.Rule.result,Compact.Rule.width,Compact.Rule.cost]
+        using Compact.masked (i := i) head
+  have ok := ok.resolve_left mask
+  simp only [mask,Bool.false_eq_true,↓reduceIte,Grouped.word,ok.1,ne_eq,not_true_eq_false,false_or,
+    Nat.not_lt.mpr ok.2,and_false] at h ⊢
   by_cases z : r.floor = 0 <;> simp only [z,↓reduceIte] at h ⊢
   · exact Region.Compact.entered h r.reject ok.1
   simp only [Bool.and_eq_true] at h
@@ -227,9 +246,11 @@ private theorem Grouped.gate {α d c} (r : Grouped α d c) {i : Input}
   simpa only [r.rule.pass (Compact.guard_zero.mpr ok)] using Compact.uniformMask (i := i) head
 
 private theorem Grouped.deny {α d c} (r : Grouped α d c) {i : Input}
-    (no : ¬ allowed r.floor i) (e : Storage.Env) (s : Storage.State) :
+    (no : ¬ (r.filterValue = true ∨ allowed r.floor i)) (e : Storage.Env) (s : Storage.State) :
     Finished c i e s 500 true [] s := by
   have h := r.header
+  rw [ite_eq_right (fun mask => no (.inl mask))] at h
+  have no : ¬ allowed r.floor i := fun valid => no (.inr valid)
   by_cases z : r.floor = 0
   · rw [ite_eq_left z] at h
     have paid : i.value ≠ 0 := fun he => no ⟨he, by rw [z]; omega⟩
@@ -253,7 +274,7 @@ theorem Grouped.routePost {α d c l} (post : Postcondition) (r : Grouped α d c)
       else RejectsDirty c (r.method k) (r.entry k).pc true) :
     Auto.Routed d l c post := by
   intro i e s env good
-  by_cases openGate : allowed r.floor i
+  by_cases openGate : r.filterValue = true ∨ allowed r.floor i
   case neg =>
     refine .inl ⟨?_,r.deny openGate e s⟩
     intro m member h
@@ -261,13 +282,20 @@ theorem Grouped.routePost {α d c l} (post : Postcondition) (r : Grouped α d c)
     obtain ⟨k,hk,rfl⟩ := List.mem_map.mp member
     have hit := h.1.trans (r.selectors k)
     have low := Grouped.monotone _ _ _ _ r.checked ((r.same k).mpr hk)
-    exact openGate ⟨h.2.1.1,Nat.le_trans low ((Grouped.align hit).mpr h.2.1).2⟩
+    exact openGate (.inr ⟨h.2.1.1,Nat.le_trans low ((Grouped.align hit).mpr h.2.1).2⟩)
+  have ok : r.filterSizes = true ∨ allowed r.floor i := by
+    rcases openGate with on|good
+    · have h := r.header
+      simp only [on,↓reduceIte,Bool.and_eq_true] at h
+      exact .inl h.1.1
+    · exact .inr good
   obtain ⟨cost,cap,next⟩ := Grouped.route r.entry
     (fun k => Grouped.threshold (r.method k) (r.entry k).tag)
-    r.consume r.order r.checked r.reject openGate.1 (.inr openGate.2)
-  simp only [Grouped.word,Nat.not_lt.mpr openGate.2,and_false,↓reduceIte] at next
+    r.consume r.order r.checked r.reject (ok.imp_right And.left) (ok.imp_right And.right)
   have pre := r.gate openGate
-  have bound : (if r.floor = 0 then 26 else 24+r.rule.cost) + cost ≤ 235 := by have := r.bounded; omega
+  have bound : (if r.filterValue then 21 else if r.floor = 0 then 26 else 24+r.rule.cost) + cost ≤ 235 := by
+    have := r.bounded
+    omega
   rcases next with ⟨miss,xs,len,path⟩ | ⟨k,mem,eq,accepted,path⟩
   · have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (pre.trans path)) bound
     refine .inl ⟨?_,q.abort r.reject (by omega) (by decide)⟩

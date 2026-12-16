@@ -196,7 +196,7 @@
         "noSelector": 21067
       }
     },
-    "after": {
+    "before_value": {
       "labels": [
         "default"
       ],
@@ -228,12 +228,44 @@
         "noSelector": 21067
       }
     },
+    "after": {
+      "labels": [
+        "grouped-filtered-value"
+      ],
+      "deploy": 92068,
+      "success": 207861,
+      "revert": 243772,
+      "total": 543701,
+      "runtime_bytes": 77,
+      "init_sha256": "614216b4cb946e19809f593e35bc707f4e59cc4d3853e3c32257bce0e56a7eb8",
+      "runtime_sha256": "d30d4034e85a05fb5176518990c787b9ff662c4674c1090a1349ab584f3b199f",
+      "gas": {
+        "initial": 23222,
+        "first": 48605,
+        "again": 31505,
+        "zero": 25869,
+        "feeOnly": 28701,
+        "maxAmount": 23956,
+        "maxFee": 23956,
+        "excessFee": 23596,
+        "all": 26705,
+        "empty": 23572,
+        "final": 23254,
+        "allocate.short": 21396,
+        "allocate.value": 21400,
+        "allocate.unknown": 21400,
+        "available.short": 21128,
+        "available.value": 21144,
+        "available.unknown": 21144,
+        "noSelector": 21080
+      }
+    },
     "delta": {
-      "runtime_bytes": 0,
-      "deploy": 0,
-      "success": 0,
-      "revert": 0,
-      "total": 0
+      "runtime_bytes": -1,
+      "deploy": -228,
+      "success": 14,
+      "revert": 128,
+      "total": -86
     },
     "external_best": {
       "solc": {
@@ -604,7 +636,7 @@
         "noSelector": 21074
       }
     },
-    "after": {
+    "before_value": {
       "labels": [
         "grouped-preflight-filtered"
       ],
@@ -640,12 +672,48 @@
         "noSelector": 21107
       }
     },
+    "after": {
+      "labels": [
+        "grouped-preflight-filtered-value"
+      ],
+      "deploy": 76371,
+      "success": 214136,
+      "revert": 304933,
+      "total": 595440,
+      "runtime_bytes": 107,
+      "init_sha256": "a7d7406732c250fa455ec81133672bd020c9eaac47b8609f5300d7ccc63b519a",
+      "runtime_sha256": "e88866c14cf2886007f437c1b39c4e794e7c53a0a1a15ab29dbb73c03d44af82",
+      "gas": {
+        "initial": 23228,
+        "first": 43467,
+        "again": 26367,
+        "zero": 23543,
+        "maxAmount": 21688,
+        "excessCancel": 23551,
+        "partial": 26356,
+        "all": 26367,
+        "full": 23443,
+        "clear": 21548,
+        "empty": 23911,
+        "final": 23260,
+        "available.short": 21150,
+        "available.value": 21166,
+        "available.unknown": 21166,
+        "book.short": 21290,
+        "book.value": 21294,
+        "book.unknown": 21294,
+        "cancel.short": 21290,
+        "cancel.value": 21294,
+        "cancel.unknown": 21294,
+        "noSelector": 21102
+      }
+    },
     "delta": {
-      "runtime_bytes": 0,
-      "deploy": 0,
-      "success": 120,
-      "revert": -2198,
-      "total": -2078
+      "runtime_bytes": -1,
+      "deploy": -216,
+      "success": 80,
+      "revert": -2007,
+      "total": -2143
     },
     "external_best": {
       "solc": {
@@ -1083,7 +1151,7 @@
         "final": 23227
       }
     },
-    "after": {
+    "before_value": {
       "labels": [
         "grouped-early-hot-tail-filtered"
       ],
@@ -1121,12 +1189,50 @@
         "final": 23227
       }
     },
+    "after": {
+      "labels": [
+        "grouped-early-hot-tail-filtered-value"
+      ],
+      "deploy": 116478,
+      "success": 224684,
+      "revert": 336072,
+      "total": 677234,
+      "runtime_bytes": 190,
+      "init_sha256": "ddc7a0bb9da6761964756cb73cf05fa69e0009e3fa430e8f9d2193678b2af168",
+      "runtime_sha256": "b024ffb568811ee0281816ef65f2b51ab38c6141d7c0353a2b0e861371d57a62",
+      "gas": {
+        "initial": 23222,
+        "first": 26565,
+        "again": 26581,
+        "zero": 23717,
+        "limit": 21537,
+        "storage": 23690,
+        "both": 21897,
+        "reserve": 26555,
+        "closed": 23656,
+        "priority": 24018,
+        "redeem": 26362,
+        "empty": 21311,
+        "excess": 23819,
+        "withdraw": 26335,
+        "withdrawEmpty": 21311,
+        "withdrawLarge": 23832,
+        "short": 21859,
+        "value": 21503,
+        "unknown": 21503,
+        "noSelector": 21159,
+        "all": 22125,
+        "depleted": 23666,
+        "withdrawOnEmpty": 21311,
+        "final": 23222
+      }
+    },
     "delta": {
-      "runtime_bytes": -27,
-      "deploy": -5828,
-      "success": 132,
-      "revert": 215,
-      "total": -5481
+      "runtime_bytes": -28,
+      "deploy": -6044,
+      "success": 87,
+      "revert": 284,
+      "total": -5673
     },
     "external_best": {
       "solc": {

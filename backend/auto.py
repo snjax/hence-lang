@@ -1029,7 +1029,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                            fast_guards=fast_guards)
 
     precheck = router == "precheck"
-    filter_sizes = router == "filtered"
+    filter_value = router == "value"
+    filter_sizes = filter_value or router == "filtered"
     if precheck or filter_sizes:
         router = "grouped"
     if router in ("compact", "fused", "local", "grouped") or (router is None and len(tags) <= 3):
@@ -1061,7 +1062,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                     order=order+[last], fused=mode in ("fused", "local", "grouped"),
                     masked=mode == "fused" or (mode == "grouped" and uniform),
                     local=mode == "local", grouped=mode == "grouped",
-                    precheck=precheck, filter_sizes=filter_sizes, balance=balance and weights is None,
+                    precheck=precheck, filter_sizes=filter_sizes, filter_value=filter_value,
+                    balance=balance and weights is None,
                     preload=(router is None or precheck) and not errors and not heads
                             and all(ty == "uint" for m in methods for ty in m["inputs"]),
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)

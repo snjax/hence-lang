@@ -58,13 +58,14 @@ def controls():
         last = max(j for j, s in enumerate(sizes) if s == max(sizes))
         assert min(entry) == entry[last]
         assert rt[rt[2]:rt[2]+4].hex() == "5b5f5ffd"
-    try:
-        auto_compact.make([1, 0], [0, 1], lambda *_: b"\0", grouped=True, fused=True,
-                          filter_sizes=True)
-    except ValueError as exc:
-        assert "nonzero selectors" in str(exc)
-    else:
-        raise AssertionError("zero is reserved for short calldata")
+    for value in (False, True):
+        try:
+            auto_compact.make([1, 0], [0, 1], lambda *_: b"\0", grouped=True, fused=True,
+                              filter_sizes=True, filter_value=value)
+        except ValueError as exc:
+            assert "nonzero selectors" in str(exc)
+        else:
+            raise AssertionError("zero is reserved for short calldata and nonzero CALLVALUE")
     for sizes, tags, reason in (([0, 1, 2, 0, 1, 2, 0, 1], list(range(1, 9)), "gas bound"),
                                 ([0, 1], [2**32, 2], "distinct"),
                                 ([1, 1], [2, 2], "distinct")):
@@ -125,6 +126,8 @@ def widths(tags):
         data = f"{tag:08x}" + "".join(f"{x:064x}" for x in values) + 32*"ff"
         for n in (0, 1, 2, 3, 4, 5, 35, 36, 37, 67, 68, 69, 99, 100, 101, 132):
             frame = "0x" + data[:2*n]
+            if n in (0, 3, 4+32*len(values), 132):
+                calls.append(dict(input=frame, value=10**18, expect="revert"))
             if n < 4+32*len(values):
                 calls.append(dict(input=frame, expect="revert"))
             else:
@@ -149,7 +152,7 @@ def wide(tmp, linked):
         return calls
 
     _, data, report = choose(tmp, raw, checks)
-    label, = (k for k in report["candidates"] if k.endswith("-filtered"))
+    label, = (k for k in report["candidates"] if k.endswith("-filtered-value"))
     if linked:
         audit(tmp/label, raw, data, create=True, gas=True)
 
@@ -165,7 +168,7 @@ def eight(tmp, linked):
                                    dict(input=full[:-2], expect="revert")]
 
     _, data, report = choose(tmp, raw, checks)
-    label, = (k for k in report["candidates"] if k.endswith("-filtered"))
+    label, = (k for k in report["candidates"] if k.endswith("-filtered-value"))
     assert "gas bound" in report["skipped"]["grouped"]
     if linked:
         audit(tmp/label, raw, data, create=True, gas=True)
@@ -202,6 +205,12 @@ def truncate(image, *, filtered=False):
     image.runtime = bytes(code)
 
 
+def ignore_eth(image):
+    # Replace ISZERO by NOT. Retain the byte count and the plan.
+    assert image.runtime[:8].hex() == "5f3560e01c341502"
+    image.runtime = image.runtime[:6] + b"\x19" + image.runtime[7:]
+
+
 def unsafe_zero(tmp):
     # Bypass the compiler guard in isolation. Give the assembler a
     # nonzero tag of identical width, then restore the actual selector.
@@ -215,8 +224,9 @@ def unsafe_zero(tmp):
         return rt.replace(marker, bytes.fromhex("6300000000")), entries, starts
 
     with patch.object(auto_compact, "make", forged):
-        trial(tmp/"zero", "Filter allowing a zero ABI selector", PADDED,
-              router="filtered", reject=True, reason="decide")
+        for router in ("filtered", "value"):
+            trial(tmp/router, "Filter allowing a zero ABI selector", PADDED,
+                  router=router, reject=True, reason="decide")
 
 
 def main(linked):
@@ -229,6 +239,8 @@ def main(linked):
         image = checked_image(package, data)
         assert image.entries[0] == image.entries[1] == image.entries[4]
         if linked:
+            trial(folder/"paid", "Corrupted CALLVALUE filter", MIXED, fault=ignore_eth,
+                  router="value", reject=True, reason="decide")
             audit(package, MIXED, data, create=True, gas=True)
             trial(folder/"changed", "Shortened shared ABI gate", MIXED, fault=truncate,
                   router="grouped", reject=True, reason="decide")
@@ -238,7 +250,7 @@ def main(linked):
     with TemporaryDirectory(dir=WORK) as tmp:
         package, data, report = choose(Path(tmp), PADDED, padded)
         assert any(r["router"] == "grouped" for r in report["candidates"].values())
-        assert not any(k.endswith("-filtered") for k in report["candidates"])
+        assert not any("-filtered" in k for k in report["candidates"])
         if linked:
             audit(Path(tmp)/"grouped", PADDED, data, create=True)
             unsafe_zero(Path(tmp))
@@ -250,14 +262,26 @@ def main(linked):
         assert mask["runtimeBytes"] + 8 == gate["runtimeBytes"]
         assert mask["weighted"]["success"] < gate["weighted"]["success"]
         assert mask["weighted"]["revert"] > gate["weighted"]["revert"]
+        value = report["candidates"][label + "-value"]
+        assert value["runtimeBytes"] + 1 == mask["runtimeBytes"]
+        for name, call in report["profile"]["calls"].items():
+            delta = mask["gas"][name] - value["gas"][name]
+            assert delta < 0 if call["value"] else delta == 5
         if linked:
             audit(Path(tmp)/label, WIDTHS, data, create=True, gas=True)
+            audit(Path(tmp)/(label + "-value"), WIDTHS, data, create=True, gas=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         # Repeated short requests can make an immediate revert preferable.
         empty = [dict(input="0x", weight=1000, expect="revert")]
         package, _, report = choose(Path(tmp), WIDTHS, lambda _: empty)
-        assert not package.name.endswith("-filtered")
-        assert any(k.endswith("-filtered") for k in report["candidates"])
+        assert "-filtered" not in package.name
+        assert any(k.endswith("-filtered-value") for k in report["candidates"])
+    with TemporaryDirectory(dir=WORK) as tmp:
+        # With frequent ETH transfers, keep the early CALLVALUE reject.
+        paid = [dict(input="0x", value=1, weight=1000, expect="revert")]
+        package, _, report = choose(Path(tmp), WIDTHS, lambda _: paid)
+        assert not package.name.endswith("-value")
+        assert any(k.endswith("-filtered-value") for k in report["candidates"])
     with TemporaryDirectory(dir=WORK) as tmp:
         wide(Path(tmp), linked)
     with TemporaryDirectory(dir=WORK) as tmp:

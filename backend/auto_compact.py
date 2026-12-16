@@ -130,7 +130,7 @@ def _mask(tags):
 
 def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
          local=False, grouped=False, relocations=None, preload=False, precheck=False,
-         balance=False, filter_sizes=False):
+         balance=False, filter_sizes=False, filter_value=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -151,6 +151,8 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         raise ValueError("expected one branch per method")
     shared = 0
     common = 0
+    if filter_value and not filter_sizes:
+        raise ValueError("a value filter needs size filters")
     if filter_sizes and (not grouped or masked or not all(tags)):
         raise ValueError("size filters require grouped dispatch with nonzero selectors")
     if grouped:
@@ -169,7 +171,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
                 raise ValueError("masked group requires equal positive arities, nonzero tags and unpadded terminal")
             common = thresholds[0]
         shared = len(set(thresholds)-{0, common})
-        if (32 if common else 26) + 22*n + (13 if filter_sizes else 21)*shared + 1 > 235:
+        if (21 if filter_value else 32 if common else 26) + 22*n + (13 if filter_sizes else 21)*shared + 1 > 235:
             raise ValueError("grouped dispatch exceeds the certified entry gas bound")
     entries, starts = [0]*n, [0]*n
     last = order[-1]
@@ -184,7 +186,9 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     if common and preload and n > 1:
         cache, emit, order = _hoist(order, arities[0], emit, tags if balance else None)
         last = order[-1]
-    mask = _mask(tags) if masked else b""
+    # The size filters reserve zero as a permanent miss. Multiplication
+    # by ISZERO(CALLVALUE) can safely use the same sentinel on every path.
+    mask = b"\x15\x02" if filter_value else _mask(tags) if masked else b""
     if precheck:
         if not cache:
             raise ValueError("precheck needs a shared ABI operand")
@@ -193,7 +197,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         prefix = 9 + len(cache) + 5
     elif common:
         prefix = 11 + len(cache) + len(mask)
-    elif masked:
+    elif masked or filter_value:
         prefix = 6 + len(mask)
     else:
         prefix = 7 if local else 9
@@ -249,7 +253,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         head = bytearray(cache) + bytes.fromhex("5f3560e01c60")
         head.extend((common, 0x36, 0x10, 0x34, 0x17))
         head.extend(mask)
-    elif masked:
+    elif masked or filter_value:
         head = bytearray.fromhex("5f3560e01c34")
         head.extend(mask)
     else:

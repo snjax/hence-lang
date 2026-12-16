@@ -104,7 +104,7 @@ def shared_tails(linked, *, typed):
 
 def check_shared(report, *, inverted):
     score(report)
-    label = report["winner"].removesuffix("-filtered")
+    label = report["winner"].removesuffix("-value").removesuffix("-filtered")
     assert label.endswith("-tail")
     shared = report["candidates"][label]
     plain = report["candidates"][label.removesuffix("-tail")]
