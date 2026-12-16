@@ -1,0 +1,265 @@
+{
+  "assumptions_sha256": "2adbd7bd401211d5dc2ea8f56d72ba589d3faa983603b159ae7274e03170ac4b",
+  "hardfork": "Cancun",
+  "history_sha256": "ca83ba53c8e91ec91ec6f84521a0cd0bb4713abf371410605ea8211e9d66f1b5",
+  "images": {
+    "p00": {
+      "certified_profile": [
+        0,
+        0,
+        "uniform"
+      ],
+      "creation_sha256": "2e01a56cfdf279c01f7932802f8fb269b0a8a09ba112dd8aaae945889323b0f6",
+      "encoding": "linear16",
+      "mode": "high",
+      "order": [
+        "totalSupply",
+        "balanceOf",
+        "allowance",
+        "transfer",
+        "approve",
+        "transferFrom"
+      ],
+      "runtime_sha256": "c832c7b97599984ac39b372036741826221bff77461f3b09a73ac6a4a4a324bf",
+      "scope_native_obligations": 7,
+      "scope_sha256": "ac4b67a5902b0badfc70ccc419c392ca93386978880f1dd860eac0bb5417f598",
+      "trust_sha256": "dd81bd6c06ef2e5dfb6dbba82c081ce2d5c8cb3748f673fea2ca55714864407c"
+    },
+    "p01": {
+      "certified_profile": [
+        0,
+        0,
+        "self1"
+      ],
+      "creation_sha256": "7989447b76f0a4ee2160609880b9e89e960d329f12a40a1b9b2a837a24dca4f6",
+      "encoding": "linear16",
+      "mode": "high",
+      "order": [
+        "transferFrom",
+        "transfer",
+        "approve",
+        "allowance",
+        "balanceOf",
+        "totalSupply"
+      ],
+      "runtime_sha256": "00e2d02611d618a903465b7b77a8f450c915353c2bbfc2ca1ef4e19757ecec16",
+      "scope_native_obligations": 7,
+      "scope_sha256": "3717bc768118f05962b0d97c955497e857c8d8b6ee3a773a2d4dda756bb9bca7",
+      "trust_sha256": "dd81bd6c06ef2e5dfb6dbba82c081ce2d5c8cb3748f673fea2ca55714864407c"
+    },
+    "p02": {
+      "certified_profile": [
+        47,
+        20,
+        "uniform"
+      ],
+      "creation_sha256": "1e5fbaa5217d0e2106039e85c152df8d5ded7ed8169ed7c88578c6541acc07fe",
+      "encoding": "linear16",
+      "mode": "high",
+      "order": [
+        "totalSupply",
+        "balanceOf",
+        "allowance",
+        "transfer",
+        "approve",
+        "transferFrom"
+      ],
+      "runtime_sha256": "f71f7533edd2a9372051db03c6851bf389d3f5e3bafc60954e6f853a8d3acc6a",
+      "scope_native_obligations": 7,
+      "scope_sha256": "7b7d4bcc7f8c52ec1f985bff06c816b7edacc70060f8a88e76bb89da9887d10f",
+      "trust_sha256": "03f267ffab4681370aca5bc8d1f6d40aacabb2c9739ff11273c54d250e7f25e3"
+    },
+    "p03": {
+      "certified_profile": [
+        47,
+        20,
+        "self1"
+      ],
+      "creation_sha256": "a6cc068edd98c23177f4ff51410709f51e48b62c0f2f247d08e95f74b4ca21ee",
+      "encoding": "linear16",
+      "mode": "high",
+      "order": [
+        "transferFrom",
+        "transfer",
+        "approve",
+        "allowance",
+        "balanceOf",
+        "totalSupply"
+      ],
+      "runtime_sha256": "c6498e68c99bc1322310f28aa640fd159a6980e3b7e459449f09622d9e5b94b2",
+      "scope_native_obligations": 7,
+      "scope_sha256": "20e593a8306d2b002826907e9dc08867b5f27d4091270242b3dea0b4b3c6647d",
+      "trust_sha256": "03f267ffab4681370aca5bc8d1f6d40aacabb2c9739ff11273c54d250e7f25e3"
+    },
+    "p04": {
+      "certified_profile": [
+        500,
+        0,
+        "uniform"
+      ],
+      "creation_sha256": "46b40adecea87fc1b9f335032d8493a438bb8a443cf3c692a56f9ae66386b0ae",
+      "encoding": "absolute",
+      "mode": "high",
+      "order": [
+        "totalSupply",
+        "balanceOf",
+        "allowance",
+        "transfer",
+        "approve",
+        "transferFrom"
+      ],
+      "runtime_sha256": "dd1d05c4d83feb3bf7ebdcf36135ffeed49d97a517a9ab372f730c7b2b37574a",
+      "scope_native_obligations": 7,
+      "scope_sha256": "a264b932f89247634ff9536e457fb5ff41db7c3197354c15b3fd9428f449b042",
+      "trust_sha256": "1961f59638419b286302cc12c60b91ee0708f58e89e7dbe5f5bd0b76cd56dccf"
+    },
+    "p05": {
+      "certified_profile": [
+        500,
+        20,
+        "uniform"
+      ],
+      "creation_sha256": "8a0e986d6ecf1aa0e67a03622c9f6c402c199ca2ea50c28c75395ba3296c5bc5",
+      "encoding": "absolute",
+      "mode": "high",
+      "order": [
+        "totalSupply",
+        "balanceOf",
+        "allowance",
+        "transfer",
+        "approve",
+        "transferFrom"
+      ],
+      "runtime_sha256": "a9646724437af7879b2670583e93604974dd7db9627d3e67d3cee3ed64d1b875",
+      "scope_native_obligations": 7,
+      "scope_sha256": "ae7a97c2bbfcc673fba116664ccb724ec69ee03c6ca2ca706df8131a4645c5b6",
+      "trust_sha256": "d222c18114b849b04347fbecd35937498a9ab75185203658491f1f12aecbd1b0"
+    },
+    "p06": {
+      "certified_profile": [
+        5000,
+        0,
+        "self1"
+      ],
+      "creation_sha256": "bf1de9357eccf3efb527216bbf0f3a8c11879b2106ac55da464a2bc8263d211e",
+      "encoding": "absolute",
+      "mode": "high",
+      "order": [
+        "totalSupply",
+        "balanceOf",
+        "allowance",
+        "transfer",
+        "approve",
+        "transferFrom"
+      ],
+      "runtime_sha256": "dbd234cd52629f4d0cd8dbba9d624acb5659ac6134a33e7fb0f849e80ada6825",
+      "scope_native_obligations": 7,
+      "scope_sha256": "d54fa3817f643ee917ac21555ad82e0a48f6d56479b8a88d71b1b881f92d0057",
+      "trust_sha256": "65322913e6bead4e382ddbd9759b0d28d1527cff6968441648ca2e01082ce987"
+    },
+    "p07": {
+      "certified_profile": [
+        5000,
+        0,
+        "self8"
+      ],
+      "creation_sha256": "1907a92d743e6d1aa49ae2671693d722b0988255cd98179d357c4a0e795afb83",
+      "encoding": "linear16",
+      "mode": "high",
+      "order": [
+        "transferFrom",
+        "transfer",
+        "approve",
+        "allowance",
+        "balanceOf",
+        "totalSupply"
+      ],
+      "runtime_sha256": "d2dd136b69919fa470f02687f1aa9bc758fc185ed825021235cca274950d366c",
+      "scope_native_obligations": 7,
+      "scope_sha256": "95c3c0f26823096b75decfa23fa32120b96706fe7acf1b5ba08509b916762627",
+      "trust_sha256": "8ba43b440774a6293eb9678191e72472c3404162661b04b586e4159ddcf10ad3"
+    },
+    "p08": {
+      "certified_profile": [
+        5000,
+        20,
+        "self1"
+      ],
+      "creation_sha256": "b023f6a1627fd1f2b4a5337322b52548d7616805c3f01634e8debb12f18d9f26",
+      "encoding": "absolute",
+      "mode": "high",
+      "order": [
+        "totalSupply",
+        "balanceOf",
+        "allowance",
+        "transfer",
+        "approve",
+        "transferFrom"
+      ],
+      "runtime_sha256": "9a7295c643ad991d1d0beeae1a3c675a566e55828b18299a8641f491f5422e74",
+      "scope_native_obligations": 7,
+      "scope_sha256": "dc979b7fc4a8fb08e4d0aaaafa03532e07b2345204140c1d3097e1dd4783ff77",
+      "trust_sha256": "900e0f6e92ff6f0722b9337333e58b67de6a7e91fcabf0421de9e758fc54db02"
+    },
+    "p09": {
+      "certified_profile": [
+        5000,
+        20,
+        "self8"
+      ],
+      "creation_sha256": "9171704345aba4e98069cbef64647f1b0ebbc659fced5d2464e506b07228b207",
+      "encoding": "linear16",
+      "mode": "high",
+      "order": [
+        "transferFrom",
+        "transfer",
+        "approve",
+        "allowance",
+        "balanceOf",
+        "totalSupply"
+      ],
+      "runtime_sha256": "4dada3451b2e16d90ba9d78fd46d216ffc2a334eb6e05167b8f33616a691166a",
+      "scope_native_obligations": 7,
+      "scope_sha256": "ca6f23b4145f9cce4e7a485eb2fa39b24033279b3740741a472521e5ed3851d8",
+      "trust_sha256": "6bd5b42a06d9dcbf4680dff718b147e29c34a5af5af7f9911d888f1d5549fb39"
+    }
+  },
+  "native_obligations": 6,
+  "requests_sha256": "1783b711dc86b712bc6475f79fdbe0cc82686ebc302838efd8f05bc40e14eddf",
+  "source_sha256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742",
+  "strict_static": true,
+  "supply": "1000000000000000000000000",
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  },
+  "weights": {
+    "self0": {
+      "allowance": 5,
+      "approve": 7,
+      "balanceOf": 3,
+      "totalSupply": 1,
+      "transfer": 11,
+      "transferFrom": 13
+    },
+    "self1": {
+      "allowance": 5,
+      "approve": 7,
+      "balanceOf": 3,
+      "totalSupply": 1,
+      "transfer": 13,
+      "transferFrom": 18
+    },
+    "self8": {
+      "allowance": 5,
+      "approve": 7,
+      "balanceOf": 3,
+      "totalSupply": 1,
+      "transfer": 27,
+      "transferFrom": 53
+    },
+    "uniform": null
+  }
+}
