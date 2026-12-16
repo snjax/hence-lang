@@ -15,13 +15,11 @@ variable {raw : List Nat} {deps : Imports} {code : Bytes} {q : Bucket.Plan}
 def Hop.valid (r : Hop) (d : Snapshot) := fits r.reader.types d.input ∧ r.reader.extra d
 def Hop.stack (r : Hop) (d : Snapshot) := [r.target d,r.recipient d]
 
-theorem Certificate.named
+theorem Certificate.binding
     (c : Certificate raw deps code q ts receiver hs rs hops find sites query collect settlements)
-    {p : Program} (src : Translation raw deps p) (mem : r ∈ hops) (d : Snapshot)
-    (hit : Region.sig d.input = ServiceRoute.tag r.endpoint) :
-    ∃ h ∈ hs, h.matchesSource p ts r.endpoint = true ∧ h.before = none ∧
-      CheckedPath code d ⟨5,[],[]⟩ (h.accepts d = true ∧ r.valid d)
-        r.reader.finish (GatedBucket.rejectPC q) (r.stack d) := by
+    {p : Program} (src : Translation raw deps p) (mem : r ∈ hops) :
+    r.endpoint ∈ p.endpoints ∧
+      hs.any (fun h => h.name == r.endpoint.name && h.body == r.reader.start && h.before.isNone) = true := by
   have routes := c.parsed
   unfold linked at routes
   rw [translated src] at routes
@@ -36,6 +34,16 @@ theorem Certificate.named
     apply List.mem_append_right
     apply List.mem_map.mpr
     exact ⟨e,method,by simp [Hop.endpoint,Entry.canonical,DSL.Exchange.Full.Route.Build.entry,name,inputs]⟩
+  exact ⟨entry,start⟩
+
+theorem Certificate.named
+    (c : Certificate raw deps code q ts receiver hs rs hops find sites query collect settlements)
+    {p : Program} (src : Translation raw deps p) (mem : r ∈ hops) (d : Snapshot)
+    (hit : Region.sig d.input = ServiceRoute.tag r.endpoint) :
+    ∃ h ∈ hs, h.matchesSource p ts r.endpoint = true ∧ h.before = none ∧
+      CheckedPath code d ⟨5,[],[]⟩ (h.accepts d = true ∧ r.valid d)
+        r.reader.finish (GatedBucket.rejectPC q) (r.stack d) := by
+  obtain ⟨entry,start⟩ := c.binding src mem
   exact c.decoded.admission.checked src entry (body := r.reader.start) start d hit
     ((c.paths r mem).check d)
 
