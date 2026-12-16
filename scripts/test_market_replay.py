@@ -78,6 +78,16 @@ def inputChecks : Bool := Id.run do
   -- representative frames to avoid repeating the selector hashes.
   let classified := Market.Replay.roleCovered witness
   let roles := witness.roles.map fun r => (r,call r)
+  let payment := {(frame []) with readOnly := false, value := 1}
+  let writes := payment :: roles.map fun (r,f) =>
+    let value := match r with
+      | .direct t => t.ether.toNat
+      | .liquidity .issue => 1
+      | _ => 0
+    let data := match r with
+      | .routed _ => f.data.take (f.data.length - 32) ++ EVM.write 32 500
+      | _ => f.data
+    {f with readOnly := false, data, value}
   let accepted := roles.filter fun (r,f) => classified initial f (some r)
   let noAsset := roles.filter fun (r,f) => classified bad f (some r)
   let denied := roles.all fun (r,f) =>
@@ -100,6 +110,10 @@ def inputChecks : Bool := Id.run do
   let unknown := frame [0x01]
   -- 34 selectors plus receive, on both a normal ledger and one with a precompile.
   return accepted.length == 34 && noAsset.length == 30 && denied &&
+    writes.length == 35 && writes.all (fun g =>
+      Coverage.Probe.checks 2048 initial g && (run initial g).isSome) &&
+    !witness.detect p 0 initial payment && witness.detect p 2048 initial payment &&
+    !witness.detect p 2048 bad payment && !witness.detect p 2048 (withToken 400 [0x41] 0) payment &&
     accepted.all (fun (_,f) => (run initial f).isSome) &&
     noAsset.all (fun (_,f) => (run bad f).isSome) &&
     covered bad (call (.getter .balanceOf)) && covered bad (call (.update .setup)) &&

@@ -318,7 +318,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.driveJournal_total", "IR.Auto.ServiceReplay.Request.installed",
     "IR.Auto.ServiceReplay.Eligible.toReady", "IR.Auto.ServiceReplay.Sufficient.images",
     "IR.Auto.ServiceReplay.FromCreation.activate", "IR.Auto.ServiceQuotes.quoteTotal",
-    "Market.Replay.Checked.inputTotal", "Market.Replay.Checked.policyChildren", "Market.Replay.Checked.active",
+    "Market.Replay.Checked.inputTotal", "Market.Replay.Checked.policyChildren", "Market.Replay.Checked.detected", "Market.Replay.Checked.active",
     "World.Execution.Coverage.Network.of_images", "World.Execution.Coverage.Network.of_map",
     "World.Execution.Coverage.Probe.total", "World.Execution.Coverage.Probe.children",
     "IR.Auto.ServiceReplay.play_frames", "IR.Auto.ServiceReplay.play_length",

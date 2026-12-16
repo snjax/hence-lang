@@ -58,6 +58,10 @@ def main():
             perFrameCoverage=dict(
                 local=groups["views"] + groups["updates"],
                 early=["lockedEntry", "invalidABI", "nonpayableValue"],
+                preCall=dict(signatures=groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"],
+                             conditions=["static", "gasBelow115", "checkedPrefixRefusal"]),
+                dynamic=dict(method="boundedMachinePrefix", fuel="verifierOnly",
+                             stopAtLocalTail=True, exhausted="inconclusive"),
                 tokenReadIfEntered=groups["quotes.observed"], tokenRequires=["nonPrecompile", "localOnly"],
                 fallback=["checkedRuntimeTable", "reachedImagesListedOrEmpty", "noReachedPrecompile"]))
         assert history["execution"] == dict(

@@ -157,7 +157,12 @@ def main():
                     assert history["journal"]["credit"] == "beforeEntry"
                     assert history["active"]["activation"] == "constructorPostState"
                     assert not history["active"]["childResultAssumed"]
-                    assert len(history["active"]["perFrameCoverage"]["local"]) == 12
+                    per_frame = history["active"]["perFrameCoverage"]
+                    assert len(per_frame["local"]) == 12
+                    assert len(set(per_frame["preCall"]["signatures"])) == 19
+                    assert "receive()" in per_frame["preCall"]["signatures"]
+                    assert per_frame["dynamic"]["exhausted"] == "inconclusive"
+                    assert per_frame["dynamic"]["fuel"] == "verifierOnly"
                     assert history["execution"]["inputs"] == "framesWithoutReceipts"
                     assert "completedChildIfLaunched" in history["execution"]["requires"]
                     lp = {"issueUnits(uint256,uint256,uint256)", "redeemUnits(uint256,uint256,uint256,uint256)"}
