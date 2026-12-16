@@ -228,6 +228,8 @@ class MarketAudit(auto_trust.Audit):
         second_read = {name: "balanceOf" for name, (_, (exact_input, _)) in self.routes if not exact_input}
         pricing = {name: "input" if exact_input else "output"
                    for name, (_, (exact_input, _)) in self.routes}
+        payment = {name: "ethToTokenTransferInput" if exact_input else "ethToTokenTransferOutput"
+                   for name, (_, (exact_input, _)) in self.routes}
         lookup = [name for name, (find, _) in self.routes if find]
         read_requires = ["gasToStaticCall", "completedChildIfLaunched"]
         child_failures = ["revert", "exception", "empty", "short"]
@@ -246,7 +248,11 @@ class MarketAudit(auto_trust.Audit):
                       priceLimitFailures=dict(bySignature=limits, requires=["decodedPricingReads", "successfulPrice"]),
                       collectionFailures=dict(bySignature=dict.fromkeys(stages, "transferFrom"),
                                               requires=["successfulPrice", "passedLimits", "gasToCall", "completedChild"],
-                                              reasons=child_failures + ["false", "dirtyBool"]))
+                                              reasons=child_failures + ["false", "dirtyBool"]),
+                      peerPaymentFailures=dict(bySignature=payment,
+                                               requires=["successfulPrice", "passedLimits", "fundedTransferFromTrue",
+                                                         "gasToCall", "completedChildIfLaunched"],
+                                               reasons=["localRefusal", *child_failures]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        successfulCalls=successes, liquidityTransitions=liquidity,

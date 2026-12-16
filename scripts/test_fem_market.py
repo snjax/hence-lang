@@ -189,6 +189,12 @@ def main():
                 "bySignature": dict.fromkeys(signatures, "transferFrom"),
                 "requires": ["successfulPrice", "passedLimits", "gasToCall", "completedChild"],
                 "reasons": ["revert", "exception", "empty", "short", "false", "dirtyBool"]}
+            assert routes["peerPaymentFailures"] == {
+                "bySignature": {name: "ethToTokenTransferInput" if "Input" in name else "ethToTokenTransferOutput"
+                                for name in signatures},
+                "requires": ["successfulPrice", "passedLimits", "fundedTransferFromTrue",
+                             "gasToCall", "completedChildIfLaunched"],
+                "reasons": ["localRefusal", "revert", "exception", "empty", "short"]}
             for signature, row in signatures.items():
                 lookup = signature.startswith("tokenToToken")
                 assert row["stage"] == ("afterFactory" if lookup else "afterLock")
