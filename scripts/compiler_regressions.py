@@ -122,6 +122,7 @@ def initial_balance_controls():
             package, "--engine", "fixed", "--trust", "native",
             "--expected-calls", "100", "--zero-transfer-percent", "20")
         run(sys.executable, "-B", "scripts/test_fixed_credit_replay.py", package)
+        run(sys.executable, "-B", "scripts/test_fixed_zero_replay.py", package)
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_token.py", "--package", package, "--skip-zero")
 
