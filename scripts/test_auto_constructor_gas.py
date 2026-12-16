@@ -1,13 +1,16 @@
 """Check gas-bearing delivery requests against literal Auto deployments."""
 
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import auto_constructor_gas
 import auto_gas
 import auto_parameter
 import verify_auto as check
-from auto_proof import generate
 from test_auto import WORK, auto, sample
 
 
@@ -21,20 +24,46 @@ def replay(folder, name, *, reject=False):
     abi = (folder / "abi.json").read_bytes()
     fees = auto_gas.limits(image, data["ast"]["contract"]["methods"])
     cost = auto_constructor_gas.limit(data, image, init)
-    proof = ("\n".join(generate(raw, data, image, init, fees=fees)) + "\n").encode()
-
-    def certify(gas):
-        check.certify(raw, init, image.runtime, abi, proof, batch=auto_parameter.batch(data),
-                      fees=fees, creation=gas)
-
-    certify(cost)
+    output = StringIO()
+    with patch.object(check, "certify", wraps=check.certify) as cert, redirect_stdout(output):
+        bundle = check.audit(folder, raw, data, create=True, gas=True)
+    cert.assert_called_once()
+    assert bundle == check.evidence(folder, raw, data)
+    assert bundle[:2] == (init, image.runtime)
+    proof = bundle[2]
+    row, = [s for s in output.getvalue().splitlines() if s.startswith("Frame gas  ")]
+    report = json.loads(row.removeprefix("Frame gas  "))
+    assert report["creation"]["gas"] == cost
+    assert report["methods"] == dict(zip((m["name"] for m in data["ast"]["contract"]["methods"]), fees))
+    if name == "Reserve":
+        # Omitting --gas suppresses the report, never the stored obligations.
+        with patch.object(check, "certify", wraps=check.certify) as cert:
+            assert check.audit(folder, raw, data) == bundle
+        cert.assert_called_once()
+        assert cert.call_args.kwargs["creation_limit"] == cost
+        assert cert.call_args.kwargs["fees"] == fees
+        path = folder / "AutoProof.lean"
+        altered = proof.replace(f" {cost} := verified.creationGas".encode(),
+                                f" {cost - 1} := verified.creationGas".encode())
+        assert altered != proof
+        path.write_bytes(altered)
+        try:
+            check.evidence(folder, raw, data)
+        except ValueError as error:
+            if "proof differs" not in str(error):
+                raise
+        else:
+            raise AssertionError("altered proof was accepted")
+        finally:
+            path.write_bytes(proof)
     print(name, cost, flush=True)
     if reject:
         try:
-            certify(cost - 1)
+            check.certify(raw, init, image.runtime, abi, proof, batch=auto_parameter.batch(data),
+                          fees=fees, creation_limit=cost - 1)
         except SystemExit as error:
             text = str(error)
-            if "decide" not in text or "false" not in text or "Request.lean" not in text:
+            if "mismatch" not in text.lower() or "creationBound" not in text or "Request.lean" not in text:
                 raise
         else:
             raise AssertionError("an incorrect creation price was accepted")

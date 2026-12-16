@@ -116,27 +116,27 @@ def checked_fees(abi, fees):
     return seq(f"({quote(name)}, {k})" for name, k in zip(names, fees))
 
 
-def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None, creation=None):
+def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None, creation_limit=None):
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
     dependency, parser, claim, fields = deployment(abi, batch)
     price_import = price_claim = price_evidence = ""
     deploy_claim = deploy_evidence = ""
-    if (fees is None) != (creation is None):
+    if (fees is None) != (creation_limit is None):
         raise ValueError("expected both creation and frame limits")
     if fees is not None:
-        if type(creation) is not int or not 0 <= creation < 2**64:
+        if type(creation_limit) is not int or not 0 <= creation_limit < 2**64:
             raise ValueError("invalid Auto creation limit")
         price_import = "import FormalEVM.IR.Auto.FrameGas\n"
         if dependency == "Deploy":
             price_import += "import FormalEVM.IR.Auto.CreationGas\n"
-            deploy_claim = f"IR.Auto.CreationGas {list(init)} code {creation} ∧\n    "
+            deploy_claim = f"IR.Auto.CreationGas {list(init)} code {creation_limit} ∧\n    "
         else:
             price_import += "import FormalEVM.IR.Auto.ConstructorGas\n"
             ctor, = [r for r in json.loads(abi) if r["type"] == "constructor"]
             arity = len(ctor["inputs"])
-            deploy_claim = f"IR.Auto.ConstructorGas {list(init)} code {arity} {creation} ∧\n    "
-        deploy_evidence = "Generated.verified.creationGas (by decide +kernel), "
+            deploy_claim = f"IR.Auto.ConstructorGas {list(init)} code {arity} {creation_limit} ∧\n    "
+        deploy_evidence = "Generated.creationBound, "
         table = checked_fees(abi, fees)
         price_claim = f"IR.Auto.GasSpec d j f {table} ∧\n      "
         price_evidence = "Generated.metered.gas h, "
@@ -177,7 +177,7 @@ end FormalEVM.Request
                                 Path(tmp), expected, binding, trust, ("Generated",))
 
 
-def evidence(package, raw, parsed, *, create=False, trust=None):
+def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False):
     """Check the envelope and reconstruct a proof. Callers must replay it."""
     extra = {"trust.json"} if trust else set()
     if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
@@ -188,43 +188,52 @@ def evidence(package, raw, parsed, *, create=False, trust=None):
         raise ValueError("source mismatch")
     image = checked_image(package, parsed)
     init = literal(package, "creation.hex", 49152)
+    # The marker selects a reconstruction only. Compare the entire file
+    # with that reconstruction before allowing any Lean process to use it.
+    main = package / "AutoProof.lean"
+    supplied = None if create else main.read_bytes()
+    stored = gas if create else supplied.startswith(b"import FormalEVM.IR.Auto.FrameGas\n")
+    prices = _prices(parsed, image, init) if stored else None
     try:
-        parts = generate(raw, parsed, image, init, trust=trust)
+        parts = generate(raw, parsed, image, init, trust=trust, **(prices or {}))
         proof = ("\n".join(parts) + "\n").encode()
     except (IndexError, KeyError, UnboundLocalError) as ex:
         raise ValueError("unsupported code path in candidate") from ex
-    main = package / "AutoProof.lean"
     if create:
         main.write_bytes(proof)
-    elif main.read_bytes() != proof:
+    elif supplied != proof:
         raise ValueError("proof differs from required statement")
     manifest = obj({f: hashlib.sha256((package / f).read_bytes()).hexdigest() for f in FILES})
     if not create and not trust and (package / "manifest.json").read_bytes() != manifest:
         raise ValueError("stale manifest")
-    return init, image.runtime, proof, manifest
+    return (init, image.runtime, proof, manifest), prices
 
 
-def gas_report(package, raw, parsed, init, runtime, *, trust=None):
-    """Replay a stronger, ephemeral certificate. Keep ordinary packages unchanged."""
+def evidence(package, raw, parsed, *, create=False, trust=None):
+    """Linked claims consume the same reconstructed source as direct replay."""
+    return _evidence(package, raw, parsed, create=create, trust=trust)[0]
+
+
+def _prices(parsed, image, init):
     from auto_gas import limits
     from auto_constructor_gas import limit
     module = "ConstructorGas" if "constructor" in parsed else "CreationGas"
     dependencies("FormalEVM.IR.Auto.FrameGas", "FormalEVM.IR.Auto." + module)
-    image = checked_image(package, parsed)
     creation = limit(parsed, image, init)
     methods = parsed["ast"]["contract"]["methods"]
     fees = limits(image, methods)
-    abi = (package / "abi.json").read_bytes()
+    abi = obj(parsed["abi"])
     if [r["name"] for r in json.loads(abi) if r["type"] == "function"] != [m["name"] for m in methods]:
         raise ValueError("ABI order differs from method declarations")
     checked_fees(abi, fees)
-    parts = generate(raw, parsed, image, init, trust=trust, fees=fees)
-    proof = ("\n".join(parts) + "\n").encode()
-    used = certify(raw, init, runtime, abi, proof, batch=auto_parameter.batch(parsed), trust=trust,
-                   fees=fees, creation=creation)
+    return dict(fees=fees, creation_limit=creation)
+
+
+def _report(raw, parsed, init, runtime, used, *, fees, creation_limit):
+    methods = parsed["ast"]["contract"]["methods"]
     arity = len(parsed["constructor"]["inputs"]) if "constructor" in parsed else 0
     return dict(methods={m["name"]: k for m, k in zip(methods, fees)}, unmatched=500,
-                creation=dict(gas=creation, inputs=arity, initSha256=hashlib.sha256(init).hexdigest(),
+                creation=dict(gas=creation_limit, inputs=arity, initSha256=hashlib.sha256(init).hexdigest(),
                               scope="Cancun creation, zero value, 160-bit sender, exact ABI width, add accessFee"),
                 runtimeSha256=hashlib.sha256(runtime).hexdigest(),
                 sourceSha256=hashlib.sha256(raw).hexdigest(),
@@ -235,12 +244,17 @@ def gas_report(package, raw, parsed, init, runtime, *, trust=None):
 def audit(package, raw, parsed, *, create=False, trust=None, gas=False):
     if trust in ("z3", "cvc5"):
         dependencies("FormalEVM.Automation.Solver")
-    init, runtime, proof, manifest = evidence(package, raw, parsed, create=create, trust=trust)
+    (init, runtime, proof, manifest), prices = _evidence(
+        package, raw, parsed, create=create, trust=trust, gas=gas)
     name = parsed["ast"]["contract"]["name"]
     suffix = f" + {32*len(parsed['constructor']['inputs'])} argument" if "constructor" in parsed else ""
     print(f"Checking {name}, {len(init)}{suffix} creation and {len(runtime)} runtime bytes", flush=True)
-    report = certify(raw, init, runtime, (package / "abi.json").read_bytes(), proof,
-                     batch=auto_parameter.batch(parsed), trust=trust)
+
+    def deliver(certificate, prices):
+        return certify(raw, init, runtime, obj(parsed["abi"]), certificate,
+                       batch=auto_parameter.batch(parsed), trust=trust, **(prices or {}))
+
+    report = deliver(proof, prices)
     if trust:
         encoded = obj(report)
         manifest = obj({**json.loads(manifest), "trust.json": hashlib.sha256(encoded).hexdigest()})
@@ -253,8 +267,16 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False):
         counts = Counter(row["provider"] for row in report["additional"])
         print(f"Trusted facts  {dict(counts)}  see trust.json", flush=True)
     if gas:
-        prices = gas_report(package, raw, parsed, init, runtime, trust=trust)
-        print("Frame gas  " + json.dumps(prices, sort_keys=True), flush=True)
+        used = report
+        if not prices:
+            # Only older or plain bundles need a second proof. Preserve the
+            # original artifact, its own replay and its exact trust receipt.
+            image = checked_image(package, parsed)
+            prices = _prices(parsed, image, init)
+            parts = generate(raw, parsed, image, init, trust=trust, **prices)
+            used = deliver(("\n".join(parts) + "\n").encode(), prices)
+        summary = _report(raw, parsed, init, runtime, used, **prices)
+        print("Frame gas  " + json.dumps(summary, sort_keys=True), flush=True)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)

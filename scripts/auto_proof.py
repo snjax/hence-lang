@@ -1234,7 +1234,7 @@ def constructor_update(key, value):
     return f".assign (.scalar {quote(key)}) {value if value is not None else 'sender'}"
 
 
-def generate(raw, data, image, init=None, *, trust=None, fees=None):
+def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_limit=None):
     tactics = Tactics(trust)
     closed = tactics.closed
     if fees is not None:
@@ -1242,6 +1242,15 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None):
             raise ValueError("expected a gas limit for each ABI entry")
         image = replace(image, fees=tuple(fees))
         yield "import FormalEVM.IR.Auto.FrameGas"
+    if creation_limit is not None:
+        if init is None or not image.fees or type(creation_limit) is not int or not 0 <= creation_limit < 2**64:
+            raise ValueError("expected checked constructor and method limits")
+        if "constructor" in data:
+            yield "import FormalEVM.IR.Auto.ConstructorGas"
+            subject = f"ConstructorGas creation code {len(data['constructor']['inputs'])}"
+        else:
+            yield "import FormalEVM.IR.Auto.CreationGas"
+            subject = "CreationGas creation code"
     if tactics.solver:
         yield "import FormalEVM.Automation.Solver"
     image.totals = tuple(i["sum"] for i in data["ast"]["contract"]["invariants"] if "sum" in i)
@@ -1340,4 +1349,6 @@ theorem verified : Verified source spec layout assignments creation code := by
 {init_equations}
 
 #print axioms verified"""
+    if creation_limit is not None:
+        yield f"theorem creationBound : {subject} {creation_limit} := verified.creationGas (by decide +kernel)"
     yield "end FormalEVM.Generated"
