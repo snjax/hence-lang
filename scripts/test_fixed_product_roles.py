@@ -37,6 +37,23 @@ CLIENT = item(method("right", "uint256", "uint256"), LEFT)
 
 
 class ProductRoles(unittest.TestCase):
+    def test_imports_in_standalone_and_scoped_proofs(self):
+        import fixed_certify
+        extra = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n"
+        base = "import Expected\n"
+        body = "namespace FormalEVM.FixedRequest\nend FormalEVM.FixedRequest\n"
+        program, name, files = CLIENT
+        for header in (base, extra + base, base + extra):
+            with self.subTest(header=header):
+                files = files | {"Expected.lean": "def a := 1\n", "Certificate.lean": header + body}
+                job, source = fixed_certify.extension("Post1", "", "def b := a\n", "", "", files,
+                                                       None, "FixedModel")
+                self.assertEqual(job[1], base + "def b := a\n")
+                self.assertEqual(source, header.replace(base, "") + "def a := 1\ndef b := a\n" + body)
+                imports, _, proofs, *_ = roles.scope([(program, name, files)], ["Client"], ())
+                self.assertEqual(extra.strip() in imports, extra in header)
+                self.assertEqual(proofs, [body.replace("FixedRequest", "Client")])
+
     def test_cli(self):
         # Keep CLI parsing, scope, delivery and witness generation real.
         # Only replace the package loader and Lean checker.

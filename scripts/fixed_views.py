@@ -23,6 +23,23 @@ MIXED = ("IR.Auto.Batch.Mixed", "IR.Auto.Remote.Replay", "IR.Auto.Remote.Sequenc
          "IR.Auto.Remote.Sequence.EventReplay")
 
 
+def certificate_parts(program):
+    """Hoist proof-only modules when embedding a regenerated certificate.
+
+    Expected is provided inline by the caller. Only consume the generated
+    import header, leaving the theorem text byte-for-byte intact.
+    """
+    header = []
+    offset = 0
+    while program.startswith("import ", offset):
+        end = program.index("\n", offset) + 1
+        line = program[offset:end]
+        if line != "import Expected\n":
+            header.append(line)
+        offset = end
+    return "".join(header), program[offset:]
+
+
 def prelude(path):
     return _prelude(path.stem, path.read_text())
 

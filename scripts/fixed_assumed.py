@@ -97,7 +97,7 @@ def assemble(path, spec, trust, files=None):
     if files is None:
         source = prop.source_model(path)
     else:
-        from fixed_views import prelude, MIXED
+        from fixed_views import certificate_parts, prelude, MIXED
         if "assumptions.json" not in files:
             raise ValueError("the deployed conditional profile requires a readWord client")
         calls = json.loads(files["assumptions.json"])["staticcalls"]
@@ -108,7 +108,8 @@ def assemble(path, spec, trust, files=None):
         modules.extend([*MIXED, LINK])
         source = prelude(path)
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
-        program = files["Certificate.lean"].removeprefix("import Expected\n")
+        header, program = certificate_parts(files["Certificate.lean"])
+        source = header + source
         params = f"""{boot} {code} plan {ns}.init slots inv router
       {ns}.methods groups ready"""
         extra = f""" ∧

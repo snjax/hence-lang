@@ -19,8 +19,8 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
     request = f"import {name}Expected\nimport {name}Certificate\n" + binding
     request, audit = auto_trust.instrument(request, trust, ("FixedRequest", scope))
     # Also emit a self-contained source equivalent to the module sequence.
-    source = (imports + files["Expected.lean"] + spec +
-              files["Certificate.lean"].removeprefix("import Expected\n") + proof + binding)
+    extra, body = views.certificate_parts(files["Certificate.lean"])
+    source = imports + extra + files["Expected.lean"] + spec + body + proof + binding
     return (name, expected, cert, request, audit), source
 
 

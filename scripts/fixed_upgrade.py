@@ -32,7 +32,8 @@ def scope(items, versions, modules):
         ns = version+"DSL."+name
         names.append(ns)
         parts.append(views.declarations(ns).replace("FormalEVM.FixedRequest", "FormalEVM."+version))
-        proof = files["Certificate.lean"].removeprefix("import Expected\n")
+        extra, proof = views.certificate_parts(files["Certificate.lean"])
+        imports.update(dict.fromkeys(extra.splitlines()))
         proofs.append(proof.replace("FormalEVM.FixedRequest", "FormalEVM."+version)
                       .replace("_root_."+name+".", "_root_."+ns+"."))
         abi.append(json.loads(files["abi.json"]))

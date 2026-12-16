@@ -43,9 +43,11 @@ def standalone(path, files, parts):
     if files is None:
         source = source_model(path)
     else:
-        from fixed_views import prelude
+        from fixed_views import certificate_parts, prelude
         source = prelude(path)
-        proof += files["Certificate.lean"].removeprefix("import Expected\n")
+        extra, body = certificate_parts(files["Certificate.lean"])
+        imports += extra
+        proof += body
     return imports + source + inputs, proof, binding
 
 
