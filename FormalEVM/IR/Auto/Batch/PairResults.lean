@@ -77,47 +77,54 @@ def Settlement (slots : σ → List Nat) (L R : Source) (X Y : World.Address)
     Fits slots b (project o.pending f.owner) ∧ flow a f tr b ∧
     result a f tr b X Y L.base R.base opening o.pending
 
-private theorem every {images : Remote.Images} {a s b : σ} {calls : List Invocation}
+/-- The same receipt may require any number of token ledgers. Providers
+can share code as long as the corresponding targets are pinned. -/
+def Books (sources : List Source) (caller : World.Address) (images : Remote.Images)
+    (j : State) (receipts : List Outcome) (chunks : List (List Calls.Visit)) :=
+  ∀ src ∈ sources, Archive caller images src.code src.base j receipts chunks
+
+def Payments (sources : List Source) (ns : List Nat) (codes : List Bytes)
+    (opening closing : State) (f : World.Frame) (tr : Transcript) :=
+  ∀ src ∈ sources, ∀ t : World.Address, (t.val,src.code) ∈ ns.zip codes →
+    Used t tr → Recorded src.base opening closing f.owner t tr
+
+theorem every {images : Remote.Images} {a s b : σ} {calls : List Invocation}
     {receipts : List Outcome} {chunks : List (List Calls.Visit)} {j final : State}
     {linked : State → σ → Prop} {step : State → σ → World.Frame → Outcome → σ → Prop}
+    {sources : List Source} {claim : State → World.Frame → Outcome → Prop}
     (proof : PairHistory.Flow ds slots pairs d header flow)
-    (derive : Consequence x y flow result)
-    (selected : Selected targets codes L R x y)
     (steps : Dialogues linked step (PairHistory.Accepted ds slots pairs)
       calls j s receipts final b chunks)
     (connected : ∀ ⦃t z⦄, linked t z → targets z = targets a ∧ Fits slots z (project t caller))
-    (left : Archive caller images L.code L.base j receipts chunks)
-    (right : Archive caller images R.code R.base j receipts chunks)
+    (books : Books sources caller images j receipts chunks)
     (direct : ∀ i ∈ calls, Direct caller i.frame)
     (pins : Remote.pins images (targets a) codes = true)
-    (hx : x a = X.val) (hy : y a = Y.val) (apart : X ≠ Y) :
-    Every d (Settlement slots L R X Y x y flow result) j calls receipts := by
+    (derive : ∀ ⦃s z f tr j o⦄, targets s = targets a → Fits slots s (project j f.owner) →
+      Fits slots z (project o.pending f.owner) → flow s f tr z →
+      Payments sources (targets a) codes j o.pending f tr → claim j f o) :
+    Every d claim j calls receipts := by
   induction steps with
   | nil => exact .nil
   | @cons i rest j s o next receipts final last vs chunks pre entry step observed _ ih =>
-    cases left with
-    | cons paidX _ moreX =>
-    cases right with
-    | cons paidY _ moreY =>
-    refine .cons ?_ (ih moreX moreY (fun i mem => direct i (.tail _ mem)))
-    intro hit ok
-    obtain ⟨z,post,rule⟩ := proof.2.2.2 _ _ _ _ _ observed hit ok
-    obtain ⟨same,fit⟩ := connected pre
-    obtain ⟨xs,ys,addrX,addrY⟩ := selected a s same
-    rw [hx] at addrX
-    rw [hy] at addrY
-    have owner := (direct i List.mem_cons_self).2
-    rw [← owner] at fit
-    refine ⟨s,z,_,xs.trans hx,ys.trans hy,fit,?_,rule,derive rule (xs.trans hx) (ys.trans hy) apart ?_ ?_⟩
-    · rcases post with h | h
-      · exact h.fits
-      · exact Applied.fits (s := {current := _}) h.2
-    · rw [owner]
-      exact paidX ok X (pinnedAt pins addrX)
-    · rw [owner]
-      exact paidY ok Y (pinnedAt pins addrY)
+    refine .cons ?_ (ih ?_ (fun i mem => direct i (.tail _ mem)))
+    · intro hit ok
+      obtain ⟨z,post,rule⟩ := proof.2.2.2 _ _ _ _ _ observed hit ok
+      obtain ⟨same,fit⟩ := connected pre
+      have owner := (direct i List.mem_cons_self).2
+      rw [← owner] at fit
+      refine derive same fit ?_ rule ?_
+      · rcases post with h | h
+        · exact h.fits
+        · exact Applied.fits (s := {current := _}) h.2
+      · intro src mem t pinned
+        rw [owner]
+        cases books src mem with
+        | cons paid _ _ => exact paid ok t (pinnedAt pins pinned)
+    · intro src mem
+      cases books src mem with
+      | cons _ _ tail => exact tail
 
-private theorem address {images : Remote.Images} {n : Nat} {c : Bytes} {ns : List Nat}
+theorem address {images : Remote.Images} {n : Nat} {c : Bytes} {ns : List Nat}
     (pins : Remote.pins images ns codes = true) (mem : (n,c) ∈ ns.zip codes) :
     ∃ x : World.Address, n = x.val := by
   induction ns generalizing codes with
@@ -178,7 +185,19 @@ theorem history
   obtain ⟨Y,hy⟩ := address pins ry
   refine ⟨a,receipts,final,chunks,X,Y,initial,ran,path,hx,hy,?_⟩
   intro apart setupX setupY
-  exact every proof derive selected steps (fun _ _ h => ⟨h.2,h.1.1.2.1.1⟩)
-    (left runtime s peers op path setupX) (right runtime s peers op path setupY) direct pins hx hy apart
+  have books : Books [L,R] req.addr (Creation.activate req.addr runtime s peers op).ledger.code
+      (Creation.activate req.addr runtime s peers op) receipts chunks := by
+    intro src mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl
+    · exact left runtime s peers op path setupX
+    · exact right runtime s peers op path setupY
+  apply every proof steps (fun _ _ h => ⟨h.2,h.1.1.2.1.1⟩) books direct pins
+  intro t z f tr j o same fit post rule paid
+  obtain ⟨xs,ys,addrX,addrY⟩ := selected a t same
+  rw [hx] at addrX
+  rw [hy] at addrY
+  exact ⟨t,z,tr,xs.trans hx,ys.trans hy,fit,post,rule,derive rule (xs.trans hx) (ys.trans hy) apart
+    (paid L (by simp) X addrX) (paid R (by simp) Y addrY)⟩
 
 end FormalEVM.IR.Auto.Batch.Asset
