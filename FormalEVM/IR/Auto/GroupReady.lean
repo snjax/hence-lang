@@ -6,7 +6,7 @@ proof modes. Only the hypothesis about the projected storage changes. -/
 namespace FormalEVM.IR.Auto.Coverage
 open EVM DSL.Fixed FrameProof
 
-variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
+variable {gated : Bool} {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
     {events : List Event} {encode : σ → List Nat} {gs : List (Group σ)}
     {d : Endpoint σ} {mode : Mode σ} {ready : σ → Storage.State → Prop}
 
@@ -20,26 +20,26 @@ def Mode.pre (encode : σ → List Nat) : Mode σ → σ → Storage.State → P
 external calls. A new mode needs a corresponding case in both definitions. -/
 def LinkedFrom (ready : σ → Storage.State → Prop)
     (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (events : List Event)
-    (mode : Mode σ) (d : Endpoint σ) : Prop :=
+    (mode : Mode σ) (d : Endpoint σ) (gated : Bool := true) : Prop :=
   match mode with
-  | .getter _ => Surface.View c p d ready
+  | .getter _ => Surface.View c p d ready gated
   | .query _ slots => Query.Linked c p ready slots d
   | .write => LinkedPost c p ready (Agrees encode) d
   | .emit _ => LinkedPost c p ready (Eventful.Agrees events encode) d
   | .narrow | .guarded _ => WidthGuard.Linked c p ready (Eventful.Agrees events encode) d
-  | .acknowledged _ => WidthGuard.LinkedHeader c p ready (Eventful.WithReply events encode) d
+  | .acknowledged _ => WidthGuard.LinkedHeader c p ready (Eventful.WithReply events encode) d gated
   | .remote _ => Remote.Linked c p ready encode d
   | .sequence _ => Remote.Sequence.Linked c p ready encode d
 
 /-- Check that the split into storage conditions and operational semantics
 round-trips to the original certificate for every supported mode. -/
 theorem linked_iff :
-    Linked c p encode events mode d ↔ LinkedFrom (mode.pre encode) c p encode events mode d := by
+    Linked c p encode events mode d gated ↔ LinkedFrom (mode.pre encode) c p encode events mode d gated := by
   cases mode <;> rfl
 
-theorem Linked.fromReady (cert : Linked c p encode events mode d)
+theorem Linked.fromReady (cert : Linked c p encode events mode d gated)
     (supply : ∀ a s, ready a s → mode.pre encode a s) :
-    LinkedFrom ready c p encode events mode d := by
+    LinkedFrom ready c p encode events mode d gated := by
   rw [linked_iff] at cert
   cases mode with
   | narrow | guarded _ =>
@@ -70,9 +70,9 @@ theorem Supplied.cons {g : Group σ}
   · exact tail h mem
 
 /-- Use this also on a valid selector hit delivered by Dispatch. -/
-theorem Proved.fromReady (proof : Proved c p encode events ds gs d)
+theorem Proved.fromReady (proof : Proved c p encode events ds gs d gated)
     (supply : Supplied ready encode gs) :
-    ∃ g ∈ gs, d ∈ pick ds g.indices ∧ LinkedFrom ready c p encode events g.mode d := by
+    ∃ g ∈ gs, d ∈ pick ds g.indices ∧ LinkedFrom ready c p encode events g.mode d gated := by
   obtain ⟨g,mem,selected,cert⟩ := proof
   exact ⟨g,mem,selected,cert.fromReady (supply _ mem)⟩
 

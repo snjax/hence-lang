@@ -7,7 +7,7 @@ namespace FormalEVM.IR.Auto.Batch
 open EVM World.Execution DSL.Fixed FrameProof Coverage
 set_option maxHeartbeats 1400000
 
-variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
+variable {guarded : Bool} {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
   {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat} {safe : σ → Prop}
   {p : Bucket.Plan} {events : List Event} {ds : List (Endpoint σ)}
   {gs : List (Group σ)} {r w : List Nat} {live : LP.Scope}
@@ -32,15 +32,16 @@ private theorem projectPath {link : State → σ → Prop} {P : σ → Prop}
 supported. For instance, the provider addresses stay fixed from deployment. -/
 theorem historyUnder {P : σ → Prop} (base : P a)
     (keep : ∀ {x y}, P x → DSL.Fixed.History ds x y → P y)
-    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (initial : Linked addr j.ledger.code code (Ready live slots pairs safe) j a)
     (native : World.Calls.precompile addr = false)
     (direct : ∀ i ∈ calls, Direct addr i.frame)
     (sep : LP.Separate live) (scope : ∀ i ∈ calls, Covers ds r w live i.frame)
-    (world : SupportedSeries addr code (fun z t => Ready live slots pairs safe z t ∧ P z) ds gs j.ledger.code calls) :
+    (world : SupportedSeries addr code (fun z t => Ready live slots pairs safe z t ∧ P z) ds gs j.ledger.code calls)
+    (policy : guarded = false → localRows gs = true := by intro h; contradiction) :
     ∃ receipts final b, series calls j = some (receipts,final) ∧
       Explains (fun t z => Linked addr j.ledger.code code (Ready live slots pairs safe) t z ∧ P z)
-        (Receipt p events slots pairs ds (groups gs r w)) calls j a receipts final b ∧
+        (ReceiptAt guarded p events slots pairs ds (groups gs r w)) calls j a receipts final b ∧
       Linked addr j.ledger.code code (Ready live slots pairs safe) final b ∧ P b := by
   apply explainSeries (allowed := fun f => ∃ i ∈ calls, i.frame = f) _ _ ⟨initial,base⟩
     (fun i hi => ⟨i,hi,rfl⟩)
@@ -50,7 +51,8 @@ theorem historyUnder {P : σ → Prop} (base : P a)
   obtain ⟨i,mem,rfl⟩ := provided
   obtain ⟨image,owner⟩ := direct i mem
   have pre : Ready live slots pairs safe z (project k i.frame.owner) := owner.symm ▸ h.1.2
-  have ⟨classified,effect⟩ := dispatch cert (j := k) (f := i.frame)
+  have ⟨classified,effect⟩ := dispatch (j := k) (f := i.frame) cert policy
+    (fun _ busy => busy (owner.symm ▸ h.2.2))
     (image.symm ▸ h.1.1) (image.symm ▸ native) (image.trans owner.symm) pre (scope i mem)
   have peers : SupportedAt ds (groups gs r w) k z i.frame := by
     intro free depth d here hit ok access g member part foreign
@@ -72,7 +74,7 @@ theorem historyUnder {P : σ → Prop} (base : P a)
   | commit _ _ _ _ _ _ _ _ _ release => rwa [owner] at release
 
 theorem source {linked : State → σ → Prop} {receipts : List Outcome} {final : State} {b : σ}
-    (path : Explains linked (Receipt p events slots pairs ds gs) calls j a receipts final b) :
+    (path : Explains linked (ReceiptAt guarded p events slots pairs ds gs) calls j a receipts final b) :
     DSL.Fixed.History ds a b := by
   suffices ∀ start, DSL.Fixed.History ds start a → DSL.Fixed.History ds start b from this a .nil
   induction path with
@@ -82,7 +84,7 @@ theorem source {linked : State → σ → Prop} {receipts : List Outcome} {final
 def Total (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
     (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)
     (p : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ))
-    (gs : List (Group σ)) (r w : List Nat) :=
+    (gs : List (Group σ)) (r w : List Nat) (guarded : Bool := true) :=
   ∀ {request : Creation.Request} {data runtime : Bytes} {s : Storage.State} {fee : Nat}
       (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation) (live : LP.Scope),
     Creation.run (boot ++ data) request = .created runtime s fee →
@@ -96,16 +98,17 @@ def Total (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
       Timed.Exact (slots a) s ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
       series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final) ∧
       Explains (Linked request.addr (fun x => if x = request.addr then code else peers.code x)
-        code (Ready live slots pairs safe)) (Receipt p events slots pairs ds (groups gs r w))
+        code (Ready live slots pairs safe)) (ReceiptAt guarded p events slots pairs ds (groups gs r w))
         calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
       Linked request.addr (fun x => if x = request.addr then code else peers.code x)
         code (Ready live slots pairs safe) final b ∧ DSL.Fixed.History ds a b
 
 end PairHistory
 
-theorem PairCertificate.total
-    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w) :
-    PairHistory.Total boot code plan ctor slots pairs safe p events ds gs r w := by
+theorem PairCertificate.totalAt
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (policy : guarded = false → localRows gs = true) :
+    PairHistory.Total boot code plan ctor slots pairs safe p events ds gs r w guarded := by
   intro request data runtime s fee peers op calls live deployed native direct sep scope world
   obtain ⟨empty,len,img,a,source,exactSlots,valid,good,zero⟩ := cert.installed.deployed deployed
   subst runtime
@@ -120,8 +123,21 @@ theorem PairCertificate.total
     ⟨⟨image,ready.same current⟩,rfl,rfl⟩
   obtain ⟨receipts,final,b,ran,path,last,_⟩ :=
     PairHistory.historyUnder (P := fun _ => True) trivial (fun _ _ => trivial) cert initial native direct sep scope
-      (fun i mem _ _ online => world i mem ⟨online.1,online.2.1⟩)
+      (fun i mem _ _ online => world i mem ⟨online.1,online.2.1⟩) policy
   exact ⟨empty,len,rfl,a,b,receipts,final,source,exactSlots,good,zero,ran,PairHistory.projectPath path,last,
     PairHistory.source path⟩
+
+theorem PairCertificate.total
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w) :
+    PairHistory.Total boot code plan ctor slots pairs safe p events ds gs r w :=
+  cert.totalAt (by intro h; contradiction)
+
+/-- Only the statically local profile may omit the transient check.
+    A fresh creation and each transition establish freedom for the next entry. -/
+theorem PairCertificate.localTotal
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w false)
+    (onlyLocal : localRows gs = true) :
+    PairHistory.Total boot code plan ctor slots pairs safe p events ds gs r w false :=
+  cert.totalAt (fun _ => onlyLocal)
 
 end FormalEVM.IR.Auto.Batch

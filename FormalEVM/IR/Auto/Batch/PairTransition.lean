@@ -7,7 +7,7 @@ namespace FormalEVM.IR.Auto.Batch.PairHistory
 open EVM World.Execution DSL.Fixed FrameProof Coverage PairReceipts
 set_option maxHeartbeats 1000000
 
-variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
+variable {guarded : Bool} {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
   {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat} {safe : σ → Prop}
   {p : Bucket.Plan} {events : List Event} {ds : List (Endpoint σ)}
   {gs : List (Group σ)} {r w : List Nat} {live : LP.Scope}
@@ -60,7 +60,7 @@ private theorem validAfter {s t : Storage.State} {k : Nat × Nat}
   · exact word _ _
   exact valid x hx
 
-theorem close (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
+theorem close (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (sep : LP.Separate live) (pre : Ready live slots pairs safe a (project j f.owner))
     (step : Effects events slots pairs ds live j a f o) :
     ∃ b, Transition events slots pairs ds j a f o b ∧ Ready live slots pairs safe b (project o.pending f.owner) := by
@@ -96,18 +96,20 @@ theorem close (cert : PairCertificate boot code plan ctor slots pairs safe p eve
       pre.1.write sep (active valid) change (cert.disjoint _),
       validAfter change pre.2.1 words bounds,ok,bounds⟩
 
-structure Receipt (p : Bucket.Plan) (events : List Event) (slots : σ → List Nat)
+structure ReceiptAt (guarded : Bool) (p : Bucket.Plan) (events : List Event) (slots : σ → List Nat)
     (pairs : σ → Nat → Nat → Nat) (ds : List (Endpoint σ)) (gs : List (Group σ))
     (j : State) (a : σ) (f : World.Frame) (o : Outcome) (b : σ) : Prop where
   actual : World.Execution.run j f = some o
-  classified : Classification p ds gs slots j a f
+  classified : Classification p ds gs slots j a f guarded
   transition : Transition events slots pairs ds j a f o b
 
-theorem Receipt.rejection {raw : Bytes} (step : Receipt p events slots pairs ds gs j a f o b)
+abbrev Receipt {σ : Type} := @ReceiptAt σ true
+
+theorem ReceiptAt.rejection {raw : Bytes} (step : ReceiptAt guarded p events slots pairs ds gs j a f o b)
     (rev : o.exit = .reverted raw) : Rejection ds j a f raw :=
   step.classified.rejection step.actual rev
 
-theorem Receipt.exception (step : Receipt p events slots pairs ds gs j a f o b)
+theorem ReceiptAt.exception (step : ReceiptAt guarded p events slots pairs ds gs j a f o b)
     (ex : o.exit = .exception) : o.gasLeft = 0 ∧ ExactCause ds gs j f :=
   step.classified.exactException step.actual ex
 

@@ -4,7 +4,7 @@ namespace FormalEVM.IR.Auto.Coverage
 open EVM World.Execution DSL.Fixed FrameProof
 set_option maxHeartbeats 1000000
 
-variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
+variable {guarded : Bool} {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
     {events : List Event} {encode : σ → List Nat} {gs : List (Group σ)}
     {ready : σ → Storage.State → Prop} {d : Endpoint σ}
     {a : σ} {j : State} {f : World.Frame} {o : Outcome} {raw : Bytes}
@@ -19,14 +19,14 @@ def Allows (f : World.Frame) (d : Endpoint σ) :=
 An unknown selector, a busy guard and an ABI envelope failure all have
 fixed, exact rejection costs. A recognised method keeps its proof group. -/
 inductive Classification (p : Bucket.Plan) (ds : List (Endpoint σ)) (gs : List (Group σ))
-    (encode : σ → List Nat) (j : State) (a : σ) (f : World.Frame) : Prop where
+    (encode : σ → List Nat) (j : State) (a : σ) (f : World.Frame) (guarded : Bool := true) : Prop where
   | busy (locked : Gate.locked j f.owner) (bill : Charge j f j (.reverted []) 120 120)
   | unknown (free : ¬Gate.locked j f.owner) (miss : ∀ d ∈ ds, ¬ Hit f d)
-      (bill : Charge j f j (.reverted []) (GatedBucket.fee p f + 5) (GatedBucket.fee p f + 5))
+      (bill : Charge j f j (.reverted []) (GatedBucket.fee p f guarded + 5) (GatedBucket.fee p f guarded + 5))
   | malformed (free : ¬Gate.locked j f.owner) {d : Endpoint σ}
       (mem : d ∈ ds) (hit : Hit f d) (bad : ¬ Allows f d)
-      (bill : Charge j f j (.reverted []) (FixedEntry.fee p f d.header + 5)
-        (FixedEntry.fee p f d.header + 5))
+      (bill : Charge j f j (.reverted []) (FixedEntry.fee p f d.header guarded + 5)
+        (FixedEntry.fee p f d.header guarded + 5))
   | selected (free : ¬Gate.locked j f.owner) {d : Endpoint σ}
       (mem : d ∈ ds) (hit : Hit f d) (allow : Allows f d)
       {g : Group σ} (group : g ∈ gs) (member : d ∈ pick ds g.indices)
@@ -94,7 +94,7 @@ private theorem empty {cost need : Nat} (bill : Charge j f j (.reverted []) cost
   · contradiction
   · exact World.Exit.reverted.inj rev.symm
 
-theorem Classification.rejection (cert : Classification p ds gs encode j a f)
+theorem Classification.rejection (cert : Classification p ds gs encode j a f guarded)
     (actual : run j f = some o) (rev : o.exit = .reverted raw) : Rejection ds j a f raw := by
   cases cert with
   | busy locked bill => rw [empty bill actual rev]; exact .busy locked

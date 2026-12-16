@@ -8,7 +8,7 @@ namespace FormalEVM.IR.Auto.Batch.PairReceipts
 open EVM World.Execution DSL.Fixed FrameProof Coverage
 set_option maxHeartbeats 900000
 
-variable {σ : Type} {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat}
+variable {guarded : Bool} {σ : Type} {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat}
   {events : List Event} {live : LP.Scope} {c : Bytes} {p : Bucket.Plan}
   {j : State} {f : World.Frame} {d : Endpoint σ} {a : σ}
 
@@ -22,7 +22,7 @@ def Readable (live : LP.Scope) (f : World.Frame) :=
 def Writable (live : LP.Scope) (d : Endpoint σ) (f : World.Frame) :=
   WidthGuard.accepted d.header (World.Pure.input f) = true → live (key d f).1 (key d f).2
 
-theorem read (link : PairQuery.Linked pairs c p d)
+theorem read (link : PairQuery.Linked pairs c p d guarded)
     (image : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (hit : Hit f d) (free : ¬Gate.locked j f.owner) (allow : Region.allowed d.header.size (World.Pure.input f))
     (rep : PairState.Represents live slots pairs a (project j f.owner))
@@ -91,7 +91,7 @@ private theorem accepted (free : ¬Gate.locked j f.owner)
   · exact logs
   exact ⟨change.1,by simpa [project,patch,key,Surface.message] using change.2⟩
 
-theorem write (link : PairWrites.Linked events slots pairs c p d)
+theorem write (link : PairWrites.Linked events slots pairs c p d guarded)
     (image : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (hit : Hit f d) (free : ¬Gate.locked j f.owner) (allow : Region.allowed d.header.size (World.Pure.input f))
     (rep : PairState.Represents live slots pairs a (project j f.owner))
@@ -113,7 +113,7 @@ theorem write (link : PairWrites.Linked events slots pairs c p d)
     exact accepted free valid cert
   next invalid =>
     have failed : Remote.program d a j f = .fail := ite_eq_right invalid
-    let cost := FixedEntry.fee p f d.header + WidthGuard.charge (World.Pure.input f) ts + 5
+    let cost := FixedEntry.fee p f d.header guarded + WidthGuard.charge (World.Pure.input f) ts + 5
     apply failure failed (cost := cost) (need := cost)
     refine ⟨Nat.le_refl _,fun gas => ?_⟩
     have q := (linked j {f with gas} a image native hit pre).2 free

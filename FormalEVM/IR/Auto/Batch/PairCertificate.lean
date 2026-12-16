@@ -10,23 +10,23 @@ No claim about a sequence of calls follows from coverage alone. -/
 namespace FormalEVM.IR.Auto.Batch
 open EVM DSL.Fixed FrameProof
 
-variable {σ : Type}
+variable {guarded : Bool} {σ : Type}
 
 structure PairCertificate (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
     (slots : σ → List Nat) (pairBase : σ → Nat → Nat → Nat) (Safe : σ → Prop)
     (router : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ))
-    (gs : List (Coverage.Group σ)) (r w : List Nat) : Prop where
+    (gs : List (Coverage.Group σ)) (r w : List Nat) (guarded : Bool := true) : Prop where
   installed : Timed.Verified boot code plan ctor slots (fun a => Safe a ∧ pairBase a = fun _ _ => 0)
-  routed : ∃ rows, FixedEntry.Checked code router (ds.map Endpoint.header) rows
+  routed : ∃ rows, FixedEntry.Checked code router (ds.map Endpoint.header) rows guarded
   disjoint : ∀ a, (slots a).length ≤ 2^161
   preserved : Stable Safe ds
   bounded : Stable (Words slots) ds
   boundedPairs : Stable (fun a => ∀ x y, pairBase a x y < 2^256) ds
   unchanged : PairInvariant.Preserves pairBase (pick ds (gs.flatMap Coverage.Group.indices))
-  regular : Coverage.Proofs code router slots events ds gs
+  regular : Coverage.Proofs code router slots events ds gs guarded
   supplied : Coverage.Supplied (Views.ready slots Safe) slots gs
-  readers : ∀ d ∈ pick ds r, PairQuery.Linked pairBase code router d
-  writers : ∀ d ∈ pick ds w, PairWrites.Linked events slots pairBase code router d
+  readers : ∀ d ∈ pick ds r, PairQuery.Linked pairBase code router d guarded
+  writers : ∀ d ∈ pick ds w, PairWrites.Linked events slots pairBase code router d guarded
   partition : (gs.flatMap Coverage.Group.indices ++ r ++ w).Perm (List.range ds.length)
 
 /-- Every source endpoint has a proof for this runtime and router. The first
@@ -35,12 +35,12 @@ theorem PairCertificate.coverage {boot code : Bytes} {plan : Timed.Plan} {ctor :
     {slots : σ → List Nat} {pairBase : σ → Nat → Nat → Nat} {Safe : σ → Prop}
     {router : Bucket.Plan} {events : List Event} {ds : List (Endpoint σ)}
     {gs : List (Coverage.Group σ)} {r w : List Nat}
-    (cert : PairCertificate boot code plan ctor slots pairBase Safe router events ds gs r w) :
+    (cert : PairCertificate boot code plan ctor slots pairBase Safe router events ds gs r w guarded) :
     ∀ d ∈ ds,
       (d ∈ pick ds (gs.flatMap Coverage.Group.indices) ∧
-        Coverage.Proved code router slots events ds gs d) ∨
-      (d ∈ pick ds r ∧ PairQuery.Linked pairBase code router d) ∨
-      (d ∈ pick ds w ∧ PairWrites.Linked events slots pairBase code router d) :=
+        Coverage.Proved code router slots events ds gs d guarded) ∨
+      (d ∈ pick ds r ∧ PairQuery.Linked pairBase code router d guarded) ∨
+      (d ∈ pick ds w ∧ PairWrites.Linked events slots pairBase code router d guarded) :=
   PairGroups.coverage cert.regular cert.readers cert.writers cert.partition
 
 end FormalEVM.IR.Auto.Batch

@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.PairReceipts
+import FormalEVM.IR.Auto.Batch.LocalSeries
 
 /-! A dispatcher with one partition across ordinary methods and binary-table
 methods. Proof selection uses the original endpoint index. Misses and
@@ -50,17 +51,24 @@ private theorem rollback {fee : Nat} (bill : Charge j f j (.reverted []) fee fee
     Effects events slots pairs ds live j a f o := by
   rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> exact .inl ⟨rfl,rfl⟩
 
-theorem dispatch (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
+/-- A direct entry requires a free slot at this invocation and an exhaustive
+    absence of remote actions, including callbacks through a sequence. -/
+theorem dispatch {guarded : Bool}
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (policy : guarded = false → localRows gs = true)
+    (unlocked : guarded = false → ¬ Gate.locked j f.owner)
     (image : j.ledger.code f.codeAt = code) (native : World.Calls.precompile f.codeAt = false)
     (direct : f.codeAt = f.owner) (pre : Ready live slots pairs safe a (project j f.owner))
     (scope : Covers ds r w live f) :
-    Classification p ds (groups gs r w) slots j a f ∧
+    Classification p ds (groups gs r w) slots j a f guarded ∧
     ∀ o, World.Execution.run j f = some o → Effects events slots pairs ds live j a f o := by
   obtain ⟨_,router⟩ := cert.routed
-  have gate := GatedBucket.installed router.router
-  rw [← image] at gate
   by_cases busy : Gate.locked j f.owner
-  · have bill : Charge j f j (.reverted []) 120 120 := by
+  · cases guarded
+    · exact False.elim (unlocked rfl busy)
+    have gate := GatedBucket.installed router.router
+    rw [← image] at gate
+    have bill : Charge j f j (.reverted []) 120 120 := by
       refine ⟨Nat.le_refl _,fun gas => ?_⟩
       exact gate.run_locked (f := {f with gas}) native busy
     exact ⟨.busy busy bill,fun _ => rollback bill⟩
@@ -68,7 +76,7 @@ theorem dispatch (cert : PairCertificate boot code plan ctor slots pairs safe p 
   by_cases found : ∃ d ∈ ds, Hit f d
   case neg =>
     have miss := fun d (h : d ∈ ds) (eq : Hit f d) => found ⟨d,h,eq⟩
-    have bill : Charge j f j (.reverted []) (GatedBucket.fee p f + 5) (GatedBucket.fee p f + 5) := by
+    have bill : Charge j f j (.reverted []) (GatedBucket.fee p f guarded + 5) (GatedBucket.fee p f guarded + 5) := by
       refine refuse fun gas => router.unknown (f := {f with gas}) image native free ?_
       intro header here
       obtain ⟨d,h,rfl⟩ := List.mem_map.mp here
@@ -77,19 +85,24 @@ theorem dispatch (cert : PairCertificate boot code plan ctor slots pairs safe p 
   obtain ⟨d,mem,hit⟩ := found
   by_cases allow : Allows f d
   case neg =>
-    have bill : Charge j f j (.reverted []) (FixedEntry.fee p f d.header + 5)
-        (FixedEntry.fee p f d.header + 5) :=
+    have bill : Charge j f j (.reverted []) (FixedEntry.fee p f d.header guarded + 5)
+        (FixedEntry.fee p f d.header guarded + 5) :=
       refuse fun gas => router.malformed (f := {f with gas}) image native free
         (List.mem_map_of_mem mem) hit allow
     exact ⟨.malformed busy mem hit allow bill,fun _ => rollback bill⟩
   rcases cert.coverage d mem with ⟨member,proof⟩ | ⟨member,proof⟩ | ⟨member,proof⟩
   · obtain ⟨g,hg,here,link⟩ := proof.fromReady cert.supplied
-    have installed : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest :=
-      ⟨_,by rw [← direct]; exact gate⟩
+    have installed : g.mode.calls = true → ∃ dest, Gate.Installed (j.ledger.code f.owner) dest := by
+      intro calls
+      cases guarded
+      · have empty : g.indices = [] := by
+          simpa [calls] using List.all_eq_true.mp (policy rfl) g hg
+        simp [pick,empty] at here
+      · exact ⟨_,by rw [← direct,image]; exact GatedBucket.installed router.router⟩
     refine ⟨.selected busy mem hit allow (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hg))
-      here (link.checked image native installed hit busy allow pre.basic),fun o actual => ?_⟩
+      here (link.checkedIf image native installed hit busy allow pre.basic),fun o actual => ?_⟩
     exact .inr ⟨d,mem,hit,allow,busy,.inl ⟨cert.unchanged (pairs a) d member,
-      link.effect image native installed hit busy allow pre.basic pre.1.1 actual⟩⟩
+      link.effectIf image native installed hit busy allow pre.basic pre.1.1 actual⟩⟩
   · have ⟨paid,effect⟩ := PairReceipts.read proof image native hit busy allow pre.1 pre.2.2.2
       ((scope d mem hit allow).1 member)
     have same : Maintains (fun b => pairs b = pairs a) d := by

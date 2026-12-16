@@ -7,7 +7,7 @@ The caller can discharge these obligations by a finite peer registry. -/
 namespace FormalEVM.IR.Auto.Coverage
 open EVM World.Execution DSL.Fixed FrameProof
 
-variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
+variable {guarded : Bool} {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
     {events : List Event} {encode : σ → List Nat} {gs : List (Group σ)}
     {ready : σ → Storage.State → Prop} {addr : World.Address}
     {d : Endpoint σ} {mode : Mode σ} {a : σ} {j : State} {f : World.Frame}
@@ -44,7 +44,7 @@ theorem Checked.existsReceipt (h : Checked encode d a j f mode)
         (fun depth => world rfl depth (.inr rw))
   | _ => exact (h.metered rfl).existsReceipt
 
-theorem Classification.existsReceipt (h : Classification p ds gs encode j a f)
+theorem Classification.existsReceipt (h : Classification p ds gs encode j a f guarded)
     (world : SupportedAt ds gs j a f) : ∃ o, run j f = some o := by
   cases h with
   | busy _ bill | unknown _ _ bill | malformed _ _ _ _ bill => exact bill.existsReceipt

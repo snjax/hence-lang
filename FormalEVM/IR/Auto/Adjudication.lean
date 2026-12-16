@@ -11,10 +11,6 @@ variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {d : Endpoint σ} {mode : Mod
     {events : List Event} {encode : σ → List Nat} {a : σ}
     {j : State} {f : World.Frame} {ready : σ → Storage.State → Prop}
 
-def Mode.calls : Mode σ → Bool
-  | .remote _ | .sequence _ => true
-  | .getter _ | .query .. | .write | .emit _ | .narrow | .guarded _ | .acknowledged _ => false
-
 def Mode.localWrite : Mode σ → Bool
   | .getter _ | .query .. | .remote _ | .sequence _ => false
   | .write | .emit _ | .narrow | .guarded _ | .acknowledged _ => true
@@ -40,15 +36,15 @@ theorem Checked.progress {r : DSL.Fixed.Result σ} (h : Checked encode d a j f m
   rw [accepts] at bill
   exact bill.progress access
 
-theorem LinkedFrom.checked (cert : LinkedFrom ready c p encode events mode d)
+theorem LinkedFrom.checkedIf {gated : Bool} (cert : LinkedFrom ready c p encode events mode d gated)
     (image : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
-    (gate : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
+    (gate : mode.calls = true → ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
     (free : ¬ Gate.locked j f.owner)
     (allow : Region.allowed d.header.size (World.Pure.input f))
     (initial : ready a (project j f.owner)) : Checked encode d a j f mode := by
-  have narrowWrite (ack : Bool)
-      (path : WidthGuard.LinkedAs c p ready (Eventful.WithAck ack events encode) d ack) :
+  have narrowWrite (g ack : Bool)
+      (path : WidthGuard.LinkedFor c p (fun _ => ready) (Eventful.WithAck ack events encode) d ack g) :
       Metered j f true (Remote.program d a j f) := by
     obtain ⟨tests,_,linked⟩ := path
     have h := (linked j f a image native hit initial).2 free
@@ -60,7 +56,7 @@ theorem LinkedFrom.checked (cert : LinkedFrom ready c p encode events mode d)
         ite_eq_right (show ¬ d.header.accepts (Surface.params d.header (World.Pure.input f)) = true
           from invalid)
       rw [fail]
-      let cost := FixedEntry.fee p f d.header + WidthGuard.charge (World.Pure.input f) tests + 5
+      let cost := FixedEntry.fee p f d.header g + WidthGuard.charge (World.Pure.input f) tests + 5
       refine .rejected ⟨cost,cost,Nat.le_refl _,?_⟩
       intro gas
       have h' := (linked j {f with gas} a image native hit initial).2 free
@@ -83,15 +79,24 @@ theorem LinkedFrom.checked (cert : LinkedFrom ready c p encode events mode d)
   | emit _ =>
     exact Metered.emitted (events := events) (encode := encode) (by
       simpa only [allow,↓reduceIte] using (cert j f a image native hit initial).2 free)
-  | narrow | guarded _ => exact narrowWrite false cert
-  | acknowledged _ => exact narrowWrite (WidthGuard.acknowledges d.header) cert.2
+  | narrow | guarded _ => exact narrowWrite true false cert
+  | acknowledged _ => exact narrowWrite gated (WidthGuard.acknowledges d.header) cert.2
   | remote _ =>
-    have h := (cert j f a image native (fun _ => gate) hit initial).2 free
+    have h := (cert j f a image native (fun _ => gate rfl) hit initial).2 free
     rw [ite_eq_left allow] at h
     exact h
   | sequence _ =>
-    have h := (cert.2 j f a image native gate hit initial).2 free
+    have h := (cert.2 j f a image native (gate rfl) hit initial).2 free
     rw [ite_eq_left allow] at h
     exact h
+
+theorem LinkedFrom.checked (cert : LinkedFrom ready c p encode events mode d)
+    (image : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
+    (gate : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
+    (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
+    (free : ¬ Gate.locked j f.owner)
+    (allow : Region.allowed d.header.size (World.Pure.input f))
+    (initial : ready a (project j f.owner)) : Checked encode d a j f mode :=
+  cert.checkedIf image native (fun _ => gate) hit free allow initial
 
 end FormalEVM.IR.Auto.Coverage

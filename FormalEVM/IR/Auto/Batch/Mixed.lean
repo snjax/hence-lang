@@ -26,11 +26,11 @@ def groups (encode : σ → List Nat) (inv : σ → Prop)
 
 /-- The local and external groups need the same storage obligations whether
 they cover the whole ABI or are composed with additional proof modes. -/
-theorem regular {typed : Bool}
-    (queries : Surface.Views rt router layout (pick ds reads))
+theorem regular {guarded : Bool} {typed : Bool}
+    (queries : Surface.Views rt router layout (pick ds reads) guarded)
     (updates : (pick ds writes).length = writes.length ∧
        ∀ d ∈ pick ds writes, Coverage.Linked rt router encode events
-         (writer typed (fun a => Words encode a ∧ inv a)) d)
+         (writer typed (fun a => Words encode a ∧ inv a)) d guarded)
     (remotes : (pick ds remoteIds).length = remoteIds.length ∧
        ∀ d ∈ pick ds remoteIds, Remote.Linked rt router
          (Eventful.Ready (fun a => Words encode a ∧ inv a) encode) encode d)
@@ -41,7 +41,7 @@ theorem regular {typed : Bool}
     (narrow : ∀ a, inv a → Narrow layout a)
     (size : ∀ a, (encode a).length ≤ modulus) :
     Coverage.Proofs rt router encode events ds
-        (groups encode inv layout reads writes remoteIds sends typed) ∧
+        (groups encode inv layout reads writes remoteIds sends typed) guarded ∧
       Supplied (Views.ready encode inv) encode
         (groups encode inv layout reads writes remoteIds sends typed) := by
   have supply : ∀ a s, Views.ready encode inv a s →

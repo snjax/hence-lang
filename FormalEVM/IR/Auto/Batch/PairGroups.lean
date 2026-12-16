@@ -11,15 +11,15 @@ abbrev regular := @Mixed.regular
 
 /-- The permutation guarantees every original index is certified exactly
 once. Keep explicit membership in each branch for group-specific invariants. -/
-theorem coverage {σ : Type} {rt : Bytes} {router : Bucket.Plan} {encode : σ → List Nat}
+theorem coverage {guarded : Bool} {σ : Type} {rt : Bytes} {router : Bucket.Plan} {encode : σ → List Nat}
     {events : List Event} {ds : List (Endpoint σ)} {gs : List (Group σ)}
     {r w : List Nat} {P Q : Endpoint σ → Prop}
-    (proofs : Proofs rt router encode events ds gs)
+    (proofs : Proofs rt router encode events ds gs guarded)
     (readers : ∀ d ∈ pick ds r, P d)
     (writers : ∀ d ∈ pick ds w, Q d)
     (partition : (gs.flatMap Group.indices ++ r ++ w).Perm (List.range ds.length)) :
     ∀ d ∈ ds,
-      (d ∈ pick ds (gs.flatMap Group.indices) ∧ Proved rt router encode events ds gs d) ∨
+      (d ∈ pick ds (gs.flatMap Group.indices) ∧ Proved rt router encode events ds gs d guarded) ∨
       (d ∈ pick ds r ∧ P d) ∨ (d ∈ pick ds w ∧ Q d) := by
   intro d mem
   obtain ⟨k,lt,rfl⟩ := List.mem_iff_getElem.mp mem

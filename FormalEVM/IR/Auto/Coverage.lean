@@ -23,36 +23,41 @@ inductive Mode (σ : Type) where
   | remote (bounds : σ → Prop)
   | sequence (bounds : σ → Prop)
 
+def Mode.calls : Mode σ → Bool
+  | .remote _ | .sequence _ => true
+  | .getter _ | .query .. | .write | .emit _ | .narrow | .guarded _ | .acknowledged _ => false
+
 structure Group (σ : Type) where
   indices : List Nat
   mode : Mode σ
 
-variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
+variable {gated : Bool} {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
   {events : List Event} {encode : σ → List Nat} {gs : List (Group σ)} {rows : List FixedEntry.Row}
 
 def Linked (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (events : List Event)
-    (mode : Mode σ) (d : Endpoint σ) : Prop :=
+    (mode : Mode σ) (d : Endpoint σ) (gated : Bool := true) : Prop :=
   match mode with
-  | .getter fields => Surface.View c p d (Surface.Represents fields)
+  | .getter fields => Surface.View c p d (Surface.Represents fields) gated
   | .query inv slots => Query.Linked c p (Eventful.Ready inv encode) slots d
   | .write => FrameProof.Linked c p encode d
   | .emit inv => Eventful.Linked events inv c p encode d
   | .narrow => WidthGuard.Linked c p (Fits encode) (Eventful.Agrees events encode) d
   | .guarded inv => WidthGuard.Linked c p (Eventful.Ready inv encode) (Eventful.Agrees events encode) d
   | .acknowledged inv =>
-    WidthGuard.LinkedHeader c p (Eventful.Ready inv encode) (Eventful.WithReply events encode) d
+    WidthGuard.LinkedHeader c p (Eventful.Ready inv encode) (Eventful.WithReply events encode) d gated
   | .remote inv => Remote.Linked c p (Eventful.Ready inv encode) encode d
   | .sequence inv => Remote.Sequence.Linked c p (Eventful.Ready inv encode) encode d
 
 def Proofs (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (events : List Event)
-    (ds : List (Endpoint σ)) : List (Group σ) → Prop
+    (ds : List (Endpoint σ)) (gs : List (Group σ)) (gated : Bool := true) : Prop :=
+  match gs with
   | [] => True
   | g :: more =>
-    (∀ d ∈ pick ds g.indices, Linked c p encode events g.mode d) ∧ Proofs c p encode events ds more
+    (∀ d ∈ pick ds g.indices, Linked c p encode events g.mode d gated) ∧ Proofs c p encode events ds more gated
 
-theorem Proofs.member (certs : Proofs c p encode events ds gs)
+theorem Proofs.member (certs : Proofs c p encode events ds gs gated)
     {g : Group σ} (mem : g ∈ gs) :
-    ∀ d ∈ pick ds g.indices, Linked c p encode events g.mode d := by
+    ∀ d ∈ pick ds g.indices, Linked c p encode events g.mode d gated := by
   induction gs with
   | nil => simp at mem
   | cons a gs ih =>
@@ -62,8 +67,8 @@ theorem Proofs.member (certs : Proofs c p encode events ds gs)
     · exact ih certs.2 rest
 
 def Proved (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (events : List Event)
-    (ds : List (Endpoint σ)) (gs : List (Group σ)) (d : Endpoint σ) :=
-  ∃ g ∈ gs, d ∈ pick ds g.indices ∧ Linked c p encode events g.mode d
+    (ds : List (Endpoint σ)) (gs : List (Group σ)) (d : Endpoint σ) (gated : Bool := true) :=
+  ∃ g ∈ gs, d ∈ pick ds g.indices ∧ Linked c p encode events g.mode d gated
 
 structure Complete (c : Bytes) (p : Bucket.Plan) (encode : σ → List Nat) (events : List Event)
     (ds : List (Endpoint σ)) (gs : List (Group σ)) : Prop where

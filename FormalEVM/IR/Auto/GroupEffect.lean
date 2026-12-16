@@ -11,16 +11,16 @@ variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
     {d : Endpoint σ} {mode : Mode σ} {ready : σ → Storage.State → Prop}
     {a : σ} {j : State} {f : World.Frame} {o : Outcome}
 
-theorem LinkedFrom.effect (cert : LinkedFrom ready c p encode events mode d)
+theorem LinkedFrom.effectIf {gated : Bool} (cert : LinkedFrom ready c p encode events mode d gated)
     (image : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
-    (gate : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
+    (gate : mode.calls = true → ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
     (free : ¬ Gate.locked j f.owner)
     (allow : Region.allowed d.header.size (World.Pure.input f))
     (initial : ready a (project j f.owner)) (fits : Fits encode a (project j f.owner))
     (actual : run j f = some o) : Effect encode j f (Remote.program d a j f) o := by
-  have narrowWrite (ack : Bool)
-      (path : WidthGuard.LinkedAs c p ready (Eventful.WithAck ack events encode) d ack) :
+  have narrowWrite (g ack : Bool)
+      (path : WidthGuard.LinkedFor c p (fun _ => ready) (Eventful.WithAck ack events encode) d ack g) :
       Effect encode j f (Remote.program d a j f) o := by
     obtain ⟨tests,_,linked⟩ := path
     have h := (linked j f a image native hit initial).2 free
@@ -41,20 +41,30 @@ theorem LinkedFrom.effect (cert : LinkedFrom ready c p encode events mode d)
   | emit _ =>
     exact Effect.emitted (events := events) actual free (by
       simpa only [allow,↓reduceIte] using (cert j f a image native hit initial).2 free)
-  | narrow | guarded _ => exact narrowWrite false cert
-  | acknowledged _ => exact narrowWrite (WidthGuard.acknowledges d.header) cert.2
+  | narrow | guarded _ => exact narrowWrite true false cert
+  | acknowledged _ => exact narrowWrite gated (WidthGuard.acknowledges d.header) cert.2
   | remote _ =>
-    have h := (cert j f a image native (fun _ => gate) hit initial).2 free
+    have h := (cert j f a image native (fun _ => gate rfl) hit initial).2 free
     rw [ite_eq_left allow] at h
     have receipt := h f.gas
     simp only [actual] at receipt
     exact Effect.remote (d := d) receipt free
   | sequence _ =>
-    have h := (cert.2 j f a image native gate hit initial).2 free
+    have h := (cert.2 j f a image native (gate rfl) hit initial).2 free
     rw [ite_eq_left allow] at h
     have receipt := h f.gas
     simp only [actual] at receipt
     exact Effect.sequence (d := d) receipt free
+
+theorem LinkedFrom.effect (cert : LinkedFrom ready c p encode events mode d)
+    (image : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
+    (gate : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
+    (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
+    (free : ¬ Gate.locked j f.owner)
+    (allow : Region.allowed d.header.size (World.Pure.input f))
+    (initial : ready a (project j f.owner)) (fits : Fits encode a (project j f.owner))
+    (actual : run j f = some o) : Effect encode j f (Remote.program d a j f) o :=
+  cert.effectIf image native (fun _ => gate) hit free allow initial fits actual
 
 /-- The state after any supported invocation. The failure case includes
 invalid ABI envelopes, a busy transient lock, and insufficient gas. -/

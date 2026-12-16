@@ -8,7 +8,7 @@ namespace FormalEVM.IR.Auto.Coverage
 open EVM World.Execution DSL.Fixed FrameProof
 set_option maxHeartbeats 1000000
 
-variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
+variable {guarded : Bool} {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
     {events : List Event} {encode : σ → List Nat} {gs : List (Group σ)}
     {ready : σ → Storage.State → Prop} {addr : World.Address}
     {a b : σ} {j final : State} {f : World.Frame} {o : Outcome} {raw : Bytes}
@@ -53,7 +53,7 @@ theorem Charge.exhausted {t : State} {exit : World.Exit} {cost need : Nat}
   · exact ⟨rfl,t,exit,cost,need,normal,bill,low⟩
   · contradiction
 
-theorem Classification.exactException (h : Classification p ds gs encode j a f)
+theorem Classification.exactException (h : Classification p ds gs encode j a f guarded)
     (actual : run j f = some o) (ex : o.exit = .exception) :
     o.gasLeft = 0 ∧ ExactCause ds gs j f := by
   have under : o.gasLeft = 0 ∧ Insufficient j f →
@@ -86,7 +86,7 @@ theorem Classification.exactException (h : Classification p ds gs encode j a f)
         obtain ⟨_,_,charge⟩ := bill
         exact under (charge.exhausted (by simp) actual ex)
 
-theorem Classification.exception (h : Classification p ds gs encode j a f)
+theorem Classification.exception (h : Classification p ds gs encode j a f guarded)
     (actual : run j f = some o) (ex : o.exit = .exception) :
     o.gasLeft = 0 ∧ ExceptionCause ds gs j f :=
   (h.exactException actual ex).imp_right ExactCause.forget
