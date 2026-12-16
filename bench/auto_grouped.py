@@ -1,4 +1,4 @@
-"""Replay whole scalar histories on fresh bytecode, with and without shared size tests and write tails."""
+"""Replay whole scalar histories on fresh bytecode, comparing size gates, filters and write tails."""
 import argparse
 import json
 from pathlib import Path
@@ -69,13 +69,15 @@ def compare(name, path):
         def score(k):
             return measurements[k]["total"], measurements[k]["runtimeBytes"]
 
-        ordinary = [k for k in measurements if not k.endswith("-tail")]
+        unfiltered = [k for k in measurements if not k.endswith("-filtered")]
+        before_filter = min(unfiltered, key=score)
+        ordinary = [k for k in unfiltered if not k.endswith("-tail")]
         previous = min((k for k in ordinary if measurements[k]["router"] != "grouped"), key=score)
         before_tail = min(ordinary, key=score)
-        print(name, previous, "->", before_tail, "->", winner.name, flush=True)
+        print(name, previous, "->", before_tail, "->", before_filter, "->", winner.name, flush=True)
         cases = recorded["cases"]
         rows = {}
-        for selected in dict.fromkeys((previous, before_tail, winner.name)):
+        for selected in dict.fromkeys((previous, before_tail, before_filter, winner.name)):
             package = Path(tmp) / selected
             verify_auto.audit(package, raw, parsed, create=True, gas=True)
             plan = json.loads((package / "plan.json").read_bytes())
@@ -96,7 +98,8 @@ def compare(name, path):
         print(name, change, flush=True)
         return dict(input=str(path.relative_to(toolchain.ROOT)), archive_sha256=auto_compare.digest(archive),
                     source_sha256=recorded["source_sha256"], workload=json.loads(profile),
-                    before=old, **({"before_tail": rows[before_tail]} if before_tail != winner.name else {}),
+                    before=old, **({"before_tail": rows[before_tail]} if before_tail != before_filter else {}),
+                    **({"before_filter": rows[before_filter]} if before_filter != winner.name else {}),
                     after=new, delta=change, external_best=best)
 
 

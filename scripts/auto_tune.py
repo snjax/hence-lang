@@ -180,6 +180,19 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
                 scheme, options = settings[best]
                 yield scheme, best + "-tail", dict(options, tails=True)
 
+            # With mixed ABI widths, a selector mask can be cheaper on
+            # successful calls but postpones short-input rejection. Keep
+            # the original winner and price the best grouped image both ways.
+            tags = parsed["selectors"]
+            widths = {len(m["inputs"]) for m in parsed["ast"]["contract"]["methods"]}
+            if not generated and len(tags) <= 8 and all(tags) and len(widths) > 1:
+                groups = [k for k, (_, opts) in settings.items() if opts.get("router") == "grouped"]
+                # Smaller gates can fit the entry budget even when every
+                # grouped proposal failed. Reuse the best layout in that case.
+                best = min(groups or results, key=rank)
+                scheme, options = settings[best]
+                yield scheme, best + "-filtered", dict(options, router="filtered")
+
         for scheme, label, options in search():
             path = tmp / label
             path.mkdir()

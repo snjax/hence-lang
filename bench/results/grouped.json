@@ -568,7 +568,7 @@
         "noSelector": 21100
       }
     },
-    "after": {
+    "before_filter": {
       "labels": [
         "grouped-preflight"
       ],
@@ -604,12 +604,48 @@
         "noSelector": 21074
       }
     },
+    "after": {
+      "labels": [
+        "grouped-preflight-filtered"
+      ],
+      "deploy": 76587,
+      "success": 214176,
+      "revert": 304742,
+      "total": 595505,
+      "runtime_bytes": 108,
+      "init_sha256": "ce629b9570906e746ab4dfe8583ea099c838166464ae3b3f9525a02c7ec2c49b",
+      "runtime_sha256": "c4de47e17d82e4e449541f703f522b6916f32817a6dfd3ef6414f4c4dec5fe0e",
+      "gas": {
+        "initial": 23233,
+        "first": 43472,
+        "again": 26372,
+        "zero": 23548,
+        "maxAmount": 21693,
+        "excessCancel": 23556,
+        "partial": 26361,
+        "all": 26372,
+        "full": 23448,
+        "clear": 21553,
+        "empty": 23916,
+        "final": 23265,
+        "available.short": 21155,
+        "available.value": 21084,
+        "available.unknown": 21171,
+        "book.short": 21295,
+        "book.value": 21212,
+        "book.unknown": 21299,
+        "cancel.short": 21295,
+        "cancel.value": 21212,
+        "cancel.unknown": 21299,
+        "noSelector": 21107
+      }
+    },
     "delta": {
-      "runtime_bytes": 2,
-      "deploy": 432,
-      "success": 168,
-      "revert": -2315,
-      "total": -1715
+      "runtime_bytes": 0,
+      "deploy": 0,
+      "success": 120,
+      "revert": -2198,
+      "total": -2078
     },
     "external_best": {
       "solc": {
@@ -1009,7 +1045,7 @@
         "final": 23227
       }
     },
-    "after": {
+    "before_filter": {
       "labels": [
         "grouped-early-hot-tail"
       ],
@@ -1047,12 +1083,50 @@
         "final": 23227
       }
     },
+    "after": {
+      "labels": [
+        "grouped-early-hot-tail-filtered"
+      ],
+      "deploy": 116694,
+      "success": 224729,
+      "revert": 336003,
+      "total": 677426,
+      "runtime_bytes": 191,
+      "init_sha256": "b878361e9f0b2d9603645a88872e3f2f800f80e485653400a871cbdc691f803a",
+      "runtime_sha256": "d690a376c0926fba79412f2bbe1863e32e5881a9ceb5425a52f5444bb94dbb79",
+      "gas": {
+        "initial": 23227,
+        "first": 26570,
+        "again": 26586,
+        "zero": 23722,
+        "limit": 21542,
+        "storage": 23695,
+        "both": 21902,
+        "reserve": 26560,
+        "closed": 23661,
+        "priority": 24023,
+        "redeem": 26367,
+        "empty": 21316,
+        "excess": 23824,
+        "withdraw": 26340,
+        "withdrawEmpty": 21316,
+        "withdrawLarge": 23837,
+        "short": 21864,
+        "value": 21364,
+        "unknown": 21508,
+        "noSelector": 21164,
+        "all": 22130,
+        "depleted": 23671,
+        "withdrawOnEmpty": 21316,
+        "final": 23227
+      }
+    },
     "delta": {
-      "runtime_bytes": -23,
-      "deploy": -4958,
-      "success": 228,
-      "revert": 252,
-      "total": -4478
+      "runtime_bytes": -27,
+      "deploy": -5828,
+      "success": 132,
+      "revert": 215,
+      "total": -5481
     },
     "external_best": {
       "solc": {

@@ -103,9 +103,11 @@ def shared_tails(linked, *, typed):
 
 
 def check_shared(report, *, inverted):
-    shared = score(report)
-    assert report["winner"].endswith("-tail")
-    plain = report["candidates"][report["winner"].removesuffix("-tail")]
+    score(report)
+    label = report["winner"].removesuffix("-filtered")
+    assert label.endswith("-tail")
+    shared = report["candidates"][label]
+    plain = report["candidates"][label.removesuffix("-tail")]
     assert shared["runtimeBytes"] < plain["runtimeBytes"] and shared["deploy"] < plain["deploy"]
     diff = sum(shared["gas"].values()) - sum(plain["gas"].values())
     assert diff < 0 if inverted else diff > 0

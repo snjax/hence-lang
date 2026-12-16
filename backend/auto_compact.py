@@ -130,7 +130,7 @@ def _mask(tags):
 
 def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
          local=False, grouped=False, relocations=None, preload=False, precheck=False,
-         balance=False):
+         balance=False, filter_sizes=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -151,6 +151,8 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         raise ValueError("expected one branch per method")
     shared = 0
     common = 0
+    if filter_sizes and (not grouped or masked or not all(tags)):
+        raise ValueError("size filters require grouped dispatch with nonzero selectors")
     if grouped:
         if not fused or local:
             raise ValueError("grouped dispatch requires a fused terminal")
@@ -167,7 +169,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
                 raise ValueError("masked group requires equal positive arities, nonzero tags and unpadded terminal")
             common = thresholds[0]
         shared = len(set(thresholds)-{0, common})
-        if (32 if common else 26) + 22*n + 21*shared + 1 > 235:
+        if (32 if common else 26) + 22*n + (13 if filter_sizes else 21)*shared + 1 > 235:
             raise ValueError("grouped dispatch exceeds the certified entry gas bound")
     entries, starts = [0]*n, [0]*n
     last = order[-1]
@@ -195,7 +197,7 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
         prefix = 6 + len(mask)
     else:
         prefix = 7 if local else 9
-    head_size = prefix + 10*n - int(fused) + 5*int(fold_size) + 7*shared
+    head_size = prefix + 10*n - int(fused) + 5*int(fold_size) + (5 if filter_sizes else 7)*shared
     immediate = emit(last, 1, 1)
     tail = head_size + (7 if arities[last] and not fused else 0) + len(immediate)
     if type(denied) is bool:
@@ -257,7 +259,12 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     for k in order:
         if grouped and thresholds[k] > floor:
             floor = thresholds[k]
-            head.extend((0x60, floor, 0x36, 0x10, 0x60, reject, 0x57))
+            if filter_sizes:
+                # Monotone groups let one failed size check zero the selector
+                # for this and every later comparison, including terminal XOR.
+                head.extend((0x60, floor-1, 0x36, 0x11, 0x02))
+            else:
+                head.extend((0x60, floor, 0x36, 0x10, 0x60, reject, 0x57))
         if not (fused and k == last):
             head.append(0x80)
         head.append(0x63)

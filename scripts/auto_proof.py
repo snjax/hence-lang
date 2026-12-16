@@ -117,12 +117,21 @@ def selected : KeyId → Method
                 base = 5 if image.mode == "local" else 9
             by_tag = {t: j for j, t in enumerate(data["selectors"])}
             order = []
-            for _ in range(len(ms)-1):
+            filtered = False
+            for idx in range(len(ms)):
                 if image.mode == "grouped" and image.runtime[base:base+1] == b"\x60":
-                    base += 7
+                    if image.runtime[base+2:base+5] == b"\x36\x11\x02":
+                        filtered = True
+                        base += 5
+                    else:
+                        base += 7
+                if idx == len(ms)-1:
+                    break
                 tag = int.from_bytes(image.runtime[base+2:base+6], "big")
                 order.append(by_tag.get(tag, 0))
                 base += 10
+            if filtered:
+                yield "  filterSizes := true"
             order.append(image.terminal)
             if order == list(range(len(ms))):
                 yield """  order := rows
