@@ -244,7 +244,25 @@ def interval_guards(items):
                 yield ("lt", product, ("add", d, k))
 
 
-def conditions(m, invariants, skip=None):
+def covered_debits(costs, totals):
+    """For any owner, debit ≤ field(owner) ≤ sum(field). Only discard
+    matching implicit debits against a direct scalar total. The field
+    comparison must survive this pass, even if aliases merged its updates.
+    Lean rechecks the resulting program against all source obligations.
+    """
+    implied = set()
+    for _, debit, base in costs:
+        if base[0] != "scalar" or not isinstance(base[1], tuple):
+            continue
+        kind, field, _ = base[1]
+        if kind == "field":
+            for name, total in totals:
+                if name == field and total[0] == "scalar" and isinstance(total[1], str):
+                    implied.add(("le", debit, total))
+    return (test for test in costs if test not in implied)
+
+
+def conditions(m, invariants, skip=None, *, totals=()):
     """Split guards at the first operation forbidden to a static caller.
 
     The order matters. A partial let can reject before a typed require, a
@@ -313,7 +331,7 @@ def conditions(m, invariants, skip=None):
             elif op != "constrain" and x is not None:
                 defined(x)
     costs, writes = simultaneous(items, m.get("aliases"))
-    for cost in costs:
+    for cost in covered_debits(costs, totals):
         require(cost)
     if m["output"] != "unit":
         result = auto_word.constants(expr(m["result"]))
@@ -846,7 +864,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         return m, needed, entry
 
     def leaf(m):
-        return m, conditions(m, invariants, skip)
+        return m, conditions(m, invariants, skip, totals=totals if fast_guards else ())
 
     tests = [plan(paths(m, leaf), m["inputs"], layout) for m, layout in zip(methods, layouts)]
     denial = b""

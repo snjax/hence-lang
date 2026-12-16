@@ -68,6 +68,12 @@ def transactions(rpc, creation, runtime):
     call("transfer", alice, "a9059cbb", int(bob, 16), 9, expected=1)
     call("self", bob, "a9059cbb", int(bob, 16), 3, expected=1)
     call("burn", bob, "42966c68", 5)
+    # A larger debit is below total supply but exceeds this owner's balance.
+    # The implicit field guard still rejects it before any state can survive.
+    data = "0x42966c68" + f"{5:064x}"
+    gas, _, receipt = send(rpc, {**tx, "from": bob, "to": address, "data": data})
+    assert receipt == dict(result="revert", output="0x", logs=[]), receipt
+    paid["insufficient"] = gas
     call("totalSupply", alice, "18160ddd", expected=ISSUE+12)
     call("alice", alice, "70a08231", int(alice, 16), expected=ISSUE+8)
     call("bob", alice, "70a08231", int(bob, 16), expected=4)
@@ -89,16 +95,25 @@ def main(anvil):
         plain.mkdir()
         stripped = raw.replace(TOTAL, b"")
         auto.prepare(plain, stripped, check.parse(stripped))
-        assert images(package) == images(plain)
-        print("Identical creation/runtime byte lengths", *map(len, images(package)), flush=True)
+        # Disabling guard elimination keeps the same two debit tests.
+        baseline = base / "baseline"
+        baseline.mkdir()
+        auto.prepare(baseline, raw, check.parse(raw), fast_guards=False)
+        assert images(baseline) == images(plain)
+        before, after = [tuple(map(len, images(d))) for d in (baseline, package)]
+        assert all(a < b for a, b in zip(after, before))
+        print("Guard elimination, creation/runtime bytes", before, "->", after, flush=True)
         if anvil:
             from auto_tune import sandbox
             with sandbox() as (rpc, isolated, _):
                 with isolated(rpc):
                     paid = transactions(rpc, *images(package))
                 with isolated(rpc):
-                    assert transactions(rpc, *images(plain)) == paid
-                print("Identical Cancun receipts and gas", paid, flush=True)
+                    old = transactions(rpc, *images(baseline))
+                assert old.keys() == paid.keys()
+                assert all(paid[k] <= old[k] for k in paid)
+                assert paid["deploy"] < old["deploy"] and paid["burn"] < old["burn"]
+                print("Cancun gas", paid, "savings", {k: old[k] - paid[k] for k in paid}, flush=True)
         unbalanced(base, raw)
 
 
