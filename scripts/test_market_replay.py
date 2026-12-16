@@ -76,17 +76,36 @@ def inputChecks : Bool := Id.run do
       (List.replicate e.types.length 5).flatMap (EVM.write 32))
   -- Use the role checker for the full matrix, keeping full dispatch for
   -- representative frames to avoid repeating the selector hashes.
-  let classified := Market.Replay.roleCovered plan witness.query witness.reply
+  let classified := Market.Replay.roleCovered witness
   let roles := witness.roles.map fun r => (r,call r)
   let accepted := roles.filter fun (r,f) => classified initial f (some r)
-  let localOnly := roles.filter fun (r,f) => classified bad f (some r)
+  let noAsset := roles.filter fun (r,f) => classified bad f (some r)
+  let denied := roles.all fun (r,f) =>
+    let cheap := {f with readOnly := false, gas := 114}
+    let zero := {f with readOnly := false, data := f.data.take 4 ++ List.replicate (f.data.length - 4) 0}
+    let full := {f with readOnly := false}
+    let before := fun g => classified bad g (some r)
+    let tested := fun g => before g && (run bad g).isSome
+    tested cheap && match r with
+      | .direct t => tested zero && !before {full with value := t.ether.toNat}
+      | .liquidity _ => tested zero
+      | .routed t =>
+        let dirty := {full with data := full.data.take (full.data.length - 32) ++ EVM.write 32 (2^160)}
+        let noAmount := {full with data := full.data.take 4 ++ EVM.write 32 0 ++ full.data.drop 36}
+        -- The amount test runs after a possible call to the registry.
+        -- Its failure alone cannot exempt a real registry child.
+        tested dirty && !before full && (if t.lookup then !before noAmount else tested noAmount)
+      | _ => tested zero
   let locked := withToken 1 [] 1
   let unknown := frame [0x01]
-  return accepted.length == 16 && localOnly.length == 12 &&
+  -- 34 selectors plus receive, on both a normal ledger and one with a precompile.
+  return accepted.length == 34 && noAsset.length == 30 && denied &&
     accepted.all (fun (_,f) => (run initial f).isSome) &&
-    localOnly.all (fun (_,f) => (run bad f).isSome) &&
+    noAsset.all (fun (_,f) => (run bad f).isSome) &&
     covered bad (call (.getter .balanceOf)) && covered bad (call (.update .setup)) &&
-    !covered initial (frame []) && covered bad unknown && (run bad unknown).isSome &&
+    covered initial (frame []) && covered bad (frame []) && covered initial {(frame []) with readOnly := false} &&
+    !covered initial {(frame []) with readOnly := false, value := 1} &&
+    covered bad unknown && (run bad unknown).isSome &&
     covered locked (frame []) && (run locked (frame [])).isSome &&
     quotes.all fun r =>
       let f := call (.quote r)
