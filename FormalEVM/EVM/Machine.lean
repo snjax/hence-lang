@@ -51,11 +51,15 @@ def flag (p : Prop) [Decidable p] : Nat := if p then 1 else 0
 def byteAt (index word : Nat) : Nat :=
   if index < 32 then (word >>> (8*(31-index))) % 256 else 0
 
+/-- Two's complement interpretation of a 256-bit stack word. -/
+def signedWord (x : Nat) : Int :=
+  if x < 2^255 then x else (x : Int) - modulus
+
 /-- Pure instructions outside PUSH1–32, DUP and SWAP. If their operand pattern
     did not match, the instruction is known but the stack is too short. -/
 def fixedOpcode : Nat → Bool
   | 0x00 | 0x01 | 0x02 | 0x03 | 0x04 | 0x06 | 0x09
-  | 0x10 | 0x11 | 0x14 | 0x15 | 0x16 | 0x17 | 0x18 | 0x19 | 0x1a | 0x1b | 0x1c
+  | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 | 0x15 | 0x16 | 0x17 | 0x18 | 0x19 | 0x1a | 0x1b | 0x1c
   | 0x34 | 0x35 | 0x36 | 0x38 | 0x39
   | 0x50 | 0x51 | 0x52 | 0x56 | 0x57 | 0x58 | 0x59 | 0x5b | 0x5f
   | 0xf3 | 0xfd => true
@@ -79,6 +83,8 @@ def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   | 0x09, _ => .exception
   | 0x10, x::y::s => go 3 (flag (x < y)::s)
   | 0x11, x::y::s => go 3 (flag (x > y)::s)
+  | 0x12, x::y::s => go 3 (flag (signedWord x < signedWord y)::s)
+  | 0x13, x::y::s => go 3 (flag (signedWord x > signedWord y)::s)
   | 0x14, x::y::s => go 3 (flag (x = y)::s)
   | 0x15, x::s => go 3 (flag (x = 0)::s)
   | 0x16, x::y::s => go 3 ((x &&& y)::s)
