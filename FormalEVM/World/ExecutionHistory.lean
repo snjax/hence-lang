@@ -10,21 +10,31 @@ section
 variable {p q : Process} {f : Frame} {j : State} {a b : Outcome}
 
 private def Preserves (p : Process) : Action → Prop
-  | .next q => q.journal.ledger.code = p.journal.ledger.code ∧ q.observations = p.observations
+  | .next q => q.journal.ledger.code = p.journal.ledger.code ∧
+      q.env.codeAt = p.env.codeAt ∧ q.observations = p.observations
   | .enter t => beginCall p = .entered t
   | _ => True
 
+private def PreservesCall (p : Process) : Begin Accounts Observation → Prop
+  | .refused q => Preserves p (.next q)
+  | .entered t => t.suspended.env.codeAt = p.env.codeAt
+  | _ => True
+
+private theorem preserved_call (p : Process) : PreservesCall p (beginCall p) := by
+  unfold beginCall
+  dsimp only
+  split <;> try exact True.intro
+  simp only [invoke]
+  split <;> try exact True.intro
+  split <;> try exact True.intro
+  split
+  · exact ⟨rfl, rfl, List.append_nil _⟩
+  · rfl
+
 private theorem preserved_refusal (h : beginCall p = .refused q) : Preserves p (.next q) := by
-  unfold beginCall at h
-  dsimp only at h
-  split at h <;> try contradiction
-  unfold invoke at h
-  dsimp only at h
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  cases h
-  exact ⟨rfl,List.append_nil _⟩
+  have same := preserved_call p
+  rw [h] at same
+  exact same
 
 private theorem preserved_advance (p : Process) (cost guard : Nat) (cpu : EVM.Frame)
     (s : State) (same : s.ledger.code = p.journal.ledger.code) :
@@ -32,7 +42,7 @@ private theorem preserved_advance (p : Process) (cost guard : Nat) (cpu : EVM.Fr
   unfold advance
   split
   · trivial
-  exact ⟨same,rfl⟩
+  exact ⟨same,rfl,rfl⟩
 
 private theorem preserved_copy (p : Process) (data : Bytes) (to offset size : Nat) (stack : List Nat) :
     Preserves p (copy p data to offset size stack) := by
@@ -55,6 +65,40 @@ private theorem preserved (p : Process) : Preserves p (step p) := by
   · split <;> exact True.intro
   · exact True.intro
   · exact preserved_extra _
+
+private theorem preserved_next (move : step p = .next q) : Preserves p (.next q) := by
+  have same := preserved p
+  rw [move] at same
+  exact same
+
+theorem next_code (move : step p = .next q) :
+    q.journal.ledger.code = p.journal.ledger.code := (preserved_next move).1
+
+theorem next_image (move : step p = .next q) : image q = image p := by
+  unfold image
+  rw [next_code move, (preserved_next move).2.1]
+
+theorem entered_step {t : Call} (move : step p = .enter t) : beginCall p = .entered t := by
+  have same := preserved p
+  rw [move] at same
+  exact same
+
+theorem child_code {t : Call} (move : step p = .enter t) :
+    t.entry.ledger.code = p.journal.ledger.code := by
+  unfold Ticket.entry Ledger.transfer
+  rw [(entered (entered_step move)).touch]
+  dsimp only
+  split <;> rfl
+
+private theorem finish_code {t : Call} {images : Address → Bytes} (move : step p = .enter t)
+    (now : p.journal.ledger.code = images) (result : a.pending.ledger.code = images) :
+    (resume t a).journal.ledger.code = images := by
+  change (a.finish t.suspended.journal).ledger.code = images
+  unfold Attempt.finish
+  split
+  · exact result
+  · rw [(entered (entered_step move)).touch]
+    exact now
 
 /-- A nested drive uses its parent's remaining recursion depth. When a
     standalone result is known, a different successful fuel bound cannot
@@ -97,7 +141,6 @@ private theorem watchDrive (sound : ∀ {j : State} {f a}, j.ledger.code = image
   induction fuel generalizing j p a with
   | zero => contradiction
   | succ fuel ih =>
-    have same := preserved p
     rw [drive] at h
     cases act : step p with
     | unsupported => rw [act] at h; contradiction
@@ -109,11 +152,11 @@ private theorem watchDrive (sound : ∀ {j : State} {f a}, j.ledger.code = image
       dsimp only
       split <;> assumption
     | next q =>
-      rw [act] at same h
-      obtain ⟨proof,final⟩ := ih h installed (same.1.trans now)
+      rw [act] at h
+      obtain ⟨proof,final⟩ := ih h installed ((next_code act).trans now)
       exact ⟨.next act proof,final⟩
     | enter t =>
-      rw [act] at same h
+      rw [act] at h
       dsimp only at h
       split at h
       · contradiction
@@ -122,19 +165,10 @@ private theorem watchDrive (sound : ∀ {j : State} {f a}, j.ledger.code = image
         | none => rw [child] at h; contradiction
         | some b =>
           rw [child] at h
-          have susp : t.suspended.journal.ledger.code = images := by
-            rw [(entered same).touch]
-            exact now
-          have atEntry : t.entry.ledger.code = images := by
-            unfold Ticket.entry Ledger.transfer
-            dsimp only
-            split <;> exact susp
+          have atEntry := (child_code act).trans now
           have ran : Executed t.entry t.child b := ⟨Bool.eq_false_iff.mpr native,_,child⟩
           obtain ⟨tree,result⟩ := ih child atEntry atEntry
-          have after : (resume t b).journal.ledger.code = images := by
-            change (b.finish t.suspended.journal).ledger.code = images
-            unfold Attempt.finish
-            split <;> assumption
+          have after := finish_code act now result
           obtain ⟨rest,final⟩ := ih (p := resume t b) h installed after
           exact ⟨.enter act ran (sound atEntry ran) tree rest,final⟩
 
@@ -147,6 +181,22 @@ theorem watchRun (sound : ∀ {j : State} {f a}, j.ledger.code = images →
   · contradiction
   next native =>
     exact ⟨sound installed ⟨Bool.eq_false_iff.mpr native,_,h⟩,watchDrive sound h installed installed⟩
+
+/-- Both a committed child and a rolled-back child preserve the code map. -/
+theorem resume_code {t : Call} {a : Outcome} (move : step p = .enter t) (ran : run t.entry t.child = some a) :
+    (resume t a).journal.ledger.code = p.journal.ledger.code := by
+  exact finish_code move rfl
+    (watchRun (protect := fun _ _ _ => True) (by intros; trivial) (child_code move) ran).2.2
+
+/-- Delegation can make the executing address differ from the owner. Resume
+    restores the parent's code address independently of this choice. -/
+theorem resume_image {t : Call} {a : Outcome} (move : step p = .enter t) (ran : run t.entry t.child = some a) :
+    image (resume t a) = image p := by
+  have same := preserved_call p
+  rw [entered_step move] at same
+  unfold image
+  rw [resume_code move ran]
+  exact congrArg p.journal.ledger.code same
 
 /-- An observation enriched with the concrete parent machine state at the
     CALL-family opcode, the ticket and the full child outcome. -/
@@ -171,15 +221,11 @@ theorem Watched.observations (tree : Watched protect j p a) :
       ∀ v ∈ visits, Visit.Checked protect v := by
   induction tree with
   | @next j p q a move _ ih =>
-    have same := preserved p
-    rw [move] at same
-    rw [← same.2]
+    rw [← (preserved_next move).2.2]
     exact ih
   | halt => exact ⟨[],(List.append_nil _).symm,by simp⟩
   | @enter j p t a b move ran ok child rest ih ih' =>
-    have same := preserved p
-    rw [move] at same
-    have routed := entered same
+    have routed := entered (entered_step move)
     obtain ⟨inside,first,cert⟩ := ih
     obtain ⟨tail,last,checked⟩ := ih'
     let current : Visit := ⟨p,t,b⟩
