@@ -56,7 +56,7 @@ def assemble(a, b, *, trust=None):
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
     module, claim = interface(a, b)
-    imports = {"import " + module}
+    imports = {"import " + module, "import FormalEVM.DSL.Conservation"}
     if tactics.solver:
         imports.add("import FormalEVM.Automation.Solver")
     witness = f"""⟨Earlier.spec, Earlier.layout, Later.spec, Later.layout,
@@ -85,18 +85,33 @@ theorem compatible : Compatible Earlier.spec Earlier.layout Later.spec Later.lay
   have slots : ∀ k ∈ occupied Earlier.layout, k ∈ occupied Later.layout := by {tactics.closed}
   have fields : ∀ p ∈ banks Earlier.layout, p ∈ banks Later.layout := by {tactics.closed}
 """ + hints + f"""
-  simp [Earlier.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Earlier.layout,
-    List.lookup,bind,Option.bind,pure] at inv
-  refine ⟨⟨⟨valid,?_⟩,?_⟩,?_,?_⟩
-  · simp [Later.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Later.layout,
-      List.lookup,bind,Option.bind,pure{facts}] <;> {tactics.arithmetic}
-  · exact fun k h => zero k (fun old => h (old.extend slots fields))
-  · simp [Earlier.spec,Later.spec,state,Earlier.layout,Later.layout,List.lookup{facts}] <;> {tactics.arithmetic}
-  · simp [Earlier.spec,Later.spec,state,banks,Earlier.layout,Later.layout,List.lookup]
+  have retained : ∀ k ∈ Later.spec.fields, ∀ owner, state Later.layout s (.field k owner) =
+      if k ∈ Earlier.spec.fields then state Earlier.layout s (.field k owner) else 0 := by
+    simp [Earlier.spec,Later.spec,state,banks,Earlier.layout,Later.layout,List.lookup]
     repeat' constructor
     all_goals
       intro owner bound
       exact zero.fieldZero bound (by {tactics.closed}) (by {tactics.closed})
+  -- Reuse the old support for an unchanged field, or the empty support for a new one.
+  have liftTotal (k : String) (declared : k ∈ Later.spec.fields) (n : Nat)
+      (old : if k ∈ Earlier.spec.fields then FieldTotal (state Earlier.layout s) k n else n = 0) :
+      FieldTotal (state Later.layout s) k n := by
+    by_cases prev : k ∈ Earlier.spec.fields
+    · simpa only [FieldTotal, retained k declared, ite_eq_left prev] using old
+    · simp only [ite_eq_right prev] at old
+      simpa only [FieldTotal, retained k declared, ite_eq_right prev, old, empty] using FieldTotal.zero k
+  simp [Earlier.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Earlier.layout,
+    List.lookup,bind,Option.bind,pure] at inv
+  refine ⟨⟨⟨valid,?_⟩,?_⟩,?_,retained⟩
+  · simp [Later.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Later.layout,
+      List.lookup,bind,Option.bind,pure{facts}]
+    all_goals repeat' apply And.intro
+    all_goals try
+      refine liftTotal _ (by simp [Later.spec]) _ ?_
+      simp [Earlier.spec,Earlier.layout,inv]
+    all_goals first | assumption | {tactics.arithmetic}
+  · exact fun k h => zero k (fun old => h (old.extend slots fields))
+  · simp [Earlier.spec,Later.spec,state,Earlier.layout,Later.layout,List.lookup{facts}] <;> {tactics.arithmetic}
 
 theorem stableEarlier : Durable Earlier.layout := by
   simp [Durable, Earlier.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
