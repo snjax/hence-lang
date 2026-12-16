@@ -22,7 +22,7 @@ from fixed_upgrade import scope
 import fixed_views as views
 import verify_ledger
 
-MODULES = ("IR.Auto.Batch.LedgerPeer", "IR.Auto.InferRemote", "DSL.Fixed.Read")
+MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.LedgerPeer", "IR.Auto.InferRemote", "DSL.Fixed.Read")
 
 
 def assemble(item, ledger, trust):
@@ -74,7 +74,7 @@ theorem provider : Proof.Ledger.Package sourceBytes scheme «creation» runtime 
   Proof.Ledger.certify table client (by {closed}) schema body image (by {closed})
 
 theorem serves : Remote.Local.Serves requests runtime :=
-  Remote.Local.servesAll (Remote.Local.totalImage (limit := 320) (by {closed}))
+  Remote.Local.servesAll (Remote.TotalImage.scanned (by {closed}))
 
 theorem verified : Delivery := by
   refine ⟨_, _, _, _, Client.certified, fun _ h => h.2, provider, uses.1, uses.2,

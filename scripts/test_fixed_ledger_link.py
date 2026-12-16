@@ -53,6 +53,7 @@ def run(folder, prebuilt=False):
     assert original["methods"] != ratio["methods"]
 
     proof, audit = joint.replay(item, provider(source, original), "native")
+    assert "Remote.TotalImage.scanned" in proof
     for clause in ("Timed.TotalWithCatalog", "Proof.Ledger.Package", "LedgerPeer.Effects",
                    "Remote.Local.Serves", "FixedPeers", "Interfaces"):
         assert clause in proof.split("theorem uses", 1)[0], clause

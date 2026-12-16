@@ -141,6 +141,7 @@ def check_joint(folder, client, book, live, spend=None):
     files = views.generate_package("build", client, folder / "client", "native", source, mixed_built=True)
     item = source, client.stem, files
     proof, audit = joint.replay(item, book, "native")
+    assert "Remote.TotalImage.scanned" in proof
     statement = proof.split("def Joint : Prop", 1)[1].split("#eval", 1)[0]
     for clause in ("Checked", "AccountPeer.Values", "AccountPeer.Effects", "Remote.Local.Serves",
                    "Timed.TotalWithCatalog", "FixedPeers", "Interfaces"):
@@ -153,9 +154,31 @@ def check_joint(folder, client, book, live, spend=None):
     return item
 
 
+def check_scan():
+    # Serves only establishes that execution is modeled. In particular, the loop
+    # can exhaust gas. Correct values and updates still require independent proofs.
+    views.fixed._lake("env", "lean", "--trust=0", "--stdin", source="""
+import FormalEVM.IR.Auto.Remote.Scanned
+import FormalEVM.IR.Auto.Remote.Local.Selectors
+open FormalEVM FormalEVM.IR.Auto.FrameProof
+set_option maxRecDepth 16000
+set_option maxHeartbeats 4000000
+
+def longPath : EVM.Bytes := List.replicate 385 0x5b ++ [0]
+def cycle : EVM.Bytes := [0x5b,0x5f,0x56]
+example : Remote.Local.check longPath 384 = false := by native_decide
+example : Remote.Local.check cycle 384 = false := by native_decide
+example (hs : List DSL.Fixed.Header) : Remote.Local.Serves hs longPath :=
+  Remote.Local.servesAll (Remote.TotalImage.scanned (by decide +kernel))
+example (hs : List DSL.Fixed.Header) : Remote.Local.Serves hs cycle :=
+  Remote.Local.servesAll (Remote.TotalImage.scanned (by decide +kernel))
+""")
+
+
 def run(folder, prebuilt, live):
     if not prebuilt:
         views.build_modules(*views.MIXED, *joint.MODULES)
+    check_scan()
     client = folder / "Units.lean"
     client.write_text(client_source())
     examples = ROOT / "examples/fixed"

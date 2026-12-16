@@ -18,7 +18,8 @@ import auto_trust
 from fixed_upgrade import scope
 import fixed_views as views
 
-MODULES = ("IR.Auto.Batch.AccountPeer", "IR.Auto.InferRemote", "IR.Auto.InferSends", "DSL.Fixed.Read")
+MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.AccountPeer", "IR.Auto.InferRemote",
+           "IR.Auto.InferSends", "DSL.Fixed.Read")
 
 
 def assemble(item, peer, trust):
@@ -82,7 +83,7 @@ theorem effects : AccountPeer.Effects calls code columns methods :=
   AccountPeer.effects issued.runtime issued.stable (by {closed})
 
 theorem serves : Remote.Local.Serves requests code :=
-  Remote.Local.servesAll (Remote.Local.totalImage (limit := 384) (by {closed}))
+  Remote.Local.servesAll (Remote.TotalImage.scanned (by {closed}))
 
 theorem verified : Joint := by
   refine ⟨_, _, _, _, Client.certified, fun _ h => h.2, provider, uses.1, uses.2, values, effects, serves, ?_⟩

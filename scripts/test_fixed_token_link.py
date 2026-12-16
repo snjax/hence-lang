@@ -12,6 +12,7 @@ import fixed_views as views
 
 
 def check_delivery(proof, delivery, scope):
+    assert "Remote.TotalImage.scanned" in proof
     statement = proof.split(f"def {delivery} : Prop :=", 1)[1].split("#eval IO.println", 1)[0]
     for clause in ("Timed.TotalWithCatalog", "TokenPeer.Installed", "Token.Implements",
                    "TokenPeer.Effects", "Remote.Local.Serves", "Timed.BoundTokenEffects",
@@ -38,6 +39,7 @@ def run(folder):
         assert f"= some {costs}" in out.read_text()
     assert "funded [" in out.read_text()
     assert report["policy"] == "native"
+    assert any("TokenLink.serves." in x["name"] for x in report["additional"])
     assert {x["name"].split(".")[1] for x in report["additional"]} == {"Client", "TokenLink"}
     item = client.read_text(), client.stem, files
     init = token.literal(token.DEFAULT / "token.creation.hex")
@@ -58,6 +60,7 @@ def run(folder):
            [(reads, costs), (moves, [limits[0] - 1])])
     reject("omitted read", item, init, code, "false", [([], []), (moves, limits)])
     reject("changed runtime", item, init, [*code[:-1], code[-1] ^ 1], "type mismatch")
+    reject("external opcode after STOP", item, init, [*code, 0x00, 0xfa], "Coverage.localOnly")
     reject("changed creation", item, [init[0] ^ 1, *init[1:]], code, "type mismatch")
     other = base / "CountCache.lean"
     files = views.run("build", other, folder / other.stem, "native")

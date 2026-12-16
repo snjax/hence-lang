@@ -13,7 +13,7 @@ from fixed_link import join
 from fixed_token_link import DEFAULT, interleaved, literal
 from fixed_upgrade import scope
 
-MODULES = ("IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleDialogue", "IR.Auto.InferRoles")
+MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleDialogue", "IR.Auto.InferRoles")
 BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
@@ -258,7 +258,7 @@ theorem represents{i} : ∀ a s, Views.ready {peer}.slots {peer}.Safe a s →
         witnesses.append(f"account{i}")
         glue.append(f"""
 theorem serves{i} : Remote.Local.Serves role{i} {book}.code :=
-  Remote.Local.servesAll (Remote.Local.totalImage (limit := 384) (by {closed}))
+  Remote.Local.servesAll (Remote.TotalImage.scanned (by {closed}))
 theorem account{i} : {role} :=
   ⟨AccountPeer.values {book}.issued.runtime
      (by first | {closed} | fail "Accounts getter ABI mismatch at {fields[i]}"),
@@ -280,7 +280,7 @@ def tokenABI := {" ++ ".join(tokens)}""")
             witnesses.append(f"effects{i}")
             glue.append(f"""
 theorem serves{i} : Remote.Local.Serves role{i} tokenBody :=
-  Remote.Local.indexed (limit := 320) (by {closed})
+  Remote.Local.servesAll (Remote.TotalImage.scanned (by {closed}))
 theorem effects{i} : TokenPeer.Effects role{i} tokenBody :=
   TokenPeer.effects (hs := role{i}) (by first | {closed} | fail "ERC20 ABI mismatch at {fields[i]}")
 """)

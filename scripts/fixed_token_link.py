@@ -9,7 +9,8 @@ import fixed_funding as fuel
 from fixed_upgrade import scope
 import fixed_views as views
 
-MODULES = ("IR.Auto.Batch.TokenValues", "IR.Auto.InferRemote", "IR.Auto.InferSends", "DSL.Fixed.Read")
+MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenValues", "IR.Auto.InferRemote",
+           "IR.Auto.InferSends", "DSL.Fixed.Read")
 DEFAULT = views.fixed.ROOT / "backend"
 
 
@@ -90,7 +91,7 @@ theorem uses : FixedPeers targets {client}.methods ∧ Interfaces requests {clie
     [List.nil_append, List.cons_append, readWord, transfer, transferFrom, send, unchanged]
 
 theorem serves : Remote.Local.Serves requests peer :=
-  Remote.Local.indexed (limit := 320) (by {closed})
+  Remote.Local.servesAll (Remote.TotalImage.scanned (by {closed}))
 
 theorem effects : TokenPeer.Effects requests peer :=
   TokenPeer.effects (hs := requests) (by {closed})

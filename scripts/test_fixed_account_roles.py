@@ -55,6 +55,7 @@ def check(folder, *, anvil=False):
                "--trust", "native", "--out", out]
     subprocess.run(command, check=True)
     proof = out.read_text()
+    assert proof.count("Remote.TotalImage.scanned") == 2
     for clause in ("Timed.Calls.AccountAnswers s.book role1", "AccountPeer.law Book1.code",
                    "Timed.Calls.TokenAnswers s.token role2", "Timed.Calls.GetterAnswers s.counter role0",
                    "Timed.AccountHistory", "Book1.Checked", "AccountPeer.Role role1", "TokenPeer.Effects role2",
@@ -65,6 +66,8 @@ def check(folder, *, anvil=False):
     assert receipt["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
     assert {a["provider"] for a in receipt["additional"]} == {"native_decide"}
     assert any("RoleLink.account1." in a["name"] for a in receipt["additional"])
+    for i in (1, 2):
+        assert any(f"RoleLink.serves{i}." in a["name"] for a in receipt["additional"])
     print("Matched a getter and payment to the book and a second payment to the token")
 
     fields = ["counter", "book", "token"]
