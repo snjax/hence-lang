@@ -236,6 +236,10 @@ class MarketAudit(auto_trust.Audit):
         read_reasons = ["depthLimit", *child_failures]
         routed = dict(bySignature=stages, rollback="meteredParentFrame",
                       requires=["admittedUnlockedWritableFrame", "gasToReachChecks"],
+                      completedReverts=dict(signatures=list(stages),
+                                            requires=["admittedUnlockedWritableFrame", "matchingStorage"],
+                                            proves=["emptyRevertData", "restoredJournal", "sourceFailure",
+                                                    "exactReplyConsumption", "unchangedSourceState"]),
                       factoryRefusals=dict(signatures=lookup, requires=read_requires,
                                            reasons=read_reasons + ["dirtyAddress"]),
                       firstPriceReadRefusals=dict(bySignature=first_read, requires=read_requires,

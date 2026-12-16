@@ -430,7 +430,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     fun {_} src => ServiceRouteRefusal.certify routes
       ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.routedBounds src (h.program src),
     fun {_} src => ServiceCollection.certify routes
-      ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.settlement.ether.charge h.payment
+      ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.settlement.ether.charge h.payment h.settlement.ether.logs
       h.routedBounds src (h.program src),
     ServiceRoutePrice.Certificate.history ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩,
     h.lpEntry.resolution,liquidity.history payments h.lpPrice,?_⟩

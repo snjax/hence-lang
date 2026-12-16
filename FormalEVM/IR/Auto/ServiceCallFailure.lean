@@ -112,6 +112,14 @@ def Refusals (j : State) (f : World.Frame) (p : Process) (how : Mode) (value : N
       (∃ o, run j f = some o ∧ Gate.rejected j fin 32 = some o ∧ o.pending = j ∧
         o.exit.success = false ∧ o.observed = fin.observations) ∧ post ex
 
+theorem Certificate.locate (h : Certificate code reject paid left right)
+    (how : Mode) (here : p.cpu.pc = (site left right how).collected) :
+    fromReturn p = site left right how := by
+  have ok := h.checked how
+  simp only [check,Bool.and_eq_true,decide_eq_true_eq] at ok
+  unfold fromReturn
+  rw [here,←ok.1.1.2.2.1]
+
 theorem Certificate.refusals (h : Certificate code reject paid left right)
     (how : Mode) (opened : ServicePaymentResult.Open code p)
     (here : p.cpu.pc = (site left right how).collected)
@@ -119,13 +127,8 @@ theorem Certificate.refusals (h : Certificate code reject paid left right)
     {f : World.Frame} (parent : run j f = World.Execution.eval j p)
     (post : Exit → Prop) (stop : ∀ ex, PeerCall.result ex = none → post ex) :
     Refusals j f p how value dst to post := by
-  have ok := h.checked how
-  simp only [check,Bool.and_eq_true,decide_eq_true_eq] at ok
-  have same : fromReturn p = site left right how := by
-    unfold fromReturn
-    rw [here,←ok.1.1.2.2.1]
   unfold Refusals
-  rw [same]
+  rw [h.locate how here]
   intro q data xs access
   refine ⟨request p _ _ _ _ _,?_⟩
   intro ex fin launched refused

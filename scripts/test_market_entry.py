@@ -135,6 +135,9 @@ def main():
         assert "remainingToken(uint256,uint256,uint256,uint256,address)" in second["bySignature"]
         prices = coverage["routedGuardFailures"]["priceFailures"]["bySignature"]
         assert prices == {name: "input" if first == "balanceOf" else "output" for name, first in reads.items()}
+        reverts = coverage["routedGuardFailures"]["completedReverts"]
+        assert len(reverts["signatures"]) == 8 and set(reverts["signatures"]) == set(routes)
+        assert reverts["requires"] == ["admittedUnlockedWritableFrame", "matchingStorage"]
         charged = coverage["routedGuardFailures"]["collectionFailures"]["bySignature"]
         assert charged == dict.fromkeys(routes, "transferFrom")
         peers = coverage["routedGuardFailures"]["peerPaymentFailures"]["bySignature"]
