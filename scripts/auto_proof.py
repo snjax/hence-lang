@@ -1043,6 +1043,10 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     yield indent + f"all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, {keep_div}leYes, leNo, ltYes, ltNo]"
     if deferred or hints.image.banks:
         yield indent + f"all_goals try simp (disch := omega) [{keep_div}equation, Update.target, ltYes, ltNo]"
+    if hints.image.totals and kind in ("view", "write"):
+        # First expose the postcondition. Ask omega about storage keys
+        # only at the resulting lookups, not during every simp reduction.
+        yield indent + "all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.
         yield indent + "all_goals try (exfalso; omega)"
@@ -1216,7 +1220,7 @@ theorem verified : Verified source spec layout assignments creation code := by
         Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure, valid, *]
       all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]
-      all_goals {"first | assumption | omega" if image.totals else "omega"}
+      all_goals {"(repeat' apply And.intro) <;> first | assumption | omega" if image.totals else "omega"}
   refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},
     ?_,rfl,?_,good.2⟩,good⟩
   · {execute}

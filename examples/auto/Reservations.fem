@@ -1,0 +1,22 @@
+contract Reservations {
+  entity Member(owner: address) { held: Nat free: Nat }
+  state reserved: Nat
+  state available: Nat
+  invariant sum(Member.free) = available
+  invariant sum(Member.held) = reserved
+  invariant reserved + available == 100
+
+  constructor() {
+    let u = Member(msg.sender)
+    u.free = 100
+    available = 100
+  }
+
+  external reserve(amount: Nat) {
+    let u = Member(msg.sender)
+    u.free -= amount
+    u.held = ?
+    reserved += amount
+    available -= amount
+  }
+}

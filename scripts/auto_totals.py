@@ -6,12 +6,17 @@ from auto_spec import quote, term
 
 
 def value(item, state):
-    target = expr(item["total"])
-    if target[0] == "lit":
-        return str(target[1])
-    if target[0] != "scalar" or not isinstance(target[1], str):
-        raise ValueError("a field sum needs a scalar or literal total")
-    return f"({state} (.scalar {quote(target[1])}))"
+    def visit(tree):
+        op, x, *args = tree
+        if op == "lit":
+            return str(x)
+        if op == "scalar" and isinstance(x, str):
+            return f"({state} (.scalar {quote(x)}))"
+        if op in ("add", "mul"):
+            symbol = "+" if op == "add" else "*"
+            return f"({visit(x)} {symbol} {visit(args[0])})"
+        raise ValueError("expected literals, scalars, addition or multiplication in the field total")
+    return visit(expr(item["total"]))
 
 
 # Keep this rule independent of storage and of the contract. It is checked
@@ -75,15 +80,16 @@ def preserve(image, st, owners, extra="", *, initial=False):
                 yield "      by_cases within : a < 2^160"
                 for k, y in enumerate(owners[:-1]):
                     yield f"      all_goals by_cases same{k} : {y} = a"
-                yield f"      all_goals simp (disch := omega) [{', '.join(mids)}, {simp}, *]"
+                yield f"      all_goals simp [{', '.join(mids)}, {simp}, *]"
                 yield "      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
                 yield "      all_goals try omega)"
             changes.append(f"diff{j}")
             why, prior = f"total{j}", dest
         yield f"    have agree : n{j} = {value(item, 'result')} := by"
-        yield f"      simp (disch := omega) [{', '.join(mids)}, {simp}, *] at {' '.join(changes)} ⊢"
-        yield "      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left] at *"
+        yield f"      simp [{', '.join(mids)}, {simp}, *] at {' '.join(changes)} ⊢"
+        yield f"      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left] at {' '.join(changes)} ⊢"
         yield "      all_goals omega"
         yield f"    rw [agree] at total{j}"
         yield f"    exact total{j}"
-        yield f"  simp (disch := omega) [{simp}, *] at conserved{i}"
+        yield f"  simp [{simp}, *] at conserved{i}"
+        yield f"  try simp (disch := omega) only [ite_eq_right, ite_eq_left] at conserved{i}"

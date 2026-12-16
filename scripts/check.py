@@ -899,6 +899,8 @@ AUTO_TESTS = (
     ("auto_issuance",),
     ("auto_bank_constructor",),
     ("auto_transfer",),
+    ("auto_field_inference",),
+    ("auto_totals",),
     ("auto_bank_upgrade",),
     ("auto_word", "--linked"),
     ("auto_packing", "--linked"),
