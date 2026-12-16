@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto
+import auto_batch
 import verify_auto as check
 from test_auto import trial
 from test_auto_parameter import change
@@ -48,28 +49,19 @@ ISSUE = b"""contract Issuer {
 }
 """
 
-MIXED = b"""contract Funded {
-  entity Wallet(owner: address) {
-    points: Nat
-    extra: Nat
-    locked: Nat
-  }
-  state admin: address
-  state funds: Nat
-  constructor(amount: Nat, who: address) {
-    let user = Wallet(msg.sender)
-    admin = who
-    user.locked = 47
-    funds = amount
-    user.points = amount
-  }
-  external view pointsOf(user: Wallet) = user.points
-  external view lockedOf(user: Wallet) = user.locked
-}
-"""
+MIXED = (check.ROOT / "examples/auto/Funded.fem").read_bytes()
 
 
 def main():
+    # An argument may coincide with msg.sender. A second assignment to
+    # the same field cannot then describe a valid transition.
+    conflict = MIXED.replace(b"user.points = amount", b"user.locked = amount")
+    try:
+        list(auto_batch.assignments(check.parse(conflict)))
+    except ValueError as err:
+        assert "alias" in str(err)
+    else:
+        raise AssertionError("accepted two assignments with aliased owners")
     check.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=check.WORK) as tmp:
         base = Path(tmp)
@@ -103,6 +95,8 @@ def main():
               creation_fault=change(29, 1, 2))
         trial(base / "owner", "Wrong constructor owner", ISSUE, reject=True, reason="false",
               creation_fault=change(33, 0x33, 0x30))
+        trial(base / "source", "Wrong constructor owner argument", MIXED, reject=True, reason="false",
+              creation_fault=change(43, 116, 84))
 
 
 if __name__ == "__main__":

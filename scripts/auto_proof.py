@@ -1000,7 +1000,7 @@ def coefficients(node, *, additive=False):
             yield from coefficients(item, additive=additive)
 
 
-def field_equations(image, indent, pure="", *, initial=False, owners=()):
+def field_equations(image, indent, pure="", *, initial=False, owners=(), field_owners=None):
     """Eliminate the universal key by declaration, leaving its owner arbitrary."""
     extra = (", empty, Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, "
              "slot, Deployment.initial" if initial else "")
@@ -1011,10 +1011,19 @@ def field_equations(image, indent, pure="", *, initial=False, owners=()):
         if not variant.startswith("relation"):
             names = (list(image.banks) if variant.startswith("field") else
                      [*image.slots, *image.derived, *(p.high for p in image.packing), *image.banks])
+            # A constructor writes at most one owner per declared field.
+            # Split on that owner only in its matching name branch.
+            indexed = variant.startswith("field") and field_owners is not None
+            if indexed:
+                yield indent + "  all_goals by_cases inRange : owner < 2^160"
             for i, name in enumerate(names):
+                matched = "subst name"
+                if indexed and name in field_owners:
+                    matched = (f"(subst name; by_cases owner{i} : owner = {field_owners[name]} <;> "
+                               f"first | have revOwner{i} := Ne.symm owner{i} | subst owner)")
                 yield indent + f"  all_goals try by_cases name{i} : name = {quote(name)}"
-                yield indent + f"  all_goals first | (have revName{i} := Ne.symm name{i}; have notKey{i} := beq_false_of_ne name{i}) | subst name | skip"
-            if variant.startswith("field") and (not initial or owners):
+                yield indent + f"  all_goals first | (have revName{i} := Ne.symm name{i}; have notKey{i} := beq_false_of_ne name{i}) | {matched} | skip"
+            if variant.startswith("field") and not indexed and (not initial or owners):
                 yield indent + "  all_goals by_cases inRange : owner < 2^160"
                 for i, owner in enumerate(owners):
                     yield indent + f"  all_goals try by_cases owner{i} : owner = {owner}"

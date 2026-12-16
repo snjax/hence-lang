@@ -320,12 +320,17 @@ constructor(initial: address, amount: Nat, recipient: address) {
 
 В конце кода создания идут аргументы в порядке объявления. Например, для Treasury это три 32-байтовых слова с адресом администратора, суммой и адресом казны. Лишние и недостающие байты, оплата и ненулевые старшие биты любого адреса приводят к отказу до первой записи. Допускается до 16 параметров типов `address` и `Nat`. Инициализатор поля может быть параметром соответствующего типа, литералом или `msg.sender`. Один параметр можно записать в несколько полей. Условия и арифметические выражения в таком конструкторе пока не поддерживаются.
 
+В [Funded](Funded.fem) конструктор начисляет отправителю `amount` на поле `points`, а владельцу из параметра `who: address` записывает 47 в `locked`. Адреса могут совпадать. Оба инварианта `sum` проверяются для всех допустимых значений параметров. Пропущенные поля остаются нулевыми. Конструктор пока допускает одно присваивание на каждое поле сущности. Два присваивания в одно поле по разным адресным параметрам отклоняются, поскольку параметры могут совпасть.
+
 [Общий сертификат](../../FormalEVM/IR/Auto/Batch.lean) связывает точные байты исходника, код создания и исполняемый код. Для произвольной последовательности байтов аргументов он определяет результат создания с учётом бюджета газа и списка доступа. Для каждого допустимого набора аргументов даёт явный достаточный бюджет и доказывает инициализацию согласно DSL.
 
 ```sh
 python3 scripts/fem.py build examples/auto/Treasury.fem .work/Treasury
 python3 scripts/fem.py build examples/auto/TreasuryV2.fem .work/TreasuryV2 --layout-from .work/Treasury
 python3 scripts/test_auto_batch.py
+python3 scripts/test_auto_bank_constructor.py
+python3 scripts/fem.py build examples/auto/Funded.fem .work/Funded
+python3 bench/auto_funded.py .work/Funded
 python3 scripts/test_auto_batch.py --packages .work/Treasury .work/TreasuryV2
 python3 bench/auto_batch.py .work/Treasury
 ```

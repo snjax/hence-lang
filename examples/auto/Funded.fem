@@ -1,0 +1,21 @@
+contract Funded {
+  entity Wallet(owner: address) {
+    points: Nat
+    extra: Nat
+    locked: Nat
+  }
+  state admin: address
+  state funds: Nat
+  invariant sum(Wallet.points) = funds
+  invariant sum(Wallet.locked) = 47
+  constructor(amount: Nat, who: address) {
+    let user = Wallet(msg.sender)
+    let other = Wallet(who)
+    admin = who
+    other.locked = 47
+    funds = amount
+    user.points = amount
+  }
+  external view pointsOf(user: Wallet) = user.points
+  external view lockedOf(user: Wallet) = user.locked
+}

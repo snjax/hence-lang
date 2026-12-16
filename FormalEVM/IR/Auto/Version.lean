@@ -31,8 +31,9 @@ theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
   · obtain ⟨b,hb,eq⟩ := List.mem_map.mp field
     obtain ⟨inside,fit⟩ := v.fields b hb
     obtain ⟨p,member,base⟩ := List.mem_map.mp inside
-    change Genesis.Endow.key sender b.key = k at eq
-    rw [Genesis.Endow.address caller fit,←base] at eq
+    have valid := (v.safe sender _ caller bound).2 b hb
+    change Genesis.Endow.key (b.owner.value sender _) b.key = k at eq
+    rw [Genesis.Endow.address valid fit,←base] at eq
     exact free (.inr ⟨p,member,by omega⟩)
   · exact free (.inl (v.inBounds k fixed))
 

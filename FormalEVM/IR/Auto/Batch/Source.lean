@@ -38,17 +38,18 @@ def Source.checked (c : Bytes) (pc offset arity : Nat) : Source → Bool
 
 variable {c rt data : Bytes} {pc n sender addr : Nat} {s : Storage.State} {i : Input}
 
-theorem Source.push {src : Source} (ok : src.checked c pc rt.length n = true)
+theorem Source.pushOn (stack : List Nat) (depth : stack.length < 1024)
+    {src : Source} (ok : src.checked c pc rt.length n = true)
     (full : data.length = 32*n) :
     Storage.Plain (c ++ data) i {caller := sender, self := addr}
-      ⟨pc,[],rt ++ data⟩ s src.fee
-      ⟨src.endPC pc,[src.value sender (decode n data)],rt ++ data⟩ s := by
+      ⟨pc,stack,rt ++ data⟩ s src.fee
+      ⟨src.endPC pc,src.value sender (decode n data)::stack,rt ++ data⟩ s := by
   cases src with
   | arg ix =>
     simp only [Source.checked, Bool.and_eq_true,decide_eq_true_eq] at ok
     have fit : rt.length + 32*ix + 32 ≤ (rt ++ data).length := by
       rw [List.length_append,full]; omega
-    have arg := fetchAt (i := i) (site.append ok.2 data) fit
+    have arg := fetchOn (i := i) stack depth (site.append ok.2 data) fit
     rw [← List.drop_drop,List.drop_left,←decodeAt data ok.1] at arg
     exact Storage.Path.ofPure arg
   | caller =>
@@ -57,8 +58,15 @@ theorem Source.push {src : Source} (ok : src.checked c pc rt.length n = true)
     apply Storage.one
     · simp only [Storage.step, EVM.step,op.1]
       rfl
-    · change 0 < 2 ∧ 1 ≤ 1024; decide
+    · change 0 < 2 ∧ stack.length+1 ≤ 1024; omega
   | lit v =>
-    exact Storage.Path.ofPure (pushMemory (checkedLiteral.append ok data) (by decide))
+    exact Storage.Path.ofPure (pushMemory (checkedLiteral.append ok data) depth)
+
+theorem Source.push {src : Source} (ok : src.checked c pc rt.length n = true)
+    (full : data.length = 32*n) :
+    Storage.Plain (c ++ data) i {caller := sender, self := addr}
+      ⟨pc,[],rt ++ data⟩ s src.fee
+      ⟨src.endPC pc,[src.value sender (decode n data)],rt ++ data⟩ s :=
+  Source.pushOn [] (by decide) ok full
 
 end FormalEVM.IR.Auto.Batch

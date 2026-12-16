@@ -15,10 +15,11 @@ structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
     Deployment.run (init ++ data) sender addr value gas access =
       Batch.receipt init rt entry.inputs bindings data sender addr value gas access
   initializes : ∀ sender addr access args, sender < 2^160 → entry.toSignature.accepts args = true →
-    let s := Batch.apply sender args (bindings.atSender sender) (Deployment.initial addr access)
+    let s := Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access)
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0} (state layout s)
       ∧ Good d layout s
   runtime : Runtime d layout rt
+  safe : bindings.safe entry.inputs
   inBounds : ∀ k ∈ bindings.fixed.map Batch.Binding.key, k ∈ occupied layout
   fields : ∀ b ∈ bindings.fields, Genesis.Endow.base b.key ∈ (banks layout).map Prod.snd ∧
     Genesis.Endow.base b.key + 2^160 ≤ modulus
@@ -31,7 +32,7 @@ theorem created (v : Constructed raw d entry layout bindings init rt)
     (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
     let args := Batch.decode entry.inputs.length data
     value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
-      code = rt ∧ s = Batch.apply sender args (bindings.atSender sender) (Deployment.initial addr access) := by
+      code = rt ∧ s = Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access) := by
   rw [v.creation _ _ _ _ _ _ caller] at ok
   simp only [Batch.receipt, Deployment.install, Deployment.reject] at ok
   split at ok
@@ -70,7 +71,7 @@ theorem progress (v : Constructed raw d entry layout bindings init rt)
     let base := Deployment.base (init ++ data) + Deployment.accessFee access
     let required := base + Batch.cost rt entry.inputs bindings args sender s + Deployment.deposit rt
     ∀ gas ≥ required, Deployment.run (init ++ data) sender addr 0 gas access =
-      .created rt (Batch.apply sender args (bindings.atSender sender) s) required := by
+      .created rt (Batch.apply sender args (bindings.atSender sender args) s) required := by
   have clean : Batch.clean entry.inputs args = true := valid
   have len : args.length = entry.inputs.length := (eq_of_beq (Bool.and_eq_true_iff.mp clean).1).symm
   have small := v.size

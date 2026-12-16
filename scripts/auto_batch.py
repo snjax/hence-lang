@@ -10,9 +10,13 @@ def assignments(data):
     types = ctor["inputs"]
     if not types or any(t not in ("uint", "address") for t in types):
         raise ValueError("constructor parameters must be Nat or address")
-    seen = set()
+
+    def address(x):
+        return x == ("sender", None) or (x[0] == "arg" and types[x[1]] == "address")
+
+    seen, banks = set(), set()
     for op, name, x in rules(ctor["body"]):
-        if op == "check" and x == ("sender", None):
+        if op == "check" and address(x):
             continue
         if op != "assign" or x[0] not in ("arg", "sender", "lit", "addr") or name in seen:
             raise ValueError("expected one constructor assignment per initialized field")
@@ -20,8 +24,13 @@ def assignments(data):
         ty = types[n] if kind == "arg" else "uint" if kind == "lit" else "address"
         if isinstance(name, tuple):
             _, field, owner = name
-            if owner != ("sender", None) or field not in spec["fields"] or ty != "uint":
-                raise ValueError("expected a Nat source for the creator's field")
+            if not address(owner) or field not in spec["fields"] or ty != "uint":
+                raise ValueError("expected an address owner and a Nat source for the field")
+            # No implicit last-write-wins: different address arguments may
+            # coincide and two assignments have no solution in that case.
+            if field in banks:
+                raise ValueError("constructor assignments may alias the same field")
+            banks.add(field)
         elif name not in spec["scalars" if ty == "uint" else "addresses"]:
             raise ValueError("constructor assignment has the wrong type")
         if kind in ("lit", "addr") and n >= 2**(256 if ty == "uint" else 160):
@@ -42,16 +51,16 @@ def creation(data, image):
     fixed, fields = [], []
     for name, kind, n in assignments(data):
         if isinstance(name, tuple):
-            fields.append((image.banks.index(name[1]) + 1, kind, n))
+            fields.append((image.banks.index(name[1]) + 1, kind, n, name[2][1]))
         else:
             fixed.append((image.slots[name], kind, n))
     return constructor.creation(image.runtime, data["constructor"]["inputs"], fixed, fields=fields)
 
 
-BINDINGS = "bindings, Batch.Schedule.atSender, Batch.Binding.resolve, Batch.Source.value"
+BINDINGS = "bindings, Batch.Schedule.atSender, Batch.Field.resolve, Batch.Source.value"
 
 
-def equations(image, *, batch, owners=()):
+def equations(image, *, batch, field_owners=None):
     """Resolve all field writes and prove the frame for every other owner."""
     if image.banks:
         # auto_proof dispatches to this module via auto_parameter. Reuse the
@@ -61,7 +70,7 @@ def equations(image, *, batch, owners=()):
         if batch:
             simplify += f", Batch.apply, {BINDINGS}"
         yield "  · unfold DSL.Equations"
-        yield from field_equations(image, "    ", simplify, owners=owners)
+        yield from field_equations(image, "    ", simplify, field_owners=field_owners)
         return
     yield """  · apply namedEquations (l := layout) rfl
     · simp [layout, Update.target]
@@ -74,8 +83,20 @@ def equations(image, *, batch, owners=()):
         yield "        Storage.State.store, slot, Deployment.initial, Storage.State.touch]"
 
 
+def argument_bounds(arity):
+    """Expose an arbitrary accepted ABI tuple for the symbolic store proof."""
+    yield f"  have arity : args.length = {arity} := (eq_of_beq (Bool.and_eq_true_iff.mp accepts).1).symm"
+    for i in range(arity):
+        yield f"""  rcases args with _ | ⟨x{i},args⟩
+  · simp at arity"""
+    yield """  have rest : args = [] := by simpa using arity
+  subst args
+  have bounds := accepts
+  simp [ctor, Batch.clean, Signature.accepts, Ty.fits] at bounds"""
+
+
 def certificate(data, image, init, *, closed="decide +kernel"):
-    bindings, fields, updates, addresses = [], [], [], []
+    bindings, fields, updates, addresses, field_owners = [], [], [], [], {}
     arity = len(data["constructor"]["inputs"])
     args = seq(f"x{i}" for i in range(arity))
     for name, kind, n in assignments(data):
@@ -87,42 +108,38 @@ def certificate(data, image, init, *, closed="decide +kernel"):
             src, value = f".lit {n}", str(n)
         if isinstance(name, tuple):
             tag = image.banks.index(name[1]) + 1
-            fields.append(f"⟨{tag}, {src}⟩")
-            updates.append(f".assign (.field {quote(name[1])} sender) {value}")
-            addresses.append(f"  have bank{tag} : Genesis.Endow.key sender {tag} = {tag << 160} + sender := "
-                             f"Genesis.Endow.address valid (by {closed})")
+            index = name[2][1]
+            owner, addr = (".caller", "sender") if index is None else (f".arg {index}", f"x{index}")
+            field_owners[name[1]] = addr
+            fields.append(f"⟨{tag}, {owner}, {src}⟩")
+            updates.append(f".assign (.field {quote(name[1])} {addr}) {value}")
+            addresses.append(f"  have bank{tag} : Genesis.Endow.key {addr} {tag} = {tag << 160} + {addr} := "
+                             f"Genesis.Endow.address (by omega) (by {closed})")
         else:
             bindings.append(f"⟨{image.slots[name]}, {src}⟩")
             updates.append(f".assign (.scalar {quote(name)}) {value}")
     yield f"""def creation : Bytes := {seq(init)}
 def bindings : Batch.Schedule := ⟨{seq(bindings)}, {seq(fields)}⟩
 theorem verified : Constructed source spec ctor layout bindings creation code := by
-  refine ⟨parsed, by {closed}, Batch.run (by {closed}) ?_,
-    ?_, runtime, by {closed}, by {closed}⟩
-  · intro sender valid"""
+  have safe : bindings.safe ctor.inputs := by
+    intro sender args valid accepts"""
     if fields:
+        yield from ("  " + line for step in argument_bounds(arity) for line in step.splitlines())
         yield from ("  " + eq for eq in addresses)
         yield f"    simp [-Nat.reduceEqDiff, {BINDINGS}, *] <;> omega"
     else:
-        yield f"    change (bindings.fixed.map Batch.Binding.key).Nodup; {closed}"
-    yield f"""  intro sender addr access args valid accepts
-  have arity : args.length = {arity} := (eq_of_beq (Bool.and_eq_true_iff.mp accepts).1).symm"""
-    for i in range(arity):
-        yield f"""  rcases args with _ | ⟨x{i},args⟩
-  · simp at arity"""
-    # Reduce each frame before the next write reads it. A single rfl on
-    # Method.execute repeatedly unfolds the entire prefix of pending updates.
-    yield f"""  have rest : args = [] := by simpa using arity
-  subst args
-  dsimp only
-  have bounds := accepts
-  simp [ctor, Signature.accepts, Ty.fits] at bounds"""
+        yield f"    exact ⟨by change (bindings.fixed.map Batch.Binding.key).Nodup; {closed}, by simp [bindings]⟩"
+    yield f"""  refine ⟨parsed, by {closed}, Batch.run (by {closed}) safe,
+    ?_, runtime, safe, by {closed}, by {closed}⟩
+  intro sender addr access args valid accepts"""
+    yield from argument_bounds(arity)
+    yield "  dsimp only"
     yield from addresses
-    state = f"(Batch.apply sender {args} (bindings.atSender sender) (Deployment.initial addr access))"
+    state = f"(Batch.apply sender {args} (bindings.atSender sender {args}) (Deployment.initial addr access))"
     if image.totals:
         import auto_totals
         extra = f", Batch.apply, {BINDINGS}, slot, Deployment.initial"
-        yield from auto_totals.preserve(image, state, ["sender"], extra, initial=True)
+        yield from auto_totals.preserve(image, state, [], extra, initial=True, field_owners=field_owners)
     close = (", DSL.Frame.close, underfunded, Equation.underfunded, equation, Update.target,"
              " Method.outputValue, Expr.output, Ty.fits" if fields else "")
     yield f"""  have good : Good spec layout {state} := by
@@ -141,5 +158,5 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     simp only [Method.execute, accepts]
     simp [ctor, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key, Expr.eval,
       List.foldlM, bind, Option.bind, pure{close}] <;> rfl"""
-    yield from equations(image, batch=True, owners=["sender"] if fields else [])
+    yield from equations(image, batch=True, field_owners=field_owners)
     yield "\n#print axioms verified"

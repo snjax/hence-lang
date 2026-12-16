@@ -16,7 +16,8 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
              *, fields=(), nonzero=(), distinct=(), deadline=None) -> bytes:
     """Bindings are (slot, arg|sender|lit|addr, index-or-literal).
 
-    Creator fields replace slot with a nonzero one-byte bank tag.
+    Fields are (bank tag, kind, value, owner argument). The owner index
+    is None for the creator. A bank tag occupies one nonzero byte.
     Validate every address, including unused inputs, before the first SSTORE.
     Nonzero checks use argument indices, distinct checks use pairs of them.
     Each pair rejects equal words. A deadline (slot, delay)
@@ -62,11 +63,14 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
         raise ValueError("unsupported constructor binding")
 
     tags = set()
-    for tag, kind, n in fields:
+    for tag, kind, n, owner in fields:
         if not 0 < tag < 256 or tag in tags:
             raise ValueError("expected a distinct nonzero constructor bank tag")
         tags.add(tag)
-        stores += source(kind, n) + push(tag, 1) + bytes.fromhex("60a01b330155")
+        who = b"\x33" if owner is None else load(owner)
+        if owner is not None and types[owner] != "address":
+            raise ValueError("expected address argument for field owner")
+        stores += source(kind, n) + push(tag, 1) + bytes.fromhex("60a01b") + who + b"\x01\x55"
     for slot, kind, n in bindings:
         stores += source(kind, n) + store(slot)
 

@@ -32,10 +32,17 @@ def receipt (c rt : Bytes) (ts : List DSL.Ty) (bs : Schedule) (data : Bytes)
   else if value = 0 ∧ data.length = 32*ts.length then
     if clean ts args then
       Deployment.install gas base (base + cost rt ts bs args sender s + Deployment.deposit rt)
-        rt (apply sender args (bs.atSender sender) s)
+        rt (apply sender args (bs.atSender sender args) s)
     else Deployment.reject gas base
       (base + (29 + loadFee (rt.length + 32*ts.length) + checks ts args + 5)) []
   else Deployment.reject gas base (base + (29+5)) []
+
+/-- All resolved owners are proper addresses and no write aliases another
+    for any ABI-valid tuple. Generated from the typed constructor signature. -/
+def Schedule.safe (p : Schedule) (ts : List DSL.Ty) : Prop :=
+  ∀ sender args, sender < 2^160 → clean ts args = true →
+    ((p.atSender sender args).map Binding.key).Nodup ∧
+    ∀ b ∈ p.fields, b.owner.value sender args < 2^160
 
 variable {c rt data : Bytes} {pc : Nat} {bs : Schedule} {ts : List DSL.Ty}
 
@@ -52,7 +59,7 @@ theorem output (ok : sees c pc (final rt.length) = true) :
 /-- Exact constructor behavior for arbitrary suffixes, endowments, access
     lists and budgets. SSTORE stipend failures are covered by the deposit. -/
 theorem run (ok : checked c rt ts bs = true)
-    (keys : ∀ sender, sender < 2^160 → ((bs.atSender sender).map Binding.key).Nodup)
+    (keys : bs.safe ts)
     (data : Bytes) (sender addr value gas : Nat) (access : Deployment.AccessList)
     (caller : sender < 2^160) :
     Deployment.run (c ++ data) sender addr value gas access =
@@ -84,7 +91,7 @@ theorem run (ok : checked c rt ts bs = true)
           sender addr w words
         obtain ⟨out,halt⟩ := output (rt := rt) (data := data) (site.append f data)
         have all := ((Storage.Path.ofPure path).trans writes).trans (Storage.Path.ofPure out)
-        exact Genesis.installed size valid (refund (keys sender caller) (fun _ _ => rfl)) (by omega) all halt gas
+        exact Genesis.installed size valid (refund (keys sender _ caller accepted).1 (fun _ _ => rfl)) (by omega) all halt gas
       · next dirty =>
         rw [ite_eq_right dirty] at path
         exact Parameter.abortWithMemory bad (by simp) path size sender addr gas access
