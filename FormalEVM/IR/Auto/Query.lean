@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.QueryPath
+import FormalEVM.IR.Auto.Arithmetic
 
 /-! World view replay with certified pure subroutines. The trace deliberately
 has no STORE or LOG instruction and cannot invoke an external contract. -/
@@ -14,6 +15,7 @@ inductive Trace where
   | swap (depth : Nat) (tail : Trace)
   | shr (tail : Trace)
   | clock (tail : Trace)
+  | calc (op : Checked.Bin) (reject : Nat) (tail : Trace)
   | invoke (kernel : Kernel) (ret : Nat) (tail : Trace)
   | word | revert
   deriving Repr
@@ -29,6 +31,8 @@ def Trace.check (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
       tail.check c labels (pc+1)
   | .shr tail, pc => Region.sees c pc [.op 28] && tail.check c labels (pc+1)
   | .clock tail, pc => Region.sees c pc [.op 66] && tail.check c labels (pc+1)
+  | .calc op reject tail, pc => Arithmetic.check c labels pc reject op &&
+      tail.check c labels (Arithmetic.nextPC pc reject op)
   | .invoke kernel ret tail, pc => kernel.check c labels pc ret && tail.check c labels ret
   | .word, pc => wordReturn c pc || WP.shortReply c pc
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
@@ -55,6 +59,8 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if xs.length < 1024 then tail.eval data i e time s Q ((x >>> k)::xs) t else False
   | .clock tail, xs, t =>
     if xs.length < 1024 then tail.eval data i e time s Q (time::xs) t else False
+  | .calc op _ tail, x::y::xs, t =>
+    Arithmetic.eval op x y xs (Q true [] s) (fun ys => tail.eval data i e time s Q ys t)
   | .invoke kernel ret tail, xs, t =>
     kernel.eval ret xs (Q true [] s) (fun ys => tail.eval data i e time s Q ys t)
   | .word, [x], t => Q false (write 32 x) t
@@ -82,6 +88,8 @@ def Trace.limit : Trace → Option Nat
   | .branch _ a b => KernelBudget.plus (some 10) (alternatives a.limit b.limit)
   | .dup _ t | .swap _ t | .shr t => KernelBudget.plus (some 3) t.limit
   | .clock t => KernelBudget.plus (some 2) t.limit
+  | .calc op reject t => KernelBudget.plus (some ((Checked.Op.bin op).fee reject))
+      (alternatives (some 5) t.limit)
   | .invoke kernel _ t => KernelBudget.plus kernel.limit (alternatives (some 5) t.limit)
   | .word => some 13
   | .revert => some 5
@@ -163,6 +171,15 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     rw [eval] at proof
     split at proof <;> try contradiction
     exact From.clock ok.1 (by assumption) (ih (ok := ok.2) proof)
+  | «calc» op reject tail ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    apply Arithmetic.pricedPaths (World.Pure.input f) [] first proof
+    · intro ys path fail lim bad
+      exact ((deny fail lim bad).widen leftBound).pure path
+    · intro ys path model
+      exact ((ih (ok := last) model).widen rightBound).pure path
   | invoke kernel ret tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof

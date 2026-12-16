@@ -19,13 +19,13 @@ def eval (op : Checked.Bin) (x y : Nat) (xs : List Nat) (bad : Prop) (next : Lis
     (op.eval x y = none → bad) ∧
     ∀ z, op.eval x y = some z → z < modulus → next (z::xs)
 
-theorem paths {c : Bytes} {pc reject x y : Nat} {op : Checked.Bin}
+theorem pricedPaths {c : Bytes} {pc reject x y : Nat} {op : Checked.Bin}
     {xs : List Nat} {bad P : Prop} {next : List Nat → Prop} (i : Input) (m : Bytes)
     (ok : check c (jumpdests c) pc reject op = true)
     (model : eval op x y xs bad next)
-    (failed : ∀ {paid ys}, Path c i ⟨pc,x::y::xs,m⟩ paid ⟨reject,ys,m⟩ →
+    (failed : ∀ {ys}, Path c i ⟨pc,x::y::xs,m⟩ ((Checked.Op.bin op).fee reject) ⟨reject,ys,m⟩ →
       Gate.Deny c reject → ys.length ≤ 1022 → bad → P)
-    (success : ∀ {paid ys}, Path c i ⟨pc,x::y::xs,m⟩ paid ⟨nextPC pc reject op,ys,m⟩ →
+    (success : ∀ {ys}, Path c i ⟨pc,x::y::xs,m⟩ ((Checked.Op.bin op).fee reject) ⟨nextPC pc reject op,ys,m⟩ →
       next ys → P) : P := by
   simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   obtain ⟨⟨valid,deny⟩,scan⟩ := ok
@@ -43,6 +43,18 @@ theorem paths {c : Bytes} {pc reject x y : Nat} {op : Checked.Bin}
     change Checked.Runs _ _ _ _ _ _ _ _ _ (some [z]) at run
     obtain ⟨words,path⟩ := run
     exact success path (pass z h (Checked.words_cons.mp words).1)
+
+theorem paths {c : Bytes} {pc reject x y : Nat} {op : Checked.Bin}
+    {xs : List Nat} {bad P : Prop} {next : List Nat → Prop} (i : Input) (m : Bytes)
+    (ok : check c (jumpdests c) pc reject op = true)
+    (model : eval op x y xs bad next)
+    (failed : ∀ {paid ys}, Path c i ⟨pc,x::y::xs,m⟩ paid ⟨reject,ys,m⟩ →
+      Gate.Deny c reject → ys.length ≤ 1022 → bad → P)
+    (success : ∀ {paid ys}, Path c i ⟨pc,x::y::xs,m⟩ paid ⟨nextPC pc reject op,ys,m⟩ →
+      next ys → P) : P := by
+  apply pricedPaths i m ok model
+  · exact fun h => failed h
+  · exact fun h => success h
 
 theorem resume {held ack : Bool} {j : State} {f : World.Frame} {pc reject x y : Nat} {op : Checked.Bin}
     {xs : List Nat} {t : Storage.State} {Q : LocalPost} {next : List Nat → Prop}

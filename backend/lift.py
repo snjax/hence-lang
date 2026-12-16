@@ -61,8 +61,8 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
     This is a cut point, not an allowlist. Lean requires a proof of the entire
     body and checks the stack, concrete linked image and actual return address.
     """
-    if arithmetic and not effects:
-        raise ValueError("checked rollback requires a World action")
+    if arithmetic and not (effects or query):
+        raise ValueError("checked rollback requires a World action or query")
     if effects and query:
         raise ValueError("a query cannot acquire the transient lock")
     if kernels and not (effects or query):

@@ -39,7 +39,13 @@ def controls():
             assert lift.calculation(ok[:-1], len(prefix)) is None
             assert lift.calculation(ok[:len(prefix)+len(guard)], len(prefix)) is None
             assert lift.calculation(ok[:len(prefix)] + b"\0" + ok[len(prefix)+1:], len(prefix)) is None
+            # A checked query exits with a word, never a release or a write.
+            read = (b"\x5f\x5f" + guard + branch + lift.SIZED_RETURN).ljust(reject, b"\0") + lift.REJECT
+            proof = lift.trace(read, 0, query=True, arithmetic=True)
+            assert f"(.calc .{name} {reject} .word)" in proof
             refuses(lift.trace, ok, 0, query=True, arithmetic=True)
+            refuses(lift.trace, read, 0, arithmetic=True)
+            refuses(lift.trace, read[:-1], 0, query=True, arithmetic=True)
             refuses(lift.trace, ok, 0, effects=True, arithmetic=True, fuel=2)
             refuses(lift.trace, ok[:4] + b"\x5b" + ok[5:], 0, effects=True, arithmetic=True)
     calculation = lift.trace(rt, labels["ramp_A.body"], effects=True, kernels=table, arithmetic=True)

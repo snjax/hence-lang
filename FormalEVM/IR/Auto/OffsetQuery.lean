@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.QueryLink
-import FormalEVM.IR.Auto.Offset
+import FormalEVM.IR.Auto.OffsetCalc
 
 /-! Use verified suffix sharing for views that call certified kernels.
     The kernel certificate remains bound to the entire deployed code. -/
@@ -17,6 +17,8 @@ def queryPath (c : Bytes) (labels : List Nat) : Query.Trace → Nat → Bool
       queryPath c labels tail (pc+1)
   | .shr tail, pc => test c pc [.op 28] && queryPath c labels tail (pc+1)
   | .clock tail, pc => test c pc [.op 66] && queryPath c labels tail (pc+1)
+  | .calc op reject tail, pc => calculation c labels pc reject op &&
+      queryPath c labels tail (Arithmetic.nextPC pc reject op)
   | .invoke k ret tail, pc => k.check c labels pc ret && queryPath c labels tail ret
   | .word, pc => test c pc [.op 95,.op 82,.lit 1 32,.op 95,.op 243] ||
       test c pc [.op 95,.op 82,.op 89,.op 95,.op 243]
@@ -25,7 +27,7 @@ def queryPath (c : Bytes) (labels : List Nat) : Query.Trace → Nat → Bool
 theorem queryPath_eq (c : Bytes) (labels : List Nat) (t : Query.Trace) (pc : Nat) :
     t.check c labels pc = queryPath c labels t pc := by
   induction t generalizing pc <;>
-    simp only [Query.Trace.check, queryPath, wordReturn, WP.shortReply, test_eq, *]
+    simp only [Query.Trace.check, queryPath, wordReturn, WP.shortReply, test_eq, calculation_eq, *]
 
 def query (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t : Query.Trace) :=
   p.methods.any fun m =>

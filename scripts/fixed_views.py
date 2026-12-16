@@ -364,17 +364,22 @@ def workers():
 
 
 def shared_modules(program):
-    if not re.search(r"(?m)^\s*import\s+FormalEVM\.DSL\.Fixed\.Ramp(?:\s|$)", program):
+    profiles = set(re.findall(r"(?m)^\s*import\s+FormalEVM\.DSL\.Fixed\.(Ramp|Arithmetic)(?=\s|$)", program))
+    if not profiles:
         return ()
+    if len(profiles) != 1:
+        raise ValueError("Select either the Ramp or Arithmetic profile")
     import fixed_shared
-    return tuple(m.removeprefix("FormalEVM.") for m in fixed_shared.MODULES)
+    modules = fixed_shared.ARITHMETIC_MODULES if "Arithmetic" in profiles else fixed_shared.MODULES
+    return tuple(m.removeprefix("FormalEVM.") for m in modules)
 
 
 def build_modules(*extra, gas=False):
     # One Lake invocation per batch. Never reuse readiness between commands.
     if gas:
         import fixed_gas
-        extra = (*extra, *fixed_gas.modules("DSL.Fixed.Ramp" in extra))
+        arithmetic = "DSL.Fixed.Arithmetic" in extra
+        extra = (*extra, *fixed_gas.modules("DSL.Fixed.Ramp" in extra or arithmetic, arithmetic))
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
                              "DSL.Fixed.CheckedMax", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
@@ -414,9 +419,10 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      expected_calls=None, call_weights=None):
     """Generate from the pinned local source. Never elaborate code from the package."""
     source = _prelude(path.stem, program)
-    if shared_modules(program):
+    if shared := shared_modules(program):
         import fixed_shared
         return fixed_shared.package(action, path, directory, trust, source,
+                                    arithmetic="DSL.Fixed.Arithmetic" in shared,
                                     expected_calls=expected_calls, call_weights=call_weights)
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
     if action == "explain":

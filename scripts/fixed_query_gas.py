@@ -1,9 +1,19 @@
-"""Reprice a shared Fixed query after replay, using the final linked subroutine."""
-from backend import fixed_kernel_image as image
+"""Reprice computed Fixed queries after checking the final linked paths."""
+from backend import fixed_arithmetic, fixed_kernel_image as image
 
 
-def modules(shared):
+def modules(shared, arithmetic=False):
+    if arithmetic:
+        return ("IR.Auto.Batch.QueryGas",)
     return ("IR.Auto.Batch.QueryGas", "ThreePool.Math.Limits") if shared else ()
+
+
+def arithmetic_rows(files):
+    group = getattr(files, "group", None)
+    if isinstance(group, fixed_arithmetic.Views):
+        plans = {r.selector: r for r in group.calculations}
+        return [(i, plans[tag]) for i, (tag, *_) in enumerate(files.runtime.arms) if tag in plans]
+    return []
 
 
 def source(ns, *, shared, files):
@@ -12,6 +22,14 @@ def source(ns, *, shared, files):
     # Both hints are regenerated from the DSL. Lean independently checks the
     # selected path at its ABI index, the library at its PC and the read plan.
     out, group = files.runtime, files.group
+    if rows := arithmetic_rows(files):
+        return "".join(f"""
+def queryIds{i} : List Nat := [{i}]
+def queries{i} := Calls.queryEstimates
+  (pre := Eventful.Ready (FrameProof.Words slots) slots) (slots := fun _ _ => {list(row.reads)})
+  (indices := queryIds{i}) (ts := [path{i}]) entry destinations wiring
+  (by decide +kernel) queryProof{i}
+""" for i, row in rows)
     kernel, _ = image.ramp(out.code, priced=True)
     index, = [i for i, arm in enumerate(out.arms) if arm[0] == group["selector"]]
     trace, reads, extra = image.query_replay(out.code, out.body_pc[index], group, kernel, "slots")

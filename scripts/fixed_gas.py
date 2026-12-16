@@ -9,17 +9,21 @@ import lake_build
 import verify
 
 
-def modules(shared):
-    return ("IR.Auto.Batch.GetterGas", *fixed_query_gas.modules(shared),
+def modules(shared, arithmetic=False):
+    return ("IR.Auto.Batch.GetterGas", *fixed_query_gas.modules(shared, arithmetic),
             *fixed_action_gas.modules(shared))
 
 
-def tables(shared):
+def tables(shared, files=None):
     # Each row group supplies a proof root, a list of ABI indices and whether
     # its methods are views. Different groups may interleave in the DSL.
     groups = [("checked", "ids", True)]
     if shared:
-        groups.append(("queries", "queryIds", True))
+        rows = fixed_query_gas.arithmetic_rows(files)
+        if rows:
+            groups.extend((f"queries{i}", f"queryIds{i}", True) for i, _ in rows)
+        else:
+            groups.append(("queries", "queryIds", True))
     groups.append(("actions", "actionIds", False))
     return groups
 
@@ -33,9 +37,10 @@ def source(ns, code, *, shared, paths, files):
     """
     entry, wire, router = ("entry", "wiring", "table") if shared else ("entries", "wired", "router")
     scope = "open FixedRequest.Image" if shared else ""
-    imports = "\n".join("import FormalEVM." + name for name in modules(shared))
+    arithmetic = bool(fixed_query_gas.arithmetic_rows(files))
+    imports = "\n".join("import FormalEVM." + name for name in modules(shared, arithmetic))
     audits, output = [], []
-    for root, indices, _ in tables(shared):
+    for root, indices, _ in tables(shared, files):
         audits.append("#print axioms FormalEVM.FixedGas." + root)
         rows = "checked.val" if root == "checked" else f"({root}.map (·.val)).getD []"
         output.append(f'''("{root}", Json.mkObj [("indices", toJson {indices}),
@@ -93,7 +98,7 @@ def parse(output, files, trust, *, shared):
     # Any native facts must already have been audited on the base certificate.
     roots = re.findall(r"^'FormalEVM\.FixedGas\.(\w+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
     lines = re.findall(r"^FIXED_GAS (.+)$", output, re.M)
-    groups = tables(shared)
+    groups = tables(shared, files)
     expected = ["dispatch_eq", *(name for name, _, _ in groups)]
     if sorted(k for k, _ in roots) != sorted(expected) or len(lines) != 1:
         raise ValueError("Missing or ambiguous Fixed gas evidence")

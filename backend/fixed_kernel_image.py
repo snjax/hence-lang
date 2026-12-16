@@ -3,7 +3,7 @@
 Plans guide code layout and replay. Lean re-reads the final image and the
 original endpoints including the query, every action and the selector table.
 """
-from . import checked, constructor, fixed, fixed_kernel, fixed_updates, generate, lift, lift_kernel
+from . import checked, constructor, fixed, fixed_arithmetic, fixed_kernel, fixed_updates, generate, lift, lift_kernel
 from . import fixed_update_image as image
 
 IMPORTS = ("FormalEVM.IR.Auto.Collect", "FormalEVM.IR.Auto.Batch.Local", "FormalEVM.IR.Auto.Calculations",
@@ -236,11 +236,16 @@ def ramp(code, *, priced=False):
 
 def partitions(runtime, group):
     """Associate each shared caller with its ABI tag, independently of placement."""
-    query = group["selector"]
-    uses = {row["selector"]: (row, branch) for row, branch in group["uses"]}
-    shared = set(uses) | {query}
+    if isinstance(group, fixed_arithmetic.Views):
+        uses = {}
+        shared = {r.selector for r in group.calculations}
+        expected = len(group.calculations)
+    else:
+        uses = {row["selector"]: (row, branch) for row, branch in group["uses"]}
+        shared = set(uses) | {group["selector"]}
+        expected = 1 + len(group["uses"])
     tags = [arm[0] for arm in runtime.arms]
-    if len(shared) != 1 + len(group["uses"]) or len(set(tags)) != len(tags) or not shared.issubset(tags):
+    if len(shared) != expected or len(set(tags)) != len(tags) or not shared.issubset(tags):
         raise ValueError("shared kernel shape mismatch")
     # Standalone callers historically include kernel users in action_indices.
     writes = [i for i in runtime.action_indices if tags[i] not in shared]
@@ -279,11 +284,17 @@ def certificate(runtime, group, library, *, methods, storage, events, rules=(), 
                 deployment=None):
     """Generate one proof for the full runtime. Supply only the library adapter and DSL definitions."""
     fixed.validate_names(methods, storage, events, namespace, *rules)
-    kernel, checked_fn = library(runtime.code)
+    if isinstance(group, fixed_arithmetic.Views):
+        queries = {r.selector: r for r in group.calculations}
+        declarations = ""
+    else:
+        queries = {group["selector"]: None}
+        kernel, checked_fn = library(runtime.code)
+        declarations = checked_fn + "\n" + kernel.declaration()
+        base = replay_rules(storage, kernel, rules)
     uses, reads, writes = partitions(runtime, group)
     inv = f"(FrameProof.Words {storage})"
     pre = f"(Eventful.Ready {inv} {storage})"
-    base = replay_rules(storage, kernel, rules)
     text = [f"""
 namespace {namespace}
 open FormalEVM IR IR.Auto IR.Auto.FrameProof EVM
@@ -292,8 +303,7 @@ set_option maxHeartbeats 24000000
 
 {runtime.entry_certificate(methods)}
 
-{checked_fn}
-{kernel.declaration()}
+{declarations}
 """]
     if deployment is not None:
         ctor, plan, boot = deployment
@@ -308,16 +318,20 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
     results = []
     for i, pc in enumerate(runtime.body_pc):
         tag = runtime.arms[i][0]
-        query = tag == group["selector"]
-        if not query and tag not in uses:
+        if tag not in queries and tag not in uses:
             continue
-        if query:
+        if tag in queries:
             kind = "Query.Trace"
             validate, link = "certifyWith Query.check", "Query.link"
-            trace, read_plan, extra = query_replay(runtime.code, pc, group, kernel, storage)
+            if row := queries[tag]:
+                trace = lift.trace(runtime.code, pc, query=True, arithmetic=True)
+                read_plan = f"(fun _ _ => {list(row.reads)})"
+                replay = fixed_arithmetic.replay(storage)
+            else:
+                trace, read_plan, extra = query_replay(runtime.code, pc, group, kernel, storage)
+                replay = f"replay_queries [{','.join(base + extra)}]"
             claim = f"Query.Implements {pre} {read_plan}"
             linked = f"Query.Linked code table {pre} {read_plan}"
-            tactic = "replay_queries"
         else:
             trace = lift.trace(runtime.code, pc, effects=True, arithmetic=True,
                                kernels={kernel.pc: (kernel.name, kernel.arity)})
@@ -334,13 +348,21 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
                 extra.append(kernel.accepts)
                 if kernel.model == "DSL.ThreePool.Math.ramp":
                     extra.append("ThreePool.Math.expired")
+            replay = f"{tactic} [{','.join(base + extra)}]"
         text.append(f"""
-def path{i} : {kind} := {trace}
-theorem method{i} : (pick {methods} [{i}]).length = 1 ∧
+def path{i} : {kind} := {trace}""")
+        evidence = f"(by unfold path{i}; {replay})"
+        if tag in queries and queries[tag] is not None:
+            # A priced replay reuses the verified semantics of this exact
+            # path. The routing/ABI and byte image are checked separately.
+            text.append(f"""theorem queryProof{i} : obligations ({claim})
+    (pick {methods} [{i}]) [path{i}] := {evidence}""")
+            evidence = f"queryProof{i}"
+        text.append(f"""theorem method{i} : (pick {methods} [{i}]).length = 1 ∧
     ∀ d ∈ pick {methods} [{i}], {linked} d :=
   {validate} (indices := [{i}]) (ts := [path{i}]) (P := {claim})
     (Q := {linked}) entry destinations wiring rfl (by decide +kernel)
-    (by unfold path{i}; {tactic} [{','.join(base + extra)}])
+    {evidence}
     (fun h m s id ok imp => {link} h m s id ok imp)
 """)
         results.append(f"method{i}.2")
