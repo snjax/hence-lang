@@ -29,7 +29,39 @@ example (scope : PairScope.VisitScope ds r w qs) :
   fail_if_success exact mixedAudit empty c localMethods policy branch std layout
   exact mixedScopedAudit empty c localMethods policy branch std layout scope
 
+-- Only the provider with the supply law needs the additional getter check.
+example (total : SupplyReceipt book safe ds slots pairs events) :
+    MixedCheckedStock (mixedProvider boot code ds r w base book safe) P := by
+  fail_if_success exact mixedAudit empty c localMethods policy branch std layout
+  exact mixedCheckStock empty c localMethods policy branch std layout total
+
+example (scope : PairScope.VisitScope ds r w qs)
+    (total : SupplyReceipt book safe ds slots pairs events) :
+    MixedCheckedStock (mixedScopedProvider boot code ds r w base book safe qs) P := by
+  fail_if_success exact mixedCheckStock empty c localMethods policy branch std layout total
+  exact mixedScopedCheckStock empty c localMethods policy branch std layout scope total
+
 end Provider
+
+-- A direct call advances the opening of the subsequent pool step, but
+-- has no child calls and therefore requires no balance or supply replies.
+example {images base} {j : State} {direct pool : Outcome} {vs : List Timed.Calls.Visit}
+    (ledger : Stock images code base direct.pending [pool] [vs]) :
+    Stock images code base j [direct,pool] [[],vs] := by
+  fail_if_success have wrong : Stock images code base j [direct,pool] [vs,vs] := Stock.skip ledger
+  exact Stock.skip ledger
+
+-- The stock check at the pool step must refer to the state after the
+-- preceding direct call, even when both frames share the transaction.
+example {images base} {j : State} {direct pool : Outcome} {vs : List Timed.Calls.Visit}
+    (ledger : Stock images code base j [direct,pool] [[],vs])
+    (token owner : World.Address) (n tail) (installed : images token = code)
+    (reads : vs.map Timed.Calls.Visit.entryValue = Counted token owner.val n tail) :
+    SoleHolder base direct.pending token owner.val n := by
+  cases ledger with
+  | cons _ next =>
+    cases next with
+    | cons held _ => exact held token installed owner n tail reads
 
 variable (c : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
     (fixed : FixedPeers targets ds) (routed : Routes roles targets ds)

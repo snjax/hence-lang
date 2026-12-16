@@ -30,7 +30,8 @@ def mixedProvider (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat)
     (base : Nat) (book : σ → Nat → Nat) (safe : σ → Prop) : MixedProvider :=
   ⟨interleavedProvider boot code ds r w base, directTokenHistory code ds base book safe⟩
 
-def MixedComplete (src : MixedProvider) (P : Remote.EffectLaw) : Prop :=
+def MixedProof (src : MixedProvider) (P : Remote.EffectLaw)
+    (claim : World.Address → State → List Invocation → List Outcome → List (List Calls.Visit) → Prop) : Prop :=
   ∀ ⦃τ : Type⦄ ⦃link : State → τ → Prop⦄
       ⦃step : State → τ → World.Frame → Outcome → τ → Prop⦄
       ⦃accept : τ → State → World.Frame → Outcome → List Calls.Visit → Prop⦄
@@ -38,9 +39,18 @@ def MixedComplete (src : MixedProvider) (P : Remote.EffectLaw) : Prop :=
       (peers : World.Calls.Ledger Accounts) (op : Opening),
     let j := Creation.activate caller runtime s peers op
     Interleave P caller link step accept calls j receipts final chunks →
-    (src.source calls).setup caller j chunks →
-      Archive caller j.ledger.code (src.source calls).code (src.source calls).base j receipts chunks ∧
-      src.direct caller j calls receipts
+    (src.source calls).setup caller j chunks → claim caller j calls receipts chunks
+
+def MixedComplete (src : MixedProvider) (P : Remote.EffectLaw) :=
+  MixedProof src P fun caller j calls receipts chunks =>
+    Archive caller j.ledger.code (src.source calls).code (src.source calls).base j receipts chunks ∧
+    src.direct caller j calls receipts
+
+/-- The stock law is required only for the provider whose entire issue
+is checked by the client. It uses the exact same setup as the ledger. -/
+def MixedCheckedStock (src : MixedProvider) (P : Remote.EffectLaw) :=
+  MixedProof src P fun _ j calls receipts chunks =>
+    Stock j.ledger.code (src.source calls).code (src.source calls).base j receipts chunks
 
 theorem mixedAudit
     (empty : σ) (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
@@ -50,7 +60,18 @@ theorem mixedAudit
     (std : Standard book ds) (layout : Physical book slots base) :
     MixedComplete (mixedProvider boot code ds r w base book safe) P := by
   intro τ link step accept caller calls receipts final chunks runtime s peers op j path setup
-  exact path.audit empty cert noPeers policy acts std layout (fun _ _ => rfl) setup
+  exact (path.audit empty cert noPeers policy acts std layout (fun _ _ => rfl) setup).2
+
+theorem mixedCheckStock
+    (empty : σ) (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (noPeers : IR.Auto.Coverage.NoPeers ds gs)
+    (policy : guarded = false → localRows gs = true)
+    (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
+    (std : Standard book ds) (layout : Physical book slots base)
+    (total : SupplyReceipt book safe ds slots pairs events) :
+    MixedCheckedStock (mixedProvider boot code ds r w base book safe) P := by
+  intro τ link step accept caller calls receipts final chunks runtime s peers op j path setup
+  exact (path.audit empty cert noPeers policy acts std layout (fun _ _ => rfl) setup).1 total
 
 /-- The initial token history, children, and independent root calls all
 use the same checked peer scope. Unrelated images need no coverage. -/
@@ -64,13 +85,17 @@ def mixedScopedProvider (boot code : Bytes) (ds : List (Endpoint σ)) (r w : Lis
       Origin boot ds r w caller j x (PairScope.scope (PairScope.collect ds r w (qs.map PairScope.probe)))⟩,
     directTokenHistory code ds base book safe⟩
 
-theorem mixedScopedAudit
+private theorem mixedScopedProof
     (empty : σ) (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (noPeers : IR.Auto.Coverage.NoPeers ds gs)
     (policy : guarded = false → localRows gs = true)
     (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
     (std : Standard book ds) (layout : Physical book slots base) (checked : PairScope.VisitScope ds r w qs) :
-    MixedComplete (mixedScopedProvider boot code ds r w base book safe qs) P := by
+    MixedProof (mixedScopedProvider boot code ds r w base book safe qs) P
+      (fun caller j calls receipts chunks =>
+        (SupplyReceipt book safe ds slots pairs events → Stock j.ledger.code code base j receipts chunks) ∧
+        Archive caller j.ledger.code code base j receipts chunks ∧
+        directTokenHistory code ds base book safe caller j calls receipts) := by
   intro τ link step accept caller calls receipts final chunks runtime s peers op j path setup
   let keys := PairScope.scope (PairScope.collect ds r w (qs.map PairScope.probe))
   let live : World.Address → LP.Scope := fun x =>
@@ -101,6 +126,27 @@ theorem mixedScopedAudit
       let seen : involved caller calls chunks i.frame.owner := .inr ⟨ne,i,mem,rfl⟩
       ⟨seen,cover _ (fun h => (setup _ seen h).2.1 i mem ne rfl)⟩)
   exact result
+
+theorem mixedScopedAudit
+    (empty : σ) (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (noPeers : IR.Auto.Coverage.NoPeers ds gs)
+    (policy : guarded = false → localRows gs = true)
+    (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
+    (std : Standard book ds) (layout : Physical book slots base) (checked : PairScope.VisitScope ds r w qs) :
+    MixedComplete (mixedScopedProvider boot code ds r w base book safe qs) P := by
+  intro τ link step accept caller calls receipts final chunks runtime s peers op j path setup
+  exact (mixedScopedProof empty cert noPeers policy acts std layout checked runtime s peers op path setup).2
+
+theorem mixedScopedCheckStock
+    (empty : σ) (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (noPeers : IR.Auto.Coverage.NoPeers ds gs)
+    (policy : guarded = false → localRows gs = true)
+    (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
+    (std : Standard book ds) (layout : Physical book slots base) (checked : PairScope.VisitScope ds r w qs)
+    (total : SupplyReceipt book safe ds slots pairs events) :
+    MixedCheckedStock (mixedScopedProvider boot code ds r w base book safe qs) P := by
+  intro τ link step accept caller calls receipts final chunks runtime s peers op j path setup
+  exact (mixedScopedProof empty cert noPeers policy acts std layout checked runtime s peers op path setup).1 total
 
 variable {roles : List (List Header)} {targets : σ → List Nat} {codes : List Bytes}
     {domain : Domain} {xy xz yz : Bool} {d : Endpoint σ} {header : Header}

@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.PairResults
+import FormalEVM.IR.Auto.Batch.PairStock
 import FormalEVM.IR.Auto.Rollback
 
 /-! A series can alternate a paired client and direct calls to local providers.
@@ -246,28 +246,34 @@ theorem Interleave.account
     (direct : ∀ i ∈ calls, i.frame.owner ≠ caller →
       peers i.frame.owner ∧ Covers ds r w (scope i.frame.owner) i.frame) :
     ∃ last, AtEntry guarded code slots pairs safe caller images peers scope final last ∧
+      (SupplyReceipt book safe ds slots pairs events → Stock images code base j receipts chunks) ∧
       Archive caller images code base j receipts chunks ∧
       ∀ d ∈ ds, Every d (fun t f o => f.owner ≠ caller → images f.owner = code →
         DirectToken base book safe ds d t f o) j calls receipts := by
   have rules := PairHistory.books (caller := caller) (peers := peers) acts sep
   have law : Settles book ds slots pairs events := std.settles cert.routed
   induction path generalizing b with
-  | nil => exact ⟨b,start,.nil,fun _ _ => .nil⟩
+  | nil => exact ⟨b,start,fun _ => .nil,.nil,fun _ _ => .nil⟩
   | @client i j o vs _ _ _ _ _ _ port _ _ ih =>
     have covered : ∀ ws ∈ [vs], ∀ v ∈ ws,
         peers v.frame.owner ∧ Covers ds r w (scope v.frame.owner) v.frame := by
       simpa only [List.forall_mem_singleton] using pool vs List.mem_cons_self
     obtain ⟨next,steps,post⟩ := port.replayBy rules start installed covered
-    have first := archive layout (net acts law) port steps start installed (by
-      rintro x ⟨ws,h,v,hv,rfl⟩; exact (covered ws h v hv).1)
+    have seen : ∀ x, reached [vs] x → peers x := by
+      rintro x ⟨ws,h,v,hv,rfl⟩; exact (covered ws h v hv).1
+    have first := archive layout (net acts law) port steps start installed seen
+    have held := fun total => inventoryAt acts law total layout port steps start installed seen
     cases port with
     | cons owner ran _ _ _ =>
-      obtain ⟨last,ready,tail,effects⟩ := ih (Remote.keepImages (entered i installed) ran)
+      obtain ⟨last,ready,stock,tail,effects⟩ := ih (Remote.keepImages (entered i installed) ran)
         post (fun ws h => pool ws (.tail _ h)) (fun k h => direct k (.tail _ h))
       cases first with
       | cons paid failed _ =>
-        exact ⟨last,ready,.cons paid failed tail,fun d mem =>
+        refine ⟨last,ready,?_,.cons paid failed tail,fun d mem =>
           .cons (fun _ _ ne => False.elim (ne owner.2)) (effects d mem)⟩
+        intro total
+        cases held total with
+        | cons opening _ => exact .cons opening (stock total)
   | @token i j o _ _ _ _ other same native ran quiet _ ih =>
     have entry := rules.reframe start (Remote.Off.opening _ _ i) (by
       intro x _ zero
@@ -276,9 +282,9 @@ theorem Interleave.account
     obtain ⟨active,scope⟩ := direct i List.mem_cons_self other
     obtain ⟨next,post,check⟩ := applyDirect cert policy law layout sep entry
       (entered i installed) same native ran quiet active scope
-    obtain ⟨last,ready,tail,effects⟩ := ih (Remote.keepImages (entered i installed) ran)
+    obtain ⟨last,ready,stock,tail,effects⟩ := ih (Remote.keepImages (entered i installed) ran)
       post (fun ws h => pool ws (.tail _ h)) (fun k h => direct k (.tail _ h))
-    refine ⟨last,ready,.cons (by simp [Used]) ?_ tail,fun d mem =>
+    refine ⟨last,ready,fun total => .skip (stock total),.cons (by simp [Used]) ?_ tail,fun d mem =>
       .cons (fun hit ok _ => check d mem hit ok) (effects d mem)⟩
     intro fail
     rw [(Rollback.ofRun ran fail).pending]
@@ -314,6 +320,7 @@ theorem Interleave.audit
     (std : Standard book ds) (layout : Physical book slots base)
     (free : guarded = false → ∀ x, j.ledger.state.transient x 0 = 0)
     (setup : (interleavedProvider boot code ds r w base calls).setup caller j chunks) :
+    (SupplyReceipt book safe ds slots pairs events → Stock j.ledger.code code base j receipts chunks) ∧
     Archive caller j.ledger.code code base j receipts chunks ∧
       ∀ d ∈ ds, Every d (fun t f o => f.owner ≠ caller → j.ledger.code f.owner = code →
         DirectToken base book safe ds d t f o) j calls receipts := by

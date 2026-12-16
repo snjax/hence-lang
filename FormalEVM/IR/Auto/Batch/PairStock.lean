@@ -121,7 +121,13 @@ inductive Stock (images : Remote.Images) (code : Bytes) (base : Nat) :
       (later : Stock images code base o.pending receipts chunks) :
       Stock images code base j (o :: receipts) (vs :: chunks)
 
-private theorem inventoryAt
+/-- A standalone token call has no child dialogue. Keep the receipt index
+and carry the next opening, without asking for any token query replies. -/
+theorem Stock.skip (later : Stock images code base o.pending receipts chunks) :
+    Stock images code base j (o :: receipts) ([] :: chunks) :=
+  .cons (by simp [Counted]) later
+
+theorem inventoryAt
     (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
     (settles : Settles book ds slots pairs events)
     (total : SupplyReceipt book safe ds slots pairs events)
