@@ -73,14 +73,19 @@ def role_claims(path, tokens, distinct, products=(), funded=False):
 def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), funded=False, pair_scope=None, rules=None,
            expected_calls=None, call_weights=None, allow_constructor_suffix=False,
            guarded=True, zero_transfer_percent=0, mixed_jumps=False, compact_debits=False,
-           fuse_widths=False, compact_indexed=False, compact_pairs=False):
+           fuse_widths=False, compact_indexed=False, compact_pairs=False, place_methods=False, call_history=None):
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("expected the certify output directory, without symlinks")
     candidate = bundle.resolve()
-    for path in (source, pair_scope, rules):
+    for path in (source, pair_scope, rules, call_history):
         if path is not None and (path.parent.resolve().is_relative_to(candidate) or
                                  path.resolve().is_relative_to(candidate)):
             raise ValueError("trusted inputs must be supplied independently of the bundle")
+    if call_history is not None:
+        from fixed_views import call_counts
+        if call_weights is not None:
+            raise ValueError("choose either --call-weight or --call-history")
+        call_history = call_counts(call_history)
     if expected_calls is not None and expected_calls < 0:
         raise ValueError("--expected-calls must be nonnegative")
     tokens, distinct, products, liquidity, funded = role_claims(rules, tokens, distinct, products, funded)
@@ -99,7 +104,9 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
                                   pair_scope=pair_scope, expected_calls=expected_calls, call_weights=call_weights,
                                   guarded=guarded, zero_transfer_percent=zero_transfer_percent,
                                   mixed_jumps=mixed_jumps, compact_debits=compact_debits,
-                                  fuse_widths=fuse_widths, compact_indexed=compact_indexed, compact_pairs=compact_pairs,
+                                  fuse_widths=fuse_widths, compact_indexed=compact_indexed,
+                                  compact_pairs=compact_pairs, place_methods=place_methods,
+                                  call_history=call_history,
                                   allow_constructor_suffix=allow_constructor_suffix)
         compare(reference, bundle)
         proof = "RoleLink" if tokens else "PairScope"
@@ -138,7 +145,9 @@ def main():
                         help="trusted token, distinct, product, liquidity and funded clauses")
     parser.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json", help="trusted list of direct calls")
     parser.add_argument("--expected-calls", type=int, metavar="N")
+    parser.add_argument("--call-history", type=Path, metavar="REQUESTS.json")
     parser.add_argument("--call-weight", action="append", metavar="METHOD=N")
+    parser.add_argument("--place-methods", action="store_true", help="price shared block placement")
     parser.add_argument("--compact-pairs", action="store_true", help="share pair read exits and hash constants")
     parser.add_argument("--compact-indexed", action="store_true", help="price shared log and getter tails")
     parser.add_argument("--fuse-widths", action="store_true", help="share width checks for local addresses")
@@ -157,7 +166,8 @@ def main():
                guarded=not args.direct_entry, zero_transfer_percent=args.zero_transfer_percent,
                mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits,
                fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
-               compact_pairs=args.compact_pairs, allow_constructor_suffix=args.allow_constructor_suffix)
+               compact_pairs=args.compact_pairs, place_methods=args.place_methods, call_history=args.call_history,
+               allow_constructor_suffix=args.allow_constructor_suffix)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"verify_pair_bundle: {exc}\n")
 

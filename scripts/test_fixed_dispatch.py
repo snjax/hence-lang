@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import fixed_views
-from backend import bucket, constructor, fixed, fixed_dispatch, fixed_updates, generate
+from backend import bucket, constructor, fixed, fixed_dispatch, fixed_placement, fixed_updates, generate
 from backend.fixed_update_image import compile_runtime
 
 TAGS = (0x01020304, 0x005b0001, 0x1122335b, 0x01020102)
@@ -159,6 +159,8 @@ class Dispatch(unittest.TestCase):
             getters(range(1, 65), call_weights={"g0": 1, "g1": 3, "0x000000ff": 2}),
             getters(range(1, 16), expected_calls=10000),
             getters([0, 2, 3], call_weights={"g0": 1}),
+            getters(range(1, 17), expected_calls=3000, place_methods=True,
+                    call_weights={f"g{i}": 1 for i in range(4)}),
         )):
             rows = ", ".join(f"⟨{t}, {pc}⟩" for t, pc, *_ in out.route_arms)
             source.extend([
@@ -250,6 +252,38 @@ class Dispatch(unittest.TestCase):
         # Preserve the ordinary choice if low bits collide or occupy index zero.
         for late in (0x75000021, 0x75000020):
             self.assertEqual(getters([*SHORT[:3], late]).mode, "high")
+
+    def test_placement(self):
+        # Keep the fallthrough edge and the implicit STOP at end of code.
+        cold = "a.landing: DEST " + "0 POP " * 104 + " STOP"
+        hot = "b.landing: DEST 1 @b.landing JUMPI next: 0 POP STOP"
+        tail = "c.landing: DEST @b.landing @b.landing"
+        image = generate.Image((cold + " " + hot + " " + tail).split())
+        names = {name: name for name in "abc"}
+        placed = fixed_placement.propose(image, names, guarded=True)
+        self.assertEqual(placed.source, (hot + " " + cold + " " + tail).split())
+        self.assertIsNone(fixed_placement.propose(placed, names, guarded=True))
+
+    def test_skewed_chains(self):
+        # Four hot methods lead the four short chains. Cold hits can
+        # cost more, so both the depth bound and the forecast matter.
+        tags = list(range(1, 17))
+        profile = dict(expected_calls=3000, call_weights={f"g{i}": 1 for i in range(4)})
+        base = getters(tags, **profile)
+        placed = getters(tags, place_methods=True, **profile)
+        self.assertEqual((placed.mode, placed.encoding), (4, "absolute"))
+        self.assertEqual(len(placed.code), len(base.code) - 16)
+        weights = {tag: int(tag <= 4) for tag in tags}
+
+        def cost(out):
+            return fixed_dispatch.routing(out.dispatch_tags, out.mode, out.encoding, weights)
+        self.assertEqual(cost(base), cost(placed))
+        self.assertEqual(getters(tags, match_code=placed.code), placed)
+        self.assertEqual(getters(tags, match_code=base.code), base)
+        with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+            getters(tags, match_code=placed.code[:-1] + bytes([placed.code[-1] ^ 1]))
+        with self.assertRaises(ValueError):
+            getters(tags, place_methods=1, **profile)
 
     def test_forecast(self):
         # Consecutive tags exercise the divisor-5 table with five pairs.

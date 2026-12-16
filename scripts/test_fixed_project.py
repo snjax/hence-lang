@@ -149,6 +149,26 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project.profiles(bad)
 
+    def test_call_history(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "requests.json"
+            rows = [{"from": "0x" + "01" * 20, "data": d, "value": "0x1"}
+                    for d in ("0xab", "0xab000000", "0x", "0xAB00000001")]
+            path.write_text(json.dumps(rows))
+            hints = {"callHistory": path.name, "placeMethods": True}
+            spec = {"client": hints, "providers": {**hints, "zeroTransferPercent": 10}}
+            profiles = project.profiles(spec, base=path.parent)
+            for role in spec:
+                self.assertEqual(profiles[role]["call_history"], {"0xab000000": 3, "0x00000000": 1})
+                self.assertTrue(profiles[role]["place_methods"])
+            for bad in ({"callWeights": {"x": 1}}, {"placeMethods": 1}, {"callHistory": False}):
+                with self.assertRaises(ValueError):
+                    project.profiles({"client": {**hints, **bad}}, base=path.parent)
+            for invalid in ([], [{"data": "0x"}], [{"from": rows[0]["from"], "data": "0x1"}]):
+                path.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    project.profiles(spec, base=path.parent)
+
     def test_checks(self):
         plan = project.read(CHECKS)
         self.assertEqual(set(plan.checks), {"owners", "four-keys"})

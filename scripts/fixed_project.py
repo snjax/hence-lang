@@ -35,13 +35,13 @@ class Project:
         return dict(zip(self.rules.tokens, (f"provider{i}" for i in self.indices), strict=True))
 
 
-def profiles(spec):
+def profiles(spec, *, base=Path()):
     """Only compiler hints belong here. The caller chooses the proof policy."""
     if not isinstance(spec, dict) or spec.keys() - {"client", "providers"}:
         raise ValueError("optimization accepts client and providers profiles")
     result = {}
     for key, hints in spec.items():
-        fields = {"expectedCalls", "callWeights", "mixedJumps"}
+        fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods"}
         if key == "client":
             fields.add("sharePayments")
         if key == "providers":
@@ -50,7 +50,8 @@ def profiles(spec):
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
-        for flag, arg in (("mixedJumps", "mixed_jumps"), ("compactDebits", "compact_debits"),
+        for flag, arg in (("placeMethods", "place_methods"), ("mixedJumps", "mixed_jumps"),
+                          ("compactDebits", "compact_debits"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
             if flag in hints:
@@ -62,6 +63,13 @@ def profiles(spec):
             if type(count) is not int or count < 0:
                 raise ValueError("expectedCalls must be a natural number")
             options["expected_calls"] = count
+        if "callHistory" in hints:
+            if "callWeights" in hints:
+                raise ValueError("choose either callWeights or callHistory")
+            path = hints["callHistory"]
+            if not isinstance(path, str) or not path.strip():
+                raise ValueError("callHistory requires a request file name")
+            options["call_history"] = views.call_counts(base / path)
         if "callWeights" in hints:
             from fem import method_weights
             weights = hints["callWeights"]
@@ -70,8 +78,9 @@ def profiles(spec):
             options["call_weights"] = method_weights([f"{name}={value}" for name, value in weights.items()])
         if "zeroTransferPercent" in hints:
             pct = hints["zeroTransferPercent"]
-            if type(pct) is not int or not 0 <= pct <= 100 or not {"expectedCalls", "callWeights"} & hints.keys():
-                raise ValueError("zeroTransferPercent requires 0..100 and expectedCalls or callWeights")
+            forecast = {"expectedCalls", "callWeights", "callHistory"} & hints.keys()
+            if type(pct) is not int or not 0 <= pct <= 100 or not forecast:
+                raise ValueError("zeroTransferPercent requires 0..100 and expectedCalls, callWeights or callHistory")
             options["zero_transfer_percent"] = pct
         result[key] = options
     return result
@@ -123,7 +132,7 @@ def read(source):
             if any(same_obligations(option, other) for other in (primary, *checks.values())):
                 raise ValueError("duplicate set of proof obligations")
             checks[name] = option
-    hints = profiles(spec.get("optimization", {}))
+    hints = profiles(spec.get("optimization", {}), base=source.parent)
     history, guided = None, False
     if "history" in spec:
         h = spec["history"]
@@ -131,7 +140,7 @@ def read(source):
                 or h.keys() - {"file", "clientRole", "optimize", "replay"} or type(h.get("optimize", False)) is not bool):
             raise ValueError("history requires file, clientRole and optionally optimize, replay")
         guided = h.get("optimize", False)
-        if guided and any(opt.keys() & {"expected_calls", "call_weights", "zero_transfer_percent"}
+        if guided and any(opt.keys() & {"expected_calls", "call_weights", "call_history", "zero_transfer_percent"}
                           for opt in hints.values()):
             raise ValueError("history optimization conflicts with explicit forecasts")
         history = fixed_project_history.read(path(h["file"]), h["clientRole"], rules.tokens, indices)

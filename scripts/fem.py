@@ -226,12 +226,15 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, "
-                             "--share-payments and --allow-constructor-suffix")
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --place-methods, --share-payments "
+                             "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
                                guarded=not getattr(args, "direct_entry", False),
                                compact_pairs=getattr(args, "compact_pairs", False),
+                               place_methods=getattr(args, "place_methods", False),
+                               call_history=(fixed_views.call_counts(args.call_history)
+                                             if getattr(args, "call_history", None) else None),
                                compact_indexed=getattr(args, "compact_indexed", False),
                                share_payments=getattr(args, "share_payments", False),
                                fuse_widths=getattr(args, "fuse_widths", False),
@@ -358,6 +361,8 @@ def main():
     def build_options(cmd):
         cmd.add_argument("--share-payments", action="store_true",
                          help="Fixed: price a common strict CALL and acknowledgement across input widths.")
+        cmd.add_argument("--place-methods", action="store_true",
+                         help="Fixed: price shared block placement and deeper collision chains.")
         cmd.add_argument("--compact-pairs", action="store_true",
                          help="Fixed: share pair and scalar read exits and reuse hash scratch constants.")
         cmd.add_argument("--compact-indexed", action="store_true",
@@ -376,6 +381,9 @@ def main():
         cmd.add_argument("--allow-constructor-suffix", action="store_true",
                          help="Fixed only: accept extra deployment bytes after all required ABI words. "
                               "Default: require the exact argument length.")
+        cmd.add_argument("--call-history", type=Path, metavar="REQUESTS.json",
+                         help="Fixed: infer selector frequencies from a list of from/data/value requests. "
+                              "A compiler hint only, independent of the proof scope.")
         cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
                          help="Fixed or accounts with 1–64 methods: use a method name for known selectors "
                               "(including reverts) or 0x1234abcd=N for an unknown selector. Right-pad short "
@@ -530,6 +538,13 @@ def main():
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
+    if getattr(args, "call_history", None) is not None:
+        if args.engine != "fixed":
+            parser.error("--call-history requires --engine fixed")
+        if args.call_weight:
+            parser.error("choose either --call-weight or --call-history")
+    if getattr(args, "place_methods", False) and args.engine != "fixed":
+        parser.error("--place-methods requires --engine fixed")
     if getattr(args, "compact_pairs", False) and args.engine != "fixed":
         parser.error("--compact-pairs requires --engine fixed")
     if getattr(args, "compact_indexed", False) and args.engine != "fixed":
@@ -554,13 +569,14 @@ def main():
             parser.error("--zero-transfer-percent requires --engine fixed")
         if not 0 <= args.zero_transfer_percent <= 100:
             parser.error("--zero-transfer-percent must be between 0 and 100")
-        if args.expected_calls is None and not args.call_weight:
-            parser.error("--zero-transfer-percent requires --expected-calls or --call-weight")
+        if args.expected_calls is None and not args.call_weight and not args.call_history:
+            parser.error("--zero-transfer-percent requires --expected-calls, --call-weight or --call-history")
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
         parser.error("--expected-calls must be nonnegative")
     try:
         if args.command == "certify":
             import fixed_certify
+            import fixed_views
             from property_proof import ORDERS
             order = next((k for k in ORDERS if getattr(args, k) is not None), None)
             query = getattr(args, order) if order else None
@@ -587,10 +603,12 @@ def main():
                                          mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits,
                                          fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                                          share_payments=args.share_payments,
-                                         compact_pairs=args.compact_pairs,
+                                         compact_pairs=args.compact_pairs, place_methods=args.place_methods,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=args.zero_transfer_percent,
+                                         call_history=(fixed_views.call_counts(args.call_history)
+                                                       if args.call_history else None),
                                          call_weights=method_weights(args.call_weight))
         if args.command == "link-token":
             from fixed_token_link import link

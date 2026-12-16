@@ -154,7 +154,7 @@ def chain_order(tags, mode, *, weights=None, code=None, reference=None, guarded=
     return ordered
 
 
-def alternatives(tags, default, assemble):
+def alternatives(tags, default, assemble, *, hybrid=False):
     yield default
     if len(tags) <= 3:
         return
@@ -164,14 +164,14 @@ def alternatives(tags, default, assemble):
     # Include collisions as a middle ground between linear and perfect tables,
     # while bounding the extra work on any individual indexed hit. Larger
     # ABIs can trade selectors per bucket for fewer JUMPDESTs and less padding.
-    depth = 2 if small else 8
+    depth = 2 if small and not hybrid else 8
     for mode in bucket.MODES:
         if mode != default[1] and all(len(group) <= depth for group in
                                       bucket.groups(tags, mode, sized_arms=True)):
             yield assemble(mode, 0)
 
 
-def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True):
+def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True, hybrid=False):
     """Choose by deployment + N * average routing gas, breaking ties by routing gas.
 
     During package verification, recover only the selector order and infer
@@ -179,25 +179,37 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
     try another body. No profile or proof is loaded from the package.
     """
     options = []
-    for image in alternatives(tags, default, assemble):
+    # Compare short linear chains inside a bucket even for small ABIs
+    # when a caller supplies a nonuniform profile. Uniform prices cannot
+    # rule out a cheap small table that separates only the hot methods.
+    deep = match_code is not None or (hybrid and weights is not None)
+    for image in alternatives(tags, default, assemble, hybrid=deep):
         code, mode, _, encoding, _ = image
         if len(code) <= 24576:
             options.append((len(tags) * deployment(code, plan), hits(tags, mode, encoding), image))
     if not options:
         raise RuntimeTooLarge("invalid runtime size")
 
+    def additional(image):
+        return deep and image != default and not image[3].startswith("linear") and any(
+            len(group) > 2 for group in bucket.groups(tags, image[1], sized_arms=True))
+
+    # Keep previous tie-breaking and replay eligibility for archived layouts.
+    classic = ([row for row in options if not additional(row[2])]
+               if deep and linear_fits(len(tags)) else options)
+
     def winner(n):
-        return min(options, key=lambda row: (row[0] + n * row[1], row[1]))[2]
+        return min(classic, key=lambda row: (row[0] + n * row[1], row[1]))[2]
 
     def eligible(cost, hit, image):
         # Keep the existing set of accepted small images. For wide ABIs
         # a table that loses under uniform hits can win on the actual mix.
         # Replay still requires an exact match of the locally rebuilt bytes.
-        if not linear_fits(len(tags)):
+        if not linear_fits(len(tags)) or additional(image):
             return True
         # First integral N where this image beats all slower alternatives.
         # If a faster or tied one already wins there, it always will.
-        n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in options if h > hit])
+        n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in classic if h > hit])
         return winner(n) == image
 
     if weights is not None:

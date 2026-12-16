@@ -682,10 +682,21 @@ def _suffix_hint(boot):
     return boot[:1] == b"\x61" and boot[3:5] == b"\x38\x10"
 
 
+def call_counts(path):
+    """Count right-padded selectors at the routing boundary, including reverts."""
+    from collections import Counter
+    import fixed_pair_scope
+    try:
+        rows = fixed_pair_scope.read(path)
+    except ValueError as exc:
+        raise ValueError(str(exc).replace("--pair-scope", "--call-history")) from exc
+    return dict(Counter("0x" + data[:4].ljust(4, b"\0").hex() for _, _, data in rows))
+
+
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False, workload=None,
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False):
+                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -698,6 +709,13 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     paired = pair_layout(program)
     if share_payments and (action != "build" or shared_modules(program)):
         raise ValueError("--share-payments applies to Fixed builds without shared arithmetic")
+    if call_history is not None:
+        if action != "build" or shared_modules(program):
+            raise ValueError("--call-history applies to Fixed builds without shared arithmetic")
+        if call_weights is not None:
+            raise ValueError("choose either --call-weight or --call-history")
+    if place_methods and (action != "build" or shared_modules(program)):
+        raise ValueError("--place-methods applies to Fixed builds without shared arithmetic")
     if compact_pairs and (action != "build" or not paired):
         raise ValueError("--compact-pairs applies to Fixed builds with pair storage")
     if compact_indexed and (action != "build" or shared_modules(program)):
@@ -724,6 +742,9 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         expected_calls = stats["expected_calls"]
         call_weights = stats["call_weights"]
         zero_transfer_percent = stats["zero_transfer_percent"]
+    if call_history is not None:
+        names = {f"0x{tag:08x}": name for name, (tag, _, _) in methods.items()}
+        call_weights = {names.get(key, key): value for key, value in call_history.items()}
     if action == "explain":
         suffix = " scalar words and one address table" if address_modules(program) else " storage words"
         if pair_layout(program):
@@ -798,7 +819,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                                              mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                                              share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
-                                             compact_pairs=compact_pairs)
+                                             compact_pairs=compact_pairs, place_methods=place_methods)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
@@ -981,7 +1002,7 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
 
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
         allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-        fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False):
+        fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None):
     validate(action, path, directory, trust)
     if not guarded and gas:
         raise ValueError("--gas does not yet support --direct-entry")
@@ -996,11 +1017,12 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
             return verified
     build_modules(*shared_modules(program), *address_modules(program), gas=gas)
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
-                             call_weights=call_weights, allow_constructor_suffix=allow_constructor_suffix,
+                             call_weights=call_weights, call_history=call_history,
+                             allow_constructor_suffix=allow_constructor_suffix,
                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                              mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                              share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
-                             compact_pairs=compact_pairs)
+                             compact_pairs=compact_pairs, place_methods=place_methods)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))

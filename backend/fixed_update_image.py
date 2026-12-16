@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_placement, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -140,7 +140,7 @@ def _prefix(targets, mode, width, absolute, guarded=True, wide=()):
 
 
 def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True,
-          mixed_jumps=False):
+          mixed_jumps=False, place_methods=False):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -182,7 +182,7 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
     mismatch = match_code is not None and default[0] != match_code
     if fixed_dispatch.supported(len(tags)) and (expected_calls is not None or mismatch):
         return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code, weights,
-                                     guarded=guarded)
+                                     guarded=guarded, hybrid=place_methods)
     if len(default[0]) > 24576:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     return default
@@ -406,7 +406,7 @@ def _math_replay(calls):
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-                    fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False):
+                    fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -432,8 +432,11 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     at the end of a paired read, shared with ordinary getters.
     share_payments compares a common acknowledgement across argument sizes
     with one helper for each size, taking account of call frequencies.
-    Replay only needs match_code.
+    place_methods compares jump-delimited block placements and permits
+    deeper indexed chains on skewed call mixes. Replay only needs match_code.
     """
+    if type(place_methods) is not bool:
+        raise ValueError("expected a boolean method placement option")
     if type(share_payments) is not bool:
         raise ValueError("expected a boolean share payments option")
     if type(compact_pairs) is not bool:
@@ -480,7 +483,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     for batch, fuse, reuse_window in product(batches, modes, windows):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
-                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments, reuse_window)
+                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments, reuse_window, place_methods)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -488,7 +491,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
-            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs):
+            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -513,8 +516,35 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             _fold_pair_keys(image, names, literals, compact_pairs)
 
         def link(body):
-            return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded,
-                         mixed_jumps)
+            def route(source):
+                return _link(source, methods, names, expected_calls, match_code, creation_plan,
+                             call_weights, guarded, mixed_jumps, place_methods)
+
+            if not place_methods and match_code is None:
+                return route(body)
+            try:
+                original = route(body)
+            except fixed_dispatch.RuntimeTooLarge:
+                # A relocated image may fit where the original did not.
+                moved = fixed_placement.propose(body, names, guarded=guarded)
+                if moved is None:
+                    raise
+                return route(moved)
+            if match_code is not None and original is not None and original[0] == match_code:
+                return original
+            moved = fixed_placement.propose(body, names, guarded=guarded)
+            if moved is None:
+                return original
+            try:
+                placed = route(moved)
+            except fixed_dispatch.RuntimeTooLarge:
+                return original
+            if match_code is not None:
+                return placed
+            if fixed_dispatch.prefer_direct(original, placed, methods, creation_plan,
+                                            expected_calls, call_weights, {}):
+                return placed
+            return original
 
         # A continuation is a normal part of each independently lifted trace.
         # Compare total gas, including method-specific adapter jumps.
