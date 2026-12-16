@@ -192,6 +192,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_three_pool_gas.py")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_token_reads.py")
+            run(sys.executable, "-B", "scripts/test_fixed_address_gas.py")
             run(sys.executable, "-B", "scripts/test_fixed_allowances.py", "--anvil", "--trust", "native")
         run(sys.executable, "-B", "scripts/test_account_package.py")
         for test in ("test_fixed_account_transfers", "test_fixed_account_logs", "test_fixed_account_pairs", "test_fixed_accounts_link"):

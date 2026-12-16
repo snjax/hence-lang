@@ -8,7 +8,7 @@ variable {σ : Type} {rt : Bytes} {router : Bucket.Plan} {ds : List (Endpoint σ
     {layout rs : List (FieldRead σ)} {rows : List FixedEntry.Row}
     {labels tags reads : List Nat} {ts : List WP.Trace}
 
-private theorem size (r : FieldRead σ) :
+theorem size (r : FieldRead σ) :
     r.endpoint.header.size = (endpoint r).header.size := by
   unfold endpoint
   split
@@ -31,7 +31,7 @@ private theorem admit {a : σ} {r : FieldRead σ} (x : Nat) (ctx : Context)
 
 /-- The range check for an address is part of the input ABI. It fails for
     noncanonical words, even if the underlying function is total on Nat. -/
-private theorem agreesAt {a : σ} {s : Storage.State} {r : FieldRead σ}
+theorem agreesAt {a : σ} {s : Storage.State} {r : FieldRead σ}
     (ctx : Context) (i : Input) (mem : r ∈ layout) (rep : Represents layout a s) :
     wanted r s (arg i) (Agrees (endpoint r) a ctx i s) := by
   unfold endpoint

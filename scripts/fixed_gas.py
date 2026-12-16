@@ -46,6 +46,17 @@ def source(ns, code, *, shared, paths, files):
     imports = "\n".join("import FormalEVM." + name for name in modules(shared, arithmetic))
     audits, output = [], []
     external = fixed_token_gas.enabled(files)
+    address = not shared and "def fields := infer_address_reads " in files["Certificate.lean"]
+    if address:
+        selector, getter = "infer_address_read_rows", "infer_address_reads"
+        layout = "scalarSlots with_book accountBase"
+        estimate = ("Calls.getterEstimatesWith Batch.AddressReads.endpoint "
+                    "Batch.AddressReads.size Batch.AddressReads.agreesAt")
+        projection = "verify_address_projection layout, slots, scalarSlots, accountBase"
+    else:
+        selector, getter, layout = "infer_read_rows", "infer_reads", "slots"
+        estimate = "Calls.getterEstimates"
+        projection = "verify_projection layout"
     if external:
         imports += "\nimport FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends"
         imports += "\nimport FormalEVM." + fixed_token_gas.MODULE
@@ -70,22 +81,22 @@ open EVM IR IR.Auto IR.Auto.FrameProof DSL.Fixed IR.Auto.Batch.Timed FixedReques
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 
-def ids := infer_read_rows _root_.{ns}.methods using slots
-def layout := infer_reads (pick _root_.{ns}.methods ids) using slots
+def ids := {selector} _root_.{ns}.methods using {layout}
+def layout := {getter} (pick _root_.{ns}.methods ids) using {layout}
 def checked : {{bs : List Calls.GetterEstimate //
     FixedEntry.Checked {list(code)} {router} (_root_.{ns}.methods.map DSL.Fixed.Endpoint.header) rows ∧
     Surface.Projection layout slots ∧
     obligations (Calls.GetterEstimate.Valid {list(code)} layout)
       (pick _root_.{ns}.methods ids) bs}} := by
-  let cert := Calls.getterEstimates (layout := layout) (ts := {paths})
+  let cert := {estimate} (layout := layout) (ts := {paths})
     _root_.{ns}.methods ids {entry} destinations
     (by verify_read_paths) (by replay_reads) {wire} rfl
-  exact ⟨cert.val, {entry}, by verify_projection layout, cert.property⟩
+  exact ⟨cert.val, {entry}, by {projection}, cert.property⟩
 
 {fixed_query_gas.source(ns, shared=shared, files=files)}
 {fixed_ramp_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.source(ns, shared=shared, files=files)}
-{fixed_token_gas.source(ns) if external else ""}
+{fixed_token_gas.source(ns, address=address) if external else ""}
 def dispatch (h : DSL.Fixed.Header) :=
   Calls.frameEstimate {router} {{ h with «view» := true }} 0
 

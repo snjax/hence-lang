@@ -26,19 +26,27 @@ def groups(files):
     return [(READS, "remoteIds", None), (MOVES, "sendIds", False)] if enabled(files) else []
 
 
-def source(ns):
+def source(ns, *, address=False):
+    reads = "scalarSlots" if address else "slots"
+    calls = "scalarSlots with_book accountBase" if address else "slots"
     return f"""
 theorem tokenEffects : Batch.TokenPeer.Effects
     (Batch.TokenPeer.entries.map Batch.TokenPeer.interface) Token.code :=
   Batch.TokenPeer.effects (by decide +kernel)
 
-def tokenReads := Calls.tokenReadEstimates
-  (infer_read_groups _root_.{ns}.methods using slots)
+def tokenReads := Calls.tokenEstimates
+  (meaning := fun d (t : Remote.Hint) => Calls.ReadFunded code router
+    (Eventful.Ready (fun a => FrameProof.Words slots a ∧ Safe a) slots) slots d t.2)
+  (fun methods t => Calls.readEstimate methods t.2) router
+  (infer_read_groups _root_.{ns}.methods using {reads})
   (Calls.readSchedule (indices := remoteIds) (ts := remoteTraces)
     entries destinations wired (by verify_remote_paths) readSemantics)
 
-def tokenMoves := Calls.tokenMoveEstimates
-  (infer_call_groups _root_.{ns}.methods using slots)
+def tokenMoves := Calls.tokenEstimates
+  (meaning := fun d t => Calls.MoveFunded code router
+    (Eventful.Ready (fun a => FrameProof.Words slots a ∧ Safe a) slots) slots d t)
+  Calls.moveEstimate router
+  (infer_call_groups _root_.{ns}.methods using {calls})
   (Calls.moveSchedule (indices := sendIds) (ts := callTraces)
     entries destinations wired (by verify_sequence_paths) moveSemantics)
 
