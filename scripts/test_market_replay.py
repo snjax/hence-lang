@@ -138,6 +138,40 @@ def inputChecks : Bool := Id.run do
       !leaf unsupported f && (run unsupported f).isNone &&
       !leaf (withToken 400 [0xfa] 0) f && leaf (withToken 400 [0x60,0xfa] 0) f
 
+-- Make every request from a ledger preceding deployment. The quote must
+-- use the address installed by setup, unless its caller discarded that frame.
+def activation (base total : Nat) : Bool := Id.run do
+  let .ok p := DSL.Service.parse raw DSL.Exchange.Full.imports | return false
+  let nonce := 7
+  let a := EVM.Create.address 100 nonce
+  let ledger : Calls.Ledger Accounts := {
+    state := {}, balance := fun _ => 1000,
+    code := fun addr => if addr == 400 then [96,60,95,82,96,32,95,243] else []}
+  let ask := fun (sel : Nat) (args : List Nat) (ro : Bool) =>
+    let data := EVM.write 4 sel ++ args.flatMap (EVM.write 32)
+    ({frame := ⟨a,a,100,0,data,200000,ro⟩} : IR.Auto.ServiceReplay.Request)
+  let setup := ask 0x66d38203 [400] false
+  let approve := ask 0x095ea7b3 [111,42] false
+  let query := ask 0xdd62ed3e [100,111] true
+  let q :: _ := quotes | return false
+  let priceCall := ask q.entry.tag [5] true
+  let ready := max base total
+  let b : Market.Replay.Batch := {
+    before := ledger, sender := 100, nonce, gas := ready,
+    inputs := [setup,approve,query,priceCall]}
+  let test := fun b n => witness.preflight code base total p b n
+  let broken := {ledger with code := fun addr => if addr == 400 then [0x41] else []}
+  let occupied := {ledger with nonce := fun addr => if addr == a then 1 else 0}
+  let access := [(a.val,[0])]
+  return test b 2048 && !test b 0 && !test {b with gas := ready-1} 2048 &&
+    !test {b with nonce := 2^64-1} 2048 && !test {b with before := occupied} 2048 &&
+    !test {b with access} 2048 && test {b with access, gas := ready + EVM.Deployment.accessFee access} 2048 &&
+    !test {b with before := broken} 2048 &&
+    test {b with before := broken, inputs := [{setup with keep := false},priceCall]} 2048 &&
+    test {b with inputs := [query]} 0 &&
+    !test {b with inputs := [{query with frame := {query.frame with codeAt := 400}}]} 2048
+
+#guard activation __BASE__ __TOTAL__
 #guard frames
 #guard inputChecks
 end FormalEVM.StaticFrames
@@ -334,7 +368,7 @@ example : flipped.trades.map (·.name) = witness.trades.map (·.name) := by nati
 example : flipped.covered raw = false := by native_decide
 end FormalEVM.Candidate
 """
-        verify(text + STATIC_FRAMES)
+        verify(text + STATIC_FRAMES.replace("__BASE__", str(intrinsic)).replace("__TOTAL__", str(deployment)))
 
     # All targets remain real JUMPDESTs. Changing either the declaration
     # order alone or the PC pairing must invalidate the source binding.

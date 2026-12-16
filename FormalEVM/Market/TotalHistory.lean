@@ -1,7 +1,8 @@
 import FormalEVM.Market.FrameGas
 import FormalEVM.IR.Auto.ServiceActivation
 import FormalEVM.Market.InputCoverage
-import FormalEVM.World.CodeProbe
+import FormalEVM.IR.Auto.ServicePreflight
+import FormalEVM.Market.LiveInputs
 
 /-! From the checked Exchange bytes to an ordered execution of input frames.
     All observations, including failures, use the same witness and receipts. -/
@@ -70,6 +71,51 @@ theorem Checked.active (h : Checked actions boot body base total w)
   · exact h.detected src sep img fit st detected
   · exact ServiceReplay.Sufficient.images h.opcodes checked img fit st known
 
+/-- The only inputs to a finite activation check. The runtime, owner,
+    touched allowance pairs, storage and outcomes are derived. -/
+structure Batch where
+  before : Calls.Ledger Accounts
+  sender : Address
+  nonce : Nat
+  gas : Nat
+  access : EVM.Deployment.AccessList := []
+  inputs : List ServiceReplay.Request := []
+
+def Batch.owner (b : Batch) := EVM.Create.address b.sender b.nonce
+def Batch.frames (b : Batch) := b.inputs.map fun i => i.frame
+
+def Witness.preflight (w : Witness) (body : EVM.Bytes) (base total : Nat)
+    (p : DSL.Service.Program) (b : Batch) (fuel : Nat) : Bool :=
+  let a := b.owner
+  let j := Proof.Account.publish b.before a body (EVM.Deployment.initial a.val b.access)
+  decide (b.nonce < 2^64 - 1 ∧ Calls.precompile a = false ∧ Proof.Account.vacant b.before a ∧
+    max base total + EVM.Deployment.accessFee b.access ≤ b.gas) &&
+    keysOk b.frames && ServiceReplay.preflight a fuel (admitsFrame b.frames) (w.closedInput p) j b.inputs
+
+def Witness.result (w : Witness) (raw : List Nat) (boot body : EVM.Bytes) (total : Nat)
+    (p : DSL.Service.Program) (b : Batch) : Prop :=
+  let live := scopeOf b.frames
+  ServiceReplay.ActiveResult boot body total p (StateAt p live) (Applied raw w p live)
+    DSL.empty w.protection (w.funded raw body p) b.before b.sender b.nonce b.gas b.access b.inputs
+
+def Witness.verified (w : Witness) (raw : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (p : DSL.Service.Program) : Prop :=
+  ∀ b fuel, w.preflight body base total p b fuel = true → w.result raw boot body total p b
+
+theorem Witness.verifyBatch
+    (active : ∀ {live}, LP.Separate live → w.active actions boot body base total p live) :
+    w.verified actions boot body base total p := by
+  intro b fuel test
+  simp only [preflight,Bool.and_eq_true,decide_eq_true_eq] at test
+  obtain ⟨⟨⟨nonce,native,free,enough⟩,keys⟩,pass⟩ := test
+  apply active (keysOk.sound keys) [] rfl b.before b.sender b.nonce b.gas b.access b.inputs
+    nonce native free enough
+  exact ServiceReplay.preflight.sound admitsFrame.sound (fun h => .inl ⟨fuel,h⟩) pass
+
+theorem Checked.verified (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) : w.verified actions boot body base total p :=
+  Witness.verifyBatch (fun sep => h.active src sep)
+
 theorem Required.execution {lp exchange} (h : Required lp exchange actions boot body base total)
     (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
     ∃ raw w, Sources lp exchange actions raw ∧
@@ -92,4 +138,11 @@ structure Certified (lp exchange actions : List Nat) (boot body : EVM.Bytes) (ba
 theorem Required.certify {lp exchange} (h : Required lp exchange actions boot body base total) :
     Certified lp exchange actions boot body base total :=
   ⟨h,fun {_} src => h.execution src⟩
+
+theorem Certified.verified {lp exchange} (h : Certified lp exchange actions boot body base total)
+    (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
+    ∃ raw w, Sources lp exchange actions raw ∧ Witness.verified w raw boot body base total p := by
+  obtain ⟨raw,w,sources,run⟩ := h.executes src
+  exact ⟨raw,w,sources,Witness.verifyBatch (fun sep => (run sep).2.2)⟩
+
 end FormalEVM.Market.Replay

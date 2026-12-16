@@ -157,6 +157,9 @@ def main():
                     assert history["journal"]["credit"] == "beforeEntry"
                     assert history["active"]["activation"] == "constructorPostState"
                     assert not history["active"]["childResultAssumed"]
+                    flight = history["active"]["preflight"]
+                    assert flight["theorem"] == "verifyBatch" and not flight["assumesReceipts"]
+                    assert flight["separation"] == "distinctComputedSlots"
                     per_frame = history["active"]["perFrameCoverage"]
                     assert len(per_frame["local"]) == 12
                     assert len(set(per_frame["preCall"]["signatures"])) == 19

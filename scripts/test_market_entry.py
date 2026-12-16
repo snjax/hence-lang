@@ -55,6 +55,10 @@ def main():
             parentResultAssumed=False, childResultAssumed=False, transactionFees=False,
             requires=["nonceBound", "nonPrecompile", "vacant", "deploymentGas", "directFrames",
                       "payableRequests", "validAmbient", "liveKeys", "separateKeys", "perFrameCoverage"],
+            preflight=dict(theorem="verifyBatch", inputs="ledgerBeforeCreateAndRequests",
+                           keys="derivedFromDecodedLPCalls", separation="distinctComputedSlots",
+                           intermediate="boundedExecutionOnce", last="inputOrMachinePrefix",
+                           exhausted="inconclusive", assumesReceipts=False),
             perFrameCoverage=dict(
                 local=groups["views"] + groups["updates"],
                 early=["lockedEntry", "invalidABI", "nonpayableValue"],
@@ -183,6 +187,7 @@ def main():
         assert "Market.Replay.Certified shares base actions boot body" in expected and "Candidate" not in expected
         assert "Candidate.stages.verify.deliver Candidate.sources" in binding
         assert "delivered.toRequired.fundedHistory src" in binding and "Candidate.stages.verify.fundedHistory" in binding
+        assert "delivered.verified src" in binding and "Candidate.stages.verify.verified" in binding
         assert "delivered.executes src" in binding and "Candidate.stages.verify.execution" in binding
         assert "Candidate.stages.verify.journal" in binding and "w.journal raw boot body" in expected
         assert "Candidate.stages.verify.active" in binding and "w.active raw boot body" in expected

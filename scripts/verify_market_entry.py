@@ -194,6 +194,16 @@ example {p : DSL.Service.Program} {live : LP.Scope}
   obtain ⟨raw,w,_,run⟩ := delivered.executes src
   exact ⟨raw,w,run sep⟩
 
+example {p : DSL.Service.Program}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
+    ∃ raw w, DSL.Exchange.Full.Sources shares base actions raw ∧ Verified raw w p :=
+  delivered.verified src
+
+theorem verifyBatch {p : DSL.Service.Program}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
+    Verified Candidate.raw Candidate.witness p :=
+  Candidate.stages.verify.verified (Candidate.sources.translation.mp src)
+
 example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
     (sep : LP.Separate live) : History Candidate.raw Candidate.witness p live :=
@@ -406,6 +416,10 @@ class MarketAudit(auto_trust.Audit):
                       parentResultAssumed=False, childResultAssumed=False, transactionFees=False,
                       requires=["nonceBound", "nonPrecompile", "vacant", "deploymentGas", "directFrames",
                                 "payableRequests", "validAmbient", "liveKeys", "separateKeys", "perFrameCoverage"],
+                      preflight=dict(theorem="verifyBatch", inputs="ledgerBeforeCreateAndRequests",
+                                     keys="derivedFromDecodedLPCalls", separation="distinctComputedSlots",
+                                     intermediate="boundedExecutionOnce", last="inputOrMachinePrefix",
+                                     exhausted="inconclusive", assumesReceipts=False),
                       perFrameCoverage=dict(
                           local=groups["views"] + groups["updates"],
                           early=["lockedEntry", "invalidABI", "nonpayableValue"],
@@ -471,6 +485,8 @@ def Required : Prop :=
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
   w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live ∧
   w.active raw boot body {base} {total} p live
+def Verified (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) :=
+  w.verified raw boot body {base} {total} p
 
 #eval show IO Unit from do
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with

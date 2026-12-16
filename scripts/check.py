@@ -320,7 +320,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.FromCreation.activate", "IR.Auto.ServiceQuotes.quoteTotal",
     "Market.Replay.Checked.inputTotal", "Market.Replay.Checked.policyChildren", "Market.Replay.Checked.detected", "Market.Replay.Checked.active",
     "World.Execution.Coverage.Network.of_images", "World.Execution.Coverage.Network.of_map",
-    "World.Execution.Coverage.Probe.total", "World.Execution.Coverage.Probe.children",
+    "Market.Replay.keysOk.sound", "Market.Replay.admitsFrame.sound", "IR.Auto.ServiceReplay.preflight.sound",
+    "Market.Replay.Witness.verifyBatch", "Market.Replay.Checked.verified", "Market.Replay.Certified.verified",
+    "World.Execution.Coverage.Probe.of_drive", "World.Execution.Coverage.Probe.total", "World.Execution.Coverage.Probe.children",
     "IR.Auto.ServiceReplay.play_frames", "IR.Auto.ServiceReplay.play_length",
     "IR.Auto.ServiceReplay.FromCreation.execute", "IR.Auto.ServiceReplay.FromCreation.executeJournal",
     "IR.Auto.ServiceReplay.Audit.receipts", "Market.Replay.Checked.journal",
@@ -1009,7 +1011,7 @@ def main():
 
 
 MARKET_TESTS = (
-    "entry", "replay", "liquidity_execution", "surface", "segments", "pc",
+    "entry", "replay", "history", "liquidity_execution", "surface", "segments", "pc",
     "trade", "reserve", "trades", "price_inputs", "price_limits",
     "quote_result", "quote_gas", "swap_gas", "peer_gas", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
@@ -1028,6 +1030,7 @@ AUTO_TESTS = (
     ("auto", "--full"),
     ("auto_routing",),
     ("auto_gas",),
+    ("auto_leaf",),
     ("auto_constructor_gas",),
     ("auto_denials",),
     ("affine_ranges", "--linked"),
