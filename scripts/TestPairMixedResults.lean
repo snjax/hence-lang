@@ -33,7 +33,7 @@ end Provider
 
 variable (c : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
     (fixed : FixedPeers targets ds) (routed : Routes roles targets ds)
-    (services : FrameProof.Remote.Services P roles codes)
+    (supplied : FrameProof.Remote.Supplies roles codes) (services : FrameProof.Remote.Services P roles codes)
     (l : MixedComplete L P) (m : MixedComplete R P) (t : MixedComplete T P)
     (law : PairHistory.Flow ds slots pairs d header flow)
 
@@ -44,7 +44,7 @@ example {result : ResultRule σ}
     Asset.MixedHistory boot code plan ctor slots ds r w targets codes P L R d x y flow result
       (.scoped qs) true :=
   Asset.mixedHistory (header := header) (domain := .scoped qs) (xy := true)
-    c fixed routed services l m select law derive scope (fun req args a h => (yx req args a h).symm)
+    c fixed routed supplied services l m select law derive scope (fun req args a h => (yx req args a h).symm)
 
 example {result : TripleRule σ}
     (select : ∀ calls, TripleSelected targets codes (L.source calls) (R.source calls) (T.source calls) x y z)
@@ -56,7 +56,35 @@ example {result : TripleRule σ}
       .scalar true false true := by
   fail_if_success have wrong : Asset.Distinct ctor x z true := xy
   exact Asset.mixedTripleHistory (header := header) (domain := .scalar) (xy := true)
-    (xz := false) (yz := true) cs fixed routed services l m t select law derive
+    (xz := false) (yz := true) cs fixed routed supplied services l m t select law derive
     ⟨rfl,rfl⟩ xy True.intro yz
+
+-- A pool request, a direct token call and another pool request. The caller
+-- supplies no execution witness. The token key need not belong to the pool scope.
+example {caller : World.Address} {j : State} {live : LP.Scope} {a : σ}
+    (first token last : Invocation)
+    (pins : FrameProof.Remote.pins j.ledger.code (targets a) codes = true)
+    (ordinary : World.Calls.precompile caller = false) (sep : LP.Separate live)
+    (direct : ∀ i ∈ [first,token,last], i.frame.codeAt = i.frame.owner)
+    (one : first.frame.owner = caller) (other : token.frame.owner ≠ caller)
+    (two : last.frame.owner = caller)
+    (left : PairHistory.Covers ds r w live first.frame) (right : PairHistory.Covers ds r w live last.frame)
+    (native : World.Calls.precompile token.frame.codeAt = false)
+    (leaf : World.Execution.Coverage.localOnly (j.ledger.code token.frame.codeAt) = true)
+    (start : PairHistory.Linked caller j.ledger.code code (PairHistory.Ready live slots pairs safe) j a) :
+    ∃ receipts final, series [first,token,last] j = some (receipts,final) := by
+  refine interleaveTotal c fixed routed supplied pins ordinary sep direct ?_ ?_ start
+  · intro i mem same
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · exact left
+    · contradiction
+    · exact right
+  intro i mem away
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl | rfl | rfl
+  · contradiction
+  · exact ⟨native,leaf⟩
+  · contradiction
 
 end TestPairMixedResults

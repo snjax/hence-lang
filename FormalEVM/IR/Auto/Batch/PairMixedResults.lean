@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.PairInterleave
+import FormalEVM.IR.Auto.Batch.PairMixedTotal
 import FormalEVM.IR.Auto.Batch.PairScopedProvider
 import FormalEVM.IR.Auto.Batch.PairTriple
 
-/-! Link one completed series of pool calls and direct local token calls.
+/-! Link an arbitrary finite series of pool calls and direct local token calls.
 A provider supplies both the settlement archive and the laws for its own
 direct invocations. The client and individual providers may use different
 state types, storage layouts and allowance domains. -/
@@ -106,16 +106,15 @@ variable {roles : List (List Header)} {targets : σ → List Nat} {codes : List 
     {domain : Domain} {xy xz yz : Bool} {d : Endpoint σ} {header : Header}
     {x y lp : σ → Nat} {flow : Rule σ} {L R T : MixedProvider}
 
-/-- A completed series is an input, not a totality guarantee. The client's
-scope is applied only to client calls, even if an unrelated token exposes
-the same ABI. All other roots must be local and run their own code. -/
+/-- The client's scope is applied only to client calls, even if an unrelated
+token exposes the same ABI. All other roots must be local and run their own
+code. Every invocation has a receipt, including reverted requests. -/
 def MixedSeries (boot code : Bytes) (plan : Plan) (ctor : Constructor σ)
     (slots : σ → List Nat) (ds : List (Endpoint σ)) (r w : List Nat)
     (targets : σ → List Nat) (codes : List Bytes) (P : Remote.EffectLaw) (domain : Domain)
     (result : World.Address → State → List Invocation → List Outcome → List (List Calls.Visit) → σ → Prop) :=
   ∀ {request : Creation.Request} {data runtime : Bytes} {s : Storage.State} {fee : Nat}
-      (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation)
-      {receipts : List Outcome} {final : State},
+      (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation),
     Creation.run (boot ++ data) request = .created runtime s fee →
     World.Calls.precompile request.addr = false →
     (∀ i ∈ calls, i.frame.codeAt = i.frame.owner) →
@@ -126,8 +125,8 @@ def MixedSeries (boot code : Bytes) (plan : Plan) (ctor : Constructor σ)
     (∀ a, invoke ctor request (decode plan.types.length data) = .done a →
       Remote.pins (fun x => if x = request.addr then code else peers.code x) (targets a) codes = true) →
     let start := Creation.activate request.addr runtime s peers op
-    series calls start = some (receipts,final) →
-    ∃ a b chunks, invoke ctor request (decode plan.types.length data) = .done a ∧
+    ∃ a b receipts final chunks, invoke ctor request (decode plan.types.length data) = .done a ∧
+      series calls start = some (receipts,final) ∧
       DSL.Fixed.History ds a b ∧ Fits slots b (project final request.addr) ∧
       (∃ (linked : State → σ → Prop), ∃ step tables,
         (∀ t z, linked t z → targets z = targets a ∧ Fits slots z (project t request.addr)) ∧
@@ -139,7 +138,7 @@ private theorem mixedSeries
     {result : World.Address → State → List Invocation → List Outcome → List (List Calls.Visit) → σ → Prop}
     (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
     (fixed : FixedPeers targets ds) (routes : Routes roles targets ds)
-    (services : Remote.Services P roles codes) (scope : domain.Valid ds r w)
+    (supplied : Remote.Supplies roles codes) (services : Remote.Services P roles codes) (scope : domain.Valid ds r w)
     (applyRule : ∀ ⦃request : Creation.Request⦄ ⦃data : Bytes⦄ ⦃a calls receipts final chunks⦄
         (s : Storage.State) (peers : World.Calls.Ledger Accounts) (op : Opening) (live : LP.Scope),
       let j := Creation.activate request.addr code s peers op
@@ -150,7 +149,7 @@ private theorem mixedSeries
         (Receipt p events slots pairs ds (groups gs r w)) (PairHistory.Accepted ds slots pairs)
         calls j receipts final chunks → result request.addr j calls receipts chunks a) :
     MixedSeries boot code plan ctor slots ds r w targets codes P domain result := by
-  intro req data runtime s fee peers op calls receipts final made native direct inputs leaves installed start ran
+  intro req data runtime s fee peers op calls made native direct inputs leaves installed start
   obtain ⟨live,sep,cover⟩ := scope.cover inputs
   obtain ⟨_,_,eq,a,initial,exactSlots,valid,good,zero⟩ := cert.installed.deployed made
   subst runtime
@@ -171,9 +170,12 @@ private theorem mixedSeries
     rw [ite_eq_right away]
     exact leaves i mem other
   have pins := installed a initial
+  have covered := fun i mem owner => cover i (List.mem_filter.mpr ⟨mem,beq_iff_eq.mpr owner⟩)
+  obtain ⟨receipts,final,ran⟩ := interleaveTotal cert fixed routes supplied pins native sep direct
+    covered localOnly linked
   obtain ⟨b,chunks,post,history,path⟩ := interleave cert fixed routes services pins native sep direct
-    (fun i mem owner => cover i (List.mem_filter.mpr ⟨mem,beq_iff_eq.mpr owner⟩)) localOnly linked .nil ran
-  refine ⟨a,b,chunks,initial,history,post.1.2.1.1,⟨_,_,_,?_,path⟩,
+    covered localOnly linked .nil ran
+  refine ⟨a,b,receipts,final,chunks,initial,ran,history,post.1.2.1.1,⟨_,_,_,?_,path⟩,
     applyRule (data := data) s peers op live initial pins path⟩
   exact fun _ _ h => ⟨h.2,h.1.1.2.1.1⟩
 
@@ -193,14 +195,14 @@ def MixedHistory (boot code : Bytes) (plan : Plan) (ctor : Constructor σ)
 theorem mixedHistory {result : ResultRule σ}
     (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
     (fixed : FixedPeers targets ds) (routes : Routes roles targets ds)
-    (services : Remote.Services P roles codes)
+    (supplied : Remote.Supplies roles codes) (services : Remote.Services P roles codes)
     (left : MixedComplete L P) (right : MixedComplete R P)
     (selected : ∀ calls, Selected targets codes (L.source calls) (R.source calls) x y)
     (proof : PairHistory.Flow ds slots pairs d header flow)
     (derive : Consequence x y flow result)
     (scope : domain.Valid ds r w) (apartXY : Distinct ctor x y xy) :
     MixedHistory boot code plan ctor slots ds r w targets codes P L R d x y flow result domain xy := by
-  apply mixedSeries cert fixed routes services scope
+  apply mixedSeries cert fixed routes supplied services scope
   intro req data a calls receipts final chunks s peers op live j initial pins path
   obtain ⟨_,_,lx,ry⟩ := selected calls a a rfl
   obtain ⟨X,hx⟩ := address pins lx
@@ -239,7 +241,7 @@ def MixedTripleHistory (boot code : Bytes) (plan : Plan) (ctor : Constructor σ)
 theorem mixedTripleHistory {result : TripleRule σ}
     (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
     (fixed : FixedPeers targets ds) (routes : Routes roles targets ds)
-    (services : Remote.Services P roles codes)
+    (supplied : Remote.Supplies roles codes) (services : Remote.Services P roles codes)
     (left : MixedComplete L P) (right : MixedComplete R P) (third : MixedComplete T P)
     (selected : ∀ calls, TripleSelected targets codes (L.source calls) (R.source calls) (T.source calls) x y lp)
     (proof : PairHistory.Flow ds slots pairs d header flow)
@@ -247,7 +249,7 @@ theorem mixedTripleHistory {result : TripleRule σ}
     (scope : domain.Valid ds r w) (apartXY : Distinct ctor x y xy)
     (apartXZ : Distinct ctor x lp xz) (apartYZ : Distinct ctor y lp yz) :
     MixedTripleHistory boot code plan ctor slots ds r w targets codes P L R T d x y lp flow result domain xy xz yz := by
-  apply mixedSeries cert fixed routes services scope
+  apply mixedSeries cert fixed routes supplied services scope
   intro req data a calls receipts final chunks s peers op live j initial pins path
   obtain ⟨_,_,_,lx,ry,tz⟩ := selected calls a a rfl
   obtain ⟨X,hx⟩ := address pins lx
