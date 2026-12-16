@@ -454,7 +454,8 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
     distinct = tuple(distinct)
     validate(fields, distinct, products=products, token_only=tokens and not peers and not accounts)
-    if peers and not (tokens or accounts) and views.pair_layout(client.read_text()):
+    if peers and not (tokens or accounts) and (
+            views.pair_layout(client.read_text()) or all(views.pair_layout(Path(p).read_text()) for _, p, _ in peers)):
         import fixed_pair_link
         return fixed_pair_link.link(client, package, peers, out, trust, distinct,
                                     pair_scope=pair_scope, peer_scope=peer_scope, flow_rules=flow_rules)

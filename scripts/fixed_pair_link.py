@@ -12,7 +12,7 @@ import fixed_upgrade
 import fixed_views as views
 
 
-MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
+MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.PairScalar",
            "IR.Auto.Batch.Apart")
 
 
@@ -29,7 +29,7 @@ def selection(fields, field):
     return eq, mem
 
 
-def settlement(row, fields, indices, client, effects):
+def settlement(row, fields, indices, client, effects, cert):
     x, y = row.inputs
     left, right = (indices[fields.index(f)] for f in row.inputs)
     source = " ".join(f"(provider{i} rd{i} wr{i})" for i in (left, right))
@@ -48,8 +48,8 @@ def settlement(row, fields, indices, client, effects):
     yeq, ymem = selection(fields, y)
     selected = (f"by intro a s same; simp only [targets, List.cons.injEq] at same; "
                 f"exact ⟨{xeq},{yeq},{xmem},{ymem}⟩")
-    term = (f"Asset.history (header := {row.header}) Client.certified "
-            f"(Client.certified.withServices fixed routed supplied services) "
+    term = (f"Asset.history (header := {row.header}) {cert} "
+            f"({cert}.withServices fixed routed supplied services) "
             f"audit{left} audit{right} ({selected}) ({row.proof}) Asset.{row.rule}")
     return claim, term
 
@@ -94,8 +94,9 @@ def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_req
     fixed_roles.validate(fields, distinct)
     if len(fields) != len(indices) or set(indices) != set(range(1, len(items))):
         raise ValueError("one local provider for each external role is required")
+    scalar = not views.address_modules(items[0][0])
     for i, (source, _, files) in enumerate(items):
-        if not views.pair_layout(source):
+        if (i or not scalar) and not views.pair_layout(source):
             raise ValueError("this link requires both a balance and an allowance table in each package")
         policy = json.loads(files.get("assumptions.json", "{}"))
         if bool(policy.get("calls") or policy.get("staticcalls")) != (i == 0):
@@ -105,7 +106,21 @@ def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_req
     closed = auto_trust.Tactics(trust).closed
     client = "_root_." + names[0]
     actions = fixed_roles.ACTIONS
-    prefix, layout = views.inference_layout("Client", True)
+    prefix, layout = views.inference_layout("Client", not scalar)
+    cert = "Client.paired" if scalar else "Client.certified"
+    if scalar:
+        parts.append(f"""namespace FormalEVM.Client
+def pairBase (_ : {client}.State) (_ _ : Nat) : Nat := 0
+def pairReadIds : List Nat := []
+def pairWriteIds : List Nat := []
+end FormalEVM.Client""")
+        proofs.append(f"""namespace FormalEVM.Client
+open IR.Auto.Batch
+theorem paired : PairCertificate boot code creationPlan {client}.init slots pairBase Safe router
+    events {client}.methods groups pairReadIds pairWriteIds :=
+  PairCertificate.scalar certified (by intro s; simp [slots]) preserved bounded
+    ⟨queries, updates.2, remotes.2, calls.2, trivial⟩
+end FormalEVM.Client""")
     role_names = ", ".join(f"role{i}" for i in range(len(fields)))
     parts.append(f"""
 namespace FormalEVM.Request
@@ -136,17 +151,26 @@ theorem routed : Routes roles targets {client}.methods := by
     clauses, evidence, binders, args, inputs = [], [], [], [], []
     laws, proved, modes = {}, {}, {}
     audits = []
+    if scalar:
+        binders.append("inv0")
+        args.append("Client.Safe")
+        clauses.append("(∀ s, inv0 s → Client.condition s)")
+        evidence.append("fun _ h => h.2")
     for i, (v, ns, boot, runtime, _) in enumerate(specs):
         parts.append(f"def init{i} : Bytes := {boot}\ndef image{i} : Bytes := {runtime}")
         binders.append(f"p{i} r{i} gs{i} rd{i} wr{i}")
         args.extend(f"{v}.{n}" for n in ("creationPlan", "router", "groups", "pairReadIds", "pairWriteIds"))
+        inv = "inv0" if scalar and i == 0 else f"{v}.condition"
         decl = f"""init{i} image{i} p{i} _root_.{ns}.init {v}.slots {v}.pairBase
-      {v}.condition r{i} {v}.events _root_.{ns}.methods gs{i} rd{i} wr{i}"""
+      {inv} r{i} {v}.events _root_.{ns}.methods gs{i} rd{i} wr{i}"""
         inputs.append(decl)
         mode, total = fixed_pair_certificate.entry_proof(bytes(runtime), local=i != 0)
         clauses += [f"Batch.PairCertificate {decl}{mode}",
                     f"p{i}.allowSuffix = {str(views._suffix_hint(bytes(boot))).lower()}"]
-        evidence += [f"{v}.certified", "rfl"]
+        evidence += [f"{v}.certified" if i else cert, "rfl"]
+        if scalar and i == 0:
+            clauses += ["rd0 = []", "wr0 = []"]
+            evidence += ["rfl", "rfl"]
         if i:
             modes[i] = mode
             clauses += [f"Batch.PairHistory.Total {decl}{mode}", f"IR.Auto.Coverage.NoPeers _root_.{ns}.methods gs{i}"]
@@ -162,7 +186,7 @@ theorem routed : Routes roles targets {client}.methods := by
     evidence += ["fixed", "routed"]
     for left, right in distinct:
         clauses.append(f"Timed.DeployedApart init0 image0 p0 {client}.init {client}.State.{left} {client}.State.{right}")
-        evidence.append(f'Client.certified.installed.deployedApart (by first | verify_apart {client}.init '
+        evidence.append(f'{cert}.installed.deployedApart (by first | verify_apart {client}.init '
                         f'| fail "could not verify --distinct {left} {right}")')
     services = []
     for k, (field, i) in enumerate(zip(fields, indices, strict=True)):
@@ -186,8 +210,8 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
     clauses += ["Remote.Supplies roles images", f"Remote.Services ({combined(laws)}) roles images",
                 f"Batch.PairHistory.WithRoles {inputs[0]} targets images",
                 f"Batch.PairHistory.WithServices {inputs[0]} targets images ({combined(laws)})"]
-    evidence += ["supplied", "services", "Client.certified.withRoles fixed routed supplied",
-                 "Client.certified.withServices fixed routed supplied services"]
+    evidence += ["supplied", "services", f"{cert}.withRoles fixed routed supplied",
+                 f"{cert}.withServices fixed routed supplied services"]
     for i in laws:
         proofs.append(f"""theorem leaf{i} : World.Execution.Coverage.localOnly image{i} = true := by
   {closed}""")
@@ -274,10 +298,11 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
   verify_dialogues {client}.methods""")
         for rows, engine in ((rules.products, fixed_product), (rules.liquidity, fixed_liquidity_rule)):
             for row, lemma in engine.obligations(rows, abi[0], client, "init0", "image0", observed=True):
+                row = row._replace(proof=row.proof.format(cert=cert))
                 clauses.append(row.claim)
                 evidence.append(row.proof)
                 proofs.append(lemma)
-                settled = settlement(row, fields, indices, client, combined(laws))
+                settled = settlement(row, fields, indices, client, combined(laws), cert)
                 if settled:
                     clauses.append(settled[0])
                     evidence.append(settled[1])
@@ -299,7 +324,7 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
 {audits_text}
 theorem verified : Delivery := by
   refine ⟨{", ".join(args)}, ?_⟩
-  rw [{", ".join("← " + v + ".safe_eq" for v in versions)}]
+  rw [{", ".join("← " + v + ".safe_eq" for v in versions[int(scalar):])}]
   exact ⟨{witnesses}⟩
 end FormalEVM.PairLink
 """)

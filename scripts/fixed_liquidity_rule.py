@@ -60,7 +60,7 @@ def flow(rule, name, client, endpoint, method, params, base, x, y):
     prefix = f"{base}.slots {base}.pairBase"
     law = f"Timed.{rule.title()}Flow {params}"
     return Observed(f"Batch.PairHistory.Flow {client}.methods {prefix} {endpoint} {header} ({law})",
-                    f"{base}.certified.flow (flow := {law}) ordered (List.getElem_mem _) (by rfl) {name}",
+                    f"{{cert}}.flow (flow := {law}) ordered (List.getElem_mem _) (by rfl) {name}",
                     endpoint, header, rule, params, (x, y))
 
 
