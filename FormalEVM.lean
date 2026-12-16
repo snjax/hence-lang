@@ -31,6 +31,7 @@ import FormalEVM.IR.Auto.Stitch
 import FormalEVM.IR.Auto.Batch.Behavior
 import FormalEVM.ThreePool.Linked
 import FormalEVM.IR.Auto.Batch.Funded
+import FormalEVM.IR.Auto.Batch.LeafRead
 import FormalEVM.IR.Auto.Batch.MovePlan
 import FormalEVM.IR.Auto.Batch.ReadPlan
 import FormalEVM.IR.Auto.Batch.TokenPlan

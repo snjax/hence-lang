@@ -36,6 +36,22 @@ example : Calls.readEstimate [getter] fork =
 example : Calls.readEstimate [getter] (.branch 0 view (.direct 0 false
     (.msize (.op (.next .zero) .reply)))) = none := by decide +kernel
 
+-- EIP-150 absorbs the last two labels into the grant at the higher
+-- tariff. The first path then wins by one gas instead of losing by one.
+private def label := Remote.Trace.op (.next .label)
+private def again (tail : Remote.Trace) := prepare (.direct 58 true tail)
+private def reply := Remote.Trace.msize (.op (.next .zero) .reply)
+private def early := again (label (again reply))
+private def late := again (again (label (label reply)))
+private def price (rate : Nat) (tr : Remote.Trace) :=
+  Calls.priceSchedule (fun _ => rate) [getter, getter] tr
+private def both := Remote.Trace.branch 29 early late
+
+example : price 0 both = (price 0 late).map (· + 10) ∧ (price 0 late).getD 0 > (price 0 early).getD 0 :=
+  by decide +kernel
+example : price 76000 both = (price 76000 early).map (· + 10) ∧ (price 76000 early).getD 0 > (price 76000 late).getD 0 :=
+  by decide +kernel
+
 private def store : Remote.Trace :=
   .op (.next .zero) (.mload (.op (.next .zero) (.op .store .done)))
 private def storeBytes : EVM.Bytes := [95,81,95,85,95,95,93,0,91,95,95,253]
