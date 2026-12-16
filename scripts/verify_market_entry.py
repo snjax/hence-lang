@@ -172,6 +172,21 @@ example {p : DSL.Service.Program} {live : LP.Scope}
       Candidate.witness.protection :=
   Candidate.stages.verify.allOutcomes (Candidate.sources.translation.mp src) sep
 
+-- The interface and the witness used to print budgets both discharge
+-- the same theorem on every supported history, including discarded frames.
+example {p : DSL.Service.Program} {live : LP.Scope}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (sep : LP.Separate live) :
+    Candidate.witness.fundedHistory Candidate.raw body p live :=
+  Candidate.stages.verify.fundedHistory (Candidate.sources.translation.mp src) sep
+
+example {p : DSL.Service.Program} {live : LP.Scope}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (sep : LP.Separate live) :
+    ∃ raw w, Market.Replay.Witness.fundedHistory w raw body p live := by
+  obtain ⟨raw,w,_,_,history⟩ := delivered.fundedHistory src
+  exact ⟨raw,w,history sep⟩
+
 private def condition : IR.Auto.ServiceReplay.Guard → String
   | .nonzero i => s!"arg[{i}] != 0"
   | .notSelf i => s!"arg[{i}] != self"
@@ -204,20 +219,13 @@ private def coverageField : Market.Replay.Role → String
   let signatures := fun mode : IR.Auto.ServiceReplay.Protection =>
     (w.roles.filter (fun r => r.protection == mode)).map fun r => (w.describe r).canonical
   let classified := (signatures .gated ++ ["receive()"],signatures .snapshot)
-  let funded := w.quotes.map fun r =>
-    ((w.describe (.quote r)).canonical, IR.Auto.ServiceQuotes.budget w.plan r none)
-  IO.println ("FEM_QUOTE_GAS " ++ (Lean.toJson funded).compress)
-  let direct := ("receive()", w.swapBudget Candidate.raw body none {}) ::
-    (w.trades.map fun r =>
-      ((w.describe (.direct r)).canonical, w.swapBudget Candidate.raw body (some r) {}))
-  IO.println ("FEM_SWAP_GAS " ++ (Lean.toJson direct).compress)
-  let routed := w.hops.map fun r =>
-    ((w.describe (.routed r)).canonical, w.routeBudget Candidate.raw body r {})
-  IO.println ("FEM_ROUTE_GAS " ++ (Lean.toJson routed).compress)
+  let budget := w.roleBudget Candidate.raw body
+  let caps := ("receive()",budget none) :: w.roles.map fun r =>
+    ((w.describe r).canonical,budget (some r))
+  let reads := (w.roles.filter (·.isView)).map fun r => (w.describe r).canonical
+  IO.println ("FEM_FRAME_GAS " ++ (Lean.toJson
+    (caps,reads,Market.Replay.lockBudget,w.refusalBudget)).compress)
   let methods := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn]
-  let liquidity := methods.map fun m =>
-    ((w.describe (.liquidity m)).canonical, w.liquidityBudget Candidate.raw body m {} none)
-  IO.println ("FEM_LIQUIDITY_GAS " ++ (Lean.toJson liquidity).compress)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
   let price := w.trades.map fun r =>
@@ -237,7 +245,7 @@ class MarketAudit(auto_trust.Audit):
         super().__init__("native", ("Candidate",))
         self.all_exits = None
         self.rows = self.classified = self.guards = self.prices = self.floor = self.lp = self.routes = None
-        self.quote_gas = self.swap_gas = self.route_gas = self.liquidity_gas = None
+        self.frame_gas = self.reads = self.locked = self.refusal = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -249,10 +257,7 @@ class MarketAudit(auto_trust.Audit):
                 raise ValueError(f"Missing or ambiguous Market {field}")
             return json.loads(entries[0])
 
-        self.quote_gas = extract("quote gas")
-        self.swap_gas = extract("swap gas")
-        self.route_gas = extract("route gas")
-        self.liquidity_gas = extract("liquidity gas")
+        self.frame_gas, (self.reads, (self.locked, self.refusal)) = extract("frame gas")
         (self.rows, (self.classified, self.all_exits)), rest = extract("roles")
         self.guards, (self.prices, (self.floor, (self.lp, self.routes))) = rest
 
@@ -283,19 +288,27 @@ class MarketAudit(auto_trust.Audit):
         if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"] + liquidity)
                 or Counter(snapshot) != Counter(groups["quotes.observed"])):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
-        for label, prices, names in (("quote", self.quote_gas, snapshot),
-                                     ("swap", self.swap_gas, groups["swap"]),
-                                     ("route", self.route_gas, groups["routedResult"]),
-                                     ("liquidity", self.liquidity_gas, liquidity)):
-            if (not prices or Counter(name for name, _ in prices) != Counter(names)
-                    or any(type(gas) is not int or not 0 < gas < 2**64 for _, gas in prices)):
-                raise ValueError(f"Market {label} gas differs from the checked method roles")
-        local = {name: cap for role, cap in LOCAL_FRAME_CAPS.items() for name in groups[role]}
-        charged = list(local) + [name for prices in (self.quote_gas, self.swap_gas,
-                                                     self.route_gas, self.liquidity_gas)
-                                 for name, _ in prices]
-        if Counter(charged) != Counter(returns):
+        # A single table is shared by all projections. Check the multiset before
+        # converting to a dict so a duplicate cannot silently replace an entry.
+        if Counter(name for name, _ in self.frame_gas) != Counter(returns):
             raise ValueError("Market gas coverage differs from the independent ABI")
+        if Counter(self.reads) != Counter(groups["views"] + snapshot):
+            raise ValueError("Market static gas coverage differs from the checked roles")
+        caps = dict(self.frame_gas)
+        if any(type(gas) is not int or not 0 < gas < 2**64
+               for gas in (*caps.values(), self.locked, self.refusal)):
+            raise ValueError("Invalid Market frame budget")
+        local = {name: caps[name] for role in LOCAL_FRAME_CAPS for name in groups[role]}
+        if any(local[name] != cap for role, cap in LOCAL_FRAME_CAPS.items() for name in groups[role]):
+            raise ValueError("Market local budget differs from the checked outcomes")
+
+        def costs(role):
+            return {name: caps[name] for name in groups[role]}
+
+        funded = dict(calldata="arbitrary", requires=["recordedExecution", "separateKeys"],
+                      lockedEntry=self.locked, invalidABIOrNonpayableValue=self.refusal,
+                      admitted=caps, staticAdmitted=self.reads, boundsConsumption=False,
+                      outcomes=["sourceReturn", "sourceRevert", "gateRefusal"])
         protection = dict(blocked=gated, sameEntryLedger=snapshot)
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity,
                          reentry=protection)
@@ -358,7 +371,7 @@ class MarketAudit(auto_trust.Audit):
                                                requires=["successfulPrice", "passedLimits", "fundedTransferFromTrue",
                                                          "gasToCall", "completedChildIfLaunched"],
                                                reasons=["localRefusal", *child_failures]))
-        history = dict(scope="allCompletedCalls", fromDeployment=True,
+        history = dict(scope="allCompletedCalls", fromDeployment=True, funded=funded,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        classifiedReverts=dict(calldata="arbitrary", signatures=gated + snapshot, requires=["separateKeys"],
                                               reentry=protection,
@@ -371,20 +384,20 @@ class MarketAudit(auto_trust.Audit):
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     initialPayment=seed, routedGuardFailures=routed,
                     localFrameGasCaps=local,
-                    quoteFrameGas=dict(sufficient=dict(self.quote_gas), boundsConsumption=False,
+                    quoteFrameGas=dict(sufficient=costs("quotes.observed"), boundsConsumption=False,
                                        requires=["matchingTokenSlot", "representableBalance",
                                                  "completedChildIfLaunched"],
                                        outcomes=["returnWord", "emptyRevert"]),
-                    directFrameGas=dict(sufficient=dict(self.swap_gas), boundsConsumption=False,
+                    directFrameGas=dict(sufficient=costs("swap"), boundsConsumption=False,
                                         requires=["supportedExecution", "writableFrame", "ownerCode",
                                                   "matchingTokenSlot", "representableBalance", "valueCredited"],
                                         outcomes=["return", "emptyRevert"]),
-                    routedFrameGas=dict(sufficient=dict(self.route_gas), boundsConsumption=False,
+                    routedFrameGas=dict(sufficient=costs("routedResult"), boundsConsumption=False,
                                         requires=["supportedExecution", "writableFrame", "ownerCode",
                                                   "matchingTokenSlot", "representableBalance",
                                                   "matchingFactorySlotIfUsed"],
                                         outcomes=["return", "emptyRevert"]),
-                    liquidityFrameGas=dict(sufficient=dict(self.liquidity_gas), boundsConsumption=False,
+                    liquidityFrameGas=dict(sufficient=costs("liquidityRun.success"), boundsConsumption=False,
                                            requires=["supportedExecution", "writableFrame", "representedState",
                                                      "validState", "representableBalance", "valueCredited"],
                                            outcomes=["return", "emptyRevert"]),

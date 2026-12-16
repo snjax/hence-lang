@@ -175,6 +175,11 @@ def main():
             budgets = (quotes, swaps, routed, liquidity)
             assert len(caps) + sum(len(group["sufficient"]) for group in budgets) == 35
             assert report["coverage"]["sufficientGasForCalls"]
+            funded = report["coverage"]["storageHistory"]["funded"]
+            assert funded["lockedEntry"] == 120 and funded["invalidABIOrNonpayableValue"] > 120
+            assert len(funded["admitted"]) == 35 and len(funded["staticAdmitted"]) == 12
+            assert all(funded["admitted"][sig] == gas for group in budgets
+                       for sig, gas in group["sufficient"].items())
             routes = report["coverage"]["routedGuardFailures"]
             assert routes["rollback"] == "meteredParentFrame"
             factory = routes["factoryRefusals"]
