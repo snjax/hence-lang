@@ -320,15 +320,14 @@ def Stages.RoutedSwap {actions boot body base total w}
 
 set_option maxRecDepth 14000 in
 set_option maxHeartbeats 450000 in
-theorem Stages.route {actions boot body base total w} (h : Stages actions boot body base total w) :
-    h.RoutedSwap := by
-  intro r mem
-  obtain ⟨fee,path,settle⟩ := ServiceRouteSettlement.eval (sites := w.settlements)
-    (h.routed.priced r mem) h.settlement.ether.charge h.payment h.settlement.ether.logs
-  refine ⟨fee,path,?_⟩
-  intro prog src j f token factory img native hit owner cash slot reg
-  apply (h.routed.resolve h.factory).methods src r mem j f token factory img native hit owner cash slot reg
-  intro b peer to ready
+theorem Stages.routeEval {actions boot body base total w} (h : Stages actions boot body base total w)
+    {j : State} {f : World.Frame} {r : ServiceRoutes.Hop} {token peer to : World.Address}
+    {fee : ServiceRouteSettlement.Fee} {b : Process}
+    (settle : ServiceRouteSettlement.Settles actions imports body w.settlements w.collect w.perform
+      w.transferGas w.ethPaid w.peerInput w.peerOutput r fee)
+    (ready : ServiceRoutes.Ready body w.peerSites j f r token peer to b)
+    (hit : Region.sig (snapshot b).input = ServiceRoute.tag r.endpoint) :
+    eval j b = w.routedSwap actions body j token r fee b peer to := by
   have ctx : ServiceRoutePrice.Site body token b :=
     ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy,ready.owner⟩
   have prices : ServiceRoutePrice.Certificate body w.peerSites w.settlements w.query w.reject
@@ -340,11 +339,85 @@ theorem Stages.route {actions boot body base total w} (h : Stages actions boot b
   · apply prices.input ctx cpu (ready.positive side)
     intro a x ok
     exact settle a x _ token peer to a.cpu.memory ok.img (by rw [side]; exact ok.cpu)
-      ok.sizeEq ok.fit ok.slot ok.rw (by rw [ok.snap,ready.snap]; exact hit) j
+      ok.sizeEq ok.fit ok.slot ok.rw (by rw [ok.snap]; exact hit) j
   · apply prices.output ctx cpu
     intro a x n ok
     exact settle a x n token peer to a.cpu.memory ok.img (by rw [side]; exact ok.cpu)
-      ok.sizeEq ok.fit ok.slot ok.rw (by rw [ok.snap,ready.snap]; exact hit) j
+      ok.sizeEq ok.fit ok.slot ok.rw (by rw [ok.snap]; exact hit) j
+
+set_option maxRecDepth 14000 in
+set_option maxHeartbeats 450000 in
+theorem Stages.route {actions boot body base total w} (h : Stages actions boot body base total w) :
+    h.RoutedSwap := by
+  intro r mem
+  obtain ⟨fee,path,settle⟩ := ServiceRouteSettlement.eval (sites := w.settlements)
+    (h.routed.priced r mem) h.settlement.ether.charge h.payment h.settlement.ether.logs
+  refine ⟨fee,path,?_⟩
+  intro prog src j f token factory img native hit owner cash slot reg
+  apply (h.routed.resolve h.factory).methods src r mem j f token factory img native hit owner cash slot reg
+  intro b peer to ready
+  exact h.routeEval settle ready (by rw [ready.snap]; exact hit)
+
+def Witness.routeFunding (w : Witness) (actions : List Nat) (body : EVM.Bytes) : Prop :=
+  ∀ {prog : DSL.Service.Program} {r : ServiceRoutes.Hop} {j : State} {f : World.Frame}
+      {token factory : World.Address},
+    DSL.Service.Translation actions imports prog → r ∈ w.hops →
+    Region.sig (World.Pure.input f) = ServiceRoute.tag r.endpoint →
+    j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
+    f.codeAt = f.owner → j.ledger.balance f.owner < EVM.modulus →
+    (project j f.owner).current 0 = token.val →
+    (r.lookup = true → (project j f.owner).current Market.Find.slot = factory.val) →
+    ∀ a : ServiceRouteGas.Budgets,
+    ServiceRouteGas.Meters r (snapshot (start j f)) a (World.Execution.run j f) →
+    (r.lookup = true → ServiceStaticGas.Metered a.factory factory (World.Execution.run j f)) →
+    ServiceSwapGas.Funded (a.policy r) token (start j f)
+      (w.routeBudget actions body r a) (World.Execution.run j f)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 750000 in
+theorem Witness.fundTail {w : Witness} {actions : List Nat} {body : EVM.Bytes}
+    {r : ServiceRoutes.Hop} {fee : ServiceRouteSettlement.Fee}
+    (bound : ServiceRouteSettlement.Capped fee (ServiceRoutes.priceCost w.routePrices r))
+    (j : State) (p : Process) (token peer to : World.Address) (a : ServiceRouteGas.Budgets)
+    (paid : ServicePeerGas.Metered a.payment peer (w.routedSwap actions body j token r fee p peer to))
+    (read : r.exact = .output →
+      ServiceStaticGas.Metered a.quote peer (w.routedSwap actions body j token r fee p peer to)) :
+    ServiceSwapGas.Funded (a.policy r) token p (w.routeSuffix actions body r a)
+      (w.routedSwap actions body j token r fee p peer to) := by
+  let k : ServiceRoutePrice.Continue := fun b x n =>
+    ServiceRouteSettlement.outcome actions imports body w.settlements w.collect w.perform
+      w.transferGas w.ethPaid w.peerInput w.peerOutput j b r x n token peer to
+      (fee (snapshot b) x n peer to b.cpu.memory)
+  let tail := ServiceRoutes.priceCost w.routePrices r +
+    ServicePeerGas.budget (a.policy r) a.payment (ServiceSwapGas.ethTail actions imports body w.ethPaid)
+  have go : ∀ q x n, ServicePeerGas.Metered a.payment peer (k q x n) →
+      ServiceSwapGas.Funded (a.policy r) token q tail (k q x n) := by
+    intro q x n observed
+    refine ServiceSwapGas.Funded.weaken ?_ (Nat.add_le_add_right (bound (snapshot q) x n peer to q.cpu.memory) _)
+    exact ServicePeerGas.settled (fun known => ((a.bounded r).mp known).2.1) observed
+  unfold Witness.routedSwap at paid read ⊢
+  unfold Witness.routeSuffix ServiceRouteGas.suffix
+  dsimp only at paid read ⊢
+  cases side : r.exact <;> rw [side] at paid read
+  · exact ServiceRouteGas.input (k:=k) go paid
+  · exact ServiceRouteGas.output (k:=k) (fun known => ((a.bounded r).mp known).2.2.2 side)
+      go paid (read rfl)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 650000 in
+theorem Stages.routeFunding {actions boot body base total w} (h : Stages actions boot body base total w) :
+    w.routeFunding actions body := by
+  intro prog r j f token factory src mem hit img native owner cash slot reg a meter reads
+  obtain ⟨fee,path,bound⟩ := ServiceRouteSettlement.cappedPaths (sites:=w.settlements) (h.routeLimits r mem)
+  have settle := path.eval h.settlement.ether.charge h.payment h.settlement.ether.logs
+  refine ServiceRoutes.frameFunded (b:=a.factory) (factory:=factory) (r:=r)
+    (P:=ServiceRouteGas.Meters r (snapshot (start j f)) a) (tail:=w.routeSuffix actions body r a)
+    h.routed h.routeTiming h.factory src mem hit img native owner cash slot reg
+    (fun lookup known => ((a.bounded r).mp known).2.2.1 lookup) ?_ meter reads
+  intro b peer to ready sig cond
+  obtain ⟨paid,read⟩ := ServiceRouteGas.selectedPeer ready cond
+  rw [h.routeEval settle ready sig] at paid read ⊢
+  exact Witness.fundTail bound j b token peer to a paid read
 
 theorem Stages.program {actions boot body base total w} (h : Stages actions boot body base total w)
     {p} (src : DSL.Service.Translation actions imports p) :
@@ -432,6 +505,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
     w.gates w.readers w.quotes w.query w.reply w.priceExit
   quoteFunding : w.quoteFunding body
   swapFunding : w.swapFunding actions body
+  routeFunding : w.routeFunding actions body
   reserve : ServiceReserve.History body w.query w.reject w.locks
   lpResult : ServiceLPResult.Settlements actions imports body w.perform w.transferGas w.issued w.removed
   swap : ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
@@ -478,7 +552,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
   have routes := (h.routed.resolve h.factory).source
   refine ⟨h,h.views.decoding.safety,h.early,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
-    h.prices.funded,frameFunded h.direct h.guardTiming h.settlement,h.direct.reserves.history,payments,
+    h.prices.funded,frameFunded h.direct h.guardTiming h.settlement,h.routeFunding,h.direct.reserves.history,payments,
     ?_,h.route,h.routedResult,(routes.pricing h.routedBounds).history,
     fun {_} src => ServiceRouteRefusal.certify routes
       ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.routedBounds src (h.program src),
