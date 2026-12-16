@@ -2,7 +2,7 @@ import FormalEVM.DSL.Fixed.Balances
 import FormalEVM.DSL.Fixed.Peer
 open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 
-/- Open regression. The DSL elaborates. Fixed currently reports "expected Nat storage at balances".
+/- Check an external pull and both storage updates against the compiled bytes.
    python3 -B scripts/fem.py build tests/FixedMintAfterCall.lean .work/MintAfterCall --engine fixed --trust native
    The certificate must cover both writes on success and rollback on a rejected reply. -/
 interface Asset {

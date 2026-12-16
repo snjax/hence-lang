@@ -67,7 +67,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         if sends:
             modules.extend((post.TOKEN_SENDS, *token.MODULES))
     program = source.read_text()
-    views.build_modules(*views.MIXED, *modules, *views.shared_modules(program))
+    views.build_modules(*views.MIXED, *modules, *views.shared_modules(program), *views.address_modules(program))
     files = views.generate_package("build", source, directory, trust, program, mixed_built=True,
                                    expected_calls=expected_calls, call_weights=call_weights)
     jobs = []

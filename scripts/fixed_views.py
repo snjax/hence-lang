@@ -44,10 +44,19 @@ def prelude(path):
     return _prelude(path.stem, path.read_text())
 
 
+def address_modules(program):
+    # Only a profile hint. Lean checks the complete State type and the
+    # resulting theorems refer to the original endpoints and invariant.
+    if re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*\]", program):
+        return ("IR.Auto.Batch.AddressLayout", "IR.Auto.Batch.AddressInit",
+                "IR.Auto.Batch.AddressReplay", "IR.Auto.Batch.AddressInvariant")
+    return ()
+
+
 def _prelude(ns, program):
     fixed.validate_names(ns)
-    imports = "".join(f"import FormalEVM.{m}\n" for m in (*MODULES, *shared_modules(program)))
-    return imports + program + declarations(ns)
+    imports = "".join(f"import FormalEVM.{m}\n" for m in (*MODULES, *shared_modules(program), *address_modules(program)))
+    return imports + program + declarations(ns, address=bool(address_modules(program)))
 
 
 def interface(ns):
@@ -57,7 +66,11 @@ def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpo
 """
 
 
-def declarations(ns):
+def declarations(ns, *, address=False):
+    layout = (f"""def scalarSlots := address_prefix _root_.{ns}.State
+def accountBase := address_field _root_.{ns}.State
+noncomputable def slots (a : _root_.{ns}.State) := AddressTail.encode (scalarSlots a) (accountBase a)"""
+              if address else f"def slots := flat_slots _root_.{ns}.State")
     return f"""
 
 namespace FormalEVM.FixedRequest
@@ -65,7 +78,7 @@ open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 
-def slots := flat_slots _root_.{ns}.State
+{layout}
 {interface(ns)}end FormalEVM.FixedRequest
 """
 
@@ -74,22 +87,25 @@ def propose(source, ns):
     helpers = "\n".join("section\n" + "\n".join(
         line for line in path.read_text().splitlines() if not line.startswith("import "))
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
+    address = bool(address_modules(source))
+    prefix = "scalarSlots" if address else "slots"
+    layout = prefix + (" with_book accountBase" if address else "")
     request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
 namespace FormalEVM.FixedRequest
-def remotes := infer_remotes _root_.{ns}.methods using slots
-def headers := infer_interfaces _root_.{ns}.methods using slots
-def sends := infer_sends _root_.{ns}.methods using slots
-def signatures := infer_call_interfaces _root_.{ns}.methods using slots
+def remotes := infer_remotes _root_.{ns}.methods using {prefix}
+def headers := infer_interfaces _root_.{ns}.methods using {prefix}
+def sends := infer_sends _root_.{ns}.methods using {layout}
+def signatures := infer_call_interfaces _root_.{ns}.methods using {layout}
 def locals := _root_.{ns}.methods.filter fun d =>
   !(remotes.any fun r => r.name == d.header.name) && !(sends.any fun r => r.name == d.header.name)
-def fields := infer_reads (locals.filter fun d => d.header.view) using slots
-def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
+def fields := infer_reads (locals.filter fun d => d.header.view) using {prefix}
+def plans := infer_updates (locals.filter fun d => !d.header.view) using {prefix}
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
 #eval IR.Auto.SendPlan.exportPlans sends
-#eval IR.Auto.Update.exportCalls (infer_send_updates _root_.{ns}.methods using slots)
+#eval IR.Auto.Update.exportCalls (infer_send_updates _root_.{ns}.methods using {layout})
 #eval IO.println (Lean.toJson (signatures.map DSL.Fixed.Header.canonical)).compress
-#eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init slots
+#eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init {prefix}
 #eval IR.Auto.Surface.getters fields
 #eval IR.Auto.Update.exportPlans plans
 #eval abi.catalogue
@@ -100,10 +116,14 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
+    if address and (not sends or remotes or reads or actions):
+        raise ValueError("a caller-indexed balance currently requires checked external actions")
     tails = {row["name"]: row for row in effects}
     if len(tails) != len(effects):
         raise ValueError("duplicate post-call continuation")
     for row in sends:
+        if address:
+            row["senderBase"] = plan["width"]
         if effect := tails.pop(row["name"], None):
             if effect.get("before"):
                 row["before"] = effect["before"]
@@ -242,6 +262,9 @@ def call_methods(dsl, out, sends, *, split=True):
     replay = (f"{tactic} [callTraces, slots, Safe, condition, DSL.Fixed.transfer, "
               "DSL.Fixed.transferFrom, DSL.Fixed.send, DSL.Fixed.unchanged]" if hints else "exact True.intro")
     local_rules = ""
+    if any("senderBase" in row for row in sends):
+        replay = (replay[:-1] + ", scalarSlots, accountBase, AddressTail.store, AddressTail.index, "
+                  "AddressTail.indexR, AddressTail.writeR, AddressTail.limits, Remote.addrBound]")
     if any(row.get("reads") for row in sends):
         replay = replay[:-1] + ", DSL.Fixed.readWord]"
     intermediate = any(step.get("before") for row in sends for step in row.get("following", ()))
@@ -305,6 +328,25 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
     extra = " remotes calls" if remote else ""
     goal = "TotalWithPeers" if remote else "Total"
     result = "certified.totalWithPeers" if remote else "certified.total (by decide +kernel)"
+    prefix = "slots"
+    group_modifier = ""
+    deployment = f"""theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
+  verify_constructor_core with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array] finish {tactics.arithmetic}"""
+    invariant = "verify_state_invariant"
+    bounds = "verify_slot_bounds slots"
+    lengths = f"(by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)"
+    if any("senderBase" in row for row in sends):
+        prefix = "scalarSlots"
+        group_modifier = "noncomputable "
+        deployment = f"""def Initial (s : {dsl}.State) := Safe s ∧ accountBase s = fun _ => 0
+theorem initial : Timed.Verified boot code creationPlan {dsl}.init scalarSlots Initial := by
+  verify_constructor_core with [Safe, accountBase, condition, Surface.Narrow, fields, Surface.scalar, Surface.array]
+    finish (first | exact Accounts.Sum.zero.1 | rfl | {tactics.arithmetic})
+theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe :=
+  AddressTail.deploy (fields := scalarSlots) (balances := accountBase) initial"""
+        invariant = "verify_address_invariant"
+        bounds = "verify_address_bounds slots, scalarSlots, accountBase"
+        lengths = "(by intro s; simp [slots, scalarSlots, EVM.modulus]) (by intros; simp [slots, scalarSlots])"
     proof = f"""import Expected
 namespace FormalEVM.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
@@ -313,7 +355,7 @@ set_option maxRecDepth 64000
 
 def readIds : List Nat := {reads}
 def writeIds : List Nat := {writes}
-def fields := infer_reads (pick {dsl}.methods readIds) using slots
+def fields := infer_reads (pick {dsl}.methods readIds) using {prefix}
 def changes : List WidthGuard.Trace := [{steps}]
 def boot : Bytes := {list(boot)}
 def code : Bytes := {list(code)}
@@ -329,9 +371,8 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
   exact Batch.Views.wireSizes wired (by decide +kernel)
 
 def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
-theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
-  verify_constructor_core with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array] finish {tactics.arithmetic}
-{remote_proof}def groups := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
+{deployment}
+{remote_proof}{group_modifier}def groups := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
 def ready := Batch.Views.ready slots Safe
 theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=
   Batch.Local.readSet (tags := tags) (ts := paths) entries destinations
@@ -346,14 +387,14 @@ theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
 theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
   Batch.Local.stableAnd (P := Surface.Narrow fields) (Q := condition)
     (by verify_field_bounds fields with [])
-    (by verify_state_invariant condition finish {tactics.arithmetic})
+    (by {invariant} condition finish {tactics.arithmetic})
 theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
-  verify_slot_bounds slots
+  {bounds}
 theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router events
     {dsl}.methods groups ready :=
   Batch.{profile}.certify (layout := fields) (reads := readIds) (writes := writeIds){param}
     deployed entries (by decide +kernel) queries updates{extra} (by verify_projection fields)
-    (fun _ h => h.1) (by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)
+    (fun _ h => h.1) {lengths}
     preserved bounded
 theorem total : Timed.{goal} boot code creationPlan {dsl}.init slots Safe router
     {dsl}.methods groups ready :=
@@ -488,7 +529,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                     expected_calls=expected_calls, call_weights=call_weights)
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
     if action == "explain":
-        print(f"Fixed {path.stem}, {plan['width']} storage words")
+        suffix = " scalar words and one address table" if address_modules(program) else " storage words"
+        print(f"Fixed {path.stem}, {plan['width']}{suffix}")
         for row in getters.rows:
             print(f"  {row.name} 0x{methods[row.name][0]:08x} slot {row.slot} "
                   f"{row.kind}" + ("" if row.count is None else f"[{row.count}]"))
@@ -622,7 +664,7 @@ def _verify(path, directory, trust, program, *, gas=False):
     except (OSError, ValueError):
         return None  # use the normal mismatch diagnostics
     remote = (directory / "assumptions.json").is_file()
-    build_modules(*(MIXED if remote else ()), *shared_modules(program), gas=gas)
+    build_modules(*(MIXED if remote else ()), *shared_modules(program), *address_modules(program), gas=gas)
     expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
                                     remote=remote)
 
@@ -655,7 +697,7 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
         verified = _verify(path, directory, trust, program, gas=gas)
         if verified is not None:
             return verified
-    build_modules(*shared_modules(program), gas=gas)
+    build_modules(*shared_modules(program), *address_modules(program), gas=gas)
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
                              call_weights=call_weights)
     if action != "explain":
