@@ -36,12 +36,17 @@ theorem singleWriteRejected : ∀ n, ¬ n < 3 → n < 2^256 → singleWriteCase 
       sequence_simp [Remote.admitted,Remote.fromWords,List.range_succ,Remote.replaceWord,bad,hn,hx,killed,bound]
   exact True.intro
 
-theorem singleWriteOfMachine (ok : ∀ n, n < 3 → singleWriteCase n) : singleWriteSet code plan := by
-  apply Remote.Sequence.certify (ts := [singleWriteBody]) (indices := singleWriteRows) entries rfl allTags
-    (by decide +kernel) singleWritePaths
+theorem singleWriteMeaning (ok : ∀ n, n < 3 → singleWriteCase n) : obligations
+    (Remote.Sequence.Semantics (Eventful.Ready singleWriteWords storage) storage)
+    (pick methods singleWriteRows) [singleWriteBody] := by
   apply addWrite
   · exact ⟨rfl,Remote.Sequence.ofGuarded (atByte := 36) (limit := 3)
       (fun n h hn => And.left (singleWriteRejected n h hn)) (fun n h => And.left (ok n h))⟩
   exact True.intro
+
+theorem singleWriteOfMachine (ok : ∀ n, n < 3 → singleWriteCase n) : singleWriteSet code plan := by
+  apply Remote.Sequence.certify (ts := [singleWriteBody]) (indices := singleWriteRows) entries rfl allTags
+    (by decide +kernel) singleWritePaths
+  exact singleWriteMeaning ok
 
 end FormalEVM.ThreePool

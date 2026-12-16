@@ -22,9 +22,9 @@ theorem unpackEach {α : Type} (f : Nat → DSL.Fixed.Flow Nat) (k : Triple → 
         DSL.Fixed.Flow.bind (f 2) (fun z => k ⟨x,y,z⟩))) := by
   simp only [each,Bind.bind,Pure.pure,flowAssoc,DSL.Fixed.Flow.bind]
 
-theorem deposited : depositSet code plan := by
-  apply Remote.Sequence.certify (ts := [depositBody]) (indices := depositRows) entries rfl allTags
-    (by decide +kernel) depositPaths
+theorem depositMeaning : obligations
+    (Remote.Sequence.Semantics (Eventful.Ready singleWriteWords storage) storage)
+    (pick methods depositRows) [depositBody] := by
   replay_batch_entry 3 Pool.killed using depositBody storage
     with [singleWriteWords,ampWords,remoteWords,Triple.Fits]
     trace_rules [amplifier,invariantD,Math.invariantKernel]
@@ -35,5 +35,10 @@ theorem deposited : depositSet code plan := by
       unit,rate,precision,charge,feeDenominator]
     post_rules [Pool.issue,Assets.issue,Assets.move]
     events [emit,DSL.ThreePool.words,Events.deposit]
+
+theorem deposited : depositSet code plan := by
+  apply Remote.Sequence.certify (ts := [depositBody]) (indices := depositRows) entries rfl allTags
+    (by decide +kernel) depositPaths
+  exact depositMeaning
 
 end FormalEVM.ThreePool

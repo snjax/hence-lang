@@ -16,8 +16,7 @@ theorem singleAdmitted : ∀ n, n < 3 → singleCase n := by
 
 theorem singleViewed : singleSet code plan := singleOfMachine singleAdmitted
 
-theorem singleRemoved : singleWriteSet code plan := by
-  apply singleWriteOfMachine
+theorem singleWriteAdmitted : ∀ n, n < 3 → singleWriteCase n := by
   replay_write_index Pool.killed using singleWriteBody storage
     with [singleWriteWords,ampWords,remoteWords,Triple.Fits]
     trace_rules [amplifier,invariantD,Math.invariantKernel,ThreePool.solveY,Math.reserveKernel]
@@ -26,5 +25,7 @@ theorem singleRemoved : singleWriteSet code plan := by
       charge,precision,feeDenominator]
     post_rules [Pool.redeem,Assets.redeem,Pool.pay,Assets.move,Assets.transfer,emit,
       Events.withdrawOne,Triple.set,Triple.get]
+
+theorem singleRemoved : singleWriteSet code plan := singleWriteOfMachine singleWriteAdmitted
 
 end FormalEVM.ThreePool
