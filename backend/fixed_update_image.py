@@ -212,7 +212,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
-          join_reads=False):
+          join_reads=False, reuse_args=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -271,7 +271,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
                      **schedule)
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact,
-                      join=join_reads)
+                      join=join_reads, reuse_args=reuse_args)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
                      scale=scale, simplify_div=simplify_div,
@@ -308,13 +308,13 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
-                  join_reads=False):
+                  join_reads=False, reuse_args=True):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
                              live_targets=live_targets, last_use=last_use, stage=stage, batch=batch, exit_owner=exit_owner,
-                             getter_layout=getter_layout, join_reads=join_reads)
+                             getter_layout=getter_layout, join_reads=join_reads, reuse_args=reuse_args)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -405,6 +405,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         if plans:
             cached = fixed_updates.Updates(updates.rows.values(), plans=plans)
             variants = [dict(variants[0], updates=cached)] + (variants if match_code is not None else [])
+    if match_code is not None and any(r.following for r in reads):
+        # Older computed views rewrote every argument after a STATICCALL.
+        variants += [dict(v, reuse_args=False) for v in variants]
     for options, (layout, gains) in product(variants, layouts):
         try:
             choice = candidate(False, **layout, **options)

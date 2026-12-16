@@ -268,6 +268,30 @@ class RemotePrice(unittest.TestCase):
         self.assertEqual(hint.count("(.direct "), 3)
         self.assertNotIn("(.word ", hint.split("(.direct ")[-1])
 
+    def test_immutable_abi_words_survive_shorter_and_empty_requests(self):
+        row, other = prices()
+        args = [["self", "arg0", "sender"], ["temp0", "arg0"], [],
+                ["temp0", "self", "sender"], ["self", "arg0", "sender"]]
+        row.update(args=args[0], following=[dict(target=i, tag=i + 4, args=a, before=[])
+                                            for i, a in enumerate(args[1:])],
+                   after=[], result=["temp", 4])
+        read = fixed_remote.Read.parse(row)
+        self.assertEqual(list(fixed_remote._argument_writes(read, True)),
+                         [tuple(args[0]), ("temp0", None), (), (None, "self", None),
+                          ("self", "arg0", None)])
+        from unittest.mock import patch
+        original = fixed_remote._argument_writes
+        with patch.object(fixed_remote, "_argument_writes", lambda r, _: original(r, False)):
+            old = build([row, other])
+        out = build([row, other])
+        self.assertLess(len(out.code), len(old.code))
+        self.assertEqual(old, build([row, other], match_code=old.code))
+        hint = lift_remote.trace(out.code, out.body_pc[0], arithmetic=True)
+        chunks = hint.split("(.direct ")
+        self.assertEqual(len(chunks), 6)
+        self.assertEqual([[k for k in range(1, 4) if f"(.word {k} " in piece] for piece in chunks],
+                         [[1, 2, 3], [1], [], [2], [1, 2], []])
+
     def test_no_fact_transfer_between_replies_or_slot_reloads(self):
         row, other = prices()
         divisor = ["slot", 1]

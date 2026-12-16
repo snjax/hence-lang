@@ -168,6 +168,8 @@ def _encode(step, args, compact):
     # unconditionally append each argument at MSIZE.
     yield f"{step.tag} 0 STORE"
     for k, src in enumerate(args, 1):
+        if src is None:
+            continue
         offset = "MSIZE" if compact else 32*k
         yield f"{src} {offset} STORE"
 
@@ -176,7 +178,21 @@ def _inputs(step, word, target):
     return f"{word} 0 {4 + 32*len(step.args)} 28 {target} SLOAD"
 
 
-def _layout(read, keys=()):
+def _argument_writes(read, reuse):
+    """Only word zero is overwritten by selectors and one-word replies.
+
+    The other words survive short requests. Track immutable logical sources
+    by ABI position, independently of stack lifetimes and callee identity.
+    """
+    resident = {}
+    for step in (read, *read.following):
+        writes = tuple(None if reuse and resident.get(i) == name else name
+                       for i, name in enumerate(step.args))
+        resident.update(enumerate(step.args))
+        yield writes
+
+
+def _layout(read, keys=(), *, reuse_args=True):
     """Schedule a computed view. Keep logical bindings separate from DUP offsets."""
     def logical(name):
         if name.startswith("arg"):
@@ -185,7 +201,8 @@ def _layout(read, keys=()):
             return ("temp", int(name[4:]))
         return None
 
-    args = [logical(v) for step in (read, *read.following) for v in step.args]
+    writes = list(_argument_writes(read, reuse_args))
+    args = [logical(v) for row in writes for v in row if v is not None]
     before = [tuple(v) for _, a, b in read.before for v in (a, b) if v[0] != "slot"]
     blocks = [step.before for step in read.following] + [read.after]
     after = [tuple(v) for block in blocks for _, a, b in block for v in (a, b)]
@@ -277,8 +294,11 @@ def _layout(read, keys=()):
                 stack.append(("temp", binding))
                 binding += 1
 
-    def arguments(step):
-        for name in step.args:
+    def arguments(index):
+        for name in writes[index]:
+            if name is None:
+                yield None
+                continue
             arg = logical(name)
             if arg is None:
                 yield SOURCES[name]
@@ -295,7 +315,7 @@ def _layout(read, keys=()):
         return str(step.target)
 
     prefix = list(tests(read.before, False))
-    request = list(arguments(read))
+    request = list(arguments(0))
     first = target(read, 0)
     reply = []
     for index, step in enumerate((*read.following, None), 1):
@@ -309,7 +329,7 @@ def _layout(read, keys=()):
         if step is None:
             break
         reply.extend(tests(step.before, True))
-        reply.extend(_encode(step, arguments(step), False))
+        reply.extend(_encode(step, arguments(index), False))
         reply.append(f"{_inputs(step, '32', target(step, index))} {direct_word()}")
         positive = {v for v in positive if v[0] != "slot"}
         strict = {(a, b) for a, b in strict if a[0] != "slot" and b[0] != "slot"}
@@ -360,7 +380,7 @@ def join_savings(reads):
             for rows, keys in groups(reads) if len(rows) > 1 for r in rows}
 
 
-def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False):
+def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False, reuse_args=True):
     """Inline individual strict reads or reuse the shared STATICCALL helper."""
     if not reads:
         return
@@ -385,7 +405,7 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False):
             # Locked actions acquire first. Any refusal rolls the lock back.
             emit(fixed_updates.address_checks(r.types, "@reject JUMPI"))
         if r.result is not None:
-            prefix, args, target, reply = _layout(r, keys)
+            prefix, args, target, reply = _layout(r, keys, reuse_args=reuse_args)
             for part in prefix:
                 emit(part)
         else:

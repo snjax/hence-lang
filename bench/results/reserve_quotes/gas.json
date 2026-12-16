@@ -23,21 +23,21 @@
       "guardSlot": 0,
       "peerGas": 2273,
       "acceptsExtraConstructorByte": false,
-      "initBytes": 270,
-      "initSha256": "1d9b1d3e0706502196022be8219f7501882d4bf8ed2ed144844ee22ba7447394",
-      "runtimeBytes": 208,
-      "runtimeSha256": "f564a1a2fe4eda20b61a5a99306fae24b0ea6dcb4baee8cc8b19a9c371760b2e",
-      "deploy": 143973,
+      "initBytes": 266,
+      "initSha256": "e61678f4cd8a1db1ffb14fdf4f9ff6765b363a19b330d095ade97953cc395299",
+      "runtimeBytes": 204,
+      "runtimeSha256": "f16cd9e59f26abd22511081ac1fa83825d25d926ab6aa15b788e708edabd9b47",
+      "deploy": 143109,
       "calls": {
-        "sellX(1)": 35727,
-        "sellX(10001)": 35739,
-        "sellX(1000002)": 35751,
-        "sellY(1)": 35738,
-        "sellY(10001)": 35750,
-        "sellY(1000002)": 35762
+        "sellX(1)": 35719,
+        "sellX(10001)": 35731,
+        "sellX(1000002)": 35743,
+        "sellY(1)": 35730,
+        "sellY(10001)": 35742,
+        "sellY(1000002)": 35754
       },
-      "callsTotal": 214467,
-      "total": 358440
+      "callsTotal": 214419,
+      "total": 357528
     },
     {
       "profiles": [
