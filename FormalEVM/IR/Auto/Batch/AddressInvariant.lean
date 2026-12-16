@@ -64,10 +64,11 @@ elab "verify_address_invariant " rule:ident " finish " close:tacticSeq : tactic 
 elab "verify_address_bounds " slots:ident ", " fields:ident ", " balances:ident : tactic =>
     withMainContext do
   prepare
-  evalTactic (← `(tactic| verify_bounds entries with
+  evalTactic (← `(tactic| verify_bounds_by entries with
     [FrameProof.Words, $slots:ident, $fields:ident, $balances:ident, allWords,
       List.forall_mem_cons, List.not_mem_nil, false_implies, modulus, Field.Denote, Atom.Denote]
-    using [readWord.bound, moved ?_ ?_] finish (
+    using derive_with [Optional.add, Optional.mul, Optional.exactSub, Optional.div ?_,
+      readWord.bound, moved ?_ ?_] finish (
       repeat' apply And.intro
       all_goals first
         | assumption | exact True.intro | omega
