@@ -42,7 +42,7 @@ def Funded (c : Limits) (t : Address) (p : Process) (cap : Nat) (result : Option
 variable {c : Limits} {j : State} {p q : Process} {t to : Address}
   {cap tail fee : Nat} {result : Option Outcome}
 
-private theorem Funded.advance (h : Funded c t q tail result)
+theorem Funded.advance (h : Funded c t q tail result)
     (added : List Observation)
     (seen : q.observations = p.observations ++ added)
     (write : q.env.readOnly = p.env.readOnly)
@@ -115,7 +115,7 @@ theorem launch_min (b : ChildBudget) (tail : Nat) :
     2602 + tail ≤ launch b tail := by
   cases b <;> simp only [launch,Reserve.call] <;> omega
 
-private theorem afterLaunch {b : ChildBudget} {x : Observation}
+theorem afterLaunch {b : ChildBudget} {x : Observation}
     (grant : x.frame.gas = Balance.grant p t)
     (left : q.env.gas = p.env.gas - Balance.fee p t - Balance.grant p t + x.gasLeft)
     (known : c.bounded → b.isSome) (meter : Covers b x)
@@ -228,45 +228,63 @@ theorem paidTransfer {gas ret : Nat} {r : Transfer.Request} {xs : List Nat}
 def queryCost (c : Limits) (tail : Nat) :=
   ServiceQuotes.queryBudget + launch c.query (38+tail)
 
-theorem paidQuery {x ret : Nat} {xs : List Nat} {k : Process → Option Outcome}
-    (mem : p.cpu.memory = []) (next : ∀ q, Funded c t q tail (k q)) :
-    Funded c t p (queryCost c tail)
-      (Market.Exact.low j p (Query.fee p) (Market.Exact.query j p t x ret xs k)) := by
+theorem underQuery {P : Option Outcome → Prop} {x ret : Nat} {xs : List Nat} {k : Process → Option Outcome}
+    (next : ∀ q, P (k q) → Funded c t q tail (k q)) :
+    let result := Market.Exact.low j p (Query.fee p) (Market.Exact.query j p t x ret xs k)
+    P result → Funded c t p (queryCost c tail) result := by
+  intro result good
+  unfold result Market.Exact.low at good ⊢
+  revert good
+  split
+  · intro _; exact stopped (.inr (by unfold queryCost; have := ServiceQuotes.queryCold p; omega))
+  intro good
   let q := Query.ready p
-  have prep : Query.fee p ≤ ServiceQuotes.queryBudget := by
-    simp only [Query.fee,mem,Query.lastFee,Query.header,List.length_append,write_length,
-      List.drop_nil,List.length_nil,Nat.add_zero,ServiceQuotes.queryBudget,Storage.sloadCost]
-    split <;> decide
+  have prep := ServiceQuotes.queryCold p
   have first : q.env.gas = p.env.gas - Query.fee p := rfl
   have cold := Reserve.cold q t
   have min := launch_min c.query (38+tail)
   unfold queryCost
-  refine low (by omega) ?_
   refine Funded.localStep (q:=q) (fee:=ServiceQuotes.queryBudget) (tail:=launch c.query (38+tail))
     ?_ rfl rfl (by omega) (Nat.le_refl _)
-  unfold Market.Exact.query
-  dsimp only
+  unfold Market.Exact.query at good ⊢
+  dsimp only at good ⊢
+  revert good
   split
   · rename_i failed
+    intro _
     change q.env.gas < StaticRead.fee q t at failed
     exact stopped (.inr (by omega))
   split
-  · let d := StaticRead.declined q t (x::ret::xs)
+  · intro _
+    let d := StaticRead.declined q t (x::ret::xs)
     have gas : d.env.gas = q.env.gas - StaticRead.fee q t := rfl
     exact (denied (Nat.le_refl _)).localStep (q:=d) (fee:=2602) rfl rfl (by omega) (by omega)
-  refine branches ?_
-  intro a
-  let f := Query.finish p t x ret xs a
-  let reply : Observation := ⟨.staticCall,Query.child p t,a.exit,a.gasLeft⟩
-  refine Funded.advance (q:=f) (tail:=38+tail) ?_ (reply :: a.observed) rfl rfl ?_
-  · split
-    · refine low (by omega) ?_
-      exact (next (Query.back p t x ret xs a)).localStep (fee:=38) rfl rfl
-        (show f.env.gas ≤ f.env.gas-38+38 by omega) (Nat.le_refl _)
-    · exact denied (by omega)
-  · intro track
-    exact afterLaunch (p:=q) (t:=t) (x:=reply) rfl rfl (fun h => h.1)
-      ((track reply (by simp) rfl).1 rfl)
+  cases World.Execution.run (Query.entry p t) (Query.child p t) with
+  | none => intro _ o h; contradiction
+  | some a =>
+    simp only [Option.bind_some]
+    intro good
+    let f := Query.finish p t x ret xs a
+    let reply : Observation := ⟨.staticCall,Query.child p t,a.exit,a.gasLeft⟩
+    refine Funded.advance (q:=f) (tail:=38+tail) ?_ (reply :: a.observed) rfl rfl ?_
+    · revert good
+      split
+      · unfold Market.Exact.low
+        split
+        · intro _; exact stopped (.inr (by unfold f; omega))
+        intro good
+        exact (next (Query.back p t x ret xs a) good).localStep (fee:=38) rfl rfl
+          (show f.env.gas ≤ f.env.gas-38+38 by omega) (Nat.le_refl _)
+      · intro _; exact denied (by omega)
+    · intro track
+      exact afterLaunch (p:=q) (t:=t) (x:=reply) rfl rfl (fun h => h.1)
+        ((track reply (by simp) rfl).1 rfl)
+
+theorem paidQuery {x ret : Nat} {xs : List Nat} {k : Process → Option Outcome}
+    (next : ∀ q, Funded c t q tail (k q)) :
+    Funded c t p (queryCost c tail)
+      (Market.Exact.low j p (Query.fee p) (Market.Exact.query j p t x ret xs k)) :=
+  underQuery (P:=fun _ => True) (fun q _ => next q) trivial
 
 theorem timed {q : Process} (h : Funded c t q tail result)
     (seen : q.observations = p.observations)
@@ -435,7 +453,7 @@ theorem trade :
     change p.env.gas - 105 - 17 = _
     omega
   refine timed (q:=q) ?_ rfl rfl time
-  refine paidQuery rfl ?_
+  refine paidQuery ?_
   intro b
   exact priced
 

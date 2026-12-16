@@ -20,7 +20,7 @@ abbrev ChildBudget := Option (Nat × Nat)
 def priceBudget (r : Route) :=
   22 + Exchange.Price.fee 1 1 r.exact (.success 0) + 23
 
-/-- Cold access to the slot containing the token, starting with empty memory. -/
+/-- Cold access with empty memory bounds the same query after any earlier call. -/
 def queryBudget := Query.firstFee [] + 2 + 3 + (3 + (memCost 36 - memCost 32)) +
   12 + Storage.sloadCost false
 
@@ -98,10 +98,19 @@ private theorem pricedFunded {reject exit eth tokens amount : Nat}
     simp only [Exchange.Price.fee]
     exact (returned (by omega)).prepend (by intro; omega)
 
-private theorem queryCold (mem : p.cpu.memory = []) : Query.fee p ≤ queryBudget := by
-  simp only [Query.fee,mem,Query.lastFee,Query.header,List.length_append,write_length,
-    List.drop_nil,List.length_nil, Nat.add_zero, queryBudget,Storage.sloadCost]
-  split <;> decide
+theorem queryCold (p : Process) : Query.fee p ≤ queryBudget := by
+  have head : 32 ≤ (Query.header p.cpu.memory).length := by
+    simp only [Query.header,List.length_append,write_length]
+    omega
+  have word : 3 ≤ memCost (Query.header p.cpu.memory).length := by
+    unfold memCost words
+    omega
+  have c32 : memCost 32 = 3 := rfl
+  have c36 : memCost 36 = 6 := rfl
+  have budget : queryBudget = 2141 := by decide
+  rw [budget]
+  simp only [Query.fee,Query.firstFee,Query.lastFee,c32,c36,Storage.sloadCost]
+  split <;> omega
 
 private theorem callCold (child : ChildBudget) (tail : Nat) :
     2602 + 38 + tail ≤ callBudget child tail := by
@@ -133,12 +142,11 @@ private theorem launch {tail : Nat}
     exact ⟨by omega,fun _ => by omega⟩
 
 private theorem assessmentFunded {x reply exit reject : Nat}
-    (mem : p.cpu.memory = [])
     (paid : queryBudget + callBudget child (priceBudget r) ≤ p.env.gas)
     (peer : (Query.ready p).journal.depth + 1 ≤ 1024 → Reply p token child) :
     Funded child (queryBudget + callBudget child (priceBudget r)) p.env.gas
       (assessment j p token r x reply exit reject) := by
-  have fee := queryCold mem
+  have fee := queryCold p
   have save : (Query.ready p).env.gas = p.env.gas - Query.fee p := rfl
   have call : callBudget child (priceBudget r) ≤ (Query.ready p).env.gas := by omega
   have cold := Reserve.cold (Query.ready p) token
@@ -202,7 +210,7 @@ theorem receiptFunded (hit : Region.sig (Pure.input f) = r.entry.tag)
       next nonzero =>
         rw [ite_eq_right (by omega)]
         have gas : (asking j f plan r pc reply).env.gas = f.gas - (prefixFee plan f + 43) := rfl
-        refine (assessmentFunded rfl (by omega) ?_).prepend (by intro; omega)
+        refine (assessmentFunded (by omega) ?_).prepend (by intro; omega)
         exact peer unlocked allowed nonzero
 
 theorem budget_le_all {routes : List Route} (mem : r ∈ routes) :
