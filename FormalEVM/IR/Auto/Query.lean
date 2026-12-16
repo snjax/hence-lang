@@ -61,13 +61,38 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | .revert, xs, _ => if xs.length ≤ 1022 then Q true [] s else False
   | _, _, _ => False
 
+/-- Each branch must be bounded. An unpriced subroutine leaves the
+    semantic checker usable, but prevents issuing a numerical bound. -/
+def alternatives (a b : Option Nat) : Option Nat := do
+  return max (← a) (← b)
+
+theorem leftBound {a b : Option Nat} {x : Nat} (h : KernelBudget a x) :
+    KernelBudget (alternatives a b) x := by
+  cases a <;> cases b <;> try exact .unknown
+  exact .known (Nat.le_trans (h _ rfl) (Nat.le_max_left _ _))
+
+theorem rightBound {a b : Option Nat} {x : Nat} (h : KernelBudget b x) :
+    KernelBudget (alternatives a b) x := by
+  cases a <;> cases b <;> try exact .unknown
+  exact .known (Nat.le_trans (h _ rfl) (Nat.le_max_right _ _))
+
+def Trace.limit : Trace → Option Nat
+  | .next op t => KernelBudget.plus (some op.maxGas) t.limit
+  | .go _ t => KernelBudget.plus (some 8) t.limit
+  | .branch _ a b => KernelBudget.plus (some 10) (alternatives a.limit b.limit)
+  | .dup _ t | .swap _ t | .shr t => KernelBudget.plus (some 3) t.limit
+  | .clock t => KernelBudget.plus (some 2) t.limit
+  | .invoke kernel _ t => KernelBudget.plus kernel.limit (alternatives (some 5) t.limit)
+  | .word => some 13
+  | .revert => some 5
+
 variable {j : State} {f : World.Frame} {pc : Nat} {xs labels : List Nat}
     {t : Storage.State} {Q : WP.Post} {c : Bytes} {tr : Trace}
 
 theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = labels)
     (ok : tr.check c labels pc = true)
     (proof : tr.eval (WP.words (World.Pure.input f)) (World.Pure.input f) (context j f)
-      j.ledger.state.timestamp.val (project j f.owner) Q xs t) : From j f ⟨pc,xs,[]⟩ t Q := by
+      j.ledger.state.timestamp.val (project j f.owner) Q xs t) : From j f ⟨pc,xs,[]⟩ t Q tr.limit := by
   subst c labels
   induction tr generalizing pc xs t with
   | next op tail ih =>
@@ -77,8 +102,8 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
     next ys u eq =>
       split at proof <;> try contradiction
       next lim =>
-        obtain ⟨g,pos,step⟩ := WP.Op.simulate first eq
-        exact (ih (ok := last) proof).localOp step pos lim
+        obtain ⟨g,pos,cap,step⟩ := WP.Op.simulateCap [] first eq
+        exact (ih (ok := last) proof).localOp cap step pos lim
   | go d tail ih =>
     cases xs with
     | nil => contradiction
@@ -100,9 +125,9 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
         (s := xs) (x := x) (mem := []) ok.1.1.1 ok.1.1.2
       by_cases eq : x = 0
       · rw [ite_eq_left eq] at path
-        exact (ih (ok := ok.1.2) (proof.1 eq)).pure (.cons path (by simp [room]) (.refl _))
+        exact ((ih (ok := ok.1.2) (proof.1 eq)).widen leftBound).pure (.cons path (by simp [room]) (.refl _))
       rw [ite_eq_right eq] at path
-      exact (jh (ok := ok.2) (proof.2 eq)).pure (.cons path (by simp [room]) (.refl _))
+      exact ((jh (ok := ok.2) (proof.2 eq)).widen rightBound).pure (.cons path (by simp [room]) (.refl _))
   | dup n tail ih =>
     simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     rw [eval] at proof
@@ -141,11 +166,11 @@ theorem Trace.sound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c = lab
   | invoke kernel ret tail ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     rw [eval] at proof
-    apply Kernel.resume (World.Pure.input f) [] first proof
-    · intro paid ys path fail lim bad
-      exact (deny fail lim bad).pure path
-    · intro paid ys path model
-      exact (ih (ok := last) model).pure path
+    apply Kernel.resumePriced (World.Pure.input f) [] first proof
+    · intro paid ys bound path fail lim bad
+      exact ((deny fail lim bad).widen leftBound).prepend bound (fun _ => Gate.Linear.pure path)
+    · intro paid ys bound path model
+      exact ((ih (ok := last) model).widen rightBound).prepend bound (fun _ => Gate.Linear.pure path)
   | word =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     rcases Bool.or_eq_true_iff.mp ok with fixed | sized

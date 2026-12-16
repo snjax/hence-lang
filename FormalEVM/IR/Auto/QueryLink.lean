@@ -17,15 +17,20 @@ variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {hs : List Header}
     {j : State} {f : World.Frame} {h : Header} {pc : Nat} {Q : WP.Post}
     {d : Endpoint σ} {pre : σ → Storage.State → Prop} {slots : Reads σ}
 
-theorem complete (native : World.Calls.precompile f.codeAt = false)
-    (entry : Prefix p h pc j f) (body : From j f ⟨pc,[],[]⟩ (project j f.owner) Q) :
-    Receipt j f Q := by
-  have path : From j f {} (project j f.owner) Q := by
-    apply body.prepend (g := FixedEntry.fee p f h)
+def Priced (j : State) (f : World.Frame) (Q : WP.Post) (limit : Option Nat) :=
+  ∃ cost r data t, KernelBudget limit cost ∧ Q r data t ∧
+    ∀ gas, run j {f with gas} = charge j f cost r data t gas
+
+theorem complete {cap : Option Nat} (native : World.Calls.precompile f.codeAt = false)
+    (entry : Prefix p h pc j f) (body : From j f ⟨pc,[],[]⟩ (project j f.owner) Q cap) :
+    Priced j f Q (KernelBudget.plus (some (FixedEntry.fee p f h)) cap) := by
+  have path : From j f {} (project j f.owner) Q
+      (KernelBudget.plus (some (FixedEntry.fee p f h)) cap) := by
+    apply body.prepend (.known (Nat.le_refl _))
     intro gas
     simpa only [patch_project,Nat.add_zero] using entry gas
-  obtain ⟨cost,r,data,t,h,proof⟩ := path
-  refine ⟨cost,r,data,t,h,?_⟩
+  obtain ⟨cost,r,data,t,bound,h,proof⟩ := path
+  refine ⟨cost,r,data,t,bound,h,?_⟩
   intro gas
   simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
   have ok := proof gas
@@ -83,7 +88,9 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
   split
   next allow =>
     have route := dispatch ok img free member gate (hit.trans (sig.trans eq.symm)) allow
-    exact complete native route (Trace.sound img scan valid (model j f a _ rep))
+    obtain ⟨cost,r,data,t,_,post,execution⟩ :=
+      complete native route (Trace.sound img scan valid (model j f a _ rep))
+    exact ⟨cost,r,data,t,post,execution⟩
   next bad => exact ok.malformed img native free mem hit bad
 
 end FormalEVM.IR.Auto.FrameProof.Query
