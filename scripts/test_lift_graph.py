@@ -169,6 +169,8 @@ def graphs(code):
         assert term.count("let g") == len(g.joins)
         if name == ONE:
             assert {n.args for n in g.nodes if n.kind == "word"} >= {(19,), (20,)}
+            assert term.count(".boundedLoad 20 ") == 2
+            assert g.lean("Remote", bound_loads=False) == term.replace(".boundedLoad 20 ", ".mload ")
             assert sum(n.kind == "mload" and n.stack[-1] is None for n in g.nodes) == 2
         retest(code, g, ks)
         result[name] = g

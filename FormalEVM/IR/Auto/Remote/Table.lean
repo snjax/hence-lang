@@ -41,7 +41,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .self tail, pc => test c pc [.op 48] && fast c labels tail (pc+1)
   | .word _ tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
   | .mstore tail, pc => test c pc [.op 82] && fast c labels tail (pc+1)
-  | .mload tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
+  | .mload tail, pc | .boundedLoad _ tail, pc => test c pc [.op 81] && fast c labels tail (pc+1)
   | .msize tail, pc => test c pc [.op 89] && fast c labels tail (pc+1)
   | .direct d short tail, pc =>
       let ret := World.Execution.StaticRead.Resume.after pc short

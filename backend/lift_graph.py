@@ -45,7 +45,7 @@ class Graph:
             op = self.nodes[op.edges[0]]
         return op.kind == "reply"
 
-    def lean(self, profile):
+    def lean(self, profile, *, bound_loads=True):
         """Produce a let-shared trace where an existing Lean trace type fits.
 
         Unsupported operations fail explicitly. In particular, Query has
@@ -54,6 +54,10 @@ class Graph:
         if profile not in ("Query", "Remote", "Remote.Sequence"):
             raise ValueError(f"unknown trace profile {profile!r}")
         query = profile == "Query"
+        # Suggest the highest statically written word as a scratch bound
+        # for computed offsets. Lean proves this separately at each load.
+        # On a graph with no such writes, keep the unpriced instruction.
+        last_word = max((n.args[0] for n in self.nodes if n.kind == "word"), default=None)
         joins, exprs, shared = self.joins, [], []
         live, terminals = {self.entry}, set()
         for i in reversed(range(self.entry+1)):
@@ -85,6 +89,9 @@ class Graph:
                     args = ("." + args[0], args[1])
                 elif name in ("move", "reason", "log") and profile == "Remote.Sequence":
                     pass
+                elif (name == "mload" and profile == "Remote" and bound_loads
+                      and op.stack[-1] is None and last_word is not None):
+                    name, args = "boundedLoad", (last_word,)
                 elif name in ("mload", "mstore", "mul", "shl") or (name == "reply" and profile == "Remote"):
                     pass
                 elif name not in ("branch", "word", "invoke", "self", "done", "revert"):

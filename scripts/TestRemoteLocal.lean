@@ -130,5 +130,17 @@ example : Calls.readEstimate [getter] shared =
     some (2138 + Calls.queryBudget getter (.jump 38) 14) := by decide +kernel
 example : Calls.readEstimate [] .revert = none := by decide +kernel
 
+-- Both annotations match the very same bytes. The lower bound fails
+-- the independent semantic obligation for the word at offset 32.
+private def indexed (k : Nat) : Remote.Trace := .boundedLoad k .done
+example : (indexed 0).check [81,95,95,93,0] [] 0 = true ∧
+    (indexed 1).check [81,95,95,93,0] [] 0 = true := by decide +kernel
+example : (indexed 1).localLimit = some 9 := by decide +kernel
+example {σ : Type} (i : EVM.Input) (e : EVM.Storage.Env) (s : EVM.Storage.State)
+    (r : DSL.Fixed.Result σ) :
+    (indexed 1).eval (fun _ => 0) i e 0 true (fun _ _ _ => True) [32] s [] (.done r) ∧
+    ¬ (indexed 0).eval (fun _ => 0) i e 0 true (fun _ _ _ => True) [32] s [] (.done r) := by
+  simp [indexed,Remote.Trace.eval]
+
 #print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.readEstimateRuns
 end TestRemoteLocal

@@ -114,6 +114,21 @@ theorem ReadPeer.table_funded (peer : ReadPeer Scope) {pre : σ → Storage.Stat
       priceReadWith (priceSchedule peer.rate) p hs d.header t = some b) (pick ds indices) bs :=
   readEstimatesWith_funded (rows := fun d t => PricedFrame c p pre encode d t.2) proofs computed
 
+/-- Pair each estimated frame with the proof for the same client method,
+    the same peer image and its certified tariff. An unpriced path or
+    mismatched header yields no certificate. -/
+def ReadPeer.checked (peer : ReadPeer Scope) {pre : σ → Storage.State → Prop}
+    {encode : σ → List Nat} {c : Bytes} {p : Bucket.Plan} (ds : List (Endpoint σ))
+    (indices : List Nat) {ts : List Remote.Hint}
+    (proofs : pricedRows c p pre encode (pick ds indices) ts) :
+    Option {bs : List ReadEstimate // obligations (fun d b => ∃ t : Remote.Hint,
+      PricedFrame c p pre encode d t.2 ∧
+      priceReadWith (priceSchedule peer.rate) p peer.headers d.header t = some b)
+      (pick ds indices) bs} :=
+  match eq : peer.table c p ds indices ts peer.profile.code with
+  | none => none
+  | some bs => some ⟨bs,peer.table_funded proofs eq⟩
+
 /-- A prediction over the leaf DSL and the original client frame. No
     assumption on EVM outcomes, intermediate processes, or gas is needed. -/
 inductive ReadPeer.Predict (peer : ReadPeer Scope) (j : State) (f : World.Frame)

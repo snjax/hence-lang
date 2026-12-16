@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.Batch.LeafRead
 import FormalEVM.CurveLP.External
-import FormalEVM.ThreePool.Virtual
+import FormalEVM.ThreePool.Estimate
+import FormalEVM.ThreePool.SingleExit
 import FormalEVM.ThreePool.Roles
 import FormalEVM.ThreePool.RemoteHints
 
@@ -54,21 +55,17 @@ def table (client image : Bytes) :=
   peer.table client plan methods virtualRows traces image
 
 theorem funded : Calls.pricedRows code plan (Eventful.Ready virtualWords storage)
-    storage (pick methods virtualRows) traces := by
-  unfold traces
-  apply Calls.pricedSchedule (indices := virtualRows) entries rfl allTags virtualPaths
-  replay_remote_math [virtualBody,storage,virtualWords,ampWords,Triple.Fits,Pool.amp,Pool.supply,
-    Assets.read,Assets.totalSupply,amplifier,invariantD,Math.invariantKernel]
-    model [getD_mem,norm,mulDiv,rate,unit,precision]
+    storage (pick methods virtualRows) traces :=
+  Calls.pricedSchedule (indices := virtualRows) entries rfl allTags virtualPaths virtualMeaning
 
-/-- The same pairing for the certified LP profile and ReadPeer.runs. -/
-def checked : Option {bs : List Calls.ReadEstimate // obligations (fun d b => ∃ t : Remote.Hint,
-    Calls.PricedFrame code plan (Eventful.Ready virtualWords storage) storage d t.2 ∧
-    Calls.priceReadWith (Calls.priceSchedule peer.rate) plan lpMethods d.header t = some b)
-    (pick methods virtualRows) bs} :=
-  match eq : table code CurveLP.code with
-  | none => none
-  | some bs => some ⟨bs,peer.table_funded funded eq⟩
+def checked := peer.checked methods virtualRows funded
+
+def estimateChecked := peer.checked methods estimateRows
+  (Calls.pricedSchedule (indices := estimateRows) entries rfl allTags estimatePaths estimateMeaning)
+
+def oneChecked := peer.checked methods singleRows
+  (Calls.pricedSchedule (indices := singleRows) entries rfl allTags singlePaths
+    (singleMeaningOfMachine singleAdmitted))
 
 end Shares
 end FormalEVM.ThreePool.ReadGas
