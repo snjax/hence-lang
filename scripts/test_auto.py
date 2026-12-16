@@ -5,6 +5,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import auto
+import lake_build
 from auto_ast import initial_plan
 from auto_proof import generate
 from auto_probe import Counterexample
@@ -42,8 +43,8 @@ def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could no
         return image
     if reason == "counterexample":
         raise AssertionError(f"{name} expected a concrete discrepancy before symbolic search")
-    result = subprocess.run(["lake", "env", "lean", "--trust=0", str(proof)],
-                            cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    result = lake_build.run(ROOT, "env", "lean", "--trust=0", str(proof),
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if reject:
         if result.returncode != 1 or reason not in result.stdout:
             raise AssertionError(f"{name} expected Lean error {reason!r}\n{result.stdout}")

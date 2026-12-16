@@ -1,7 +1,7 @@
 """Rebuild, pin byte lists and theorem statements, audit axioms and replay Lean modules."""
 import argparse
 import check_batch_imports
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 import hashlib
 import lake_build
@@ -886,6 +886,46 @@ def market_cases(bundle):
     return MARKET_TESTS + (MARKET_BUNDLE_TESTS if bundle else ())
 
 
+AUTO_TESTS = (
+    ("auto", "--full"),
+    ("auto_routing",),
+    ("auto_denials",),
+    ("affine_ranges", "--linked"),
+    ("auto_curves", "--linked", "--history"),
+    ("auto_local", "--linked"),
+    ("auto_quotes", "--linked"),
+    ("auto_arguments",),
+    ("auto_word", "--linked"),
+    ("auto_packing", "--linked"),
+    ("auto_select", "--linked"),
+    ("auto_quotient", "--linked"),
+    ("auto_product", "--linked"),
+    ("auto_muldiv", "--linked"),
+    ("auto_fees", "--linked"),
+)
+
+
+def parallel_tests(commands, count):
+    """Use a fresh interpreter per case. Report failures without waiting for earlier tests."""
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        jobs = {pool.submit(run, sys.executable, "-B", *cmd, cwd=ROOT): cmd
+                for cmd in commands}
+        failure = None
+        for job in as_completed(jobs):
+            if job.cancelled():
+                continue
+            try:
+                job.result()
+            except Exception as error:
+                print("Failed", *jobs[job], error, file=sys.stderr, flush=True)
+                if failure is None:
+                    failure = error
+                    for other in jobs:
+                        other.cancel()
+        if failure is not None:
+            raise failure
+
+
 def market_suite(cases=MARKET_TESTS):
     """Run long checks first. Test workers only consume the already frozen build."""
     from fixed_views import workers
@@ -893,11 +933,11 @@ def market_suite(cases=MARKET_TESTS):
     if os.environ.get("LEAN_NUM_THREADS") == "1":
         count = 1
 
-    def test(name):
-        return run(sys.executable, "-B", "scripts/check_market.py", name, cwd=ROOT)
+    parallel_tests((("scripts/check_market.py", name) for name in cases), count)
 
-    with ThreadPoolExecutor(max_workers=count) as pool:
-        list(pool.map(test, cases))
+
+def auto_suite(cases=AUTO_TESTS):
+    parallel_tests((("scripts/test_auto_suite.py", *case) for case in cases), lean_workers())
 
 
 def checks(args):
@@ -908,6 +948,8 @@ def checks(args):
     run(sys.executable, "backend/exchange.py", "--check")
     run(sys.executable, "backend/market.py", "--check")
     market_suite(market_cases(args.bundle))
+    if args.bundle:
+        auto_suite()
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_fem_protocol.py")
@@ -1037,21 +1079,6 @@ def checks(args):
                 trace.result()
                 cells.result()
                 run(sys.executable, "-B", "scripts/engine_suite.py")
-                run(sys.executable, "-B", "scripts/test_auto.py", "--full")
-                run(sys.executable, "-B", "scripts/test_auto_routing.py")
-                run(sys.executable, "-B", "scripts/test_auto_denials.py")
-                run(sys.executable, "-B", "scripts/test_affine_ranges.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_curves.py", "--linked", "--history")
-                run(sys.executable, "-B", "scripts/test_auto_local.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_quotes.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_arguments.py")
-                run(sys.executable, "-B", "scripts/test_auto_word.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_packing.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_select.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_quotient.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_product.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_muldiv.py", "--linked")
-                run(sys.executable, "-B", "scripts/test_auto_fees.py", "--linked")
                 run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_view_link.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_view_constructor.py")

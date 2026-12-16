@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import auto_parameter
 import auto_trust
 import auto_pack
+import lake_build
 from auto_ast import Image, body_offset, formula
 from auto_proof import generate
 from verify_fixed import ROOT, run, unique
@@ -26,9 +27,16 @@ def require_source(raw):
     WORK.mkdir(exist_ok=True)
 
 
+def dependencies(*modules):
+    if lake_build.using_prebuilt_imports():
+        lake_build.build(*modules)
+    else:
+        run(ROOT, "build", *modules)
+
+
 def parse(raw):
     require_source(raw)
-    run(ROOT, "build", *SUPPORT, "FormalEVM.IR.Auto.Export")
+    dependencies(*SUPPORT, "FormalEVM.IR.Auto.Export")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.fem"
         path.write_bytes(raw)
@@ -165,7 +173,7 @@ def evidence(package, raw, parsed, *, create=False, trust=None):
 
 def audit(package, raw, parsed, *, create=False, trust=None):
     if trust in ("z3", "cvc5"):
-        run(ROOT, "build", "FormalEVM.Automation.Solver")
+        dependencies("FormalEVM.Automation.Solver")
     init, runtime, proof, manifest = evidence(package, raw, parsed, create=create, trust=trust)
     name = parsed["ast"]["contract"]["name"]
     suffix = f" + {32*len(parsed['constructor']['inputs'])} argument" if "constructor" in parsed else ""
