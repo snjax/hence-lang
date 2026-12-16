@@ -166,7 +166,10 @@ def main():
             assert set(swaps["sufficient"]) == set(report["coverage"]["checkedFields"]["swap"])
             assert swaps["sufficient"]["receive()"] == 8843416
             assert swaps["sufficient"]["ethToTokenTransferOutput(uint256,uint256,address)"] == 11189503
-            assert len(caps) + len(quotes["sufficient"]) + len(swaps["sufficient"]) == 25
+            routed = report["coverage"]["routedFrameGas"]
+            assert not routed["boundsConsumption"]
+            assert set(routed["sufficient"]) == set(report["coverage"]["checkedFields"]["routedResult"])
+            assert len(caps) + len(quotes["sufficient"]) + len(swaps["sufficient"]) + len(routed["sufficient"]) == 33
             routes = report["coverage"]["routedGuardFailures"]
             assert routes["rollback"] == "meteredParentFrame"
             factory = routes["factoryRefusals"]

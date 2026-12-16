@@ -65,6 +65,9 @@ example : Candidate.witness.quoteFunding body :=
 example : Candidate.witness.swapFunding Candidate.raw body :=
   Candidate.stages.verify.swapFunding
 
+example : Candidate.witness.routeFunding Candidate.raw body :=
+  Candidate.stages.verify.routeFunding
+
 example : IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body
     Candidate.witness.early :=
   fun {_} src => Candidate.stages.verify.earlyFailures (Candidate.sources.translation.mp src)
@@ -206,6 +209,9 @@ private def coverageField : Market.Replay.Role → String
     (w.trades.map fun r =>
       ((w.describe (.direct r)).canonical, w.swapBudget Candidate.raw body (some r) {}))
   IO.println ("FEM_SWAP_GAS " ++ (Lean.toJson direct).compress)
+  let routed := w.hops.map fun r =>
+    ((w.describe (.routed r)).canonical, w.routeBudget Candidate.raw body r {})
+  IO.println ("FEM_ROUTE_GAS " ++ (Lean.toJson routed).compress)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
   let price := w.trades.map fun r =>
@@ -225,7 +231,7 @@ class MarketAudit(auto_trust.Audit):
         super().__init__("native", ("Candidate",))
         self.all_exits = None
         self.rows = self.classified = self.guards = self.prices = self.floor = self.lp = self.routes = None
-        self.quote_gas = self.swap_gas = None
+        self.quote_gas = self.swap_gas = self.route_gas = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -239,6 +245,7 @@ class MarketAudit(auto_trust.Audit):
 
         self.quote_gas = extract("quote gas")
         self.swap_gas = extract("swap gas")
+        self.route_gas = extract("route gas")
         (self.rows, (self.classified, self.all_exits)), rest = extract("roles")
         self.guards, (self.prices, (self.floor, (self.lp, self.routes))) = rest
 
@@ -270,7 +277,8 @@ class MarketAudit(auto_trust.Audit):
                 or Counter(snapshot) != Counter(groups["quotes.observed"])):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
         for label, prices, names in (("quote", self.quote_gas, snapshot),
-                                     ("swap", self.swap_gas, groups["swap"])):
+                                     ("swap", self.swap_gas, groups["swap"]),
+                                     ("route", self.route_gas, groups["routedResult"])):
             if (not prices or Counter(name for name, _ in prices) != Counter(names)
                     or any(type(gas) is not int or not 0 < gas < 2**64 for _, gas in prices)):
                 raise ValueError(f"Market {label} gas differs from the checked method roles")
@@ -357,6 +365,11 @@ class MarketAudit(auto_trust.Audit):
                     directFrameGas=dict(sufficient=dict(self.swap_gas), boundsConsumption=False,
                                         requires=["supportedExecution", "writableFrame", "ownerCode",
                                                   "matchingTokenSlot", "representableBalance", "valueCredited"],
+                                        outcomes=["return", "emptyRevert"]),
+                    routedFrameGas=dict(sufficient=dict(self.route_gas), boundsConsumption=False,
+                                        requires=["supportedExecution", "writableFrame", "ownerCode",
+                                                  "matchingTokenSlot", "representableBalance",
+                                                  "matchingFactorySlotIfUsed"],
                                         outcomes=["return", "emptyRevert"]),
                     liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
                                            sourceDemands=dict(self.lp), rollback="meteredParentFrame"),

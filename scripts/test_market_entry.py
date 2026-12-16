@@ -116,6 +116,12 @@ def main():
         assert direct["requires"] == ["supportedExecution", "writableFrame", "ownerCode",
                                      "matchingTokenSlot", "representableBalance", "valueCredited"]
         assert all(0 < x < 2**64 for x in direct["sufficient"].values())
+        routed_gas = coverage["routedFrameGas"]
+        assert set(routed_gas["sufficient"]) == set(groups["routedResult"])
+        assert not routed_gas["boundsConsumption"] and routed_gas["outcomes"] == ["return", "emptyRevert"]
+        assert routed_gas["requires"] == ["supportedExecution", "writableFrame", "ownerCode",
+                                          "matchingTokenSlot", "representableBalance", "matchingFactorySlotIfUsed"]
+        assert all(0 < x < 2**64 for x in routed_gas["sufficient"].values())
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
@@ -147,6 +153,7 @@ def main():
         audit.classified = [gated.copy(), snapshot.copy()]
         audit.quote_gas = list(quote_gas["sufficient"].items())
         audit.swap_gas = list(direct["sufficient"].items())
+        audit.route_gas = list(routed_gas["sufficient"].items())
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
@@ -202,6 +209,11 @@ def main():
             audit.swap_gas[0] = bad
             reject(lambda: audit.coverage(abi), "swap gas differs")
         audit.swap_gas[0] = keep
+        keep = audit.route_gas[0]
+        for bad in [audit.route_gas[1], audit.swap_gas[0], (keep[0], 2**64), (keep[0], True)]:
+            audit.route_gas[0] = bad
+            reject(lambda: audit.coverage(abi), "route gas differs")
+        audit.route_gas[0] = keep
         # A covered selector cannot be replaced by a different valid ABI entry.
         # Swapping two protection policies is invalid even with the same selector set.
         audit.classified[0][0], audit.classified[1][0] = snapshot[0], gated[0]
