@@ -92,9 +92,9 @@ def Settles (book : σ → Nat → Nat) (ds : List (Endpoint σ)) (slots : σ �
       o.exit = .returned (payload [1]) ∧ Moves (book a) (book b) src dst n)
 
 theorem Standard.settles {book : σ → Nat → Nat} {ds : List (Endpoint σ)}
-    {code : Bytes} {p : Bucket.Plan} {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat}
+    {code : Bytes} {guarded : Bool} {p : Bucket.Plan} {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat}
     {events : List Event} (std : Standard book ds)
-    (route : ∃ rows, FixedEntry.Checked code p (ds.map Endpoint.header) rows) :
+    (route : ∃ rows, FixedEntry.Checked code p (ds.map Endpoint.header) rows guarded) :
     Settles book ds slots pairs events := by
   intro j f o a b d member chosen step success
   cases step with

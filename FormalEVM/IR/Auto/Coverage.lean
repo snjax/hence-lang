@@ -105,7 +105,7 @@ private theorem injectiveMap {α β γ : Type} {xs : List α} {f : α → β} {k
   exact injectiveOn ok hx hy eq
 
 /-- A selector uniquely identifies its source method, even across proof modes. -/
-theorem uniqueSelector (route : ∃ rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+theorem uniqueSelector {guarded : Bool} (route : ∃ rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     {d e : Endpoint σ} (a : d ∈ ds) (b : e ∈ ds)
     (eq : FixedEntry.tag d.header = FixedEntry.tag e.header) : d = e := by
   obtain ⟨_,router⟩ := route
