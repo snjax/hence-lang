@@ -1,0 +1,104 @@
+"""Add a getter to Grants while retaining its pair table and published behavior."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import fixed_upgrade as up
+from test_fixed_pair_certificate import GRANTS
+
+ROOT = Path(__file__).resolve().parents[1]
+LATER = GRANTS.removesuffix("}\n") + """  view allowance(owner : address, spender : address) : uint256 => s.limits owner spender
+}
+"""
+
+
+def rejected(program, *reasons):
+    try:
+        up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=program)
+    except RuntimeError as exc:
+        errors = str(exc)
+        if errors.count("error: ") != len(reasons) or any(
+                errors.count("error: " + reason) != 1 for reason in reasons):
+            raise
+    else:
+        raise AssertionError(f"accepted incompatible upgrade: {reasons}")
+
+
+def mutations(expected):
+    # Isolate the later DSL. Keep both layouts and the ABI proof in scope,
+    # without replaying a bytecode certificate for a different model.
+    model = LATER[LATER.index("contract Grants "):]
+    assert expected.count(model) == 1
+    renamed = expected.replace(model, model.replace("limits", "permits"))
+    rejected(renamed, "slot 1 must retain field limits, found permits",
+             "slot 1 must retain field permits, found limits")
+
+    # A reversed grant changes the state for distinct accounts. It must
+    # typecheck and pass ABI preservation before behavior checking fails.
+    reversed_keys = model.replace("limits[msg.sender, spender]", "limits[spender, msg.sender]")
+    assert reversed_keys != model
+    _, _, proof, _ = up.behavior("EarlierDSL.Grants", "LaterDSL.Grants", address=True, pairs=True)
+    rejected(expected.replace(model, reversed_keys) + f"""
+namespace FormalEVM.FixedUpgrade
+open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+{up.ABI_PROOF}
+{proof}
+end FormalEVM.FixedUpgrade
+""", "could not preserve the behavior of a published method")
+    print("Rejected a renamed table and an ABI-compatible reversal of the approve keys.")
+
+
+def run(folder, packages=None):
+    old, new = (folder / name / "Grants.lean" for name in ("old", "new"))
+    for path, text in ((old, GRANTS), (new, LATER)):
+        path.parent.mkdir()
+        path.write_text(text)
+    if packages is None:
+        first, second = folder / "first", folder / "second"
+        up.views.run("build", old, first, "native")
+        up.views.run("build", new, second, "native")
+    else:
+        first, second = (path.resolve(strict=True) for path in packages)
+
+    out = folder / "Upgrade.lean"
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", old, first, new, second,
+                    "--engine", "fixed", "--trust", "native", "--keep-behavior", "--out", out],
+                   cwd=ROOT, check=True)
+    for package, names in ((first, {"approve"}), (second, {"approve", "allowance"})):
+        abi = json.loads((package / "abi.json").read_text())
+        assert {entry["name"] for entry in abi if entry["type"] == "function"} == names
+
+    audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
+    assert audit["policy"] == "native" and audit["theorem"] == "FormalEVM.Request.delivered"
+    assert audit["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
+    expected, end, _ = out.read_text().partition("\nend FormalEVM.Request\n")
+    assert end
+    delivery = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+    assert delivery.count("PairCertificate ") == 2
+    assert delivery.count("PairHistory.Total ") == 2
+    assert "pE.allowSuffix = false" in delivery and "pL.allowSuffix = false" in delivery
+    assert "Timed.KeepsABI Earlier.abi Later.abi" in delivery
+    assert "Timed.KeepsBehavior projectState" in delivery
+    assert "projectState (migrate a) = a" in delivery
+    assert "Earlier.slots (projectState b) = Later.slots b" in delivery
+    assert "Earlier.pairBase (projectState b) = Later.pairBase b" in delivery
+    assert "PairHistory.Migration previous current" in delivery
+    assert "PairHistory.Continue" in delivery
+    mutations(expected + end)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("assertions must be enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--packages", type=Path, nargs=2, metavar=("FIRST", "SECOND"),
+                        help="reuse existing packages for the two Grants sources and reverify both")
+    args = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        run(Path(tmp), args.packages)
