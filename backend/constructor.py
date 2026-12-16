@@ -12,9 +12,24 @@ def push(n: int, width=None) -> bytes:
     return bytes([0x5f+width]) + n.to_bytes(width, "big")
 
 
+def _credit(credit, types, scalar_keys):
+    if not isinstance(credit, (tuple, list)) or len(credit) != 3:
+        raise ValueError("expected a constructor credit (base, kind, value)")
+    base, kind, n = credit
+    if type(base) is not int or not 0 <= base <= 2**160:
+        raise ValueError("constructor credit base out of range")
+    if any(key >= base for key in scalar_keys):
+        raise ValueError("constructor credit must follow every scalar slot")
+    if type(n) is not int or not (kind == "arg" and 0 <= n < len(types) or
+                                  kind == "sender" and n == 0 or
+                                  kind == "lit" and 0 <= n < 2**256):
+        raise ValueError("invalid constructor credit source")
+    return base, kind, n
+
+
 def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, int]],
              *, fields=(), credits=(), nonzero=(), distinct=(), deadline=None,
-             allow_suffix=False) -> bytes:
+             allow_suffix=False, credit=None) -> bytes:
     """Bindings are (slot, arg|sender|lit|addr, index-or-literal).
 
     Fields are (bank tag, kind, value, owner argument). The owner index
@@ -26,6 +41,8 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     argument indices or None for the creator, in evaluation order.
     Each pair rejects equal words. A deadline (slot, delay)
     stores the block timestamp plus delay only if that sum fits in a word.
+    Fixed credit (base, source, n) initializes the caller's balance after
+    the scalar slots. It cannot be combined with legacy bank writes.
     With allow_suffix, ignore bytes beyond the fixed ABI arguments. This
     mode belongs to Fixed scalar plans, not the legacy bank constructor.
     """
@@ -77,6 +94,8 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     tags = {}
     separated = {frozenset((a, b)) for a, b in distinct if a != b}
     credits = set(credits)
+    if credit is not None and (fields or credits):
+        raise ValueError("constructor credit is incompatible with bank fields and credits")
     for i, (tag, kind, n, owner) in enumerate(fields):
         if not 0 < tag < 256:
             raise ValueError("expected a nonzero constructor bank tag")
@@ -97,6 +116,9 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
         stores += amount + push(tag, 1) + bytes.fromhex("60a01b") + who + b"\x01\x55"
     for slot, kind, n in bindings:
         stores += source(kind, n) + store(slot)
+    if credit is not None:
+        base, kind, n = _credit(credit, types, seen)
+        stores += source(kind, n) + push(base) + b"\x33\x01\x55"
 
     offset = 24 + len(guards) + len(stores) + 5
     if offset + copied > 49152:
@@ -112,7 +134,7 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
     return init + runtime
 
 
-def plan_decl(types, bindings, *, nonzero=(), distinct=(), deadline=None, allow_suffix=False):
+def plan_decl(types, bindings, *, nonzero=(), distinct=(), deadline=None, allow_suffix=False, credit=None):
     """Print proposed IR, with no proof steps or certified facts."""
     def source(kind, n):
         return ".caller" if kind == "sender" else f".{'arg' if kind == 'arg' else 'lit'} {n}"
@@ -121,6 +143,13 @@ def plan_decl(types, bindings, *, nonzero=(), distinct=(), deadline=None, allow_
     mode = "" if deadline is not None else "  timed := false\n"
     if allow_suffix:
         mode += "  allowSuffix := true\n"
+    if credit is not None:
+        bindings = tuple(bindings)
+        keys = [key for key, _, _ in bindings]
+        if deadline is not None:
+            keys.append(slot)
+        base, kind, n = _credit(credit, types, keys)
+        mode += f"  credit := some ({base}, {source(kind, n)})\n"
     inputs = ", ".join("." + ty for ty in types)
     pairs = ", ".join(f"({i}, {j})" for i, j in distinct)
     guard = f"  distinct := [{pairs}]\n" if pairs else ""
