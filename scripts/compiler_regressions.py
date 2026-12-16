@@ -115,7 +115,7 @@ def controls(linked):
 
     modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
     probes = ["FixedMeasure", "FixedProperties"]
-    modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory"])
+    modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",

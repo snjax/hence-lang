@@ -1,0 +1,137 @@
+"""Export bounds only from a freshly replayed Fixed image, never from package code."""
+import hashlib
+import json
+import re
+
+import lake_build
+import verify
+
+
+MODULE = "IR.Auto.Batch.GetterGas"
+
+
+def source(ns, code, *, shared, paths):
+    """Check the final byte image against the DSL-derived subset in source order.
+
+    For a shared kernel, the public reads use a different proof namespace and
+    an empty read list can be omitted by the emitter. In both cases the DSL
+    selects getters independently, so omitting a nonempty trace list fails.
+    """
+    entry, wire, router = ("entry", "wiring", "table") if shared else ("entries", "wired", "router")
+    scope = "open FixedRequest.Image" if shared else ""
+    return f"""import FormalEVM.{MODULE}
+import Certificate
+namespace FormalEVM.FixedGas
+open EVM IR IR.Auto IR.Auto.FrameProof DSL.Fixed IR.Auto.Batch.Timed FixedRequest Lean
+{scope}
+set_option maxHeartbeats 16000000
+set_option maxRecDepth 64000
+
+def ids := infer_read_rows _root_.{ns}.methods using slots
+def layout := infer_reads (pick _root_.{ns}.methods ids) using slots
+def checked : {{bs : List Calls.GetterEstimate //
+    FixedEntry.Checked {list(code)} {router} (_root_.{ns}.methods.map DSL.Fixed.Endpoint.header) rows ∧
+    Surface.Projection layout slots ∧
+    obligations (Calls.GetterEstimate.Valid {list(code)} layout)
+      (pick _root_.{ns}.methods ids) bs}} := by
+  let cert := Calls.getterEstimates (layout := layout) (ts := {paths})
+    _root_.{ns}.methods ids {entry} destinations
+    (by verify_read_paths) (by replay_reads) {wire} rfl
+  exact ⟨cert.val, {entry}, by verify_projection layout, cert.property⟩
+
+def dispatch (h : DSL.Fixed.Header) :=
+  Calls.frameEstimate {router} {{ h with «view» := true }} 0
+
+theorem dispatch_eq {{h : DSL.Fixed.Header}} {{f : World.Frame}}
+    (hit : Region.sig (World.Pure.input f) = FixedEntry.tag h)
+    (ok : Region.allowed h.size (World.Pure.input f)) :
+    dispatch h = FixedEntry.fee {router} f h :=
+  Calls.frameEstimate_eq (p := {router}) (h := {{ h with «view» := true }}) (budget := 0) hit ok
+
+def header (h : DSL.Fixed.Header) : Json :=
+  Json.mkObj [("signature", toJson h.canonical), ("selector", toJson (FixedEntry.tag h)),
+    ("view", toJson h.view), ("minCalldataBytes", toJson h.size),
+    ("entryFee", toJson (dispatch h))]
+
+#eval IO.println ("FIXED_GAS " ++ (Json.mkObj [
+  ("methods", toJson (_root_.{ns}.methods.map fun d => header d.header)),
+  ("indices", toJson ids),
+  ("bounds", toJson (checked.val.map fun b => Json.mkObj [
+    ("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]))
+  ]).compress)
+end FormalEVM.FixedGas
+#print axioms FormalEVM.FixedGas.checked
+#print axioms FormalEVM.FixedGas.dispatch_eq
+"""
+
+
+def parse(output, files, trust):
+    # Any native facts must already have been audited on the base certificate.
+    roots = re.findall(r"^'FormalEVM\.FixedGas\.(\w+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
+    lines = re.findall(r"^FIXED_GAS (.+)$", output, re.M)
+    if sorted(k for k, _ in roots) != ["checked", "dispatch_eq"] or len(lines) != 1:
+        raise ValueError("Missing or ambiguous Fixed gas evidence")
+    used = {item.strip() for _, items in roots for item in items.split(",")}
+    allowed = verify.ALLOWED | {fact["name"] for fact in (trust or {}).get("additional", [])}
+    if used - allowed:
+        raise ValueError(f"Unexpected Fixed gas axioms: {sorted(used - allowed)}")
+    data = json.loads(lines[0], object_pairs_hook=verify.unique)
+    methods = data["methods"]
+    abi = json.loads(files["abi.json"], object_pairs_hook=verify.unique)
+    signatures = [d["name"] + "(" + ",".join(a["type"] for a in d["inputs"]) + ")"
+                  for d in abi if d["type"] == "function"]
+    if signatures != [h["signature"] for h in methods]:
+        raise ValueError("Fixed gas methods differ from ABI")
+    for h in methods:
+        if type(h["entryFee"]) is not int or h["entryFee"] <= 0:
+            raise ValueError("Invalid entry fee")
+        h.update(selector=f"0x{h['selector']:08x}", status="unknown", frame=None, body=None)
+    last = -1
+    for i, row in zip(data["indices"], data["bounds"], strict=True):
+        if type(i) is not int or not last < i < len(methods):
+            raise ValueError("Invalid or duplicate getter index")
+        last = i
+        h = methods[i]
+        if (not h["view"] or h["signature"] != row["signature"] or
+                type(row["body"]) is not int or row["body"] <= 0 or
+                type(row["frame"]) is not int or row["frame"] != h["entryFee"] + row["body"]):
+            raise ValueError("Getter bound does not match the checked method")
+        h.update(status="conditional", body=row["body"], frame=row["frame"])
+    code = bytes.fromhex(files["runtime.hex"])
+    return {
+        "format": "fem-fixed-gas-v1",
+        "runtime": {"bytes": len(code), "sha256": hashlib.sha256(code).hexdigest()},
+        "basis": {"table": "FormalEVM.FixedGas.checked", "entryRule": "FormalEVM.FixedGas.dispatch_eq",
+                  "axioms": sorted(used)},
+        "scope": {
+            "entryFee": "Dispatch through ABI checks. Excludes action lock acquisition and body.",
+            "frame": "Sufficient frame gas including dispatch for the checked getter outcome. "
+                     "Covers out-of-range index reverts. Excludes transaction and deployment gas.",
+            "body": "Worst-case trace cost with cold slot reads, included in frame.",
+            "unknown": "No whole-frame gas estimate supplied.",
+        },
+        "conditions": [
+            "Matching non-precompile runtime and selector, zero call value, sufficient calldata, "
+            "and clear transient lock in the owner's storage.",
+            "For getters, the owner's slots represent the declared fields and values fit the ABI.",
+        ],
+        "methods": methods,
+    }
+
+
+def evaluate(folder, ns, files, trust, *, shared):
+    # The private replay directory contains only regenerated and checked modules.
+    code = bytes.fromhex(files["runtime.hex"])
+    paths = "paths"
+    if shared:
+        paths = "readPaths" if "def readPaths :" in files["Certificate.lean"] else "[]"
+    text = source(ns, code, shared=shared, paths=paths)
+    path = folder / "FixedGas.lean"
+    path.write_text(text)
+    env = verify.environment(folder)
+    proc = lake_build.read(["lean", "--trust=0", f"--root={folder}", "-o", path.with_suffix(".olean"),
+                            path], env=env, cwd=verify.ROOT, capture_output=True, text=True)
+    if proc.returncode:
+        raise ValueError(proc.stdout + proc.stderr)
+    verify._check_modules(env, "FixedGas")
+    return parse(proc.stdout, files, trust)
