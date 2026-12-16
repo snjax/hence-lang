@@ -20,7 +20,7 @@ from experiment.curve.bench import anvil
 
 
 def build(name, folder):
-    print(f'Checking Auto frame limits for {name}', flush=True)
+    print(f'Checking Auto gas limits for {name}', flush=True)
     source = ROOT / f'examples/auto/{name}.fem'
     output = subprocess.check_output([
         sys.executable, "-B", "scripts/fem.py", "build", source,
@@ -119,30 +119,34 @@ def booking(c):
 EXAMPLES = {"Registration": registration, "Points": points, "Booking": booking}
 
 
-def exercise(packages):
+def check_frame(rpc, name, folder, report):
+    c = Client(rpc, folder, report)
+    for data in ("0x", "0xffffffff"):
+        c.transaction(None, data)
+    EXAMPLES[name](c)
+    assert c.peak.keys() == c.limits.keys()
+    for method, cap in c.limits.items():
+        print(f"{name}.{method or 'unmatched'} max frame {c.peak[method]}, limit {cap}")
+
+
+def exercise(packages, check=check_frame):
     with anvil("--steps-tracing") as node:
         rpc = chain.RPC(node.conn.port)
         with closing(rpc.conn):
             check_gas_schedule(rpc)
             for name, (folder, report) in packages.items():
-                c = Client(rpc, folder, report)
-                for data in ("0x", "0xffffffff"):
-                    c.transaction(None, data)
-                EXAMPLES[name](c)
-                assert c.peak.keys() == c.limits.keys()
-                for method, cap in c.limits.items():
-                    print(f"{name}.{method or 'unmatched'} max frame {c.peak[method]}, limit {cap}")
+                check(rpc, name, folder, report)
 
 
-def main():
+def run_examples(examples, check):
     if not __debug__:
         raise SystemExit("Run with assertions enabled")
     toolchain.verify(toolchain.BIN / "anvil", toolchain.TOOLS["anvil"][1])
     os.environ["PATH"] = str(toolchain.BIN) + os.pathsep + os.environ["PATH"]
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        exercise({name: (root / name, build(name, root / name)) for name in EXAMPLES})
+        exercise({name: (root / name, build(name, root / name)) for name in examples}, check)
 
 
 if __name__ == "__main__":
-    main()
+    run_examples(EXAMPLES, check_frame)
