@@ -423,15 +423,26 @@ def _indexed_row(row):
     return dict(row, log_offset=64)
 
 
-def _spend(row, emit, reject, owner):
+def _debit(reject, compact):
+    # Inputs are [available, amount, ...] (top first). Compare before
+    # consuming them, so underflow never executes SUB. The lifted trace
+    # contains the actual branch, revert and subtraction, not a SUB! hint.
+    if compact:
+        return f"DUP2 DUP2 LT {reject} SUB"
+    return f"{checked.GUARDS['SUB!']} {reject}"
+
+
+def _spend(row, emit, reject, owner, *, compact=False, framed=False):
     # Keep the original amount below the key and the checked operands.
-    emit(fixed.pair_key(owner, "CALLER"))
+    # The indexed LOG frame already has both constants at depth 3
+    # when needed to store the spender and hash the two address words.
+    emit(fixed.pair_key(owner, "CALLER", window=compact and framed))
     if row["tests"][0][0] == "subFinite":
         # Shift the allowance debit by 256 iff the stored word is max.
         emit("DUP1 SLOAD DUP3 DUP2 1 ADD ISZERO 8 SHL SHR SWAP1")
     else:
         emit("DUP2 DUP2 SLOAD")
-    emit(f"{checked.GUARDS['SUB!']} {reject} SWAP1 SSTORE")
+    emit(f"{_debit(reject, compact)} SWAP1 SSTORE")
 
 
 def _pair_effects(row, emit, reject):
@@ -509,7 +520,7 @@ def zero_moves(rows, joins, percent):
     return moves, savings
 
 
-def _indexed_log(row, emit, reject, done, event, layout):
+def _indexed_log(row, emit, reject, done, event, layout, compact):
     # Keep [dst, src, (offset, size), amount] bottom first. A zero
     # delegated move did not populate the hash scratch space, so its
     # event starts at 0. Each branch reaches the LOG with its own offset.
@@ -523,7 +534,7 @@ def _indexed_log(row, emit, reject, done, event, layout):
         emit(f"36 LOAD 4 LOAD {window} 68 LOAD")
         if zero:
             emit(f"DUP1 ISZERO @{zero} JUMPI SWAP2 POP {offset} SWAP2")
-        _spend(row, emit, reject, f"DUP{src}")
+        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed)
     else:
         emit(f"4 LOAD CALLER {window} 36 LOAD")
         if zero:
@@ -540,8 +551,8 @@ def _indexed_log(row, emit, reject, done, event, layout):
         base = row["pairBase"] if row["tests"] else row["senderBase"]
         # Only reuse the key, never the balance. A self-transfer must
         # check the debit and then credit the updated slot.
-        for depth, op in ((src, "SUB!"), (src+1, "ADD!")):
-            emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {checked.GUARDS[op]} {reject} SWAP1 SSTORE")
+        for depth, op in ((src, _debit(reject, compact)), (src+1, f"{checked.GUARDS['ADD!']} {reject}")):
+            emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {op} SWAP1 SSTORE")
     log = row["logs"][0]
     if zero:
         emit(f"{zero}: DEST")
@@ -570,12 +581,12 @@ class Updates:
         return [name for name, row in self.rows.items() if row["replay"] == mode]
 
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
-             retain_indexed=False, join=None):
+             retain_indexed=False, join=None, compact_debits=False):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
         if retain_indexed and indexed_log(row):
-            _indexed_log(row, emit, reject, done, event, join)
+            _indexed_log(row, emit, reject, done, event, join, compact_debits)
             return
         if "pairBase" in row:
             _pair_effects(row, emit, reject)

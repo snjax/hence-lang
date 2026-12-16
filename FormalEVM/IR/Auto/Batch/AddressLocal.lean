@@ -37,6 +37,23 @@ macro "normalize_noop" : tactic => `(tactic|
      [Nat.reducePow, noDebit, noCredit, sameCell, sameStore, freeDebit, DSL.Fixed.Normalize.liftSome,
       DSL.Fixed.Flow.bind, ↓reduceIte, and_self, true_and, and_true]))
 
+/-- A comparison before SUB yields a raw modular result on the fallthrough
+    edge. Align the checked expression with it only when both the edge and
+    the source word bound are present. -/
+theorem rawDebit {x y : Nat} (ok : ¬x < y) (h : x < 2^256) :
+    DSL.Checked.sub x y = some ((x + 2^256 - y) % 2^256) := by
+  have le := Nat.le_of_not_lt ok
+  rw [DSL.Checked.sub, ite_eq_left le, Nat.add_comm, Nat.add_sub_assoc le, Nat.add_mod_left,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) h)]
+
+theorem refuseDebit {x y : Nat} (bad : x < y) : DSL.Checked.sub x y = none :=
+  ite_eq_right (Nat.not_le_of_lt bad)
+
+macro "normalize_debit" : tactic => `(tactic|
+  (simp (disch := assumption) only
+    [rawDebit, refuseDebit, DSL.Fixed.Normalize.liftNone,
+     DSL.Fixed.Normalize.liftSome, DSL.Fixed.Flow.bind, true_and, and_true]))
+
 /-- Resolve the credit against the result of the debit. The coincidence
     split belongs to symbolic replay and emits no comparison at runtime.
     The ordinary scalar proof remains the first choice for other methods. -/
@@ -58,6 +75,7 @@ elab "replay_address_updates " store:ident " with " events:ident " using " "[" e
         | (finish_events; done)
         | repeat' first | apply And.intro | intro
           all_goals by_cases same : w 4 = f.sender.val
+          all_goals try normalize_debit
           all_goals try simp_all only [↓reduceIte, DSL.Fixed.Normalize.liftNone, DSL.Fixed.Normalize.liftSome,
             DSL.Fixed.Flow.bind, Eventful.succeeded, Update.replyResult, $[$rules:ident],*]
           all_goals try normalize_noop

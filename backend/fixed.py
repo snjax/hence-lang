@@ -250,9 +250,10 @@ def address_checks(types, reject, *, retained=()):
     return " ".join(checks)
 
 
-def pair_key(owner, spender):
+def pair_key(owner, spender, *, window=False):
     """LP.limit hashes two ABI words, with the balance range excluded by bit 161."""
-    return f"{owner} 0 STORE {spender} 32 STORE 64 0 KECCAK 1 161 SHL OR"
+    second, length = ("DUP3", "DUP3") if window else ("32", "64")
+    return f"{owner} 0 STORE {spender} {second} STORE {length} 0 KECCAK 1 161 SHL OR"
 
 
 @dataclass(frozen=True)

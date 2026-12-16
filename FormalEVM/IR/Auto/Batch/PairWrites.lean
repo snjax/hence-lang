@@ -187,6 +187,7 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
             AddressTail.index, AddressTail.indexR, AddressTail.keyOf, AddressTail.observe, storeAbove, readAbove, transferUnits,
             Normalize.liftBind, Normalize.bindAssoc, Accounts.liftedFailure, $[$rules:ident],*]
           repeat' first | apply And.intro | intro
+          all_goals try normalize_debit
           all_goals try simp_all only [↓reduceIte, Normalize.liftNone, Normalize.liftSome,
             DSL.Fixed.Flow.bind, true_and, EVM.modulus]
           all_goals try normalize_noop
@@ -194,7 +195,7 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
             Normalize.liftNone, Normalize.liftSome, assign, $[$rules:ident],*]
           all_goals try
             run_tac do unless (← getMainTarget).isAppOf ``LT.lt do failure
-            split <;> first | assumption | (apply bounds.2; assumption)
+            split <;> first | assumption | (apply bounds.2; assumption) | exact Nat.mod_lt _ (by decide)
           all_goals try finish_events
      exact True.intro)))
 

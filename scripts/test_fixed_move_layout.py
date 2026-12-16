@@ -47,6 +47,31 @@ class MoveLayout(unittest.TestCase):
                 self.assertIn(".log 3", direct)
                 self.assertEqual(".go " in spend, image is joint)
 
+    def test_debit_before_sub(self):
+        build = fixed_update_image.compile_runtime
+        for base, unlimited in ((3, False), (2**160, True)):
+            opts = catalogue(base, unlimited=unlimited)
+            for n in (100, 100_000):
+                for z in (0, 20):
+                    args = dict(expected_calls=n, zero_transfer_percent=z)
+                    old = build(**opts, **args)
+                    opt = build(**opts, **args, compact_debits=True)
+                    self.assertLess(len(opt.code), len(old.code))
+                    self.assertEqual(opt, build(**opts, match_code=opt.code))
+                    self.assertEqual(old, build(**opts, match_code=old.code))
+                    grant, delegated, direct = paths(opt)
+                    self.assertNotIn(".binary .sub", grant)
+                    self.assertEqual(delegated.count(".deny "), 2)
+                    self.assertEqual(delegated.count(".binary .sub"), 2)
+                    self.assertEqual(direct.count(".binary .sub"), 1)
+                    self.assertEqual(delegated.count(".calc .add "), 1)
+                    # The static-mode barrier stays after ABI validation
+                    # and before any business predicate in either layout.
+                    for i, width in ((4, 18), (5, 9)):
+                        self.assertTrue(opt.code.startswith(lift.LOCAL, opt.body_pc[i] + width))
+        with self.assertRaisesRegex(ValueError, "compact debit"):
+            build(**opts, compact_debits=1)
+
     def test_zero_forecast(self):
         for unlimited in (False, True):
             opts = catalogue(unlimited=unlimited)
@@ -126,6 +151,11 @@ class MoveLayout(unittest.TestCase):
                 forecast = exercise(image.code)
                 self.assertLess(forecast[1], new[1] - 2000)
                 self.assertLess(forecast[2], new[2] - 6000)
+                short = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
+                                                          compact_debits=True)
+                gas = exercise(short.code)
+                self.assertTrue(all(a <= b for a, b in zip(gas, forecast, strict=True)))
+                self.assertLess(sum(gas), sum(forecast))
 
 
 if __name__ == "__main__":

@@ -45,11 +45,11 @@ def regression(ns, program, grant, spend, unlimited):
     assert set(pair_ids) == {grant, spend}
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
-    def compile_image(actions=updates):
+    def compile_image(actions=updates, *, compact=False):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
-            expected_calls=100, creation_plan=plan)
+            expected_calls=100, creation_plan=plan, compact_debits=compact)
 
     def trace(image, name):
         i = pair_ids[name]
@@ -90,13 +90,28 @@ example : {prop} (pick {methods_ref} [{pair_ids[name]}]) {label} ∨ True := by
     # Keep the DSL fixed. Recompile with the hash arguments swapped, the
     # credit replaced by another debit, and the other allowance policy.
     key = v.fixed.pair_key
-    with patch.object(v.fixed, "pair_key", lambda x, y: key(y, x)):
+    with patch.object(v.fixed, "pair_key", lambda x, y, **kw: key(y, x, **kw)):
         request += reject("wrongKey", grant, compile_image())
     with patch.dict(checked.GUARDS, {"ADD!": checked.GUARDS["SUB!"]}):
         request += reject("wrongCredit", spend, compile_image())
     swapped = deepcopy(updates)
     swapped.rows[spend]["tests"][0][0] = "sub" if unlimited else "subFinite"
     request += reject("wrongPolicy", spend, compile_image(swapped))
+    if v.fixed_updates.indexed_log(updates.rows[spend]):
+        compact = compile_image(compact=True)
+        short = trace(compact, spend)
+        assert short.count(".deny ") == short.count(".binary .sub") == 2
+        request += f"""
+def short : List WidthGuard.Trace := [{short}]
+theorem compact : {prop} (pick {methods_ref} [{pair_ids[spend]}]) short := by
+  {TACTIC}
+#print axioms compact
+"""
+        # Replace each unsigned underflow check by the opposite comparison.
+        # The syntactically valid raw operations still have to match the DSL.
+        debit = v.fixed_updates._debit
+        with patch.object(v.fixed_updates, "_debit", lambda r, c: debit(r, c).replace(" LT ", " GT ")):
+            request += reject("wrongDebit", spend, compile_image(compact=True))
     return request + "end FormalEVM.FixedRequest\n"
 
 
@@ -109,7 +124,7 @@ def main():
         source = regression(*args)
         result = v.fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
         assert "sorryAx" not in result, result
-        print(f"{args[0]} replayed both pair updates and rejected three compiler mutations.")
+        print(f"{args[0]} replayed both pair updates and rejected mutated traces.")
 
 
 if __name__ == "__main__":

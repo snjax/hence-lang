@@ -85,6 +85,9 @@ macro "replay_ready_with" "[" rules:ident,* "]" "(" reduce:ident "," expected:id
         arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
       simp [FrameProof.Words, Surface.Narrow, Surface.scalar, Surface.array,
         Atom.accepts, EVM.modulus, -List.mem_range, List.range_succ, $[$rules:ident],*] at bounds
+      -- Expose the sender's word bound before contextual simplification
+      -- for address-backed updates with a checked debit.
+      try have senderFits := bounds.1.2 _ senderWidth
       as_aux_lemma =>
         normalize_events [Field.decode, Atom.decode, List.range_succ,
           Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
