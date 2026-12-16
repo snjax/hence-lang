@@ -6,6 +6,7 @@ both the order of failures and the order in which bounds become provable.
 The checker reconstructs actual stack values directly from the bytes.
 """
 from collections import Counter
+from dataclasses import dataclass
 from functools import lru_cache
 from heapq import heappush, heappop
 from itertools import count, permutations
@@ -70,6 +71,37 @@ def nodes(x):
         yield from nodes(x[2])
 
 
+@dataclass(frozen=True)
+class FieldSlot:
+    bank: int
+    owner: tuple
+
+
+def slot_address(slots, key):
+    """Emit a physical key without consuming any live stack operands."""
+    slot = slots.get(key)
+    if isinstance(slot, int):
+        return push(slot), (2 if slot == 0 else 3)
+    if not isinstance(slot, FieldSlot):
+        raise ValueError(f"undeclared slot or invalid field owner: {key}")
+    # The method layout admits only CALLER and screened address arguments.
+    # With a nonzero bank, these intervals are disjoint from scalar slots.
+    owner, gas = leaf(slot.owner, slots)
+    return push(slot.bank) + b"\x60\xa0\x1b" + owner + b"\x01", gas + 12
+
+
+def static_head(slots, live):
+    """Only a fixed key may feed the common warm SSTORE denial path."""
+    slot = slots.get(live[0][1]) if live and live[0][0] == "scalar" else None
+    return slot if isinstance(slot, int) else None
+
+
+def family(key):
+    # Distinct symbolic owners may coincide at runtime. Once a field is
+    # written only saved entry values can satisfy reads within that bank.
+    return key[:2] if isinstance(key, tuple) else key
+
+
 def leaf(x, slots):
     k, v = x
     if k == "masklit":
@@ -83,8 +115,8 @@ def leaf(x, slots):
     if k == "sender":
         return b"\x33", 2
     # The extra cold charge occurs once per distinct field for every plan.
-    i = slots[v]
-    return push(i) + b"\x54", (102 if i == 0 else 103)
+    code, gas = slot_address(slots, v)
+    return code + b"\x54", gas + 100
 
 
 def score(data, gas):
@@ -133,7 +165,7 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
     # slots. Values on the stack retain their original meanings.
     endings, stores = {}, {}
     def store(key):
-        return push(slots[key]) + b"\x55"
+        return slot_address(slots, key)[0] + b"\x55"
     for mask, todo in enumerate(pending):
         i = done + mask
         endings[i] = {tuple(x for _, x in order) + answer:
@@ -151,12 +183,13 @@ def _search(layout, tests, writes, answer, typed, allow_join, entry):
     remaining = [sum(parts[i:done+1], Counter()) for i in range(done)] + parts[done:]
     for i, group in enumerate(parts):
         choices = []
-        written = {key for n, (key, _) in enumerate(writes) if i >= done and ((i-done) >> n) & 1}
+        written = {family(key) for n, (key, _) in enumerate(writes)
+                   if i >= done and ((i-done) >> n) & 1}
         for x in group:
             if len(x) == 2:
                 op, gas = leaf(x, slots)
                 costs[x] = score(op, gas)
-                if x[0] != "scalar" or x[1] not in written:
+                if x[0] != "scalar" or family(x[1]) not in written:
                     choices.append((x, op))
             else:
                 costs[x] = ARITH[x[0]][1] + 2
@@ -352,7 +385,7 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
             i, live = op
             _, debit = tests[i]
             if debit and debit_heads is not None:
-                debit_heads.add(slots[live[0][1]] if live and live[0][0] == "scalar" else None)
+                debit_heads.add(static_head(slots, live))
             if i in typed:
                 # Error encoders see the stack at the taken JUMPI. Use the
                 # same relocation mechanism as the simple scheduler.

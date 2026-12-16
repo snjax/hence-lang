@@ -7,6 +7,7 @@ bounds and the equivalence to simultaneous updates from the entry invariant.
 """
 from collections import Counter
 from dataclasses import dataclass, replace
+from itertools import combinations
 from scripts.auto_ast import Image, Split, expr, initial, obligations, paths, preconditions, rules, unconditional
 from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards, auto_lanes, auto_word
 from backend.generate import OPS, push
@@ -148,7 +149,7 @@ def project(spec, invariants, pinned):
         for op, key, _ in items:
             if op not in ("require", "emit") and key is not None:
                 writes.add(key)
-                (choices if op == "unknown" and not guarded else fixed).add(key)
+                (choices if op == "unknown" and not guarded and isinstance(key, str) else fixed).add(key)
         if writes:
             groups.append(writes)
         if not guarded and any(op == "unknown" for op, _, _ in items):
@@ -349,7 +350,8 @@ def expressions(slots, derived, entry=()):
                 compute(derived[x[1]])
                 stack[0] = x
                 return
-            emit(slots[x[1]], "SLOAD")
+            code.extend(auto_stack.slot_address(slots, x[1])[0])
+            emit("SLOAD")
         else:
             compute(x[2])
             compute(x[1])
@@ -440,6 +442,17 @@ def lower_tests(reasons, implicit, prior):
     return explicit, sensitive
 
 
+def check_owners(writes, facts):
+    """Only simultaneous writes to a shared bank need explicit separation."""
+    fields = [key for key in writes if isinstance(key, tuple)]
+    for left, right in combinations(fields, 2):
+        if auto_stack.family(left) != auto_stack.family(right):
+            continue
+        a, b = left[2], right[2]
+        if ("ne", a, b) not in facts and ("ne", b, a) not in facts:
+            raise ValueError("multiple owners of one field may alias on the same path")
+
+
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
              failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=()):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
@@ -461,6 +474,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     for name in derived.keys() - lanes:
         writes.pop(name, None)
     auto_lanes.merge(writes, packing)
+    check_owners(writes, (*m.get("path_conditions", ()), *checks))
     code, stack, emit, compute = expressions(slots, derived, entry)
 
     # Implicit debit checks occur after the static-write check in the DSL.
@@ -488,8 +502,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             emit("ISZERO")
             stack.pop(0)
         if static_sensitive and debit_heads is not None:
-            k = stack[0] if stack else None
-            debit_heads.add(slots.get(k[1]) if k and k[0] == "scalar" else None)
+            debit_heads.add(auto_stack.static_head(slots, stack))
         reason = None if static_sensitive else reasons.get(test)
         if reason is not None:
             edges.append((len(code)+1, stack[:], reason))
@@ -631,7 +644,8 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         for x in outputs:
             compute(x)
         for name in writes:
-            emit(slots[name], "SSTORE")
+            code.extend(auto_stack.slot_address(slots, name)[0])
+            emit("SSTORE")
     offset = 0
     for mask, tag, _ in emissions:
         words = len(mask) - sum(mask)
@@ -771,6 +785,17 @@ def allocate(spec, invariants, compact, pinned, *, pack=False, fixed=()):
     return slots, derived, packing
 
 
+def field_layout(slots, fields, inputs):
+    """Keep ABI-dependent keys local to the method, outside Image.slots."""
+    if not fields:
+        return slots
+    if len(fields) > 255 or len(set(fields)) != len(fields):
+        raise ValueError("expected at most 255 distinct address fields")
+    owners = [("sender", None)] + [("arg", i) for i, ty in enumerate(inputs) if ty == "address"]
+    return {**slots, **{("field", name, owner): auto_stack.FieldSlot(bank, owner)
+                        for bank, name in enumerate(fields, 1) for owner in owners}}
+
+
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
                 weights=None, early_exits=False, pack=False, fixed=(), balance=True):
     spec = data["ast"]["contract"]
@@ -791,6 +816,11 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         raise ValueError("packing requires literal initializers")
     slots, logical, packing = allocate(spec, invariants, compact, {} if pinned is None else pinned,
                                        pack=pack, fixed=fixed)
+    fields = spec.get("fields", [])
+    if fields and any(isinstance(k, tuple) for k, _ in initial(spec)):
+        raise ValueError("address fields require zero initialization")
+    methods = spec["methods"]
+    layouts = [field_layout(slots, fields, m["inputs"]) for m in methods]
     derived = auto_lanes.decoders(logical, packing)
     skip = None
     if smt is not None:
@@ -800,10 +830,10 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     # stack. Otherwise emit a zero-length LOG0. Neither change can survive
     # the following REVERT. The replay proves warmth and equality on each edge.
     heads = set()
-    def plan(tree, inputs, entry=()):
+    def plan(tree, inputs, slots, entry=()):
         if isinstance(tree, Split):
             prefix, live = decision(tree, inputs, slots, derived, fast_guards, entry)
-            return Branch(prefix, plan(tree.off, inputs, live), plan(tree.on, inputs, live))
+            return Branch(prefix, plan(tree.off, inputs, slots, live), plan(tree.on, inputs, slots, live))
         m, needed = tree
         if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
@@ -813,13 +843,12 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     def leaf(m):
         return m, conditions(m, invariants, skip)
 
-    tests = [plan(paths(m, leaf), m["inputs"]) for m in spec["methods"]]
+    tests = [plan(paths(m, leaf), m["inputs"], layout) for m, layout in zip(methods, layouts)]
     denial = b""
     if len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
     elif heads:
         denial = bytes.fromhex("5b5f5fa0")
-    methods = spec["methods"]
     handlers = [[] for _ in methods]
 
     def body(k, denied, reject, *, narrow=False):
@@ -845,7 +874,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                 return
             method, needed, entry = tree
             failures = []
-            block = schedule(method, slots, denied, invariants, reject, derived, needed,
+            block = schedule(method, layouts[k], denied, invariants, reject, derived, needed,
                              failures=failures, events=events, fast_guards=fast_guards,
                              early_exits=early_exits, entry=entry, packing=packing)
             if narrow and failures:
