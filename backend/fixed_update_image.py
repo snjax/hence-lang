@@ -233,7 +233,9 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
             tails[owners[0]] = (f"event{i}", True)
             for owner in owners[1:]:
                 tails[owner] = (f"event{i}", False)
-    remote_reply = not inline_reads and len(reads) > 1 and any(r.output is None for r in reads)
+    # Computed views use inline continuations and never jump to the shared reply.
+    plain = [r for r in reads if r.result is None]
+    remote_reply = not inline_reads and len(plain) > 1 and any(r.output is None for r in plain)
     # A local word return costs 5 bytes vs 6 + 3*n for a helper.
     # Prefer fallthrough at a tie. Shared STATICCALL paths require a
     # common reply label regardless of the number of local getters.
@@ -314,14 +316,15 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
     # Compare only pure query groups. Stateful requests have continuations
     # with SSTORE and lock release, whose costs differ from a word return.
-    compare = (fixed_dispatch.supported(len(methods)) and len(reads) > 1
-               and all(r.output is None for r in reads))
+    plain = [r for r in reads if r.result is None]
+    compare = (fixed_dispatch.supported(len(methods)) and len(plain) > 1
+               and all(r.output is None for r in plain))
     layouts = [({}, {})]
     if compare:
         # No return label or call to the helper (15 gas), one strict
         # guard and return in place (32 gas). With no argument words
         # MSIZE also replaces three PUSH1 instructions.
-        savings = {r.name: 47 if r.args else 50 for r in reads}
+        savings = {r.name: 47 if r.args else 50 for r in plain}
         # Local getters also lose the shared 32-byte reply. A private
         # exit saves the round trip (12) plus one PUSH1 to MSIZE (1).
         savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
