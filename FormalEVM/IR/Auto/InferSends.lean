@@ -135,7 +135,7 @@ private structure Call where
   read : Bool
   before : List Update.Test
 
-private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params) (temps : Array Expr) (body : Expr)
+private partial def sequence (withBook : Bool) (ctx : Expr) (slots : Array Expr) (params : Params) (temps : Array Expr) (body : Expr)
     (completeCalls : List Call → Array Expr → Expr → MetaM (Option Inferred))
     (acc : List Call := []) (before : List Update.Test := []) : MetaM (Option Inferred) := do
   unless body.isAppOf ``Bind.bind do throwError "expected an external call followed by a local result"
@@ -170,10 +170,14 @@ private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params)
     let rest ← normalize (mkApp body.appArg! reply)
     -- Consecutive requests may have local predicates or calculations between
     -- them. Keep these on the next step so they run only after this reply.
-    if !rest.isAppOf ``Bind.bind then return ← completeCalls acc.reverse values rest
+    -- The final continuation has its own set of allowed storage sources.
+    -- In particular, a book cell is only readable after all external calls.
+    if !rest.isAppOf ``Bind.bind ||
+        (withBook && !hasSend rest && (rest.find? (·.isConstOf ``readWord)).isNone) then
+      return ← completeCalls acc.reverse values rest
     Update.withTemps ctx (params.map Prod.fst) slots values rest fun next tests suffix => do
       if suffix.isAppOf ``Bind.bind then
-        sequence ctx slots params next suffix completeCalls acc tests.toList
+        sequence withBook ctx slots params next suffix completeCalls acc tests.toList
       else
         completeCalls acc.reverse values rest
   if read then
@@ -181,7 +185,43 @@ private partial def sequence (ctx : Expr) (slots : Array Expr) (params : Params)
   else
     resume (mkConst ``Unit.unit) temps
 
-private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
+/-- Recognize the point update from the Fixed macro on a fresh key. Specialize
+only this candidate to the caller. Replay still compares every storage cell. -/
+private def callerValue (book state post sender : Expr) : MetaM Expr := do
+  let before := mkApp book state
+  let after := mkApp book post
+  if ← isDefEq before after then return mkApp before sender
+  withLocalDeclD `key (mkConst ``Nat) fun key => do
+    let rhs ← normalize (mkApp (← whnf after) key)
+    unless rhs.isAppOfArity ``ite 5 do
+      throwError "expected a point update at msg.sender, got {rhs}"
+    unless (← isDefEq rhs.getAppArgs[1]! (← mkEq key sender)) &&
+        (← isDefEq rhs.appArg! (mkApp before key)) do
+      throwError "expected a single update at msg.sender preserving all other keys, got {rhs}"
+    let value ← mkLambdaFVars #[key] rhs.appFn!.appArg!
+    return (mkApp value sender).headBeta
+
+/-- Use a single symbolic slot after the scalar prefix. This is an operand
+index, not a storage layout or a bound on the domain of the book. -/
+private def lowerBook (book state ctx encode d result : Expr) (args slots temps : Array Expr) :
+    MetaM Expr := do
+  let sender := mkApp (mkConst ``Context.sender) ctx
+  let slots := slots.push (mkApp2 book state sender)
+  Update.withTemps ctx args slots temps result fun values tests body => do
+    let done ← whnf body
+    unless done.isAppOf ``Flow.done do throwError "expected a local result after external calls"
+    let post ← mkAppM ``Result.state #[done.appArg!]
+    let fields ← elements (mkApp encode post)
+    let cell ← callerValue book state post sender
+    -- The terminal state is now known on the same temporary symbols. Feed
+    -- the specialized post-state to the normal write and log lowering.
+    let encoded ← mkListLit (mkConst ``Nat) (fields.push cell).toList
+    let terminal := Lean.mkLambda `_ .default (← inferType state) encoded
+    let plan ← Update.lowerContinuation ctx terminal d body args slots values true
+    mkAppM ``Update.Plan.mk #[← mkAppM ``Update.Plan.header #[plan], toExpr tests.toList,
+      ← mkAppM ``Update.Plan.writes #[plan], ← mkAppM ``Update.Plan.logs #[plan]]
+
+private def infer? (state ctx encode : Expr) (book : Option Expr) (slots : Array Expr) (d : Expr) :
     MetaM (Option Inferred) := do
   let d := d.consumeMData
   unless hasSend d do return none
@@ -204,13 +244,15 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
       if pre.isAppOf ``Flow.done then
         body ← normalize (mkApp body.appArg! pre.appArg!)
     Update.withPrefix ctx vars slots body fun temps leading rest => do
-      sequence ctx slots params temps rest fun calls temps result => do
+      sequence book.isSome ctx slots params temps rest fun calls temps result => do
         let first :: following := calls | throwError "missing external request"
         let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args,toExpr c.before]
         let tail ← mkListLit (mkConst ``SendStep) more
         let reads := (calls.zipIdx.filterMap fun (c,i) => if c.read then some i else none)
-        let effect ← if result.isAppOf ``Bind.bind || !leading.isEmpty then
-            let post ← Update.lowerContinuation ctx encode d result vars slots temps true
+        let effect ← if book.isSome || result.isAppOf ``Bind.bind || !leading.isEmpty then
+            let post ← match book with
+              | some projection => lowerBook projection state ctx encode d result vars slots temps
+              | none => Update.lowerContinuation ctx encode d result vars slots temps true
             pure (some (← mkAppM ``Prod.mk #[toExpr leading.toList,post]))
           else pure none
         let writes ← if effect.isSome then pure [] else changes slots params temps encode result
@@ -219,40 +261,44 @@ private def infer? (state ctx encode : Expr) (slots : Array Expr) (d : Expr) :
           toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail,toExpr reads]
         return some ⟨plan, calls.map (·.header), calls.map (·.address),effect⟩
 
-private def infer (ds enc : Term) (project : Expr → List Inferred → MetaM Expr) :
+private def infer (ds enc : Term) (clause : Option Syntax) (project : Expr → List Inferred → MetaM Expr) :
     Term.TermElabM Expr := do
   let encode ← Term.elabTerm enc none
   let ty ← whnf (← inferType encode)
   unless ty.isForall do throwError "expected a storage encoder"
   let σ := ty.bindingDomain!
+  let book ← clause.mapM fun c => do
+    let ty ← mkArrow σ (← mkArrow (mkConst ``Nat) (mkConst ``Nat))
+    Term.elabTermEnsuringType (⟨c[1]⟩ : Term) ty
   let methods ← Term.elabTermEnsuringType ds (mkApp (mkConst ``List [.zero]) (mkApp (mkConst ``Endpoint) σ))
   Term.synthesizeSyntheticMVarsNoPostponing
   let methods ← elements (← instantiateMVars methods)
+  let book ← book.mapM instantiateMVars
   withLocalDeclD `state σ fun state => withLocalDeclD `ctx (mkConst ``DSL.Fixed.Context) fun ctx => do
     let slots ← elements (mkApp encode state)
-    let rows ← methods.filterMapM fun d => infer? state ctx encode slots d
+    let rows ← methods.filterMapM fun d => infer? state ctx encode book slots d
     project state rows.toList
 
-elab "infer_sends " ds:term " using " enc:term : term =>
-  infer ds enc fun _ rows => mkListLit (mkConst ``SendPlan) (rows.map (·.plan))
+elab "infer_sends " ds:term " using " enc:term book:(group(" with_book " term))? : term =>
+  infer ds enc (book.map (·.raw)) fun _ rows => mkListLit (mkConst ``SendPlan) (rows.map (·.plan))
 
-elab "infer_send_updates " ds:term " using " enc:term : term =>
-  infer ds enc fun _ rows => do
+elab "infer_send_updates " ds:term " using " enc:term book:(group(" with_book " term))? : term =>
+  infer ds enc (book.map (·.raw)) fun _ rows => do
     let tests ← mkAppM ``List #[mkConst ``Update.Test]
     let pair ← mkAppM ``Prod #[tests, mkConst ``Update.Plan]
     mkListLit pair (rows.filterMap (·.effect))
 
-elab "infer_call_interfaces " ds:term " using " enc:term : term =>
-  infer ds enc fun _ rows => mkListLit (mkConst ``Header) (rows.flatMap (·.headers))
+elab "infer_call_interfaces " ds:term " using " enc:term book:(group(" with_book " term))? : term =>
+  infer ds enc (book.map (·.raw)) fun _ rows => mkListLit (mkConst ``Header) (rows.flatMap (·.headers))
 
-elab "infer_call_groups " ds:term " using " enc:term : term =>
-  infer ds enc fun _ rows => do
+elab "infer_call_groups " ds:term " using " enc:term book:(group(" with_book " term))? : term =>
+  infer ds enc (book.map (·.raw)) fun _ rows => do
     let ty ← mkAppM ``List #[mkConst ``Header]
     let groups ← rows.mapM fun row => mkListLit (mkConst ``Header) row.headers
     mkListLit ty groups
 
-elab "infer_call_targets " ds:term " using " enc:term " at " s:term : term => do
-  let fn ← infer ds enc fun state rows => do
+elab "infer_call_targets " ds:term " using " enc:term book:(group(" with_book " term))? " at " s:term : term => do
+  let fn ← infer ds enc (book.map (·.raw)) fun state rows => do
     mkLambdaFVars #[state] (← mkListLit (mkConst ``Nat) (rows.flatMap (·.addresses)))
   let actual ← Term.elabTermEnsuringType s fn.bindingDomain!
   return (mkApp fn actual).headBeta
