@@ -509,6 +509,30 @@ closing[k] + (k == src ? n : 0) = opening[k] + (k == dst ? n : 0)
 
 Для успешного [обмена](../../FormalEVM/IR/Auto/Batch/PairExchange.lean) проверяются списание и зачисление у пользователя, оба изменения резервов, минимум пользователя и максимальность выплаты при заданной комиссии. Из успеха следует, что пользователь отличается от пула. Для [ликвидности](../../FormalEVM/IR/Auto/Batch/PairReserve.lean) суммы переводов проверяются при условии, что вкладчик отличается от пула. При внесении средств он платит минимальные достаточные суммы, при снятии получает максимальные допустимые. Начальный выпуск долей допускает ненулевые остатки на счетах пула.
 
+## Пул с внешним токеном долей
+
+[LiquidityMarket](LiquidityMarket.lean) хранит адреса и счётчик долей. У каждого из трёх токенов своя таблица балансов и разрешений. Одна и та же сборка [Token](Token.lean) может обслуживать все три роли по разным адресам.
+
+```sh
+python3 -B scripts/fem.py build examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+  --engine fixed --trust native
+python3 -B scripts/fem.py build examples/fixed/Token.lean .work/PaymentLocal \
+  --engine fixed --trust native
+python3 -B scripts/fem.py link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+  --peer coinX examples/fixed/Token.lean .work/PaymentLocal \
+  --peer coinY examples/fixed/Token.lean .work/PaymentLocal \
+  --peer shares examples/fixed/Token.lean .work/PaymentLocal \
+  --flow-rules examples/fixed/LiquidityMarket.peers.rules \
+  --peer-scope examples/fixed/LiquidityToken.scope.json \
+  --trust native --out .work/MarketTokens.lean
+python3 -B scripts/test_liquidity_market_evm.py .work/MarketLocal .work/PaymentLocal \
+  --check-scope examples/fixed
+```
+
+Для [пяти правил](LiquidityMarket.peers.rules) проверяются оба направления обмена и [движение трёх активов](../../FormalEVM/IR/Auto/Batch/PairTriple.lean) при первом взносе, пополнении и выводе. Доли заранее выпущены и передаются из запаса пула. При первом взносе проверяется равенство ответа `totalSupply()` балансу пула до перевода. Для этой роли [отдельное обязательство](../../FormalEVM/IR/Auto/Batch/PairSupply.lean) связывает байты успешного ответа с суммой балансов, включая представление в хранилище при соответствии раскладке. Баланс резервного токена можно проверять без такого геттера.
+
+Условия на адреса, образы, историю и отправителя совпадают с условиями для SharePool. [Шесть запросов](LiquidityToken.scope.json) задают четыре пары владельцев и получателей разрешения. Последняя команда отдельно проверяет на Cancun предварительное размещение долей, оба обмена, округление, откат после двух переводов, полный выход и повторный взнос. Теоремы о выплатах относятся к успешным вызовам. Достаточность газа для каждого вызова в эту проверку не входит.
+
 ## Вызовы с изменением состояния токена
 
 В [Collection](Collection.lean) метод `collect` вызывает `transferFrom` и запоминает запрошенную сумму. [Treasury](Treasury.lean) дополнительно проверяет адрес управляющего при каждом выводе.

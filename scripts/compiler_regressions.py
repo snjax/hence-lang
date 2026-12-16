@@ -139,7 +139,9 @@ def controls(linked):
     if linked:
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity"])
-        probes.extend(["RoleShares", "RoleSeed"])
+        modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
+                        "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
+        probes.extend(["RoleShares", "RoleSeed", "RoleInventory"])
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenPeer",
@@ -149,6 +151,8 @@ def controls(linked):
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
+    if linked:
+        lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/PairScopedProvider.lean", check=True)
     check.lean_suite(("--trust=0", f"scripts/Test{probe}.lean") for probe in probes)
 
 
@@ -198,6 +202,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_flows.py")
+        run(sys.executable, "-B", "scripts/test_fixed_pair_supply.py")
         run(sys.executable, "-B", "scripts/test_pair_reserve.py")
         run(sys.executable, "-B", "scripts/test_fixed_local_entry.py")
         run(sys.executable, "-B", "scripts/test_fixed_direct_entry.py")
