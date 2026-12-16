@@ -19,20 +19,40 @@ def Linked (addr : World.Address) (images : Remote.Images) (code : Bytes)
     (ready : σ → Storage.State → Prop) (j : State) (a : σ) :=
   Online addr code ready j a ∧ j.ledger.code = images ∧ j.ledger.state.transient addr 0 = 0
 
-theorem history (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
+private theorem projectPath {link : State → σ → Prop} {P : σ → Prop}
+    {step : State → σ → World.Frame → Outcome → σ → Prop}
+    {rs : List Outcome} {k : State} {b : σ}
+    (path : Explains (fun t z => link t z ∧ P z) step calls j a rs k b) :
+    Explains link step calls j a rs k b := by
+  induction path with
+  | nil h => exact .nil h.1
+  | cons pre entry actual proof _ ih => exact .cons pre.1 entry.1 actual proof ih
+
+/-- A persistent source invariant can restrict which external calls must be
+supported. For instance, the provider addresses stay fixed from deployment. -/
+theorem historyUnder {P : σ → Prop} (base : P a)
+    (keep : ∀ {x y}, P x → DSL.Fixed.History ds x y → P y)
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
     (initial : Linked addr j.ledger.code code (Ready live slots pairs safe) j a)
     (native : World.Calls.precompile addr = false)
     (direct : ∀ i ∈ calls, Direct addr i.frame)
     (sep : LP.Separate live) (scope : ∀ i ∈ calls, Covers ds r w live i.frame)
-    (world : SupportedSeries addr code (Ready live slots pairs safe) ds gs j.ledger.code calls) :
+    (world : SupportedSeries addr code (fun z t => Ready live slots pairs safe z t ∧ P z) ds gs j.ledger.code calls) :
     ∃ receipts final b, series calls j = some (receipts,final) ∧
       Explains (Linked addr j.ledger.code code (Ready live slots pairs safe))
         (Receipt p events slots pairs ds (groups gs r w)) calls j a receipts final b ∧
       Linked addr j.ledger.code code (Ready live slots pairs safe) final b := by
-  apply explainSeries (allowed := fun f => ∃ i ∈ calls, i.frame = f) _ _ initial
+  let link := Linked addr j.ledger.code code (Ready live slots pairs safe)
+  let step := Receipt p events slots pairs ds (groups gs r w)
+  suffices ∃ rs k b, series calls j = some (rs,k) ∧
+      Explains (fun t z => link t z ∧ P z) step calls j a rs k b ∧ link k b ∧ P b by
+    obtain ⟨rs,k,b,exec,path,last,_⟩ := this
+    exact ⟨rs,k,b,exec,projectPath path,last⟩
+  apply explainSeries (allowed := fun f => ∃ i ∈ calls, i.frame = f) _ _ ⟨initial,base⟩
     (fun i hi => ⟨i,hi,rfl⟩)
-  · exact fun h _ => ⟨⟨h.1.1,h.1.2.same rfl⟩,h.2.1,rfl⟩
-  intro k z f h provided
+  · exact fun ⟨h,pz⟩ _ => ⟨⟨⟨h.1.1,h.1.2.same rfl⟩,h.2.1,rfl⟩,pz⟩
+  intro k z f input provided
+  obtain ⟨h,pz⟩ := input
   obtain ⟨i,mem,rfl⟩ := provided
   obtain ⟨image,owner⟩ := direct i mem
   have pre : Ready live slots pairs safe z (project k i.frame.owner) := owner.symm ▸ h.1.2
@@ -46,11 +66,12 @@ theorem history (cert : PairCertificate boot code plan ctor slots pairs safe p e
       · contradiction
       · contradiction
       exact regular
-    exact world i mem h.1 h.2.1 free depth d here hit ok access g regular part foreign
+    exact world i mem ⟨h.1.1,h.1.2,pz⟩ h.2.1 free depth d here hit ok access g regular part foreign
   obtain ⟨o,actual⟩ := classified.existsReceipt peers
   obtain ⟨b,transition,post⟩ := close cert sep pre (effect o actual)
   have same := Remote.keepImages h.2.1 actual
-  refine ⟨o,b,actual,⟨actual,classified,transition⟩,⟨?_,owner ▸ post⟩,same,?_⟩
+  have pb : P b := keep pz (transition.advance .nil)
+  refine ⟨o,b,actual,⟨actual,classified,transition⟩,⟨⟨?_,owner ▸ post⟩,same,?_⟩,pb⟩
   · rw [same,← h.2.1]; exact h.1.1
   cases transition with
   | abort _ back => rw [back]; exact h.2.2
@@ -104,7 +125,8 @@ theorem PairCertificate.total
       (PairHistory.Ready live slots pairs safe) start a :=
     ⟨⟨image,ready.same current⟩,rfl,rfl⟩
   obtain ⟨receipts,final,b,ran,path,last⟩ :=
-    PairHistory.history cert initial native direct sep scope world
+    PairHistory.historyUnder (P := fun _ => True) trivial (fun _ _ => trivial) cert initial native direct sep scope
+      (fun i mem _ _ online => world i mem ⟨online.1,online.2.1⟩)
   exact ⟨empty,len,rfl,a,b,receipts,final,source,exactSlots,good,zero,ran,path,last,
     PairHistory.source path⟩
 
