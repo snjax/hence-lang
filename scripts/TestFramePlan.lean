@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.FramePlan
+import FormalEVM.IR.Auto.Batch.GetterGas
 import FormalEVM.IR.Auto.Remote.Table
 import FormalEVM.IR.Auto.Remote.Sequence.Table
 
@@ -56,6 +57,15 @@ example {t : Remote.Sequence.Trace} (h : FixedEntry.Checked c p headers rows)
   ⟨Remote.Sequence.link h m s id imp.1 checked imp.2,
     Calls.moveFrameRuns h m s id imp.1 checked imp.2⟩
 
+private def scalar : WP.Trace := .next .zero (.next .load .word)
+example : scalar.maxGas = 2115 := by decide +kernel
+example : scalar.check [95,84,95,82,89,95,243] [] 0 = true := by decide +kernel
+example : scalar.check [95,84,95,82,96,32,95,243] [] 0 = true := by decide +kernel
+example : scalar.check [95,84,95,82,96,31,95,243] [] 0 = false := by decide +kernel
+example : (WP.Trace.branch 17 .revert scalar).maxGas = 2125 := by decide +kernel
+example : (WP.Trace.branch 17 scalar .revert).maxGas = 2125 := by decide +kernel
+
+#print axioms Calls.getterEstimates
 #print axioms Calls.readFrameRuns
 #print axioms Calls.moveFrameRuns
 
