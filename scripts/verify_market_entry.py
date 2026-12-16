@@ -35,7 +35,7 @@ LOCAL_FRAME_CAPS = {"views": 2942, "updates": 76115}
 def _local_coverage(role, cap):
     update = role == "update"
     separate = "(sep : LP.Separate live)" if update else ""
-    argument = "sep " if update else ""
+    argument = " sep" if update else ""
     return f"""
 example {{p : DSL.Service.Program}} {{live : LP.Scope}} {{j : World.Execution.State}}
     {{f : World.Frame}} {{s : DSL.State}} {{m : Exchange.Method}}
@@ -47,11 +47,8 @@ example {{p : DSL.Service.Program}} {{live : LP.Scope}} {{j : World.Execution.St
     (free : ¬ World.Execution.Gate.locked j f.owner)
     (fit : Market.Replay.Inputs live j f)
     (st : Market.Replay.StateAt p live (World.Execution.project j f.owner) s)
-    {separate} (gas : {cap} ≤ f.gas) : Market.Replay.LocalOutcomes p live j f s m {cap} := by
-  have h := Candidate.stages.verify
-  have tr := Candidate.sources.translation.mp src
-  exact h.{role}Outcomes tr mem selected allowed img native free fit.1 st.represented st.valid
-    st.clean (fit.2 _ (h.decode{role.title()} tr allowed mem selected)) {argument}gas
+    {separate} (gas : {cap} ≤ f.gas) : Market.Replay.LocalOutcomes p live j f s m {cap} :=
+  delivered.localOutcomes src (.{role} mem{argument}) selected allowed img native free fit st gas
 """
 
 

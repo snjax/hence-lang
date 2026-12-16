@@ -144,11 +144,24 @@ theorem Checked.stateHistory (h : Checked actions boot body base total w) :
   exact ⟨(Exchange.Represents.empty live).same rfl,empty,DSL.Ambient.clean_empty,
     by rw [(h.program src).2]; exact empty.pre⟩
 
+/-- These are the two local roles in Witness.describe. Their endpoint
+    depends only on the inherited method, independently of the witness. -/
+inductive LocalBudget (live : LP.Scope) (m : Exchange.Method) : Nat → Prop where
+  | getter (mem : m ∈ GetterReplay.methods) : LocalBudget live m 2942
+  | update (mem : m ∈ UpdateReplay.methods) (sep : LP.Separate live) : LocalBudget live m 76115
+
 /-- Bind the compiled stages to all three actual source files. In particular
     neither equality of two failed parses nor a vacuous history suffices. -/
 structure Required (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop where
   parsed : ∃ p, DSL.Service.Translation actions (dependencies lp exchange) p ∧ p.valid = true
   safety : ServiceReplay.Safety actions (dependencies lp exchange) body
+  localOutcomes : ∀ {p live j f s m cap},
+    DSL.Service.Translation actions (dependencies lp exchange) p → LocalBudget live m cap →
+    Chosen p (Pure.input f) (ServiceRoute.endpoint (Exchange.method m)) →
+    ¬ ServiceReplay.denied p (Pure.input f) →
+    j.ledger.code f.codeAt = body → Calls.precompile f.codeAt = false →
+    ¬ Gate.locked j f.owner → Inputs live j f → StateAt p live (project j f.owner) s →
+    cap ≤ f.gas → LocalOutcomes p live j f s m cap
   checked : ∃ standalone w, Sources lp exchange actions standalone ∧ Checked standalone boot body base total w ∧
     ServiceReplay.Early.Failures actions (dependencies lp exchange) body w.early ∧
     StateHistory standalone boot body base total w (dependencies lp exchange) actions
@@ -156,9 +169,19 @@ structure Required (lp exchange actions : List Nat) (boot body : EVM.Bytes) (bas
 theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base total w)
     (src : Sources lp exchange source actions) : Required lp exchange source boot body base total := by
   obtain ⟨p,tr,valid,_⟩ := h.entry.source
-  exact ⟨⟨p,src.translation.mpr tr,valid⟩,
+  refine ⟨⟨p,src.translation.mpr tr,valid⟩,
     ⟨h.safety.rollback,h.safety.locked,fun {_} parsed => h.safety.abi (src.translation.mp parsed)⟩,
-    actions,w,src,h,fun {_} parsed => h.earlyFailures (src.translation.mp parsed),
+    ?_,actions,w,src,h,fun {_} parsed => h.earlyFailures (src.translation.mp parsed),
     fun {_} parsed => h.stateHistory (src.translation.mp parsed)⟩
+
+  intro p live j f s m cap parsed budget selected allowed img native free fit st gas
+  have tr := src.translation.mp parsed
+  cases budget with
+  | getter mem =>
+    exact h.getterOutcomes tr mem selected allowed img native free fit.1 st.represented st.valid
+      st.clean (fit.2 _ (h.decodeGetter tr allowed mem selected)) gas
+  | update mem sep =>
+    exact h.updateOutcomes tr mem selected allowed img native free fit.1 st.represented st.valid
+      st.clean (fit.2 _ (h.decodeUpdate tr allowed mem selected)) sep gas
 
 end FormalEVM.Market.Replay
