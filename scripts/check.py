@@ -69,6 +69,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "World.Execution.Coverage.jump", "World.Execution.Coverage.run_total",
     "World.Execution.Coverage.local_total",
     "World.Execution.Coverage.network_total", "World.Execution.Coverage.network_children",
+    "World.Execution.Coverage.Direct.target", "World.Execution.Coverage.Direct.network",
+    "World.Execution.Coverage.Direct.total",
     "World.Execution.Coverage.Network.of_catalog", "World.Execution.Coverage.Network.receipt",
     "IR.Auto.FrameProof.Remote.Local.validate", "IR.Auto.FrameProof.Remote.Local.fromCatalog",
     "IR.Auto.FrameProof.Remote.Local.fromBytes",
@@ -795,7 +797,7 @@ LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "Rea
 def protocol_probes(bundle):
     # Row inference has a dedicated suite below in both modes.
     return (
-        "Underflow", "Network", "ServiceTotal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
+        "Underflow", "Network", "CodeDirect", "ServiceTotal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal",
         "LocalMethods", "Stitch", "Roles", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",
