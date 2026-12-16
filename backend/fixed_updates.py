@@ -62,16 +62,19 @@ def results(tests):
     return sum(t[0] in ARITHMETIC for t in tests)
 
 
+def scale_word(x, k, depth, resolve=source_word):
+    """For nonzero k, retain the low product p and test whether p/k differs from x."""
+    src = resolve(x, depth)
+    # Do not push a live DUP16 operand out of its window.
+    args = (f"{src} {resolve(k, depth + 1)} SWAP1" if src.partition(" ")[0] == "DUP16"
+            else f"{resolve(k, depth)} {resolve(x, depth + 1)}")
+    return args + " DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR"
+
+
 def _scale(a, b, depth, resolve):
-    # A nonzero literal can serve as the overflow witness. On [x,k,...]
-    # keep the low product p and reject exactly when p/k differs from x.
     for (kind, k), x in ((a, b), (b, a)):
         if kind == "lit" and 0 < k < 2**256:
-            src = resolve(x, depth)
-            # Do not push a live DUP16 operand out of its window.
-            args = (f"{src} {k} SWAP1" if src.partition(" ")[0] == "DUP16"
-                    else f"{k} {resolve(x, depth + 1)}")
-            return args + " DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR"
+            return scale_word(x, ("lit", k), depth, resolve)
 
 
 def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None,

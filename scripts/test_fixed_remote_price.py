@@ -43,9 +43,15 @@ class RemotePrice(unittest.TestCase):
                 hint = lift_remote.trace(image.code, pc, arithmetic=True)
                 before, after = hint.split("(.direct ")
                 self.assertEqual(before.count("(.branch "), 1)
-                self.assertEqual(after.count("(.branch "), 1)
+                self.assertEqual(after.count("(.branch "), 2)
                 self.assertLess(after.index(".mload "), after.index("(.branch "))
                 self.assertLess(after.index("(.branch "), after.index("(.calc "))
+                # The second product uses a guarded nonzero right factor.
+                # Recognise its inner DIV as part of the overflow check.
+                scale = ("(.mul (.op (.swap 2) (.op (.dup 3) (.op (.next "
+                         "(.binary .div)) (.op .xor ")
+                self.assertEqual(after.count(scale), 1)
+                after = after.replace(scale, "(.calc .mul ")
                 self.assertEqual(re.findall(r"\.(?:calc|binary) \.(add|sub|div|mul)\b", after),
                                  [op for op, _, _ in row["after"][1:]])
                 self.assertIn(".reply", after)
@@ -54,6 +60,22 @@ class RemotePrice(unittest.TestCase):
             rows[0]["after"][1][1] = ["lit", 998]
             with self.assertRaisesRegex(ValueError, "runtime.hex differs"):
                 build(rows, match_code=image.code)
+
+    def test_product_needs_a_nonzero_right_factor(self):
+        row = prices()[0]
+        def product():
+            _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+            return [block for block in reply if " MUL " in block][1]
+        self.assertIn("DIV XOR", product())
+        # Guarding an argument does not make a remote response nonzero.
+        row["after"][0][2] = ["arg", 0]
+        self.assertNotIn("DIV XOR", product())
+        row["after"][0] = ["le", ["lit", 0], ["temp", 0]]
+        self.assertNotIn("DIV XOR", product())
+        row = prices()[1]
+        self.assertIn("DIV XOR", product())
+        row["before"] = []
+        self.assertNotIn("DIV XOR", product())
 
     def test_guards_must_dominate_the_exact_difference(self):
         rows = prices()

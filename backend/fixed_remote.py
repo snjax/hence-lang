@@ -178,11 +178,13 @@ def _layout(read):
                 rhs = fixed_updates.source_word(operand(b), depth)
                 lhs = fixed_updates.source_word(operand(a), depth + 1)
                 yield f"{rhs} {lhs} {op.upper()}"
+            elif op == "mul" and a[0] != "lit" and known(b):
+                block = fixed_updates.scale_word(operand(a), operand(b), len(stack))
+                yield f"{block} @reject JUMPI"
             else:
-                short = op == "mul" and b[0] == "lit" and b[1] > 0 and a[0] != "lit"
                 yield from fixed_updates.requirements([(op, operand(a), operand(b))], "@reject JUMPI",
                                                       depth=len(stack), flip_mul=True,
-                                                      consume=consume, scale=short)
+                                                      consume=consume, scale=False)
             if op == "lt":
                 if a == ("lit", 0) and (post or b[0] == "arg"):
                     positive.add(b)
