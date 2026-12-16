@@ -143,6 +143,19 @@ example {p : DSL.Service.Program} {live : LP.Scope} {w : Market.Replay.Witness}
     IR.Auto.ServiceReplay.Returned p j f s o t :=
   step.result
 
+example {p : DSL.Service.Program} {live : LP.Scope} {w : Market.Replay.Witness}
+    {j f s o t} (step : Market.Replay.Applied actions w p live j f s o t) :
+    (w.protection f).holds j f.owner o.observed :=
+  step.protected
+
+example {p : DSL.Service.Program} {live : LP.Scope}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (sep : LP.Separate live) :
+    ∃ w : Market.Replay.Witness,
+      IR.Auto.ServiceReplay.ProtectedHistory body (Market.Replay.Inputs live) w.protection := by
+  obtain ⟨_,w,_,_,history⟩ := delivered.protectedHistory src
+  exact ⟨w,history sep⟩
+
 private def condition : IR.Auto.ServiceReplay.Guard → String
   | .nonzero i => s!"arg[{i}] != 0"
   | .notSelf i => s!"arg[{i}] != self"
@@ -241,7 +254,9 @@ class MarketAudit(auto_trust.Audit):
         if (not self.quote_gas or Counter(name for name, _ in self.quote_gas) != Counter(snapshot)
                 or any(type(gas) is not int or not 0 < gas < 2**64 for _, gas in self.quote_gas)):
             raise ValueError("Market quote gas differs from the checked method roles")
-        successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)
+        protection = dict(blocked=gated, sameEntryLedger=snapshot)
+        successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity,
+                         reentry=protection)
         strict, (amount, minimum) = self.floor
         if minimum != (amount + 1 if strict else max(1, amount)):
             raise ValueError("Market initial payment differs from the source condition")
@@ -302,7 +317,7 @@ class MarketAudit(auto_trust.Audit):
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        classifiedReverts=dict(calldata="arbitrary", signatures=gated + snapshot, requires=["separateKeys"],
-                                              reentry=dict(blocked=gated, sameEntryLedger=snapshot),
+                                              reentry=protection,
                                               locked="gateRefusal", unlocked="sourceFailureWithObservedCallTree"),
                        successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])

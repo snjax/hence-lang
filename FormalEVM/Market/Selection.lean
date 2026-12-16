@@ -5,6 +5,7 @@ import FormalEVM.Market.Replay
     when the methods have been renamed or reordered. -/
 namespace FormalEVM.Market.Replay
 open IR IR.Auto DSL.Exchange.Full DSL.Service
+open ServiceReplay (Protection)
 
 structure Chosen (p : Program) (i : EVM.Input) (e : Endpoint) : Prop where
   hit : Region.sig i = ServiceRoute.tag e
@@ -25,13 +26,26 @@ theorem Witness.member {w : Witness} {r : Role} (mem : r ∈ w.roles) :
 variable {actions : List Nat} {boot body : EVM.Bytes} {base total : Nat} {w : Witness}
   {p : Program} {i : EVM.Input} {m : Exchange.Method}
 
+/-- The reporter projects the same total callback policy as the proof. -/
+def Role.protection : Role → Protection
+  | .getter _ | .update _ | .routed _ | .direct _ | .liquidity _ => .gated
+  | .quote _ => .snapshot
+
+def Witness.protection (w : Witness) : World.Frame → Protection :=
+  Protection.dispatch w.roles w.describe Role.protection
+
+/-- A single dispatch inversion recovers both the selected method and its
+    reentry policy, regardless of whether its execution later succeeds. -/
 theorem Checked.select (h : Checked actions boot body base total w)
-    (src : Translation actions imports p) (ok : ¬ ServiceReplay.denied p i) :
-    i.data = [] ∨ ∃ r ∈ w.roles, Chosen p i (w.describe r) := by
-  rcases (h.dispatch src).2 i with invalid | ⟨empty,_⟩ | ⟨r,mem,xs,key,long,hit,dec,_⟩
+    (src : Translation actions imports p) {f : World.Frame}
+    (ok : ¬ ServiceReplay.denied p (World.Pure.input f)) :
+    (f.data = [] ∧ w.protection f = .gated) ∨
+      ∃ r ∈ w.roles, Chosen p (World.Pure.input f) (w.describe r) ∧ w.protection f = r.protection := by
+  rcases (h.dispatch src).2 (World.Pure.input f) with invalid | ⟨empty,_⟩ | ⟨r,mem,xs,key,long,hit,dec,uniq,_⟩
   · simp [ServiceReplay.denied,invalid] at ok
-  · exact .inl empty
-  · exact .inr ⟨r,mem,hit,long,xs,key,dec⟩
+  · change f.data = [] at empty
+    exact .inl ⟨empty,by simp [Witness.protection,Protection.dispatch,empty]⟩
+  · exact .inr ⟨r,mem,⟨hit,long,xs,key,dec⟩,Protection.matched Role.protection (f:=f) long mem hit uniq⟩
 
 /-- Inherited endpoints are nonpayable. Membership in the parsed base is
     enough to rule out value, independently of any additional methods. -/

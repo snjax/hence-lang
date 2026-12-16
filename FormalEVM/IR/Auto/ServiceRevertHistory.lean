@@ -90,6 +90,15 @@ theorem SourceRevert.blocked (h : SourceRevert p j f s o bs .gated) :
   obtain ⟨_,_,_,trace,_⟩ := h
   exact ServiceAttempt.Trace.blocked trace
 
+/-- One observable callback guarantee for successful and reverted calls.
+    A gated invocation rejects nested entries. An unlocked read must see a
+    single ledger throughout the observed tree. -/
+def Protection.holds (policy : Protection) (j : State) (pool : Address)
+    (os : List Observation) : Prop :=
+  match policy with
+  | .gated => ∀ v ∈ os, Gate.Blocked pool v
+  | .snapshot => ∃ rs tr, SnapshotReads j pool rs tr os
+
 /-- A completed local REVERT identifies the branch of its metered receipt.
     A low budget can only produce an exceptional exit. -/
 theorem localRevert {cap rev data st} (bill : LocalReceipt j f cap rev data st)
@@ -149,6 +158,20 @@ def ClassifiedAt (p : DSL.Service.Program) (ready : EVM.Storage.State → DSL.St
   ∃ a, ready q.before a ∧ Classified p q.entry q.frame a q.receipt bs mode ∧
       Rollback.Restored q.entry q.frame.gas q.receipt ∧ ready q.atExit a
 
+theorem ClassifiedAt.protected {q : RecordedCall} (h : ClassifiedAt p ready q bs mode) :
+    mode.holds q.entry q.frame.owner q.receipt.observed := by
+  obtain ⟨_,_,why,_⟩ := h
+  rcases why with ⟨_,eq⟩ | ⟨_,failure⟩
+  · have empty : q.receipt.observed = [] := by rw [eq]; unfold Gate.refusal; split <;> rfl
+    rw [empty]
+    cases mode
+    · exact fun v mem => (List.not_mem_nil mem).elim
+    · exact ⟨[],[],.nil⟩
+  cases mode
+  · exact failure.blocked
+  · obtain ⟨_,rs,tr,seen,_⟩ := failure
+    exact ⟨rs,tr,seen⟩
+
 /-- Bind the rule to the actual prestate of an arbitrary recorded call,
     including an invocation whose enclosing transaction was discarded. -/
 theorem Audit.revertAt {step : Relation DSL.State} {owner : Address} {qs : List RecordedCall}
@@ -187,5 +210,25 @@ theorem FromCreation.reverts {boot base total} {step : Relation DSL.State}
   -- and every sufficient budget. These parameters do not enter Recorded.
   obtain ⟨_,audit,_⟩ := (deployed 0 owner _ access (Nat.le_refl _)).2.2 record
   exact audit.revertAt record rule mem stop
+
+/-- A single frame-derived policy for every successful or reverted call.
+    Exceptional halts are covered by rollback, not by this observation rule. -/
+def ProtectedHistory (body : EVM.Bytes) (allowed : Domain) (policy : Frame → Protection) : Prop :=
+  ∀ {owner : Address} {qs : List RecordedCall} {access : AccessList} {last q},
+    Recorded body owner allowed (initial owner.val access) qs last →
+    q ∈ qs → (q.receipt.exit.success = true ∨ ∃ bs, q.receipt.exit = .reverted bs) →
+    (policy q.frame).holds q.entry q.frame.owner q.receipt.observed
+
+theorem FromCreation.protected {boot base total} {step : Relation DSL.State}
+    (deployed : FromCreation boot body base total p allowed ready step s)
+    (success : ∀ {j f a o b}, step j f a o b → (policy f).holds j f.owner o.observed)
+    (failure : RevertHistory body p allowed ready policy) :
+    ProtectedHistory body allowed policy := by
+  intro owner qs access last q record mem status
+  rcases status with ok | ⟨bs,stop⟩
+  · obtain ⟨_,audit,_⟩ := (deployed 0 owner _ access (Nat.le_refl _)).2.2 record
+    obtain ⟨_,_,_,done,_⟩ := audit.successfulAt mem ok
+    exact success done
+  · exact (failure record mem stop).protected
 
 end FormalEVM.IR.Auto.ServiceReplay

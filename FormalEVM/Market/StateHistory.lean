@@ -43,8 +43,8 @@ def Swapped (actions : List Nat) (p : DSL.Service.Program)
 
 def Applied (actions : List Nat) (w : Witness) (p : DSL.Service.Program) (live : LP.Scope)
     (j : State) (f : Frame) (s : DSL.State) (o : Outcome) (t : DSL.State) : Prop :=
-  (f.data = [] ∧ Swapped actions p j f s o t) ∨
-  ∃ r ∈ w.roles, Chosen p (Pure.input f) (w.describe r) ∧
+  (f.data = [] ∧ w.protection f = .gated ∧ Swapped actions p j f s o t) ∨
+  ∃ r ∈ w.roles, Chosen p (Pure.input f) (w.describe r) ∧ w.protection f = r.protection ∧
     match r with
     | .getter m => Preserves j f s o t ∧ BaseReturn j f s o t m ∧ Returned p j f s o t
     | .quote r => Preserves j f s o t ∧ QuoteReturn j f s o r ∧ Returned p j f s o t
@@ -69,7 +69,7 @@ theorem Swapped.returned {j f s o t} (h : Swapped actions p j f s o t) : Returne
     the same source-level relation for its actual decoded call. -/
 theorem Applied.result {j f s o t} (h : Applied actions w p live j f s o t) :
     Returned p j f s o t := by
-  rcases h with ⟨_,swap⟩ | ⟨r,_,_,post⟩
+  rcases h with ⟨_,_,swap⟩ | ⟨r,_,_,_,post⟩
   · exact swap.returned
   cases r with
   | getter _ | quote _ => exact post.2.2
@@ -81,6 +81,24 @@ theorem Applied.returnBytes {j f s o t} (h : Applied actions w p live j f s o t)
     ∃ words : List Nat, o.exit = .returned (words.flatMap (EVM.write 32)) := by
   obtain ⟨_,words,_,_,bytes⟩ := h.result
   exact ⟨words,bytes⟩
+
+/-- Successful and reverted calls expose the same protection property,
+    indexed by the policy recovered by the checked selector table. -/
+theorem Applied.protected {j f s o t} (h : Applied actions w p live j f s o t) :
+    (w.protection f).holds j f.owner o.observed := by
+  rcases h with ⟨_,mode,swap⟩ | ⟨r,_,_,mode,post⟩ <;> rw [mode]
+  · exact swap.2.2.blocked
+  cases r with
+  | getter _ | update _ =>
+    first | obtain ⟨_,_,_,_,_,empty⟩ := post.2.1 | obtain ⟨_,_,_,_,_,empty⟩ := post.1
+    exact fun v mem => False.elim (by simp [empty] at mem)
+  | direct _ | routed _ => exact post.2.2.blocked
+  | quote _ =>
+    obtain ⟨_,_,_,_,read,_⟩ := post.2.1
+    exact ⟨_,_,read.tree⟩
+  | liquidity _ =>
+    obtain ⟨_,_,_,lp⟩ := post
+    exact lp.accounting.blocked
 
 theorem StateAt.same {a b : EVM.Storage.State} {s} (st : StateAt p live a s)
     (slots : b.current = a.current) : StateAt p live b s :=
@@ -100,9 +118,9 @@ theorem Checked.stateStep (h : Checked actions boot body base total w)
     exact fun v => v.pre
   have direct {call : ServiceTradeEntry.Call} (sel : ServiceTradeEntry.Selected w.trades call f) :=
     h.directResult src sel img native owner env.balance env.payment valid rep clean ran ok
-  rcases h.select src admitted with empty | ⟨r,mem,c⟩
+  rcases h.select src admitted with ⟨empty,mode⟩ | ⟨r,mem,c,mode⟩
   · obtain ⟨same,unlock,result⟩ := direct (call := none) empty
-    exact ⟨s,.inl ⟨empty,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
+    exact ⟨s,.inl ⟨empty,mode,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
   cases r with
   | getter m =>
     have decoded := h.decodeGetter src admitted (Witness.member mem) c
@@ -110,32 +128,32 @@ theorem Checked.stateStep (h : Checked actions boot body base total w)
       (uses _ decoded) ran ok
     obtain ⟨_,_,model,bytes,_⟩ := id effect
     have ret := h.localReturned src (.inl (Witness.member mem)) c decoded env valid clean clean model bytes
-    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,effect,ret⟩,atEntry.same same⟩
+    exact ⟨s,.inr ⟨_,mem,c,mode,⟨rfl,same⟩,effect,ret⟩,atEntry.same same⟩
   | update m =>
     have decoded := h.decodeUpdate src admitted (Witness.member mem) c
     obtain ⟨t,effect,v,blank,next⟩ := h.updateResult (Witness.member mem) img native free decoded
       rep valid clean sep (uses _ decoded) ran ok
     obtain ⟨_,_,model,bytes,_⟩ := id effect
     have ret := h.localReturned src (.inr (Witness.member mem)) c decoded env valid clean blank model bytes
-    exact ⟨t,.inr ⟨_,mem,c,effect,ret⟩,next,v,blank,invariant v⟩
+    exact ⟨t,.inr ⟨_,mem,c,mode,effect,ret⟩,next,v,blank,invariant v⟩
   | quote r =>
     obtain ⟨effect,same⟩ := h.quoteResult (r := r) (Witness.member mem) img native
       c.hit rep valid clean env ran ok
     obtain ⟨_,_,_,_,_,bytes,model,_⟩ := id effect
     have ret := h.quoteReturned (r := r) src (h.quoteLookup (Witness.member mem)) c admitted model bytes
-    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,effect,ret⟩,atEntry.same same⟩
+    exact ⟨s,.inr ⟨_,mem,c,mode,⟨rfl,same⟩,effect,ret⟩,atEntry.same same⟩
   | direct r =>
     obtain ⟨same,unlock,result⟩ := direct (call := some r) ⟨Witness.member mem,c.hit⟩
-    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
+    exact ⟨s,.inr ⟨_,mem,c,mode,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
   | routed r =>
     obtain ⟨same,unlock,result⟩ := h.routedResultPost src r (Witness.member mem) img native c.hit owner
       env.balance valid rep clean ran ok
-    exact ⟨s,.inr ⟨_,mem,c,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
+    exact ⟨s,.inr ⟨_,mem,c,mode,⟨rfl,same⟩,unlock,result⟩,atEntry.same same⟩
   | liquidity m =>
     obtain ⟨t,words,bytes,effect,blank,next,v,_⟩ := h.liquidityResult src m img owner native c.hit rep valid clean
       env.balance env.payment ran ok
     have ret := h.liquidityReturned (m := m) src c rep env valid clean bytes effect
-    exact ⟨t,.inr ⟨_,mem,c,ret,words,bytes,effect⟩,next,v,blank,invariant v⟩
+    exact ⟨t,.inr ⟨_,mem,c,mode,ret,words,bytes,effect⟩,next,v,blank,invariant v⟩
 
 theorem Checked.stateHistory (h : Checked actions boot body base total w) :
     StateHistory actions boot body base total w := by
@@ -200,14 +218,6 @@ theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base
   | update mem sep =>
     exact h.updateOutcomes tr mem selected allowed img native free fit.1 st.represented st.valid
       st.clean (fit.2 _ (h.decodeUpdate tr allowed mem selected)) sep gas
-
-/-- The reporter projects the same total callback policy as the proof. -/
-def Role.protection : Role → Protection
-  | .getter _ | .update _ | .routed _ | .direct _ | .liquidity _ => .gated
-  | .quote _ => .snapshot
-
-def Witness.protection (w : Witness) : Frame → Protection :=
-  Protection.dispatch w.roles w.describe Role.protection
 
 /-- Recover header acceptance from ABI admission and the dispatch table
     for a named method with all argument checks in the decoder. -/
@@ -325,18 +335,15 @@ theorem Checked.classifiedRule (h : Checked actions boot body base total w)
     exact (st.valid.inject fit.1).pre
   apply h.safety.revertRule src (fun fit st => ⟨fit.1,st.clean,pre fit st⟩)
   intro j f s o bs img fit st ran stop free allowed
-  rcases (h.dispatch src).2 (Pure.input f) with invalid | ⟨empty,_⟩ | ⟨r,mem,xs,key,long,hit,dec,uniq,path⟩
-  · simp [ServiceReplay.denied,invalid] at allowed
-  · change f.data = [] at empty
-    rw [show w.protection f = .gated by simp [Witness.protection,Protection.dispatch,empty]]
+  rcases h.select src allowed with ⟨empty,mode⟩ | ⟨r,mem,chosen,mode⟩
+  · rw [mode]
     by_cases acc : 0 < f.value
     · exact h.directRevert src img fit st ran stop free none empty acc
     · have rejected := h.earlyFailures src ⟨none,[.value]⟩ (List.mem_cons_self)
         img.image img.native (congrArg Prod.fst (ServiceRoute.empty empty)) (fun ok => acc ok.1)
       exact rejected.sourceRevert fit.1 st.clean (pre fit st) ran stop
-  have chosen : Chosen p (Pure.input f) (w.describe r) := ⟨hit,long,xs,key,dec⟩
-  rw [Witness.protection,Protection.matched Role.protection (f:=f) long mem hit uniq]
-  clear path uniq key dec xs long
+  rw [mode]
+  have hit := chosen.hit
   have inherited {m} (localMem : m ∈ GetterReplay.methods ∨ m ∈ UpdateReplay.methods)
       (c : Chosen p (Pure.input f) (ServiceRoute.endpoint (Exchange.method m))) :=
     h.localRevert src localMem c allowed img free fit.1 st.represented st.valid st.clean
@@ -382,5 +389,15 @@ theorem Required.classifiedHistory {lp exchange}
   obtain ⟨raw,w,sources,checked,_,history⟩ := h.checked
   exact ⟨raw,w,sources,history,fun {_} sep =>
     (history src sep).reverts (checked.classifiedRule (sources.translation.mp src) sep)⟩
+
+theorem Required.protectedHistory {lp exchange}
+    (h : Required lp exchange actions boot body base total)
+    (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
+    ∃ standalone w, Sources lp exchange actions standalone ∧
+      StateHistory standalone boot body base total w (dependencies lp exchange) actions ∧
+      ∀ {live}, LP.Separate live → ServiceReplay.ProtectedHistory body (Inputs live) w.protection := by
+  obtain ⟨raw,w,sources,history,failures⟩ := h.classifiedHistory src
+  exact ⟨raw,w,sources,history,fun {_} sep =>
+    (history src sep).protected (fun step => step.protected) (failures sep)⟩
 
 end FormalEVM.Market.Replay

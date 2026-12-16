@@ -63,6 +63,7 @@ def main():
         assert classified["locked"] == "gateRefusal"
         assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
         success = history["successfulCalls"]
+        assert success["reentry"] == classified["reentry"]
         assert set(success["liquiditySettlement"]) == lp
         admitted = set(success["programAdmits"])
         assert len(success["programAdmits"]) == len(admitted) == 35

@@ -123,6 +123,16 @@ def LPAccounting (actions : List Nat) (w : Witness) (j : State) (f : Frame)
       LPReceipt actions f.owner o t req n (refund s who units x y f.readOnly)
         words "RemoveLiquidity" [who,x,y] [who,0,units]
 
+theorem LPAccounting.blocked {words kind}
+    (h : LPAccounting actions w j f s o t words kind) :
+    ∀ child ∈ o.observed, Gate.Blocked f.owner child := by
+  cases kind
+  · exact h.2.2.2.blocked
+  · obtain ⟨_,_,_,_,_,_,_,_,bill⟩ := h
+    exact bill.blocked
+  · obtain ⟨_,_,_,_,_,_,_,_,bill⟩ := h
+    exact bill.blocked
+
 private theorem Resize.accounting {kind : Branch}
     (effect : Resize actions w live j f s o t kind)
     (seed : ServiceSeed.Certificate body w.reject w.seedSite)

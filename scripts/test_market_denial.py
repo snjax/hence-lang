@@ -123,7 +123,7 @@ def local_denials(rpc, m, tx):
     print("Verified 18 local ABI refusals, 3 state-dependent refusals and a funded self-transfer")
 
 
-def quote_denials(rpc, m, tx):
+def quote_denials(rpc, m, tx, balance):
     """A nested getter sees the entry state during an unlocked quotation."""
     pool, target = v1.address(m.p[0]), v1.address(m.t[0])
     view = v1.calldata(m.s, "factoryAddress", [])
@@ -132,25 +132,32 @@ def quote_denials(rpc, m, tx):
     assert expected == v1.result(m.f)
     view_call = v1.push(int(view, 16)) + bytes.fromhex("5f525f5f6004601c335afa50")
     original = rpc.call("eth_getCode", target, "latest")
-    checks = 0
+    checks = successes = 0
+    normal = {}
     for name in v1.QUOTES:
         for request in [tx(m.p[0], name, []), tx(m.p[0], name, [1], 1), tx(m.p[0], name, [0])]:
             trace = rpc.call("debug_traceCall", request, "latest", {"tracer": "callTracer"})
             assert trace["error"] == "execution reverted" and trace.get("output", "0x") == "0x"
             assert not list(v1.children(trace))
             checks += 1
-        assert rpc.query(tx(m.p[0], name, [v1.UNIT]))[0]
+        normal[name] = rpc.query(tx(m.p[0], name, [v1.UNIT]))
+        assert normal[name][0]
     try:
-        # The last case uses a valid reserve and a non-representable price.
+        # Repeat each successful quote with a nested getter and the actual reserve.
         for data, halt, amount in [(b"", 0xf3, 1), (bytes(31), 0xf3, 1), (v1.word(1), 0xfd, 1),
-                                   (b"", 0xfe, 1), (bytes(32), 0xf3, 1), (v1.word(v1.ETH), 0xf3, v1.MAX)]:
+                                   (b"", 0xfe, 1), (bytes(32), 0xf3, 1), (v1.word(v1.ETH), 0xf3, v1.MAX),
+                                   (v1.word(balance), 0xf3, v1.UNIT)]:
             code = view_call + v1.push(int.from_bytes(data, "big")) + bytes.fromhex("5f52")
             code += v1.push(len(data)) + bytes([0x5f, halt])
             rpc.call("anvil_setCode", target, "0x" + code.hex())
             for name in v1.QUOTES:
                 request = tx(m.p[0], name, [amount])
                 trace = rpc.call("debug_traceCall", request, "latest", {"tracer": "callTracer"})
-                assert trace["error"] == "execution reverted" and trace.get("output", "0x") == "0x"
+                if data == v1.word(balance):
+                    assert not trace.get("error") and trace["output"] == normal[name][1]
+                    successes += 1
+                else:
+                    assert trace["error"] == "execution reverted" and trace.get("output", "0x") == "0x"
                 read, nested = v1.children(trace)
                 assert read[:5] == ("STATICCALL", pool, target, reserve, 0)
                 assert bool(read[5]) == (halt != 0xf3) and read[6] == "0x" + data.hex()
@@ -162,7 +169,8 @@ def quote_denials(rpc, m, tx):
                 checks += 1
     finally:
         rpc.call("anvil_setCode", target, original)
-    print(f"Verified {checks} quotation refusals including 24 successful nested reads, 4 normal quotations")
+    assert successes == 4 and checks == 40
+    print("Verified 36 quotation refusals and 4 successful quotations including 28 successful nested reads")
 
 
 def interaction_denials(rpc, m, tx, plan):
@@ -477,7 +485,7 @@ def exercise(plan, strict):
         interaction_denials(rpc, m, tx, plan)
         selector_denials(rpc, m, tx, mode, labels)
         local_denials(rpc, m, tx)
-        quote_denials(rpc, m, tx)
+        quote_denials(rpc, m, tx, reserve)
         target = v1.address(token)
         normal = v1.result(reserve)[1]
 

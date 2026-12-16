@@ -158,7 +158,7 @@ theorem Checked.quoteLookup (h : Checked actions boot body base total w)
 def QuoteReturn (j : State) (f : World.Frame) (s : DSL.State) (o : Outcome)
     (r : QuoteReplay.Route) : Prop :=
   ∃ (token : Address) (n v : Nat), DSL.Exchange.token s = token.val ∧
-    ServiceReserveHistory.Read (start j f) token o.observed n ∧
+    ServiceQuotes.QuotedRead (start j f) token o.observed n ∧
     o.exit = .returned (EVM.write 32 v) ∧
     (Exchange.ambient j f).admits DSL.Exchange.contract r.method.name
       {sender:=f.sender.val,args:=[EVM.read 32 (f.data.drop 4)],read:=s,static:=f.readOnly}

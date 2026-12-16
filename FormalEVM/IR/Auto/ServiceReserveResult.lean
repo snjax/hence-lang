@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceReserveHistory
+import FormalEVM.IR.Auto.ServiceRevertHistory
 import FormalEVM.DSL.Exchange.Quote
 
 /-! Lift the same reserve observation into two different generated certificates.
@@ -47,9 +48,17 @@ private theorem exhausted {os : List Observation}
     (ok : o.exit.success = true) (eq : some (⟨j,.exception,0,os⟩ : Outcome) = some o) : False := by
   cases eq; contradiction
 
-private theorem assessed {x : Nat}
+/-- A quote reads before acquiring any lock. Its child and descendants
+    see the caller's entry ledger. Mutating methods use a different ledger
+    after acquiring the gate and retain their existing Read rule. -/
+structure QuotedRead (p : Process) (token : Address) (os : List Observation) (n : Nat) : Prop
+    extends Read p token os n where
+  tree : ServiceReplay.SnapshotReads p.journal p.env.owner [.abi (.returned n)]
+    [effect p.env.owner token n] os
+
+private theorem assessed {x : Nat} (empty : p.observations = [])
     (eq : assessment j p token r x reply exit reject = some o) (ok : o.exit.success = true) :
-    ∃ n v, Read p token o.observed n ∧ o.exit = .returned (EVM.write 32 v) ∧
+    ∃ n v, QuotedRead p token o.observed n ∧ o.exit = .returned (EVM.write 32 v) ∧
       DSL.Exchange.ordered r.direction r.exact (p.journal.ledger.balance p.env.owner) n x =
         .success v := by
   unfold assessment at eq
@@ -76,12 +85,16 @@ private theorem assessed {x : Nat}
       split at eq
       · exact (exhausted ok eq).elim
       cases eq
-      exact ⟨n,v,ofQuery ran word (Query.preserved ran word x r.resumeAt [reply]) rfl rfl,rfl,result⟩
+      have kept := Query.preserved ran word x r.resumeAt [reply]
+      refine ⟨n,v,⟨ofQuery ran word kept rfl rfl,?_⟩,rfl,result⟩
+      change ServiceReplay.SnapshotReads _ _ _ _ (Query.back p token x r.resumeAt [reply] a).observations
+      rw [kept.observations,empty,List.nil_append,← List.append_nil (_ :: a.observed)]
+      exact .child ran (Query.snapshot ran) (match_query p token a word) .nil
 
 /-- The word fed to the quote is the one decoded from this exact read.
     The DSL state need only agree with this frame on the fields read. -/
 def Observed (j : State) (f : World.Frame) (token : Address) (r : Route) (o : Outcome) : Prop :=
-  ∃ n v, Read (start j f) token o.observed n ∧ o.exit = .returned (EVM.write 32 v) ∧
+  ∃ n v, QuotedRead (start j f) token o.observed n ∧ o.exit = .returned (EVM.write 32 v) ∧
     ∀ s, DSL.Exchange.Valid s → DSL.Exchange.token s = token.val →
       s (.scalar "$self") = f.owner.val → s (.scalar "$balance") = j.ledger.balance f.owner →
       r.method.execute
@@ -100,8 +113,8 @@ theorem receipt_success (eq : receipt j f plan token r pc reply exit = some o)
       next nz =>
         split at eq
         · exact (exhausted ok eq).elim
-        obtain ⟨n,v,read,returned,price⟩ := assessed eq ok
-        refine ⟨n,v,⟨read.fit,read.receipt⟩,returned,?_⟩
+        obtain ⟨n,v,read,returned,price⟩ := assessed rfl eq ok
+        refine ⟨n,v,⟨⟨read.fit,read.receipt⟩,read.tree⟩,returned,?_⟩
         intro s valid asset pool cash
         change DSL.Exchange.ordered r.direction r.exact (j.ledger.balance f.owner) n
           (EVM.read 32 (f.data.drop 4)) = _ at price
