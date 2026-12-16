@@ -6,7 +6,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import fem
 import fixed_rules
 from fixed_property import fixed
 
@@ -30,6 +32,37 @@ class Rules(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Count.rules"):
                 self.doc.write_text(text)
                 fixed_rules.read(self.doc)
+
+    def test_invalid_roles(self):
+        header = "token a\ntoken b\n"
+        for clause in ("token", "token a", "token x y", "token s.address", "distinct a",
+                       "distinct a b c", "distinct a a", "distinct a x", "distinct a b\ndistinct b a",
+                       "product sell a b 997", "product sell a b 997 1000 extra", "product sell a b 3 2",
+                       "product sell a b 0 0", "product sell a b -1 1", "product sell b b 1 1",
+                       "product sell a x 1 1", "product sell a b 1 1\nproduct sell b a 1 1",
+                       "funded extra", "funded\nfunded"):
+            with self.subTest(clause=clause), self.assertRaisesRegex(ValueError, "Count.rules"):
+                self.doc.write_text(header + clause)
+                fixed_rules.read(self.doc)
+        for clause in ("funded", "distinct a b", "product sell a b 1 1"):
+            with self.subTest(clause=clause), self.assertRaisesRegex(ValueError, "require token"):
+                self.doc.write_text("constant total\n" + clause)
+                fixed_rules.read(self.doc)
+
+    def test_markets(self):
+        for name in ("QuotedMarket", "LiquidityMarket"):
+            with self.subTest(name=name):
+                rules = fixed_rules.read(EXAMPLES / f"{name}.rules")
+                tokens = ("coinX", "coinY")
+                pairs = (tokens,)
+                if name == "LiquidityMarket":
+                    tokens += ("shares",)
+                    pairs += (("coinX", "shares"), ("coinY", "shares"))
+                self.assertEqual(rules.tokens, tokens)
+                self.assertEqual(rules.distinct, pairs)
+                self.assertEqual(rules.products, (("sellX", "coinX", "coinY", "997", "1000"),
+                                                  ("sellY", "coinY", "coinX", "997", "1000")))
+                self.assertTrue(rules.funded)
 
     def test_document(self):
         source = EXAMPLES / "Product.lean"
@@ -60,6 +93,65 @@ class Rules(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0, p.stdout)
             self.assertIn("--rules", p.stdout)
             self.assertFalse(self.out.exists())
+
+    def test_compile_all_clauses(self):
+        argv = ["fem", "certify", str(EXAMPLES / "Product.lean"), str(self.out), "--engine", "fixed",
+                "--rules", str(self.doc)]
+        model = (EXAMPLES / "Product.rules").read_text()
+        for extra, roles in ((["--link-token"], ""), ([], (EXAMPLES / "QuotedMarket.rules").read_text())):
+            self.doc.write_text(model + "\n" + roles)
+            rules = fixed_rules.read(self.doc)
+            with patch.object(sys, "argv", argv + extra), patch("fixed_certify.certify") as certify:
+                fem.main()
+            certify.assert_called_once()
+            args, opts = certify.call_args
+            self.assertEqual(args[2], rules.query)
+            self.assertEqual(opts["link_token"], bool(extra))
+            self.assertEqual(opts["order"], rules.order)
+            self.assertEqual(opts["funded"], rules.funded)
+            for key in ("posts", "sends", "tokens", "products", "distinct"):
+                self.assertEqual(tuple(opts[key]), getattr(rules, key))
+
+    def test_reject_partial_document(self):
+        self.doc.write_text("constant total\ndistinct a b\nfunded\ntoken a\ntoken b # after reference")
+        source = EXAMPLES / "Count.lean"
+        rules = fixed_rules.read(self.doc)
+        self.assertEqual(rules.query, "total")
+        self.assertEqual(rules.tokens, ("a", "b"))
+        with self.assertRaisesRegex(ValueError, "require certify"):
+            rules.assemble(source, None, None)
+        for flags in ((), ("--package", self.folder / "unbuilt")):
+            p = self.cli("prove", source, "--engine", "fixed", "--out", self.out, *flags)
+            self.assertNotEqual(p.returncode, 0, p.stdout)
+            self.assertIn("require certify", p.stdout)
+            self.assertFalse(self.out.exists())
+        for flags in (("--token", "third"), ("--link-token",), ("--distinct", "a", "b"),
+                      ("--product", "swap", "a", "b", "1", "1"), ("--funded",), ("--rules", self.doc)):
+            with self.subTest(flags=flags):
+                p = self.cli("certify", source, self.out, "--engine", "fixed", *flags)
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertIn("--rules", p.stdout)
+                self.assertFalse(self.out.exists())
+
+    @unittest.skipUnless("--roles" in sys.argv, "requires Lean role replay")
+    def test_linked(self):
+        source = EXAMPLES / "QuotedMarket.lean"
+        text = source.with_suffix(".rules").read_text()
+        args = ("certify", source, self.out, "--engine", "fixed", "--trust", "native", "--expected-calls", "100")
+        self.doc.write_text(text.replace("sellY coinY coinX 997", "sellY coinY coinX 998"))
+        bad = self.cli(*args)
+        self.assertNotEqual(bad.returncode, 0, bad.stdout)
+        self.assertIn("could not verify --product sellY coinY coinX 998 1000", bad.stdout)
+        self.assertFalse(self.out.exists())
+        self.doc.write_text(text)
+        good = self.cli(*args)
+        self.assertEqual(good.returncode, 0, good.stdout)
+        proof = (self.out / "RoleLink.lean").read_text()
+        statement = proof.split("def RoleDelivery : Prop :=", 1)[1].split("#eval", 1)[0]
+        self.assertEqual(statement.count("Timed.ProductHistory "), 2)
+        self.assertIn("Timed.DeployedApart ", statement)
+        self.assertIn("Timed.DialogueHistory ", statement)
+        self.assertIn("funded ", statement)
 
     def check(self, text, name="Count", policy=None):
         self.doc.write_text(text)
@@ -97,6 +189,7 @@ class Rules(unittest.TestCase):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--lean", action="store_true")
+    parser.add_argument("--roles", action="store_true")
     parser.add_argument("--solver", choices=("z3", "cvc5"))
     policy = parser.parse_args().solver
     unittest.main(argv=[sys.argv[0]])

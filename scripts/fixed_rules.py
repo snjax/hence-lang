@@ -11,8 +11,17 @@ class Rules:
     query: str | None
     posts: tuple
     sends: tuple
+    tokens: tuple = ()
+    distinct: tuple = ()
+    products: tuple = ()
+    funded: bool = False
+
+    def require_model_only(self):
+        if self.tokens or self.distinct or self.products or self.funded:
+            raise ValueError("token, distinct, product and funded rules require certify --rules")
 
     def obligations(self, source, trust, files):
+        self.require_model_only()
         if self.query is not None:
             yield "Measure", prop.obligation(source, self.query, self.order, trust, files,
                                   delivery="Measure", suffix="Measure")
@@ -48,12 +57,14 @@ end FormalEVM.Request
 def read(path):
     order = query = None
     posts, sends = [], []
+    tokens, distinct, products = [], [], []
+    funded = False
     for line, raw in enumerate(path.read_text().splitlines(), 1):
         text = raw.partition("#")[0].strip()
         if not text:
             continue
         try:
-            words = text.split(maxsplit=2)
+            words = text.split()
             if words[0] in prop.ORDERS:
                 if order is not None:
                     raise ValueError("expected only one global measure")
@@ -61,23 +72,50 @@ def read(path):
                     raise ValueError("missing measure")
                 order, query = text.split(maxsplit=1)
                 prop.observable(query)
-            elif len(words) == 3 and words[0] in ("post", "sends"):
-                kind, name, expr = words
+            elif len(words) >= 3 and words[0] in ("post", "sends"):
+                kind, name, expr = text.split(maxsplit=2)
                 post.inputs(name, expr, sends=kind == "sends")
                 group = sends if kind == "sends" else posts
                 if (name, expr) in group:
                     raise ValueError("duplicate rule")
                 group.append((name, expr))
+            elif words[0] == "token":
+                if len(words) != 2:
+                    raise ValueError("expected token FIELD")
+                tokens.append(words[1])
+            elif words[0] == "distinct":
+                if len(words) != 3:
+                    raise ValueError("expected distinct LEFT RIGHT")
+                distinct.append(tuple(words[1:]))
+            elif words[0] == "product":
+                if len(words) != 6:
+                    raise ValueError("expected product METHOD INPUT OUTPUT FEE SCALE")
+                products.append(tuple(words[1:]))
+            elif words == ["funded"]:
+                if funded:
+                    raise ValueError("duplicate funded rule")
+                funded = True
             else:
-                raise ValueError("expected a measure, post METHOD EXPR or sends METHOD CALLS")
+                raise ValueError("expected a measure, post, sends, token, distinct, product or funded")
         except ValueError as exc:
             raise ValueError(f"{path}:{line}: {exc}") from exc
-    if order is None and not posts and not sends:
+    if tokens or distinct or products or funded:
+        # Resolve references after parsing so the declaration order is free.
+        from fixed_roles import validate
+        if not tokens:
+            raise ValueError(f"{path}: distinct, product and funded require token FIELD")
+        try:
+            validate(tokens, distinct, products=products, token_only=True)
+        except ValueError as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+    elif order is None and not posts and not sends:
         raise ValueError(f"{path}: empty rules")
-    return Rules(order, query, tuple(posts), tuple(sends))
+    return Rules(order, query, tuple(posts), tuple(sends), tuple(tokens), tuple(distinct),
+                 tuple(products), funded)
 
 
 def prove(source, rules, out, package, trust):
+    rules.require_model_only()
     model, links = [], []
     for needed, modules, link in ((rules.order, prop.MODEL, prop.LINK),
                                   (rules.posts, post.MODEL, post.LINK),

@@ -392,7 +392,10 @@ def main():
     orders = prop.add_mutually_exclusive_group(required=True)
     claims = certify.add_mutually_exclusive_group()
     for group in (orders, claims):
-        group.add_argument("--rules", type=Path, help="Fixed rules file with a measure, post and sends clauses")
+        help_text = "Fixed rules file with a measure, post and sends clauses"
+        if group is claims:
+            help_text += " and optional token, distinct, product and funded clauses"
+        group.add_argument("--rules", type=Path, action="append", help=help_text)
     for order in ("nondecreasing", "nonincreasing", "constant"):
         for group in (orders, claims):
             group.add_argument("--" + order, metavar="EXPR", dest=order,
@@ -464,6 +467,10 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
+    if getattr(args, "rules", None) is not None:
+        if len(args.rules) != 1:
+            parser.error("specify --rules only once")
+        args.rules = args.rules[0]
     if getattr(args, "history", None) is not None and args.engine != "market-slices":
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
@@ -483,6 +490,12 @@ def main():
                 import fixed_rules
                 rules = fixed_rules.read(args.rules)
                 order, query, posts, sends = rules.order, rules.query, rules.posts, rules.sends
+                if rules.tokens:
+                    if args.token or args.distinct or args.product or args.funded or args.link_token:
+                        raise ValueError("token roles in --rules cannot be combined with --token, "
+                                         "--distinct, --product, --funded or --link-token")
+                    args.token, args.distinct = rules.tokens, rules.distinct
+                    args.product, args.funded = rules.products, rules.funded
             return fixed_certify.certify(args.source, args.directory, query, order=order, posts=posts, sends=sends,
                                          trust=args.trust, link_token=args.link_token, funded=args.funded,
                                          tokens=args.token, products=args.product, distinct=args.distinct,
