@@ -41,8 +41,9 @@ abbrev moveCosts (p : Bucket.Plan) (ds : List (Endpoint σ)) :=
   costs (moveEstimate) p ds
 
 def moveRows (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
-    (encode : σ → List Nat) (ds : List (Endpoint σ)) (ts : List Remote.Sequence.Trace) :=
-  obligations (fun d t => MoveFunded c p pre encode d t) ds ts
+    (encode : σ → List Nat) (ds : List (Endpoint σ)) (ts : List Remote.Sequence.Trace)
+    (pricing : MovePricing := orderedMoves) :=
+  obligations (fun d t => MoveFunded c p pre encode d t pricing) ds ts
 
 theorem moveSchedule {σ : Type} {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
     {labels tags indices : List Nat} {ts : List Remote.Sequence.Trace} {ds : List (Endpoint σ)}
@@ -51,11 +52,12 @@ theorem moveSchedule {σ : Type} {c : Bytes} {p : Bucket.Plan} {rows : List Fixe
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (bytes : verifyWith Remote.Sequence.check c p labels (pick ds indices) (pick tags indices) ts = true)
-    (proofs : obligations (Remote.Sequence.Semantics pre encode) (pick ds indices) ts) :
-    moveRows c p pre encode (pick ds indices) ts := by
+    (proofs : obligations (Remote.Sequence.Semantics pre encode) (pick ds indices) ts)
+    (pricing : MovePricing := orderedMoves) :
+    moveRows c p pre encode (pick ds indices) ts pricing := by
   unfold moveRows
   apply certifyRows (bySize Remote.Sequence.check) ok scan wire bytes proofs
   intro d tag t h m s id checked imp
-  exact moveFrameRuns h m s id imp.1 checked imp.2
+  exact moveFrameRuns h m s id imp.1 checked imp.2 pricing
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls

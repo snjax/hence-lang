@@ -106,7 +106,8 @@ def ReadFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
 
 /-- Full-frame liveness for actions with a checked sequence of ERC-20 moves. -/
 def MoveFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
-    (encode : σ → List Nat) (d : Endpoint σ) (tr : Remote.Sequence.Trace) :=
+    (encode : σ → List Nat) (d : Endpoint σ) (tr : Remote.Sequence.Trace)
+    (pricing : MovePricing := orderedMoves) :=
   ∀ {j : State} {f : World.Frame} {a : σ} {methods : List Header}
     {book : Books} {peers : Peers} {keys : Keys} {r : DSL.Fixed.Result σ} {budget : Nat},
     j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
@@ -115,7 +116,7 @@ def MoveFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     Remote.Ready j f true → pre a (project j f.owner) →
     Ready peers keys f.owner j book → j.depth + 1 ≤ 1024 → f.owner.val ≠ 0 →
     PredictedMoves peers keys f.owner r book (Remote.program d a j f) methods →
-    moveEstimate methods tr = some budget →
+    pricing.quote methods tr = some budget →
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
       (Returned (Remote.Sequence.Agrees encode d.header (project j f.owner)) r)
 
@@ -155,7 +156,8 @@ theorem readFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers r
 theorem moveFrameRuns {tr : Remote.Sequence.Trace} (ok : FixedEntry.Checked c p headers rows)
     (_mem : d.header ∈ headers) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (isView : d.header.view = false) (code : Remote.Sequence.check c p labels tag d.header.size tr = true)
-    (model : Remote.Sequence.Implements pre encode d tr) : MoveFunded c p pre encode d tr := by
+    (model : Remote.Sequence.Implements pre encode d tr) (pricing : MovePricing := orderedMoves) :
+    MoveFunded c p pre encode d tr pricing := by
   simp only [Remote.Sequence.check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at code
   obtain ⟨m,member,⟨⟨eq,gate⟩,lock⟩,valid⟩ := code
   intro j f a methods book peers keys r budget img native hit allow ready rep initial depth sender prediction computed
@@ -165,7 +167,7 @@ theorem moveFrameRuns {tr : Remote.Sequence.Trace} (ok : FixedEntry.Checked c p 
     exact fun _ => acquireOf lock
   intro q pt _
   simp only [isView,Bool.not_false,Bool.false_eq_true,↓reduceIte] at pt
-  exact moveEstimateRuns ready initial depth sender prediction (by rw [img,scan]; exact valid)
-    (model j f a _ rfl rep) pt computed
+  exact runMoves ready initial depth sender prediction (by rw [img,scan]; exact valid)
+    (model j f a _ rfl rep) pt (pricing.sound computed)
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls
