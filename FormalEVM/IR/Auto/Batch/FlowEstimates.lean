@@ -11,11 +11,14 @@ open EVM World.Execution DSL.Fixed FrameProof
 set_option maxHeartbeats 1800000
 set_option maxRecDepth 16000
 
-/-- A zero-valued probe has different semantics and is not priced here. -/
+/-- The action prefix is either a guard or a zero-slot probe. The common
+ceiling reserves the full guard price and covers a release, STOP or denial.
+The checked trace certifies which exit is valid for the selected prefix. -/
 def priceLocal (c : Bytes) (p : Bucket.Plan) (h : Header) (tr : FrameProof.Flow) (count : Nat) :
     Option MoveEstimate :=
   if h.view = false ∧ (p.methods.all fun m => decide (m.tag ≠ FixedEntry.tag h) ||
-      FrameProof.guards c (Bucket.body m.pc h.size + 9*count)) = true then
+      FrameProof.guards c (Bucket.body m.pc h.size + 9*count) ||
+      Region.sees c (Bucket.body m.pc h.size + 9*count) [.op 95,.op 95,.op 93]) = true then
     tr.localLimit.map fun cost =>
       let body := cost + 104 + 25*count
       ⟨h.canonical,body,frameEstimate p h body⟩
@@ -42,7 +45,6 @@ private theorem bounded {j : State} {f : World.Frame} {m : Bucket.Method}
     (native : World.Calls.precompile f.codeAt = false)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag h)
     (allow : Region.allowed h.size (World.Pure.input f)) (ready : Remote.Ready j f true)
-    (mem : m ∈ p.methods) (eq : m.tag = FixedEntry.tag h)
     (mode : tr.guarded (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt))
       false (Bucket.body m.pc h.size + 9*count) = true)
     (model : FrameProof.Models j f Q tr [] (project j f.owner))
@@ -54,15 +56,14 @@ private theorem bounded {j : State} {f : World.Frame} {m : Bucket.Method}
   rename_i enabled
   obtain ⟨gas,cost,rfl⟩ := Option.map_eq_some_iff.mp price
   simp only [Flow.guarded,Bool.or_eq_true,Bool.and_eq_true] at mode
-  rcases mode with ⟨lock,check⟩|⟨probe,_⟩
+  rcases mode with ⟨lock,check⟩|⟨probe,check⟩
   · refine path.bounded native ready (acquireOf lock) check model cost ?_
     simp only [frameEstimate_eq hit allow,enabled.1,Bool.false_eq_true,↓reduceIte]
     omega
-  · have acq := List.all_eq_true.mp enabled.2 m mem
-    simp only [eq,ne_eq,not_true_eq_false,decide_false,Bool.false_or,FrameProof.guards,
-      Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at acq probe
-    have bad := acq.1.1.symm.trans probe.1
-    contradiction
+  · simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at probe
+    refine path.boundedProbe native ready ⟨probe.1,probe.2.1,probe.2.2⟩ check model cost ?_
+    simp only [frameEstimate_eq hit allow,enabled.1,Bool.false_eq_true,↓reduceIte]
+    omega
 
 def flowRows (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop) (post : PostFor σ)
     (ds : List (Endpoint σ)) (ts : List FrameProof.Flow) :=
@@ -82,7 +83,7 @@ theorem flowSchedule {ts : List FrameProof.Flow}
   obtain ⟨m,mem,⟨eq,gate⟩,mode⟩ := checked
   have path := dispatch h img ready.free mem gate (hit.trans (id.trans eq.symm)) allow
   subst labels c
-  exact bounded (extra:=0) (count:=0) path native hit allow ready mem (eq.trans id.symm)
+  exact bounded (extra:=0) (count:=0) path native hit allow ready
     mode (imp j f a _ rep) (by decide) price
 
 def widthRows (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop) (post : PostFor σ)
@@ -115,7 +116,7 @@ theorem widthSchedule {ts : List WidthGuard.Trace}
   dsimp only at path
   rw [ite_eq_left clean] at path
   subst labels c
-  exact bounded (count:=t.tests.length) path native hit allow ready mem (eq.trans id.symm)
+  exact bounded (count:=t.tests.length) path native hit allow ready
     mode (imp.2 j f a _ rep clean) (widthsLimit _ _) price
 
 def flowEstimates {ts : List FrameProof.Flow} (proof : flowRows c p pre post ds ts) :=

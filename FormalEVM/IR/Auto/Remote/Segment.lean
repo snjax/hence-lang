@@ -39,22 +39,25 @@ theorem Segment.linear (eq : ∀ gas, Gate.Linear (fund p gas) a (fund q (gas-a)
   · exact (eq n).low (by assumption) _
   · exact (eq n).paid (Nat.le_of_not_lt (by assumption)) _
 
+/-- A mutable local-only body can probe a free slot without holding a lock.
+The logical write permission and the transient value normally coincide. Only
+local segments get the independent lock bit, never a call site or transport. -/
 def Within (j : State) (f : World.Frame) (held : Bool) (entry : State) (K : Process → Prop)
-    (limit pc : Nat) (xs ws : List Nat) (t : Storage.State) :=
-  ∀ p, Point j f held pc xs ws t p → Staged j held p →
+    (limit pc : Nat) (xs ws : List Nat) (t : Storage.State) (locked : Bool := held) :=
+  ∀ p, Point j f locked pc xs ws t p → Staged j held p →
     ∃ q, Segment entry p q limit ∧ K q
 
-variable {f : World.Frame} {held : Bool} {K : Process → Prop}
+variable {f : World.Frame} {held locked : Bool} {K : Process → Prop}
   {pc : Nat} {xs ws : List Nat} {t : Storage.State}
 
-theorem Within.weaken (h : Within j f held entry K a pc xs ws t)
-    (le : a ≤ b) : Within j f held entry K b pc xs ws t := by
+theorem Within.weaken (h : Within j f held entry K a pc xs ws t locked)
+    (le : a ≤ b) : Within j f held entry K b pc xs ws t locked := by
   intro p atP stable
   obtain ⟨q,seg,k⟩ := h p atP stable
   exact ⟨q,seg.weaken le,k⟩
 
-theorem Within.stop (h : ∀ p, Point j f held pc xs ws t p → Staged j held p → K p) :
-    Within j f held entry K 0 pc xs ws t :=
+theorem Within.stop (h : ∀ p, Point j f locked pc xs ws t p → Staged j held p → K p) :
+    Within j f held entry K 0 pc xs ws t locked :=
   fun p pt staged => ⟨p,.empty,h p pt staged⟩
 
 theorem Within.forget {transport : Relay}

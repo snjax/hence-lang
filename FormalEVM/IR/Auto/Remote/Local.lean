@@ -49,12 +49,14 @@ private theorem stable {op : Op} {i : Input} {e : Storage.Env}
 
 variable {entry : State} {K : Process → Prop} {budget : Nat}
 
-theorem Within.localOp (tail : Within j f held entry K budget after ys zs u)
+variable {locked : Bool}
+
+theorem Within.localOp (tail : Within j f held entry K budget after ys zs u locked)
     (op : Storage.step (j.ledger.code f.codeAt) (Pure.input f) (context j f) ⟨pc,xs,payload ws⟩ t =
       .next g guard ⟨after,ys,payload zs⟩ u)
     (stable : held = false → u = {t with warm := u.warm})
     (pos : 0 < g) (room : ys.length ≤ 1024) :
-    Within j f held entry K (max g guard + budget) pc xs ws t := by
+    Within j f held entry K (max g guard + budget) pc xs ws t locked := by
   intro p h staged
   let q := next p g ⟨after,ys,payload zs⟩ (patch p.journal p.env.owner u)
   suffices hq : Staged j held q by
@@ -77,21 +79,21 @@ theorem Within.localOp (tail : Within j f held entry K budget after ys zs u)
     change (patch p.journal f.owner (project p.journal f.owner)).ledger = _
     rw [patch_project];exact staged free
 
-theorem Within.pureOp (tail : Within j f held entry K budget after ys zs t)
+theorem Within.pureOp (tail : Within j f held entry K budget after ys zs t locked)
     (op : EVM.step (j.ledger.code f.codeAt) (Pure.input f) ⟨pc,xs,payload ws⟩ =
       .next g ⟨after,ys,payload zs⟩)
     (pos : 0 < g) (room : ys.length ≤ 1024) :
-    Within j f held entry K (g + budget) pc xs ws t :=
+    Within j f held entry K (g + budget) pc xs ws t locked :=
   (tail.localOp (Storage.step_next op) (fun _ => rfl) pos room).weaken (by omega)
 
-theorem Within.envOp (tail : Within j f held entry K budget after ys zs t)
-    (op : ∀ p, Point j f held pc xs ws t p →
+theorem Within.envOp (tail : Within j f held entry K budget after ys zs t locked)
+    (op : ∀ p, Point j f locked pc xs ws t p →
       Execution.step p = advance p g 0 ⟨after,ys,payload zs⟩ p.journal)
     (pos : 0 < g) (room : ys.length ≤ 1024) :
-    Within j f held entry K (g + budget) pc xs ws t := by
+    Within j f held entry K (g + budget) pc xs ws t locked := by
   intro p h staged
   let q := next p g ⟨after,ys,payload zs⟩ p.journal
-  have hq : Point j f held after ys zs t q := by
+  have hq : Point j f locked after ys zs t q := by
     refine ⟨?_,h.depth,h.ledger,h.slots,rfl⟩
     unfold q next
     rw [h.env]
@@ -114,8 +116,8 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
-    (cont : ∀ ys u zs, tail ys u zs → zs.length = emitWords ws.length op → Within j f held entry K budget (op.after pc) ys zs u) :
-    Within j f held entry K (emitLimit ws.length op + budget) pc xs ws t := by
+    (cont : ∀ ys u zs, tail ys u zs → zs.length = emitWords ws.length op → Within j f held entry K budget (op.after pc) ys zs u locked) :
+    Within j f held entry K (emitLimit ws.length op + budget) pc xs ws t locked := by
   cases op
   case next op =>
     rw [EmitOp.eval] at proof

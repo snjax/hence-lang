@@ -57,23 +57,24 @@ def Trace.frontier : Trace → List Trace
   | .kernel _ _ tail | .calc _ _ tail => .revert :: tail.frontier
   | edge => [edge]
 
-variable {σ : Type} {j entry : State} {f : World.Frame} {held : Bool}
+variable {σ : Type} {j entry : State} {f : World.Frame} {held locked : Bool}
   {Q : Postcondition σ} {pc : Nat} {xs ws : List Nat}
   {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)} {tr : Trace}
   {limit budget : Nat} {K : Process → Prop}
 
 /-- Pure blocks already have exact prices. Retain them as a single segment
     without replaying or summing individual instructions again. -/
+
 private theorem Within.checkedPath {after paid : Nat} {ys : List Nat}
-    (tail : Within j f held entry K budget after ys ws t)
+    (tail : Within j f held entry K budget after ys ws t locked)
     (steps : EVM.Path (j.ledger.code f.codeAt) (World.Pure.input f)
       ⟨pc,xs,payload ws⟩ paid ⟨after,ys,payload ws⟩) :
-    Within j f held entry K (paid+budget) pc xs ws t := by
+    Within j f held entry K (paid+budget) pc xs ws t locked := by
   intro p h staged
   have path : EVM.Path (image p) (World.Pure.input p.env) p.cpu paid ⟨after,ys,payload ws⟩ :=
     by rw [h.code,h.input,h.cpu]; exact steps
   let q := next p paid ⟨after,ys,payload ws⟩ p.journal
-  have point : Point j f held after ys ws t q := by
+  have point : Point j f locked after ys ws t q := by
     refine ⟨?_,h.depth,h.ledger,h.slots,rfl⟩
     unfold q next
     rw [h.env]
@@ -91,9 +92,9 @@ theorem Within.checkedKernel {k : Kernel} {ret cap : Nat}
     (priced : k.limit = some cap)
     (deny : ∀ ys : List Nat, Region.sees (j.ledger.code f.codeAt) k.reject
       [.op 91,.op 95,.op 95,.op 253] = true → ys.length ≤ 1022 → bad →
-      Within j f held entry K 0 k.reject ys ws t)
-    (next : ∀ ys, cont ys → Within j f held entry K budget ret ys ws t) :
-    Within j f held entry K (cap + budget) pc xs ws t := by
+      Within j f held entry K 0 k.reject ys ws t locked)
+    (next : ∀ ys, cont ys → Within j f held entry K budget ret ys ws t locked) :
+    Within j f held entry K (cap + budget) pc xs ws t locked := by
   apply Kernel.resumePriced (Pure.input f) (payload ws) ok model
   · intro paid ys fit path bytes lim failed
     have seen : Region.sees (j.ledger.code f.codeAt) k.reject
@@ -115,9 +116,9 @@ theorem Within.checkedBin {op : Checked.Bin} {reject x y : Nat}
     (model : Arithmetic.eval op x y xs bad cont)
     (deny : ∀ ys : List Nat, Region.sees (j.ledger.code f.codeAt) reject
       [.op 91,.op 95,.op 95,.op 253] = true → ys.length ≤ 1022 → bad →
-      Within j f held entry K 0 reject ys ws t)
-    (next : ∀ ys, cont ys → Within j f held entry K budget (Arithmetic.nextPC pc reject op) ys ws t) :
-    Within j f held entry K ((Checked.Op.bin op).fee reject + budget) pc (x::y::xs) ws t := by
+      Within j f held entry K 0 reject ys ws t locked)
+    (next : ∀ ys, cont ys → Within j f held entry K budget (Arithmetic.nextPC pc reject op) ys ws t locked) :
+    Within j f held entry K ((Checked.Op.bin op).fee reject + budget) pc (x::y::xs) ws t locked := by
   simp only [Arithmetic.check,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨wx,wy,room,fail,pass⟩ := model
   have path := Checked.Op.path (i := Pure.input f) (m := payload ws) (xs := [x,y])

@@ -2,7 +2,7 @@ import FormalEVM.IR.Auto.Remote.LocalBound
 import FormalEVM.IR.Auto.Remote.Meter
 import FormalEVM.IR.Auto.Remote.Link
 
-/-! Derive the maximum required gas of locked, locally executing actions from
+/-! Derive the maximum required gas of locally executing actions from
 their checked code. The all-gas receipt remains the source of exact semantics.
 We bound its threshold by proving the same execution cannot fault at the cap. -/
 namespace FormalEVM.IR.Auto.FrameProof
@@ -37,14 +37,14 @@ def Flow.localLimit : Flow → Option Nat
   | .memory _ => none
 
 variable {j : State} {f : World.Frame} {pc cap : Nat} {xs ws : List Nat}
-    {Q : LocalPost} {t : Storage.State} {tr : Flow}
+    {Q : LocalPost} {t : Storage.State} {tr : Flow} {locked : Bool}
 
 private def Terminal (j : State) (q : Process) : Prop :=
   ∀ gas, 104 ≤ gas → payment j q gas ≠ some ⟨j,.exception,0,[]⟩
 
 private theorem rejected (ok : Region.sees (j.ledger.code f.codeAt) pc
     [.op 91,.op 95,.op 95,.op 253] = true) (lim : xs.length ≤ 1022) :
-    Within j f true j (Terminal j) 0 pc xs ws t := by
+    Within (locked := locked) j f true j (Terminal j) 0 pc xs ws t := by
   simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   apply Within.stop
   intro p pt _ gas high
@@ -52,9 +52,22 @@ private theorem rejected (ok : Region.sees (j.ledger.code f.codeAt) pc
   simp
 
 private theorem released (ready : Ready j f true)
-    (ok : Region.sees (j.ledger.code f.codeAt) pc (finishOps true false) = true)
+    (ok : Region.sees (j.ledger.code f.codeAt) pc (finishOps locked false) = true)
     (lim : xs.length ≤ 1022) :
-    Within j f true j (Terminal j) 0 pc xs ws t := by
+    Within (locked := locked) j f true j (Terminal j) 0 pc xs ws t := by
+  cases locked
+  · simp only [finishOps,replyOps,Bool.false_eq_true,ite_false,Region.sees,
+      Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    apply Within.stop
+    intro p pt _ gas _
+    have k := pt.fund gas
+    have step : EVM.step (image (Remote.fund p gas)) (Pure.input (Remote.fund p gas).env)
+        (Remote.fund p gas).cpu = .halt 0 false [] := by
+      rw [k.code,k.cpu]
+      simp only [EVM.step,ok]
+    unfold payment
+    rw [halt (halt_pure step (Nat.zero_le _)) j]
+    simp [World.Execution.close]
   simp only [finishOps,replyOps,↓reduceIte,Bool.false_eq_true,Region.sees,
     Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   apply Within.stop
@@ -63,10 +76,10 @@ private theorem released (ready : Ready j f true)
   simp
 
 private theorem Emit.within {ops : Emit} (ready : Ready j f true)
-    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) true false pc = true)
+    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked false pc = true)
     (proof : ops.evalFrom (words (Pure.input f)) (Pure.input f) (context j f)
       j.ledger.state.timestamp.val Q xs t ws) :
-    Within j f true j (Terminal j) (ops.limit ws.length) pc xs ws t := by
+    Within (locked := locked) j f true j (Terminal j) (ops.limit ws.length) pc xs ws t := by
   induction ops generalizing pc xs ws t with
   | nil =>
     rw [evalFrom] at proof
@@ -88,8 +101,8 @@ private theorem simple {op : EmitOp} {tail : Flow}
     (step : op.eval (words (Pure.input f)) (Pure.input f) (context j f)
       j.ledger.state.timestamp.val (fun ys u _ => FrameProof.Models j f Q tail ys u) xs t [])
     (ih : ∀ ys u, FrameProof.Models j f Q tail ys u →
-      Within j f true j (Terminal j) cap (op.after pc) ys [] u) :
-    Within j f true j (Terminal j) (emitLimit 0 op + cap) pc xs [] t := by
+      Within (locked := locked) j f true j (Terminal j) cap (op.after pc) ys [] u) :
+    Within (locked := locked) j f true j (Terminal j) (emitLimit 0 op + cap) pc xs [] t := by
   refine Within.emitScoped ready (by cases op <;> trivial) ok step ?_
   intro ys u zs h eq
   change zs.length = emitWords 0 op at eq
@@ -98,10 +111,10 @@ private theorem simple {op : EmitOp} {tail : Flow}
   exact ih _ _ h
 
 private theorem Flow.within (ready : Ready j f true)
-    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) true false pc = true)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked false pc = true)
     (proof : FrameProof.Models j f Q tr xs t)
     (bound : tr.localLimit = some cap) :
-    Within j f true j (Terminal j) cap pc xs [] t := by
+    Within (locked := locked) j f true j (Terminal j) cap pc xs [] t := by
   unfold FrameProof.Models at proof
   induction tr generalizing pc xs t cap with
   | emit ops =>
@@ -204,6 +217,31 @@ theorem BoundedReceipt.runs {budget gas : Nat}
   rw [proof,result,ite_eq_right (by omega)]
   rfl
 
+private theorem Prefix.boundTail {p : Bucket.Plan} {h : DSL.Fixed.Header}
+    {extra budget fee after : Nat} {start : Process}
+    (path : Prefix p h pc j f extra)
+    (native : World.Calls.precompile f.codeAt = false)
+    (ready : Ready j f true) (receipt : Receipt j f Q)
+    (pt : Point j f locked after [] [] (project j f.owner) start)
+    (bill : payment j (proc f ⟨pc,[],[]⟩ j 0) = debit j [] fee fee (payment j start))
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked false after = true)
+    (model : FrameProof.Models j f Q tr [] (project j f.owner))
+    (priced : tr.localLimit = some cap)
+    (upper : FixedEntry.fee p f h + extra + fee + cap + 104 ≤ budget) :
+    BoundedReceipt j f Q budget := by
+  obtain ⟨cost,need,rev,t,price,post,proof⟩ := receipt
+  refine ⟨cost,need,rev,t,price,?_,post,proof⟩
+  obtain ⟨q,⟨g,n,le,cap',_,_,invoice⟩,final⟩ :=
+    Flow.within ready ok model priced start pt (fun bad => by contradiction)
+  apply Nat.le_of_not_gt
+  intro low
+  have bad := proof budget
+  change (fun gas => run j {f with gas}) budget = _ at bad
+  rw [result,ite_eq_left low,Remote.invoice path native,bill,invoice,
+    debit,ite_eq_right (by omega),debit,ite_eq_right (by omega),
+    debit,ite_eq_right (by omega)] at bad
+  exact final _ (by omega) bad
+
 theorem Prefix.bounded {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budget : Nat}
     (path : Prefix p h pc j f extra)
     (native : World.Calls.precompile f.codeAt = false)
@@ -215,22 +253,42 @@ theorem Prefix.bounded {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budget : 
     (upper : FixedEntry.fee p f h + extra + 105 + cap + 104 ≤ budget) :
     BoundedReceipt j f Q budget := by
   have rw := ready.writable rfl
-  obtain ⟨cost,need,rev,t,price,post,proof⟩ :=
-    path.acquire lock native rw (Flow.sound rfl rfl ready.free rw ok model)
-  refine ⟨cost,need,rev,t,price,?_,post,proof⟩
-  let start := Gate.acquire (proc f ⟨pc,[],[]⟩ j 0)
-  obtain ⟨q,⟨g,n,le,cap',_,_,invoice⟩,final⟩ :=
-    Flow.within ready ok model priced start
-      ⟨rfl,rfl,(congrArg (·.ledger)
-        (patch_project (writeTransient j f.owner 0 1) f.owner)).symm,rfl,rfl⟩
-      (fun bad => by contradiction)
-  apply Nat.le_of_not_gt
-  intro low
-  have bad := proof budget
-  change (fun gas => run j {f with gas}) budget = _ at bad
-  rw [result,ite_eq_left low,Remote.invoice path native,acquireBill lock rw,invoice,
-    debit,ite_eq_right (by omega),debit,ite_eq_right (by omega),
-    debit,ite_eq_right (by omega)] at bad
-  exact final _ (by omega) bad
+  refine path.boundTail native ready
+    (path.acquire lock native rw (Flow.sound rfl rfl ready.free rw ok model))
+    ?_ (acquireBill lock rw) ok model priced upper
+  exact ⟨rfl,rfl,(congrArg (·.ledger)
+    (patch_project (writeTransient j f.owner 0 1) f.owner)).symm,rfl,rfl⟩
+
+private theorem probeBill (probe : Gate.Release (j.ledger.code f.codeAt) pc)
+    (rw : f.readOnly = false) :
+    let start := proc f ⟨pc,[],[]⟩ j
+    payment j (start 0) = debit j [] 104 104 (payment j (Gate.release (start 0))) := by
+  intro start
+  funext gas
+  have hp := Gate.Release.path_rw (p:=start gas) probe (by simp [start,proc]) rw
+  simp only [debit]
+  split
+  · exact hp.low (by assumption) _
+  · exact hp.paid (Nat.le_of_not_lt (by assumption)) _
+
+/-- Writable local code may keep the transient slot at zero. The same
+segment bound applies and the terminal STOP needs no lock release. -/
+theorem Prefix.boundedProbe {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budget : Nat}
+    (path : Prefix p h pc j f extra)
+    (native : World.Calls.precompile f.codeAt = false)
+    (ready : Ready j f true)
+    (probe : Gate.Release (j.ledger.code f.codeAt) pc)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) false false (pc+3) = true)
+    (model : FrameProof.Models j f Q tr [] (project j f.owner))
+    (priced : tr.localLimit = some cap)
+    (upper : FixedEntry.fee p f h + extra + 104 + cap + 104 ≤ budget) :
+    BoundedReceipt j f Q budget := by
+  have rw := ready.writable rfl
+  refine path.boundTail native ready
+    (path.probe probe native rw ready.free (Flow.sound rfl rfl ready.free rw ok model))
+    ?_ (probeBill probe rw) ok model priced upper
+  refine ⟨rfl,rfl,?_,rfl,rfl⟩
+  change (writeTransient j f.owner 0 0).ledger = (patch j f.owner (project j f.owner)).ledger
+  rw [idleSlot ready.free,patch_project]
 
 end FormalEVM.IR.Auto.FrameProof
