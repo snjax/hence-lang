@@ -498,9 +498,14 @@ def announce(fields, products, distinct, table, *, tokens, books=(), liquidity=(
         print("Verified distinct addresses on deployment for", pairs)
     if products:
         print("Verified product rules for", ", ".join(row[0] for row in products))
-    if liquidity:
+    seed = [row[1] for row in liquidity if row[0] == "seed"]
+    proportional = [row[1] for row in liquidity if row[0] != "seed"]
+    if seed:
+        print("Verified zero supply, two acknowledged deposits and initial caller shares for",
+              ", ".join(seed))
+    if proportional:
         print("Verified proportional rounding against balance replies and current supply for",
-              ", ".join(row[1] for row in liquidity))
+              ", ".join(proportional))
     if books:
         if len(set(account_models(books, 0).values())) == 1:
             print("The joint history uses initially represented books, conserved supply and distinct "

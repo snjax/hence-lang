@@ -120,8 +120,8 @@ def controls(linked):
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
-        modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleShares"])
-        probes.append("RoleShares")
+        modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed"])
+        probes.extend(["RoleShares", "RoleSeed"])
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenPeer",

@@ -63,6 +63,7 @@ class Rules(unittest.TestCase):
                        "liquidity add join x z local[msg.sender] issued",
                        "liquidity add join x x local[msg.sender] issued",
                        "liquidity add join x y [msg.sender] issued",
+                       "liquidity seed start x y lp issued",
                        first + "\n" + first, first + "\nproduct join x y 1 1"):
             with self.subTest(clause=clause), self.assertRaisesRegex(ValueError, "Count.rules"):
                 self.doc.write_text(header + clause)
@@ -97,14 +98,26 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.tokens, ("coinX", "coinY"))
         self.assertEqual(rules.distinct, (rules.tokens,))
         fields = (*rules.tokens, "shares[msg.sender]", "supply")
-        self.assertEqual(rules.liquidity, (("add", "addLiquidity", *fields),
+        self.assertEqual(rules.liquidity, (("seed", "seed", *fields),
+                                           ("add", "addLiquidity", *fields),
                                            ("remove", "removeLiquidity", *fields)))
-        methods = [method(row[1], *(["uint256"] * 3)) for row in reversed(rules.liquidity)]
+        methods = [method(row[1], *(["uint256"] * (2 if row[0] == "seed" else 3)))
+                   for row in reversed(rules.liquidity)]
+        for bad in (method("seed", "uint256", "uint256", "uint256"),
+                    dict(methods[-1], outputs=[dict(type="uint256")])):
+            with self.subTest(seed=bad), self.assertRaisesRegex(ValueError, "liquidity expects external seed"):
+                fixed_roles.obligation(item(*methods[:-1], bad), rules.tokens, TOKEN, None,
+                                       liquidity=rules.liquidity)
         imports, spec, proof, _ = fixed_roles.obligation(item(*methods), rules.tokens, TOKEN, None,
                                                          liquidity=rules.liquidity)
         self.assertIn("import FormalEVM.IR.Auto.Batch.RoleShares", imports)
+        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleSeed", imports)
+        self.assertIn("Timed.SeedHistory [96, 2] [96, 1] pc ", spec)
+        self.assertIn('Routing.methods[3] "seed" _root_.Routing.State.coinX ', spec)
+        self.assertIn("verify_seed _root_.Routing.methods", proof)
+        self.assertIn("certified.seedHistory", proof)
         self.assertEqual(spec.count("Timed.SharesHistory [96, 2] [96, 1] pc "), 2)
-        self.assertEqual(spec.count("Routing.State.shares _root_.Routing.State.supply"), 2)
+        self.assertEqual(spec.count("Routing.State.shares _root_.Routing.State.supply"), 3)
         self.assertIn('Routing.methods[2] "addLiquidity" .add ', spec)
         self.assertIn('Routing.methods[1] "removeLiquidity" .remove ', spec)
         self.assertEqual(proof.count("verify_shares _root_.Routing.methods"), 2)

@@ -1,12 +1,18 @@
-"""Generate checked proportional-deposit/withdrawal rules for Fixed token roles."""
+"""Generate checked initial issue, deposit and withdrawal rules for Fixed token roles."""
 import re
 
 CALLER = "[msg.sender]"
 
 
+def rule_name(side, lp):
+    if side == "seed":
+        return "seed"
+    return "shares" if lp.endswith(CALLER) else "liquidity"
+
+
 def modules(rows):
-    return tuple(dict.fromkeys("IR.Auto.Batch.Role" + ("Shares" if lp.endswith(CALLER) else "Liquidity")
-                               for _, _, _, _, lp, _ in rows))
+    return tuple(dict.fromkeys("IR.Auto.Batch.Role" + rule_name(side, lp).title()
+                               for side, _, _, _, lp, _ in rows))
 
 
 def field_name(name):
@@ -18,8 +24,10 @@ def validate(rows, fields, token_only, products):
         raise ValueError("liquidity requires token roles only")
     seen = {row[0] for row in products}
     for side, method, x, y, lp, supply in rows:
-        if side not in ("add", "remove"):
-            raise ValueError("liquidity expects add or remove")
+        if side not in ("seed", "add", "remove"):
+            raise ValueError("liquidity expects seed, add or remove")
+        if side == "seed" and not lp.endswith(CALLER):
+            raise ValueError("liquidity seed requires local shares indexed by msg.sender")
         if not field_name(method) or method in seen:
             raise ValueError("liquidity requires a valid, unique method name")
         seen.add(method)
@@ -43,14 +51,17 @@ def obligations(rows, abi, client, boot, code, *, base="Client"):
             raise ValueError(f"liquidity requires one unambiguous client method named {method}")
         index, = matches
         header = methods[index]
+        inputs = ["uint256"] * (2 if side == "seed" else 3)
         if (header.get("stateMutability") != "nonpayable" or header.get("outputs") != [] or
-                [arg.get("type") for arg in header.get("inputs", [])] != ["uint256"] * 3):
-            raise ValueError(f"liquidity expects external {method}(uint256,uint256,uint256) without returns")
+                [arg.get("type") for arg in header.get("inputs", [])] != inputs):
+            raise ValueError(f"liquidity expects external {method}({','.join(inputs)}) without returns")
         name = f"liquidity{i}"
         endpoint = f"{client}.methods[{index}]"
-        rule = "shares" if lp.endswith(CALLER) else "liquidity"
+        rule = rule_name(side, lp)
         fields = (x, y, lp.removesuffix(CALLER), supply)
-        params = f".{side} " + " ".join(f"{client}.State.{n}" for n in fields)
+        params = " ".join(f"{client}.State.{n}" for n in fields)
+        if side != "seed":
+            params = f".{side} {params}"
         claim = (f"Timed.{rule.title()}History {boot} {code} pc {client}.init targets images "
                  f'{client}.methods {endpoint} "{method}" {params}')
         lemma = f"""

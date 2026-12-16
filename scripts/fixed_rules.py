@@ -94,7 +94,7 @@ def read(path):
                 products.append(tuple(words[1:]))
             elif words[0] == "liquidity":
                 if len(words) != 7:
-                    raise ValueError("expected liquidity add|remove METHOD X Y LP SUPPLY")
+                    raise ValueError("expected liquidity seed|add|remove METHOD X Y LP SUPPLY")
                 liquidity.append(tuple(words[1:]))
             elif words == ["funded"]:
                 if funded:
