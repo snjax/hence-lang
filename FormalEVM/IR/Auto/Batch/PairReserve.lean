@@ -35,7 +35,7 @@ def SharesResult (side : LiquiditySide) (x y : σ → Nat) (book : σ → Nat �
       ReserveChange side ax bx X f opening closing ∧
       ReserveChange side ay byY Y f opening closing
 
-private theorem debit {a b amount : Nat} (h : amount ≤ a ∧ b = a - amount) :
+theorem debit {a b amount : Nat} (h : amount ≤ a ∧ b = a - amount) :
     b + amount = a := by rw [h.2, Nat.sub_add_cancel h.1]
 
 variable {σ : Type} {x y supply : σ → Nat} {book : σ → Nat → Nat} {s b : σ}
