@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.Catalog
+import FormalEVM.IR.Auto.Remote.Scanned
 
 /-! Link heterogeneous peers by constructor position. A role specifies exactly
 which headers this client can send to the address in that position. -/
@@ -33,9 +34,12 @@ def pins (images : Images) : List Nat → List Bytes → Bool
   | a :: ns, c :: cs => registered images [c] [a] && pins images ns cs
   | _, _ => false
 
+/-- Scan complete leaf images without a path limit. For other images, retain
+the bounded analysis, which can exclude calls unreachable through a role. -/
 def checks : List (List Header) → List Bytes → Bool
   | [], [] => true
-  | hs :: rs, c :: cs => Local.checkMethods hs c && checks rs cs
+  | hs :: rs, c :: cs =>
+    (World.Execution.Coverage.localOnly c || Local.checkMethods hs c) && checks rs cs
   | _, _ => false
 
 def Supplies : List (List Header) → List Bytes → Prop
@@ -52,7 +56,10 @@ theorem suppliesOfChecks {roles : List (List Header)} {codes : List Bytes}
     | nil => contradiction
     | cons hs rs =>
       obtain ⟨head,tail⟩ := (Bool.and_eq_true _ _).mp ok
-      exact ⟨Local.serves head, ih tail⟩
+      refine ⟨?_, ih tail⟩
+      rcases (Bool.or_eq_true _ _).mp head with scanned | selected
+      · exact Local.servesAll (TotalImage.scanned scanned)
+      · exact Local.serves selected
 
 theorem servesRouted {roles : List (List Header)} {images : Images} {ns : List Nat}
     {codes : List Bytes} {caller : World.Address} {req : Request}

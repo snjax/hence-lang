@@ -48,9 +48,21 @@ example : exportsAll DSL.CurveLP.program.abi [{ Assets.redeem with outputs := []
 example : staticHeader ⟨"transfer",[.uint8],.bool,.nonpayable⟩ = none := by decide +kernel
 example : staticHeader ⟨"transfer",[.address],.string,.view⟩ = none := by decide +kernel
 
+-- The coin is a leaf. The LP token also has a path to issuer.owner(),
+-- so only its selected methods can be certified by this check.
+example : World.Execution.Coverage.localOnly Token.code = true := by native_decide
+example : World.Execution.Coverage.localOnly CurveLP.code = false := by native_decide
+
+-- A cyclic peer exhausts finite gas. It is modeled even though bounded
+-- selector exploration cannot finish. Supply is not a proof of ABI success.
+def cycle : EVM.Bytes := [0x5b,0x5f,0x56]
+example : Remote.Local.checkMethods ThreePool.coinMethods cycle = false := by decide +kernel
+example : Remote.Supplies good [cycle, cycle] := Remote.suppliesOfChecks (by decide +kernel)
+example : Remote.checks good [cycle, [0xfa]] = false := by decide +kernel
+
+example : Remote.Supplies ThreePool.roles [CurveLP.code, Token.code, Token.code, Token.code] :=
+  Remote.suppliesOfChecks (by native_decide)
 -- Point the mint selector bucket at the call to issuer.owner().
-example : Remote.checks ThreePool.roles
-    [CurveLP.code, Token.code, Token.code, Token.code] = true := by native_decide
 example : Remote.checks ThreePool.roles
     [CurveLP.code.set 14 72, Token.code, Token.code, Token.code] = false := by native_decide
 end FormalEVM.TestRoles
