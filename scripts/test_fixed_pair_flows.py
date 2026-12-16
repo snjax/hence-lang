@@ -29,6 +29,15 @@ def cli(*args):
 
 
 class Documents(unittest.TestCase):
+    def test_distinct_hypotheses(self):
+        self.assertEqual(link.domains(["x", "y"], [], scalar=False, scoped=False),
+                         (".manual false", "(domain := .manual) (xy := false)", "True.intro True.intro"))
+        self.assertEqual(link.domains(["x", "y", "lp"], [("lp", "x"), ("y", "lp")],
+                                      scalar=False, scoped=True),
+                         ("(.scoped clientInputs) false true true",
+                          "(domain := (.scoped clientInputs)) (xy := false) (xz := true) (yz := true)",
+                          "scope0 True.intro (fun req args a h => (apart0 req args a h).symm) apart1"))
+
     def test_provider_entry_modes(self):
         # Generation only. Full bytecode replay lives in test_fixed_direct_links.
         def item(source, runtime):
@@ -155,6 +164,9 @@ class PairFlows(unittest.TestCase):
                       statement)
         self.assertEqual(statement.count("Batch.PairHistory.Flow "), 5)
         self.assertEqual(statement.count("Batch.Asset.History "), 5)
+        self.assertEqual(statement.count("(.scoped clientInputs) true"), 5)
+        self.assertIn("Asset.exchange scope0 apart0", proof)
+        self.assertIn("Asset.exchange scope0 (fun req args a h => (apart0 req args a h).symm)", proof)
         self.assertEqual(statement.count("(Asset.Exchange 997 1000)"), 2)
         self.assertEqual(statement.count("Asset.FromUser (Asset.SeedResult"), 1)
         self.assertEqual(statement.count("Asset.FromUser (Asset.SharesResult"), 2)
@@ -214,6 +226,8 @@ class PairFlows(unittest.TestCase):
         self.assertIn("wr0 = [] ∧", statement)
         self.assertEqual(statement.count("Batch.Asset.History "), 2)
         self.assertEqual(statement.count("Batch.Asset.TripleHistory "), 3)
+        self.assertEqual(statement.count(".scalar true true true"), 3)
+        self.assertIn("Asset.inventory ⟨rfl, rfl⟩ apart0 apart1 apart2", proof)
         self.assertEqual(statement.count("Asset.InventoryResult "), 1)
         self.assertEqual(statement.count("Batch.Asset.SupplyReceipt "), 1)
         self.assertIn("Batch.Asset.SupplyReceipt Provider1.accountBase Provider1.condition", statement)

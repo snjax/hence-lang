@@ -1,5 +1,6 @@
 """Compose mixed-table packages. Prove each role against its own DSL and actual image."""
 import json
+from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -30,21 +31,48 @@ def selection(fields, field):
     return eq, mem
 
 
-def settlement(row, fields, indices, client, effects, cert):
+def domains(inputs, distinct, *, scalar, scoped):
+    if scalar:
+        domain, cover = ".scalar", "⟨rfl, rfl⟩"
+    elif scoped:
+        domain, cover = "(.scoped clientInputs)", "scope0"
+    else:
+        domain, cover = ".manual", "True.intro"
+    policies, arguments = [domain], [cover]
+    for left, right in combinations(inputs, 2):
+        for k, (a, b) in enumerate(distinct):
+            if (left, right) == (a, b):
+                arguments.append(f"apart{k}")
+            elif (left, right) == (b, a):
+                arguments.append(f"(fun req args a h => (apart{k} req args a h).symm)")
+            else:
+                continue
+            policies.append("true")
+            break
+        else:
+            policies.append("false")
+            arguments.append("True.intro")
+    names = ("domain", "xy", "xz", "yz")
+    hints = " ".join(f"({name} := {term})" for name, term in zip(names, policies))
+    return " ".join(policies), hints, " ".join(arguments)
+
+
+def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar, scoped):
     ids = [indices[fields.index(f)] for f in row.inputs]
     source = " ".join(f"(provider{i} rd{i} wr{i})" for i in ids)
     audits = " ".join(f"audit{i}" for i in ids)
     assets = " ".join(f"{client}.State.{f}" for f in row.inputs)
     law = f"Timed.{row.rule.title()}Flow {row.params}"
+    policy, hints, arguments = domains(row.inputs, distinct, scalar=scalar, scoped=scoped)
     statement, lemma = ("TripleHistory", "tripleHistory") if len(ids) == 3 else ("History", "history")
     claim = (f"Batch.Asset.{statement} init0 image0 p0 {client}.init Client.slots {client}.methods rd0 wr0 "
-             f"targets images ({effects}) {source} {row.endpoint} {assets} ({law}) ({row.result})")
+             f"targets images ({effects}) {source} {row.endpoint} {assets} ({law}) ({row.result}) {policy}")
     eq, mem = zip(*(selection(fields, f) for f in row.inputs), strict=True)
     selected = (f"by intro a s same; simp only [targets, List.cons.injEq] at same; "
                 f"exact ⟨{','.join((*eq, *mem))}⟩")
-    term = (f"Asset.{lemma} (header := {row.header}) {cert} "
+    term = (f"Asset.{lemma} (header := {row.header}) {hints} {cert} "
             f"({cert}.withServices fixed routed supplied services) "
-            f"{audits} ({selected}) ({row.proof}) Asset.{row.rule}")
+            f"{audits} ({selected}) ({row.proof}) Asset.{row.rule} {arguments}")
     return claim, term
 
 
@@ -200,10 +228,12 @@ theorem routed : Routes roles targets {client}.methods := by
     parts.append("def images := [" + ", ".join(f"image{i}" for i in indices) + "]")
     clauses += [f"FixedPeers targets {client}.methods", f"Routes roles targets {client}.methods"]
     evidence += ["fixed", "routed"]
-    for left, right in distinct:
+    for k, (left, right) in enumerate(distinct):
         clauses.append(f"Timed.DeployedApart init0 image0 p0 {client}.init {client}.State.{left} {client}.State.{right}")
-        evidence.append(f'{cert}.installed.deployedApart (by first | verify_apart {client}.init '
-                        f'| fail "could not verify --distinct {left} {right}")')
+        proofs.append(f"""theorem apart{k} : Timed.Initially {client}.init (fun a => a.{left} ≠ a.{right}) := by
+  first | verify_apart {client}.init | fail "could not verify --distinct {left} {right}"
+""")
+        evidence.append(f'{cert}.installed.deployedApart apart{k}')
     services = []
     for k, (field, i) in enumerate(zip(fields, indices, strict=True)):
         check = f"role{k}.all (fun h => decide (h ∈ _root_.{names[i]}.methods.map Endpoint.header)) = true"
@@ -323,7 +353,8 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 clauses.append(row.claim)
                 evidence.append(row.proof)
                 proofs.append(lemma)
-                statement, term = settlement(row, fields, indices, client, combined(laws), cert)
+                statement, term = settlement(row, fields, indices, client, combined(laws), cert,
+                                             distinct, scalar=scalar, scoped=requests is not None)
                 clauses.append(statement)
                 evidence.append(term)
     claim = " ∧\n    ".join(clauses)
@@ -403,8 +434,15 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         if inventory_roles(rules):
             print("Verified successful totalSupply replies equal the sum of account balances for",
                   ", ".join(inventory_roles(rules)))
-        print("Requires distinct token addresses and provider histories from deployment. "
-              "Liquidity payment bounds apply when sender differs from the pool.")
+        groups = [r[1:3] for r in rules.products]
+        groups.extend((x, y) if lp.endswith(fixed_liquidity_rule.CALLER) else (x, y, lp)
+                      for _, _, x, y, lp, _ in rules.liquidity)
+        pending = {tuple(sorted(pair)) for group in groups for pair in combinations(group, 2)}
+        pending.difference_update(tuple(sorted(pair)) for pair in distinct)
+        if pending:
+            print("Requires distinct addresses for", ", ".join(f"{a} and {b}" for a, b in sorted(pending)))
+        if rules.liquidity:
+            print("Liquidity payment bounds apply when sender differs from the pool.")
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
     if requests is not None:
@@ -412,5 +450,9 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
     if peer_requests is not None:
         print("Verified provider key separation from", len(peer_requests),
               "requests for prior and child calls within the inferred key set")
-    print("Requires installed images and separated keys covering the accessed pairs. "
-          "Replays each provider from its initial state or deployment and prior direct calls, including parent rollbacks.")
+    if requests is None and views.address_modules(Path(client).read_text()):
+        print("Requires separation of all client keys accessed in the history.")
+    if peer_requests is None:
+        print("Requires separation of all provider keys accessed in the history.")
+    print("Requires the installed images and provider deployment histories, including prior direct calls. "
+          "Replays parent rollbacks.")
