@@ -11,6 +11,7 @@ CHECKS = """
 open IR.Auto.ServiceQuotes World.Execution
 #check prices.execution.funded
 #check prices.execution.fundedAll
+#check prices.execution.unpriced
 
 def simulateQuote (r : IR.Auto.QuoteReplay.Route) (asset : EVM.Bytes) (gas : Nat)
     (warm := false) (lock value depth := 0) (args := EVM.write 32 5) :
@@ -50,7 +51,7 @@ def quoteChecks (r : IR.Auto.QuoteReplay.Route) : Bool := Id.run do
     simulateQuote r burn enough == some (.reverted [],38 + priceBudget r - 32) &&
     (simulateQuote r unsupported enough).isNone &&
     [reply.set 1 0, reply.set 5 31, [95,95,253], []].all
-      (fun asset => denied (simulateQuote r asset exact)) &&
+      (fun asset => denied (simulateQuote r asset exact) && denied (simulateQuote r asset enough)) &&
     denied (simulateQuote r unsupported exact (lock := 1)) &&
     denied (simulateQuote r unsupported exact (value := 1)) &&
     denied (simulateQuote r unsupported exact (depth := 1024)) &&
