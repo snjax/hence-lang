@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_auto import WORK, sample, trial
+from test_auto import WORK, auto, sample, trial
 
 from verify_auto import ROOT, literal, parse
 sys.path.insert(0, str(ROOT))
@@ -33,33 +33,60 @@ EXPLICIT = b"""contract Totals {
 """
 
 
-def check_split(creation, runtime):
-    from auto_tune import GAS, sandbox, send
-    with sandbox() as (rpc, isolated, _):
-        accounts = rpc.call("eth_accounts")[:3]
-        tx = {"gas": hex(GAS), "from": accounts[0]}
-        for to, ref in ((1, 2), (0, 2), (1, 0), (1, 1), (0, 0)):
-            with isolated(rpc):
-                _, address, receipt = send(rpc, {**tx, "data": "0x" + creation.hex()})
-                assert receipt == dict(result="success", output="0x" + runtime.hex(), logs=[])
-                expected = [1_000_000, 0, 0]
-                # The sum of the debits must fit the entry balance even when
-                # a credit would cancel one of them or the sum wraps a word.
-                for amount, fee in ((1_000_000, 1), (1, 2**256-1), (7, 2), (0, 0)):
-                    args = (int(accounts[to], 16), int(accounts[ref], 16), amount, fee)
-                    data = "0xdd9a76ff" + "".join(f"{x:064x}" for x in args)
-                    _, _, receipt = send(rpc, {**tx, "to": address, "data": data})
-                    ok = amount + fee <= expected[0]
-                    if ok:
-                        expected[0] -= amount + fee
-                        expected[to] += amount
-                        expected[ref] += fee
-                    assert receipt == dict(result="success" if ok else "revert", output="0x", logs=[]), (args, receipt)
-                    for account, balance in zip(accounts, expected):
-                        slot = hex((1 << 160) + int(account, 16))
-                        actual = int(rpc.call("eth_getStorageAt", address, slot, "latest"), 16)
-                        assert actual == balance, (to, ref, amount, fee, account, actual, balance)
-    print("SplitPay on Anvil: all five owner partitions, four calls each", flush=True)
+def split_gas(rpc, isolated, creation, runtime):
+    """One deployment and four successive pay calls per owner partition."""
+    from auto_tune import GAS, send
+    accounts = rpc.call("eth_accounts")[:3]
+    tx = {"gas": hex(GAS), "from": accounts[0]}
+    paid = {}
+    paid["deploy"], address, receipt = send(rpc, {**tx, "data": "0x" + creation.hex()})
+    assert receipt == dict(result="success", output="0x" + runtime.hex(), logs=[])
+    assert rpc.call("eth_getCode", address, "latest") == receipt["output"]
+
+    def balances():
+        return [int(rpc.call("eth_getStorageAt", address, hex((1 << 160) + int(account, 16)), "latest"), 16)
+                for account in accounts]
+
+    partitions = (("distinct", 1, 2), ("sender=to", 0, 2), ("sender=ref", 1, 0),
+                  ("to=ref", 1, 1), ("all equal", 0, 0))
+    # Debit checks use the entry balance even if a credit cancels a debit
+    # or the sum would wrap a word. The zero call follows the successful pay.
+    calls = (("insufficient", 1_000_000, 1), ("overflow", 1, 2**256-1),
+             ("success", 7, 2), ("zero", 0, 0))
+    for label, to, ref in partitions:
+        with isolated(rpc):
+            expected = [1_000_000, 0, 0]
+            assert balances() == expected
+            for case, amount, fee in calls:
+                args = (int(accounts[to], 16), int(accounts[ref], 16), amount, fee)
+                data = "0xdd9a76ff" + "".join(f"{x:064x}" for x in args)
+                name = f"{label}/{case}"
+                paid[name], _, receipt = send(rpc, {**tx, "to": address, "data": data})
+                ok = amount + fee <= expected[0]
+                if ok:
+                    expected[0] -= amount + fee
+                    expected[to] += amount
+                    expected[ref] += fee
+                assert receipt == dict(result="success" if ok else "revert", output="0x", logs=[]), (name, receipt)
+                actual = balances()
+                assert actual == expected, (name, args, actual, expected)
+    return paid
+
+
+def check_split(baseline, candidate):
+    """Compare two (creation, runtime) pairs using full transaction receipts."""
+    from auto_tune import sandbox
+    with sandbox() as (rpc, isolated, node):
+        with isolated(rpc):
+            before = split_gas(rpc, isolated, *baseline)
+        with isolated(rpc):
+            after = split_gas(rpc, isolated, *candidate)
+    assert before.keys() == after.keys() and len(before) == 21
+    print(f"SplitPay on Anvil ({node['hardfork']})")
+    print(f"{'Transaction':<26} {'Baseline':>10} {'Candidate':>10} {'Gas saved':>10}")
+    for case, old in before.items():
+        print(f"{case:<26} {old:>10} {after[case]:>10} {old-after[case]:>10}", flush=True)
+    return before, after
 
 
 def main(anvil=False):
@@ -123,7 +150,15 @@ def main(anvil=False):
         direct = split.replace(b"to.balance = ?", b"to.balance += amount")
         assert detected.runtime == compile_ast(parse(direct)).runtime
         if anvil:
-            check_split(literal(base / "split", "creation.hex", 49152), detected.runtime)
+            plain = base / "baseline"
+            plain.mkdir()
+            auto.prepare(plain, split, parse(split), fast_guards=False)
+            baseline = literal(plain, "creation.hex", 49152), literal(plain, "runtime.hex", 24576)
+            candidate = literal(base / "split", "creation.hex", 49152), detected.runtime
+            before, after = check_split(baseline, candidate)
+            assert all(after[name] <= gas for name, gas in before.items())
+            if baseline == candidate:
+                assert before == after
 
 
 if __name__ == "__main__":
