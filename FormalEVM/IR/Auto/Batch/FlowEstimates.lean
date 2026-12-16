@@ -29,7 +29,9 @@ variable {σ : Type} {pre : σ → Storage.State → Prop} {post : PostFor σ}
     {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
     {labels tags indices : List Nat} {ds : List (Endpoint σ)}
 
-def LocalFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
+/-- The required storage cells may depend on the caller and on calldata.
+Only the cells used in this invocation need to represent the DSL state. -/
+def LocalFundedFor (c : Bytes) (p : Bucket.Plan) (pre : WidthGuard.InputPre σ)
     (post : PostFor σ) (d : Endpoint σ) (tr : FrameProof.Flow) (count : Nat)
     (ack : Bool := false) :=
   ∀ {j : State} {f : World.Frame} {a : σ} {b : MoveEstimate},
@@ -37,9 +39,13 @@ def LocalFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pr
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
     Region.allowed d.header.size (World.Pure.input f) →
     WidthGuard.accepted d.header (World.Pure.input f) = true →
-    Remote.Ready j f true → pre a (project j f.owner) →
+    Remote.Ready j f true → pre f a (project j f.owner) →
     priceLocal c p d.header tr count ack = some b →
     BoundedReceipt j f (post d a (Surface.message j f) (World.Pure.input f) (project j f.owner)) b.frame ack
+
+def LocalFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
+    (post : PostFor σ) (d : Endpoint σ) (tr : FrameProof.Flow) (count : Nat) (ack : Bool := false) :=
+  LocalFundedFor c p (fun _ => pre) post d tr count ack
 
 private theorem bounded {j : State} {f : World.Frame} {m : Bucket.Method}
     {tr : FrameProof.Flow} {ack : Bool} {extra count : Nat} {h : Header} {Q : LocalPost} {b : MoveEstimate}
@@ -102,12 +108,12 @@ private theorem widthsLimit (i : Input) (ts : List WidthGuard.Test) :
     split <;> omega
 
 private theorem widthFunded {d : Endpoint σ} {t : WidthGuard.Trace} {tag : Nat}
-    {ack : Bool} {hs : List Header}
+    {ack : Bool} {hs : List Header} {req : WidthGuard.InputPre σ}
     (h : FixedEntry.Checked c p hs rows) (scan : jumpdests c = labels)
     (id : FixedEntry.tag d.header = tag)
     (checked : WidthGuard.checkAs ack c p labels tag d.header.size t = true)
-    (imp : WidthGuard.Implements pre post d t) :
-    LocalFunded c p pre post d t.flow t.tests.length ack := by
+    (imp : WidthGuard.ImplementsFor req post d t) :
+    LocalFundedFor c p req post d t.flow t.tests.length ack := by
   intro j f a b img native hit allow clean ready rep price
   simp only [WidthGuard.checkAs,List.any_eq_true,Bool.and_eq_true,
     decide_eq_true_eq] at checked
@@ -132,8 +138,28 @@ theorem widthSchedule {ts : List WidthGuard.Trace}
   intro d tag t h _ dests id checked imp
   exact widthFunded h dests id checked imp
 
-/-- Every row carries its own return convention, selected from the ABI
-header by the same validator that certifies the executable image. -/
+variable {requirement : Endpoint σ → WidthGuard.InputPre σ}
+
+def widthInputRows (c : Bytes) (p : Bucket.Plan) (requirement : Endpoint σ → WidthGuard.InputPre σ)
+    (post : PostFor σ) (ds : List (Endpoint σ)) (ts : List WidthGuard.Trace) :=
+  obligations (fun d t => LocalFundedFor c p (requirement d) post d t.flow t.tests.length
+    (WidthGuard.acknowledges d.header)) ds ts
+
+/-- Every row carries its own return convention and its own storage premise.
+The same header validator certifies both the image and its gas schedule. -/
+theorem widthInputSchedule {ts : List WidthGuard.Trace}
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels)
+    (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (bytes : verifyHeaders WidthGuard.checkHeader c p labels
+      (pick ds indices) (pick tags indices) ts = true)
+    (proofs : obligations (fun d => WidthGuard.ImplementsFor (requirement d) post d) (pick ds indices) ts) :
+    widthInputRows c p requirement post (pick ds indices) ts := by
+  unfold widthInputRows
+  apply certifyRows WidthGuard.checkHeader ok scan wire bytes proofs
+  intro d tag t h _ dests id checked imp
+  exact widthFunded h dests id (Bool.and_eq_true_iff.mp checked).2 imp
+
 theorem widthHeaderSchedule {ts : List WidthGuard.Trace}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     (scan : jumpdests c = labels)
@@ -141,11 +167,17 @@ theorem widthHeaderSchedule {ts : List WidthGuard.Trace}
     (bytes : verifyHeaders WidthGuard.checkHeader c p labels
       (pick ds indices) (pick tags indices) ts = true)
     (proofs : obligations (WidthGuard.Implements pre post) (pick ds indices) ts) :
-    widthRows c p pre post (pick ds indices) ts WidthGuard.acknowledges := by
-  unfold widthRows
-  apply certifyRows WidthGuard.checkHeader ok scan wire bytes proofs
-  intro d tag t h _ dests id checked imp
-  exact widthFunded h dests id (Bool.and_eq_true_iff.mp checked).2 imp
+    widthRows c p pre post (pick ds indices) ts WidthGuard.acknowledges :=
+  widthInputSchedule (requirement := fun _ _ => pre) ok scan wire bytes proofs
+
+/-- Keep an explicit hole for unpriced rows so a single unsupported trace
+cannot shift the following ABI indices or suppress the other estimates. -/
+def widthInputEstimates {ts : List WidthGuard.Trace}
+    (proof : widthInputRows c p requirement post ds ts) :=
+  estimateRows (ds:=ds) (ts:=ts)
+    (meaning:=fun d t => LocalFundedFor c p (requirement d) post d t.flow t.tests.length
+      (WidthGuard.acknowledges d.header))
+    (fun h t => some (priceLocal c p h t.flow t.tests.length (WidthGuard.acknowledges h))) proof
 
 def flowEstimates {ts : List FrameProof.Flow} (proof : flowRows c p pre post ds ts) :=
   estimateRows (ds:=ds) (ts:=ts) (meaning:=fun d t => LocalFunded c p pre post d t 0)

@@ -29,6 +29,8 @@ def tables(shared, files=None):
         groups.extend((f"rampActions{i}", f"rampIds{i}", False)
                       for i, _ in fixed_ramp_action_gas.rows(files))
     groups.append(("actions", "actionIds", False))
+    if fixed_action_gas.paired(files):
+        groups.append(("pairActions", "pairWriteIds", False))
     groups.extend(fixed_token_gas.groups(files))
     return groups
 
@@ -46,6 +48,7 @@ def source(ns, code, *, shared, paths, files):
     imports = "\n".join("import FormalEVM." + name for name in modules(shared, arithmetic))
     audits, output = [], []
     external = fixed_token_gas.enabled(files)
+    paired = fixed_action_gas.paired(files)
     address = not shared and "def fields := infer_address_reads " in files["Certificate.lean"]
     if address:
         selector, getter = "infer_address_read_rows", "infer_address_reads"
@@ -62,14 +65,21 @@ def source(ns, code, *, shared, paths, files):
         imports += "\nimport FormalEVM." + fixed_token_gas.MODULE
         audits.append("#print axioms FormalEVM.FixedGas.tokenEffects")
         output.append('("tokenRuntime", toJson (Token.code.map UInt8.toNat))')
+    if paired:
+        output.append('("pairReads", toJson pairReadIds)')
     for root, indices, _ in tables(shared, files):
         audits.append("#print axioms FormalEVM.FixedGas." + root)
         if root in fixed_token_gas.PREDICTIONS:
             output.append(f'("{root}", externalJson {indices} ({root}.map (·.val)))')
             continue
-        rows = "checked.val" if root == "checked" else f"({root}.map (·.val)).getD []"
+        if root == "pairActions":
+            rows = f"({root}.map (·.val)).map fun rows => rows.map fun row => row.map"
+        elif root == "checked":
+            rows = "checked.val.map"
+        else:
+            rows = f"(({root}.map (·.val)).getD []).map"
         output.append(f'''("{root}", Json.mkObj [("indices", toJson {indices}),
-      ("bounds", toJson (({rows}).map fun b => Json.mkObj [
+      ("bounds", toJson ({rows} fun b => Json.mkObj [
         ("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]))])''')
     exports = ",\n  ".join(output)
     audit = "\n".join(audits)
@@ -96,6 +106,7 @@ def checked : {{bs : List Calls.GetterEstimate //
 {fixed_query_gas.source(ns, shared=shared, files=files)}
 {fixed_ramp_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.source(ns, shared=shared, files=files)}
+{fixed_action_gas.pair_source(ns) if paired else ""}
 {fixed_token_gas.source(ns, address=address) if external else ""}
 def dispatch (h : DSL.Fixed.Header) :=
   Calls.frameEstimate {router} {{ h with «view» := true }} 0
@@ -147,6 +158,17 @@ def parse(output, files, trust, *, shared):
             raise ValueError("Invalid entry fee")
         h.update(selector=f"0x{h['selector']:08x}", status="unknown", frame=None, body=None)
     seen = set()
+    paired = fixed_action_gas.paired(files)
+    if paired:
+        # ReadMemory.sound establishes execution, without a uniform upper
+        # bound for its fee. Do not transfer a one-address getter estimate.
+        last = -1
+        for i in data["pairReads"]:
+            if type(i) is not int or not last < i < len(methods) or methods[i]["view"] is not True:
+                raise ValueError("Invalid pair read index")
+            seen.add(i)
+            last = i
+            methods[i]["reason"] = "No certified gas bound for the two-address memory read."
     for root, _, view in groups:
         last = -1
         table = data[root]
@@ -160,14 +182,21 @@ def parse(output, files, trust, *, shared):
             h = methods[i]
             if root in fixed_token_gas.PREDICTIONS:
                 if row is None:  # No proof for this external ABI or trace.
+                    h["reason"] = "No certified token prediction for this external ABI or trace."
                     continue
                 h.update(prediction=fixed_token_gas.PREDICTIONS[root], requests=row["requests"])
+            if root == "pairActions" and row is None and h["view"] is False:
+                h["reason"] = "No certified gas bound for this pair update trace."
+                continue
             if ((view is not None and h["view"] is not view) or h["signature"] != row["signature"] or
                     type(row["body"]) is not int or row["body"] <= 0 or
                     type(row["frame"]) is not int or
                     row["frame"] != h["entryFee"] + row["body"] + (0 if h["view"] else 105)):
                 raise ValueError("Gas bound does not match the checked method")
             h.update(status="conditional", body=row["body"], frame=row["frame"])
+    for h in methods:
+        if h["status"] == "unknown":
+            h.setdefault("reason", "No checked frame schedule for this method.")
     code = bytes.fromhex(files["runtime.hex"])
     report = {
         "format": "fem-fixed-gas-v1",
@@ -194,6 +223,11 @@ def parse(output, files, trust, *, shared):
         ],
         "methods": methods,
     }
+    if paired:
+        report["conditions"].append(
+            "A delegated spend requires the caller's allowance cell for the supplied owner "
+            "to match the DSL value and fit one word. Histories require LP.Separate and "
+            "PairHistory.Covers over the accessed pairs.")
     if fixed_token_gas.enabled(files):
         fixed_token_gas.describe(report, data, files)
     return report

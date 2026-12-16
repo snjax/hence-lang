@@ -877,8 +877,6 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
     program = path.read_text()
-    if gas and pair_layout(program):
-        raise ValueError("--gas does not yet cover pair storage")
     if action == "verify" and workers() >= 2:
         verified = _verify(path, directory, trust, program, gas=gas)
         if verified is not None:

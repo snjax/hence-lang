@@ -1,4 +1,7 @@
-"""Exercise regeneration and manifest matching independently of the costly history replay."""
+"""Exercise regeneration, manifest matching and checked gas on paired packages."""
+import argparse
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +9,7 @@ from unittest.mock import patch
 
 import fixed_views as views
 from test_fixed_pair_certificate import GRANTS, TICKETS
+from test_fixed_views import priced
 
 
 def reject(message, fn, *args, **kwargs):
@@ -18,13 +22,39 @@ def reject(message, fn, *args, **kwargs):
         raise AssertionError(f"expected rejection for {message}")
 
 
-def exercise(folder, name, program, *, remote):
+def check_frames(out, methods, remote):
+    from allowance_fixture import chain, create, encode, hexfile, word
+    from test_fixed_funding import bound_transaction, check_trace
+
+    with chain.anvil() as rpc:
+        owner, spender, dst = rpc.call("eth_accounts")[:3]
+        target = create(rpc, owner, hexfile(out/"runtime.hex"), hexfile(out/"creation.hex"))
+
+        def call(name, actor, args, *, revert=False):
+            row = methods[name]
+            data = row["selector"] + encode(args)
+            tx = bound_transaction(actor, target, data, row["frame"])
+            assert rpc.query(tx) == (not revert, "0x" + (word(1) if name == "approve" else ""))
+            if revert:
+                trace = rpc.call("debug_traceCall", tx, "latest", {})["structLogs"]
+                assert int(str(trace[0]["gas"]), 0) == row["frame"] and trace[-1]["op"] == "REVERT"
+            else:
+                check_trace(rpc, name, tx, row["frame"], 0)
+                assert rpc.send(tx)["status"] == "0x1"
+
+        call("grant" if remote else "approve", owner, [spender, 10])
+        if remote:
+            call("spend", spender, [owner, dst, 0])
+            call("spend", spender, [owner, dst, 11], revert=True)  # allowance
+            call("spend", spender, [owner, dst, 1], revert=True)   # balance
+            assert rpc.query({"to": target, "data": methods["budget"]["selector"] +
+                              encode([owner, spender])}) == (True, "0x" + word(10))
+
+
+def exercise(folder, name, program, *, remote, cancun):
     path = folder / f"{name}.lean"
     path.write_text(program)
     out = folder / name
-    reject("--gas", views.run, "build", path, out, "native", gas=True)
-    assert not out.exists()
-    out.mkdir()
     args = path, out, "native"
 
     def generate(action, **opts):
@@ -34,9 +64,26 @@ def exercise(folder, name, program, *, remote):
     # bytecode, manifest and all proof sources from that unmodified proposal.
     rows = views.propose(views.prelude(path), name)
     with patch.object(views, "propose", return_value=rows):
-        files = generate("build", expected_calls=100, allow_constructor_suffix=remote)
-        for key, contents in files.items():
-            (out / key).write_text(contents)
+        stream = StringIO()
+        with redirect_stdout(stream):
+            files = views.run("build", *args, expected_calls=100, allow_constructor_suffix=remote, gas=True)
+        result = json.loads(stream.getvalue().splitlines()[-1])
+        assert result.get("allowConstructorSuffix", False) is remote
+        gas = result["gas"]
+        assert "FormalEVM.FixedGas.pairActions" in gas["basis"]["tables"]
+        assert any("LP.Separate" in line and "PairHistory.Covers" in line for line in gas["conditions"])
+        methods = {m["signature"].partition("(")[0]: m for m in gas["methods"]}
+        if remote:
+            assert list(methods) == ["spend", "budget", "deposit", "grant"]
+            assert methods["deposit"]["prediction"] == "PredictedMoves"
+            assert "two-address" in methods["budget"]["reason"]
+        else:
+            assert list(methods) == ["approve"] and "token" not in gas
+        wanted = {m["signature"] for k, m in methods.items() if k != "budget"}
+        assert priced("verify", path, out, wanted, "native") == gas
+        if cancun:
+            check_frames(out, methods, remote)
+        files = {k: data for k, data in files.items() if k != "trust.json"}
         expected = files["Expected.lean"]
         assert "Batch.PairCertificate " in expected and "Batch.PairHistory.Total " in expected
         assert f"p.allowSuffix = {str(remote).lower()}" in expected
@@ -51,7 +98,6 @@ def exercise(folder, name, program, *, remote):
             assert meta["calls"][0]["signature"] == "transferFrom(address,address,uint256)"
         else:
             assert meta["profile"] == "local" and not meta["staticcalls"] and "calls" not in meta
-        reject("--gas", views.run, "verify", *args, gas=True)
         for action in ("verify", "renew"):
             assert generate(action) == files
             manifest = out / "assumptions.json"
@@ -67,8 +113,11 @@ def exercise(folder, name, program, *, remote):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cancun", action="store_true", help="also execute at the reported frame limits in Anvil")
+    args = parser.parse_args()
     views.build_modules(*views.MIXED, *views.address_modules(TICKETS), "IR.Auto.Batch.PairHistory")
     with TemporaryDirectory() as tmp:
-        exercise(Path(tmp), "Tickets", TICKETS, remote=True)
-        exercise(Path(tmp), "Grants", GRANTS, remote=False)
-    print("Regenerated both pair packages and rejected missing or weakened history requests.")
+        exercise(Path(tmp), "Tickets", TICKETS, remote=True, cancun=args.cancun)
+        exercise(Path(tmp), "Grants", GRANTS, remote=False, cancun=args.cancun)
+    print("Checked gas on both pair packages and rejected missing or weakened history requests.")

@@ -15,8 +15,16 @@ def Emit.limit : Nat → Emit → Nat
   | _, [] => 0
   | n, op::ops => emitLimit n op + Emit.limit (emitWords n op) ops
 
+/-- Checked arithmetic and conditional reverts preserve the memory built by
+earlier steps. Include the full continuation even if an earlier guard fails. -/
+def MemoryPath.limit : Nat → MemoryPath → Nat
+  | _, [] => 0
+  | n, .step op :: ops => emitLimit n op + MemoryPath.limit (emitWords n op) ops
+  | n, .calc op reject :: ops => (Checked.Op.bin op).fee reject + MemoryPath.limit n ops
+  | n, .deny _ :: ops => 10 + MemoryPath.limit n ops
+
 /-- Price up to, but excluding, the terminal release or denial. A kernel
-without a checked bound and unsupported memory traces remain unpriced. -/
+without a checked bound remains unpriced. -/
 def Flow.localLimit : Flow → Option Nat
   | .next op tail => tail.localLimit.map (op.maxGas + ·)
   | .go _ tail => tail.localLimit.map (8 + ·)
@@ -34,7 +42,7 @@ def Flow.localLimit : Flow → Option Nat
   | .calc op reject tail => tail.localLimit.map ((Checked.Op.bin op).fee reject + ·)
   | .done | .revert => some 0
   | .emit ops => some (Emit.limit 0 ops)
-  | .memory _ => none
+  | .memory ops => some (MemoryPath.limit 0 ops)
 
 variable {j : State} {f : World.Frame} {pc cap : Nat} {xs ws : List Nat}
     {Q : LocalPost} {t : Storage.State} {tr : Flow} {locked ack : Bool}
@@ -140,6 +148,51 @@ private theorem Emit.within {ops : Emit} (ready : Ready j f true)
     rw [← eq]
     exact ih last h
 
+private theorem MemoryPath.within {ops : MemoryPath} (ready : Ready j f true)
+    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked ack pc = true)
+    (proof : ops.eval (words (Pure.input f)) (Pure.input f) (context j f)
+      j.ledger.state.timestamp.val (project j f.owner) Q xs t ws) :
+    Within (locked := locked) j f true j (Terminal j ack) (ops.limit ws.length) pc xs ws t := by
+  induction ops generalizing pc xs ws t with
+  | nil =>
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact released ready ok (by assumption)
+  | cons op ops ih =>
+    cases op with
+    | step op =>
+      obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+      rw [limit]
+      refine Within.emitScoped (op:=op) (tail:=MemoryPath.eval _ _ _ _ _ Q ops)
+        ready (by cases op <;> trivial) first proof ?_
+      intro ys u zs h eq
+      rw [← eq]
+      exact ih last h
+    | «calc» op reject =>
+      rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+      obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+      rw [eval] at proof
+      rw [limit]
+      exact Within.checkedBin first proof (fun _ h lim _ => rejected h lim) (fun _ h => ih last h)
+    | deny d =>
+      rcases xs with _|⟨k,_|⟨v,xs⟩⟩ <;> try contradiction
+      obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+      obtain ⟨first,denial⟩ := Bool.and_eq_true_iff.mp first
+      simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at first
+      rw [limit]
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        obtain ⟨rfl,room⟩ := h
+        have path := Proof.Steps.conditional (i := Pure.input f)
+          (s := xs) (x := v) (mem := payload ws) first.1 first.2
+        by_cases eq : v = 0
+        · rw [ite_eq_left eq] at path
+          exact (ih last (proof.1 eq)).pureOp path (by decide) (by omega)
+        rw [ite_eq_right eq] at path
+        exact ((rejected (j:=j) (f:=f) (ws:=ws) (t:=t) denial room).pureOp path (by decide) (by omega)).weaken
+          (Nat.add_le_add_left (Nat.zero_le _) _)
+
 private theorem simple {op : EmitOp} {tail : Flow}
     (ready : Ready j f true)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
@@ -167,7 +220,10 @@ private theorem Flow.within (ready : Ready j f true)
     simp only [localLimit,Option.some.injEq] at bound
     subst cap
     exact Emit.within ready ok proof
-  | memory => contradiction
+  | memory ops =>
+    simp only [localLimit,Option.some.injEq] at bound
+    subst cap
+    exact MemoryPath.within ready ok proof
   | done | revert =>
     simp only [localLimit,Option.some.injEq] at bound
     subst cap

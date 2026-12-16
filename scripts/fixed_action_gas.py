@@ -6,6 +6,22 @@ def modules(shared):
     return ("IR.Auto.Batch.FlowEstimates",)
 
 
+def paired(files):
+    return bool(files and "def pairWriteIds :" in files["Certificate.lean"])
+
+
+def pair_source(ns):
+    # A delegated spend requires the allowance cell selected by the actual
+    # caller and calldata. Reuse the very same pre/post and traces as replay.
+    return f"""
+def pairActions := Calls.widthInputEstimates (Calls.widthInputSchedule
+  (ds := _root_.{ns}.methods) (indices := pairWriteIds) (ts := pairChanges)
+  (requirement := Batch.PairWrites.premise slots pairBase)
+  (post := Batch.PairWrites.after events slots pairBase)
+  entries destinations wired (by verify_guard_paths) pairSemantics)
+"""
+
+
 def source(ns, *, shared, files):
     # The ordinary certificate supplies both lists even when empty. Shared
     # images omit them if there are no local updates alongside the kernel.
