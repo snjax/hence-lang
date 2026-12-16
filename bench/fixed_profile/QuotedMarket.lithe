@@ -1,0 +1,93 @@
+import "std/evm";
+import "std/abi";
+import "std/uint";
+
+interface Asset is {
+  view function balanceOf(owner : address) : uint;
+  function transferFrom(owner : address; to : address; amount : uint) : bool;
+  function transfer(to : address; amount : uint) : bool;
+}
+
+transient storage guard is record { locked : bool; }
+storage is record { coinX : address; coinY : address; }
+
+deploy(const first : address; const second : address) raises forwarded is {
+  if first = second then { const err : bytes := 0x; forward err; }
+  storage.coinX := first;
+  storage.coinY := second;
+}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+view function balance(const asset : address) : uint raises forwarded is {
+  var result : uint := 0;
+  case query Evm.staticCall(asset, Abi.encodeCall(Asset.balanceOf, Evm.self())) of {
+  | Ok(data) -> {
+      check(data.length = 32);
+      result := Abi.decode(data, uint);
+    }
+  | Error(_) -> { check(false); }
+  };
+} with result
+
+pure function accept(const data : bytes) raises forwarded is {
+  check(data.length = 32);
+  check(Abi.decode(data, uint) = 1);
+}
+
+pure function mul(const a : uint; const b : uint) : uint raises forwarded is {
+  const c : uint := Uint.wrappingMul(a, b);
+  if b <> 0 then { check(c / b = a); }
+} with c
+
+pure function price(const x : uint; const y : uint; const received : uint) : uint raises forwarded is {
+  const net : uint := mul(received, 997);
+  const top : uint := mul(net, y);
+  const bottom : uint := Uint.wrappingAdd(mul(x, 1000), net);
+  check(bottom >= net);
+} with top / bottom
+
+view function quote(const input : address; const output : address; const n : uint) : uint raises forwarded is {
+  check(not transient.guard.locked);
+  const first : uint := balance(input);
+  check(first <> 0);
+  const reserve : uint := balance(output);
+} with price(first, reserve, n)
+
+function sell(const input : address; const output : address; const n : uint; const minimum : uint) raises forwarded is {
+  check(not transient.guard.locked);
+  transient.guard.locked := true;
+  const first : uint := balance(input);
+  check(first <> 0);
+  const reserve : uint := balance(output);
+  defer Evm.call(input, Abi.encodeCall(Asset.transferFrom, Evm.sender(), Evm.self(), n)) then {
+  | Ok(paid : bytes) -> {
+      accept(paid);
+      const last : uint := balance(input);
+      check(last >= first);
+      const amount : uint := price(first, reserve, Uint.wrappingSub(last, first));
+      check(amount <> 0 and amount >= minimum);
+      defer Evm.call(output, Abi.encodeCall(Asset.transfer, Evm.sender(), amount)) then {
+      | Ok(sent : bytes) -> {
+          accept(sent);
+          transient.guard.locked := false;
+        }
+      | Error(_) -> { check(false); }
+      };
+    }
+  | Error(_) -> { check(false); }
+  };
+}
+
+external view function quoteX(const n : uint) : uint raises forwarded is {
+} with quote(storage.coinX, storage.coinY, n)
+external view function quoteY(const n : uint) : uint raises forwarded is {
+} with quote(storage.coinY, storage.coinX, n)
+external function sellX(const n : uint; const minY : uint) raises forwarded is {
+  sell(storage.coinX, storage.coinY, n, minY);
+}
+external function sellY(const n : uint; const minX : uint) raises forwarded is {
+  sell(storage.coinY, storage.coinX, n, minX);
+}
