@@ -73,23 +73,23 @@ def cpu():
     return children.ru_utime + children.ru_stime
 
 
-def benchmark(folder, raw):
+def benchmark(folder, raw, *, switch="leaves"):
     folder.mkdir()
     parsed = check.parse(raw)
     auto.prepare(folder, raw, parsed)
     # Feed the same images and independently parsed source to both
     # certificate templates. Every run elaborates and replays from scratch.
-    for leaves in (False, True):
+    for enabled in (False, True):
         image = check.checked_image(folder, parsed)
         init = check.literal(folder, "creation.hex", 49152)
-        parts = auto_proof.generate(raw, parsed, image, init, leaves=leaves)
+        parts = auto_proof.generate(raw, parsed, image, init, **{switch: enabled})
         proof = "\n".join(parts) + "\n"
         (folder / "AutoProof.lean").write_text(proof)
         manifest = {f: hashlib.sha256((folder / f).read_bytes()).hexdigest() for f in check.FILES}
         (folder / "manifest.json").write_bytes(check.obj(manifest))
         start, children = time.monotonic(), cpu()
         check.verify(folder / "source.fem", folder)
-        print(f"{folder.name} leaves={leaves} proof={len(proof.encode())} bytes "
+        print(f"{folder.name} {switch}={enabled} proof={len(proof.encode())} bytes "
               f"wall={time.monotonic()-start:.2f}s child CPU={cpu()-children:.2f}s", flush=True)
 
 

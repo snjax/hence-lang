@@ -2,6 +2,8 @@
 from auto_bounds import Hints, wide_coefficient
 from auto_ast import Split, expr, formula, initial, initial_plan, paths, preconditions, rules
 import auto_totals
+import auto_instruction
+from auto_instruction import step
 import auto_parameter
 import auto_pack
 import auto_probe
@@ -57,6 +59,8 @@ def header(raw, data, image, closed, *, leaves=True):
         yield "import FormalEVM.IR.Auto.Payload"
     if leaves:
         yield LEAF_IMPORT
+    if image.replay:
+        yield auto_instruction.IMPORT
     yield """import FormalEVM.IR.Auto.Deploy
 import FormalEVM.IR.Auto.Compact
 import FormalEVM.IR.Auto.Arguments
@@ -172,8 +176,11 @@ def selected : KeyId → Method
     yield f"""  valid := by {closed}
   methods := rfl
   names := by intro k; cases k <;> {closed}
-
-theorem jump : {image.reject} ∈ jumpdests code := by {closed}"""
+"""
+    jump = "rejectDestination dispatch.reject" if image.replay else f"by {closed}"
+    yield f"theorem jump : {image.reject} ∈ jumpdests code := {jump}"
+    if image.replay and image.replay.trivial:
+        yield "theorem invariantClear (s : DSL.State) : spec.invariant s := by simp [spec, Contract.invariant]"
 
 
 def argument(n):
@@ -215,7 +222,8 @@ def owner_comparison(pred):
 
 def hypotheses(image, facts, proofs, method):
     proofs.append("  have inv := good.2")
-    proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Ty.fits, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
+    if not (image.replay and image.replay.trivial):
+        proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Ty.fits, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
     proofs.append(f"  have word : modulus = {2**256} := rfl")
     for slot in image.slots.values():
         proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
@@ -579,10 +587,12 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 failure = hints.typed.get(tag, failure)
                 n = len(failure.inputs)
                 decl = error(failure.name, failure.inputs)
+                block = (image.replay.error(proofs, pc, decl, n, closed) if image.replay else
+                         f"(by simp only [List.length_cons, List.length_nil]; {closed})")
                 prefix = "obtain ⟨failed,priced⟩ := Auto.typedCosted" if image.fees else "have failed := Auto.typed"
                 yield (f"  {prefix} (m := m{j}) (errors := spec.errors) {decl} "
                        f"{seq(stack[:n])} {seq(stack[n:])} {path} "
-                       f"(by simp only [List.length_cons, List.length_nil]; {closed}) "
+                       f"{block} "
                        f"(by {closed}) rfl (by simp)")
                 yield from finish(j, m, image, proofs, facts, hints, "typed", "s", (failure, stack[:n]), "  ")
                 return
@@ -644,7 +654,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             if n not in range(len(m["inputs"])):
                 raise ValueError("invalid argument load")
             stack[0] = argument(n)
-            yield f"  have {hyp} := tick {path} 3 {nxt} {seq([load(n)]+stack[1:])} (by rfl) (by simp)"
+            yield f"  have {hyp} := {step(image, pc, path, 3, nxt, [load(n)]+stack[1:])}"
             yield f"  rw [arg{n}] at {hyp}"
             cost = None
         elif op == 0x54:
@@ -776,7 +786,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                     if commute:
                         yield f"  have {hyp} := mulRight {path} (by rfl) (by simp)"
                     elif not shifted:
-                        yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(['('+t+')']+stack)} (by rfl) (by simp)"
+                        yield f"  have {hyp} := {step(image, pc, path, cost, nxt, ['('+t+')']+stack)}"
                     yield f"  rw [exact{pc}] at {hyp}"
                     cost, t = None, value
             else:
@@ -797,7 +807,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             newer, older = stack[:2]
             stack[:2] = [f"({newer} ||| {older})"]
             if joined is not None:
-                yield f"  have {hyp} := tick {path} 3 {nxt} {seq(stack)} (by rfl) (by simp)"
+                yield f"  have {hyp} := {step(image, pc, path, 3, nxt, stack)}"
                 yield f"  rw [{joined}, Nat.or_zero] at {hyp}"
                 stack[0] = newer
                 cost, joined = None, None
@@ -828,7 +838,9 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 yield "  have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
                 yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "  ")
                 return
-            destination = "jump" if dest == str(image.reject) else f"(by {closed})"
+            destination = "jump"
+            if dest != str(image.reject):
+                destination = image.replay.destination(proofs, code, closed) if image.replay else f"(by {closed})"
             # A positive guard can fall through to a typed encoder and
             # jump directly to the common continuation on success.
             inverse = (split is None and code.startswith(b"\x5b\x63", nxt)
@@ -853,7 +865,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 if not dest.isdigit() or not nxt < int(dest) < len(code) or code[int(dest)] != 0x5b:
                     raise ValueError("expected a forward conditional jump to JUMPDEST")
                 at = int(dest) + 1
-                yield f"    have d{pc} := tick q 1 {at} {seq(stack)} (by rfl) (by simp)"
+                yield f"    have d{pc} := {step(image, at-1, 'q', 1, at, stack)}"
                 side = list(split(True, facts[:], at, stack[:], st, f"d{pc}"))
                 for part in side:
                     line = part.emit(proofs) if isinstance(part, Arithmetic) else part
@@ -866,7 +878,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             why = next(reasons, None) if reasons is not None and dest != str(image.reject) else None
             if why is not None:
                 at = int(dest)+1
-                yield f"    have d0 := tick q 1 {at} {seq(stack)} (by rfl) (by simp)"
+                yield f"    have d0 := {step(image, at-1, 'q', 1, at, stack)}"
                 # Build this side path independently, so that neither its
                 # bounds nor any newly touched slot reach a successful call.
                 side = list(walk(j, m, image, proofs, deepcopy(hints), facts[:], at,
@@ -878,12 +890,12 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 yield "    have failed := q.abort dispatch.reject (by simp) (Nat.le_refl _)"
             else:
                 k = int(dest)
-                yield f"    have d0 := tick q 1 {k+1} {seq(stack)} (by rfl) (by simp)"
+                yield f"    have d0 := {step(image, k, 'q', 1, k+1, stack)}"
                 log = code[k:k+4] == b"\x5b\x5f\x5f\xa0"
                 legacy = code[k:k+4] == b"\x5b\x5f\x5f\x55"
                 if log or legacy:
-                    yield f"""    have d1 := tick d0 2 {k+2} {seq(['0']+stack)} (by rfl) (by simp)
-    have d2 := tick d1 2 {k+3} {seq(['0','0']+stack)} (by rfl) (by simp)"""
+                    yield f"""    have d1 := {step(image, k+1, 'd0', 2, k+2, ['0']+stack)}
+    have d2 := {step(image, k+2, 'd1', 2, k+3, ['0','0']+stack)}"""
                 else:
                     if code[k+1] == 0x5f:
                         slot, price, offset = 0, 2, k+2
@@ -891,7 +903,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                         slot, price, offset = code[k+2], 3, k+3
                     else:
                         raise ValueError("expected a static write probe")
-                    yield f"    have d2 := tick d0 {price} {offset} {seq([slot]+stack)} (by rfl) (by simp)"
+                    yield f"    have d2 := {step(image, k+1, 'd0', price, offset, [slot]+stack)}"
                 static_fail = "staticLog d2" if log else "d2.staticWrite"
                 yield f"""    by_cases hs : e.static = true
     · have failed := {static_fail} (by rfl) hs"""
@@ -924,10 +936,10 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
         # an open step, which can exhaust defeq recursion even for PUSH3.
         if 0x62 <= op <= 0x7f:
             raw = f"(read {op-0x5f} (code.drop {pc+1}))"
-            yield f"  have {hyp} := tick {path} 3 {nxt} {seq([raw]+stack[1:])} (by rfl) (by simp)"
+            yield f"  have {hyp} := {step(image, pc, path, 3, nxt, [raw]+stack[1:])}"
             yield f"  rw [show {raw} = {stack[0]} by {closed}] at {hyp}"
         elif cost:
-            yield f"  have {hyp} := tick {path} {cost} {nxt} {seq(stack)} (by rfl) (by simp)"
+            yield f"  have {hyp} := {step(image, pc, path, cost, nxt, stack)}"
         previous, path, pc = path, hyp, nxt
         raw_guard = op in (6, 0x16) or shifted == "tickRight"
         if (pending is None and failure is None and joined is None
@@ -1190,11 +1202,13 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
                 break
     if hints.image.banks:
         wire += "banks, List.filterMap, "
+    invariants = ("invariantClear" if hints.image.replay and hints.image.replay.trivial
+                  else "spec, Contract.invariant, Invariant.holdsAt")
     yield indent + f"""simp [-Nat.add_eq_zero_iff, {keep_div}{wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
 {indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
-{indent}  Plan.realizes, Good, spec, Contract.invariant, Invariant.holdsAt, Storage.State.store,
+{indent}  Plan.realizes, Good, {invariants}, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
     if factors:
         # Keep the right operand symbolic in sums until it has been
@@ -1315,7 +1329,8 @@ def constructor_update(key, value):
     return f".assign (.scalar {quote(key)}) {value if value is not None else 'sender'}"
 
 
-def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_limit=None, leaves=True):
+def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_limit=None,
+             leaves=True, instructions=True):
     tactics = Tactics(trust)
     closed = tactics.closed
     if fees is not None:
@@ -1334,6 +1349,10 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
             subject = "CreationGas creation code"
     if tactics.solver:
         yield "import FormalEVM.Automation.Solver"
+    contract = data["ast"]["contract"]
+    image = replace(image)
+    enabled = instructions and leaves and any(m["body"] for m in contract["methods"])
+    image.replay = auto_instruction.Replay(contract) if enabled else None
     image.totals = tuple(i["sum"] for i in data["ast"]["contract"]["invariants"] if "sum" in i)
     if image.totals:
         yield "import FormalEVM.DSL.Conservation"

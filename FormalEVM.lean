@@ -191,6 +191,7 @@ import FormalEVM.IR.Checked.Update.Refinement
 import FormalEVM.Proof.StaticForward.Run
 import FormalEVM.IR.Auto.Arguments
 import FormalEVM.IR.Auto.Leaf
+import FormalEVM.IR.Auto.Instruction
 import FormalEVM.IR.Auto.Events
 import FormalEVM.IR.Checked.Update.Contract
 import FormalEVM.IR.Checked.Update.Json
