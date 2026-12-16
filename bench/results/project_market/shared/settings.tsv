@@ -1,0 +1,13 @@
+image	client	token	deployMarket	deployToken	market	direct	deploy	calls	total
+Market	fixed	fixed	354009	648594	2117189	730614	1002603	2847803	3850406
+MarketProfiled	fixed	fixed/profiled	354009	591642	2109333	728932	945651	2838265	3783916
+MarketCompact	fixed/compact	fixed/compact	337611	581904	2108983	729585	919515	2838568	3758083
+MarketShared	fixed/shared	fixed/compact	333501	581904	2109190	729585	915405	2838775	3754180
+solc-deploy	solc/viaIR/1/eager	solc/viaIR/1/tag	448999	756114	2144741	731757	1205113	2876498	4081611
+solc-calls	solc/viaIR/10000/slots	solc/viaIR/1000000/tag-skip	517422	1120674	2143038	731650	1638096	2874688	4512784
+solc-total	solc/viaIR/1/eager	solc/viaIR/1/tag-skip	448999	822894	2152818	732765	1271893	2885583	4157476
+solar-deploy	solar/size/1/slots	solar/gas/1/tag	343803	579855	2116968	728758	923658	2845726	3769384
+solar-calls	solar/size/1/slots	solar/gas/10000/tag-skip	343803	616839	2114525	728808	960642	2843333	3803975
+solar-total	solar/size/1/slots	solar/gas/1/tag-skip	343803	600615	2118903	729002	944418	2847905	3792323
+lithe-deploy	lithe/prague/eager	lithe/prague/mapping	536089	608256	2137532	729709	1144345	2867241	4011586
+lithe-calls-total	lithe/prague/eager	lithe/prague/mapping-skip	536089	626406	2139716	729978	1162495	2869694	4032189
