@@ -9,7 +9,11 @@ r"""Print an Exchange --history JSON using the repository's real ERC-20 runtime.
 The token is already installed. Its balances and the future Exchange address's
 ETH are initial state inputs, not claims about past liquidity provision. The
 independent interpreter test checks actual outputs, nested calls and rollback.
+Pass --certified-token to include the optional token initialization witness
+for verifiers supporting certifiedTokens. This leaves the ledger and requests
+unchanged. The receiving verifier checks the witness.
 """
+import argparse
 import json
 import subprocess
 
@@ -25,7 +29,7 @@ METHODS = ("setup(address)", "tokenAddress()", "getEthToTokenInputPrice(uint256)
            "ethToTokenSwapInput(uint256,uint256)", "tokenToEthSwapInput(uint256,uint256,uint256)")
 
 
-def history() -> bytes:
+def history(*, certified_token=False) -> bytes:
     # Use the same CREATE, storage layout and selectors as the Lean model.
     lake_build.build("FormalEVM.EVM.CreateAddress", "FormalEVM.Token.Reads",
                      stdout=subprocess.DEVNULL)
@@ -56,15 +60,23 @@ def pool := EVM.Create.address {SENDER} {NONCE}
     call(sell, 5, 2, 30)  # No ERC-20 allowance. Roll back the preceding ETH payment.
     call(quote, 5, readOnly=True)
 
+    allocation = 60
     accounts = [dict(address=SENDER, balance=1000), dict(address=pool, balance=20),
                 dict(address=TOKEN, nonce=1, code="0x" + token.hex(),
-                     storage=[[reserve, 60], [treasury, 10**24 - 60]])]
+                     storage=[[reserve, allocation], [treasury, 10**24 - allocation]])]
     data = dict(sender=SENDER, nonce=NONCE, gas=10000000, fuel=2048,
                 accounts=accounts, requests=requests)
     raw = json.dumps(data, indent=2).encode()
     market_history.render(raw)
+    if certified_token:
+        data["certifiedTokens"] = [dict(address=TOKEN, creator=TREASURY,
+                                        transfers=[dict(to=pool, amount=allocation)])]
+        return json.dumps(data, indent=2).encode()
     return raw
 
 
 if __name__ == "__main__":
-    print(history().decode())
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--certified-token", action="store_true",
+                        help="include the ERC-20 initial allocation and transfer to the pool")
+    print(history(certified_token=parser.parse_args().certified_token).decode())
