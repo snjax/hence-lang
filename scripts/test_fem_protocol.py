@@ -153,6 +153,8 @@ def main():
                     coverage = report["coverage"]
                     assert coverage["initialPayment"] == {"comparison": ">", "amount": 255, "effectiveMinimum": 256}
                     history = coverage["storageHistory"]
+                    assert history["journal"]["carries"] == "fullReversibleJournal"
+                    assert history["journal"]["credit"] == "beforeEntry"
                     assert history["execution"]["inputs"] == "framesWithoutReceipts"
                     assert "completedChildIfLaunched" in history["execution"]["requires"]
                     lp = {"issueUnits(uint256,uint256,uint256)", "redeemUnits(uint256,uint256,uint256,uint256)"}

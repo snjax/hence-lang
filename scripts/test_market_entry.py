@@ -54,6 +54,13 @@ def main():
             carries="ownerPersistentStorage",
             requires=["deploymentGas", "installedDirectRuntime", "nonPrecompile", "validAmbient",
                       "liveKeys", "separateKeys", "completedChildIfLaunched"])
+        assert history["journal"] == dict(
+            inputs="initialJournalAndRequests", carries="fullReversibleJournal",
+            orderedReceipts=True, parentResultAssumed=False, openings=["sameTransaction", "newTransaction"],
+            credit="beforeEntry", rollback=["failed", "discarded"],
+            requires=["deploymentGas", "initialCodeAndSlots", "nonPrecompile", "directFrames",
+                      "payableRequests", "validAmbient", "liveKeys", "separateKeys",
+                      "completedChildIfLaunched"], transactionFees=False)
         assert history["frames"] == ["kept", "discarded"] and history["rollback"] == ["failed", "discarded"]
         assert history["liquidityTransitions"] == groups["liquidityRun.success"]
         assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
@@ -162,6 +169,7 @@ def main():
         assert "Candidate.stages.verify.deliver Candidate.sources" in binding
         assert "delivered.toRequired.fundedHistory src" in binding and "Candidate.stages.verify.fundedHistory" in binding
         assert "delivered.executes src" in binding and "Candidate.stages.verify.execution" in binding
+        assert "Candidate.stages.verify.journal" in binding and "w.journal raw boot body" in expected
         assert "Coverage.run_total Candidate.stages.opcodes" in binding
         assert "w.roleBudget Candidate.raw body" in binding
         assert "DSL.Exchange.Full.dependencies shares base" in expected

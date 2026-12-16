@@ -197,7 +197,8 @@ example {p : DSL.Service.Program} {live : LP.Scope}
 example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
     (sep : LP.Separate live) : History Candidate.raw Candidate.witness p live :=
-  Candidate.stages.verify.execution (Candidate.sources.translation.mp src) sep
+  ⟨Candidate.stages.verify.execution (Candidate.sources.translation.mp src) sep,
+   Candidate.stages.verify.journal (Candidate.sources.translation.mp src) sep⟩
 
 example {j : World.Execution.State} {f : World.Frame} (img : j.ledger.code f.codeAt = body)
     (native : World.Calls.precompile f.codeAt = false) (children : World.Execution.Coverage.Children j f) :
@@ -392,7 +393,14 @@ class MarketAudit(auto_trust.Audit):
                          carries="ownerPersistentStorage", orderedReceipts=True,
                          requires=["deploymentGas", "installedDirectRuntime", "nonPrecompile",
                                    "validAmbient", "liveKeys", "separateKeys", "completedChildIfLaunched"])
-        history = dict(scope="admissibleSequences", fromDeployment=True, funded=funded, execution=execution,
+        journal = dict(inputs="initialJournalAndRequests", carries="fullReversibleJournal",
+                       orderedReceipts=True, parentResultAssumed=False,
+                       openings=["sameTransaction", "newTransaction"],
+                       credit="beforeEntry", rollback=["failed", "discarded"],
+                       requires=["deploymentGas", "initialCodeAndSlots", "nonPrecompile", "directFrames",
+                                 "payableRequests", "validAmbient", "liveKeys", "separateKeys",
+                                 "completedChildIfLaunched"], transactionFees=False)
+        history = dict(scope="admissibleSequences", journal=journal, fromDeployment=True, funded=funded, execution=execution,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        classifiedReverts=dict(calldata="arbitrary", signatures=gated + snapshot, requires=["separateKeys"],
                                               reentry=protection,
@@ -444,7 +452,7 @@ set_option maxHeartbeats 80000000
 def Required : Prop :=
   Market.Replay.Certified shares base actions boot body {base} {total}
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
-  w.execution raw boot body {base} {total} p live
+  w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live
 
 #eval show IO Unit from do
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with

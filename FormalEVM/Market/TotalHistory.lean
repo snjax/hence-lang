@@ -19,12 +19,25 @@ theorem Checked.execution (h : Checked actions boot body base total w)
   (h.stateHistory src sep).execute h.opcodes (h.allOutcomes src sep) Applied.result
     ((h.stateHistory src sep).reverts (h.classifiedRule src sep)) (h.fundedHistory src sep)
 
+def Witness.journal (w : Witness) (raw : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (p : DSL.Service.Program) (live : LP.Scope) :=
+  ServiceReplay.JournalHistory boot body base total p (Inputs live) (StateAt p live)
+    (Applied raw w p live) DSL.empty w.protection (w.funded raw body p)
+
+theorem Checked.journal (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
+    w.journal actions boot body base total p live :=
+  (h.stateHistory src sep).executeJournal h.opcodes (h.allOutcomes src sep) Applied.result
+    ((h.stateHistory src sep).reverts (h.classifiedRule src sep)) (h.fundedHistory src sep) StateAt.same
+
 theorem Required.execution {lp exchange} (h : Required lp exchange actions boot body base total)
     (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
     ∃ raw w, Sources lp exchange actions raw ∧
-      ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live := by
+      ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live ∧
+        Witness.journal w raw boot body base total p live := by
   obtain ⟨raw,w,sources,checked,_,_⟩ := h.checked
-  exact ⟨raw,w,sources,fun {_} sep => checked.execution (sources.translation.mp src) sep⟩
+  have translated := sources.translation.mp src
+  exact ⟨raw,w,sources,fun {_} sep => ⟨checked.execution translated sep,checked.journal translated sep⟩⟩
 
 /-- The exported trust report covers the proof of execution as well as
     the compiler witness from which it was obtained. -/
@@ -32,7 +45,8 @@ structure Certified (lp exchange actions : List Nat) (boot body : EVM.Bytes) (ba
     : Prop extends Required lp exchange actions boot body base total where
   executes : ∀ {p}, DSL.Service.Translation actions (dependencies lp exchange) p →
     ∃ raw w, Sources lp exchange actions raw ∧
-      ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live
+      ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live ∧
+        Witness.journal w raw boot body base total p live
 
 theorem Required.certify {lp exchange} (h : Required lp exchange actions boot body base total) :
     Certified lp exchange actions boot body base total :=
