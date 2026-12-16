@@ -85,18 +85,21 @@ def mixedScopedProvider (boot code : Bytes) (ds : List (Endpoint σ)) (r w : Lis
       Origin boot ds r w caller j x (PairScope.scope (PairScope.collect ds r w (qs.map PairScope.probe)))⟩,
     directTokenHistory code ds base book safe⟩
 
-private theorem mixedScopedProof
-    (empty : σ) (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
-    (noPeers : IR.Auto.Coverage.NoPeers ds gs)
-    (policy : guarded = false → localRows gs = true)
-    (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
-    (std : Standard book ds) (layout : Physical book slots base) (checked : PairScope.VisitScope ds r w qs) :
-    MixedProof (mixedScopedProvider boot code ds r w base book safe qs) P
-      (fun caller j calls receipts chunks =>
-        (SupplyReceipt book safe ds slots pairs events → Stock j.ledger.code code base j receipts chunks) ∧
-        Archive caller j.ledger.code code base j receipts chunks ∧
-        directTokenHistory code ds base book safe caller j calls receipts) := by
-  intro τ link step accept caller calls receipts final chunks runtime s peers op j path setup
+/-- Use one key domain for all root calls, child calls and origins. This
+also works when the calls were gathered from distinct client versions. -/
+theorem scopedInputs {caller : World.Address} {calls : List Invocation}
+    {chunks : List (List Calls.Visit)} {j : State}
+    (checked : PairScope.VisitScope ds r w qs)
+    (setup : ((mixedScopedProvider boot code ds r w base book safe qs).source calls).setup caller j chunks) :
+    let active := involved caller calls chunks
+    let keys := PairScope.scope (PairScope.collect ds r w (qs.map PairScope.probe))
+    let live : World.Address → LP.Scope := fun x =>
+      if j.ledger.code x = code then keys else fun _ _ => True
+    (∀ x, j.ledger.code x = code → LP.Separate (live x)) ∧
+    (∀ x, active x → j.ledger.code x = code → Origin boot ds r w caller j x (live x)) ∧
+    (∀ vs ∈ chunks, ∀ v ∈ vs, active v.frame.owner ∧ Covers ds r w (live v.frame.owner) v.frame) ∧
+    (∀ i ∈ calls, i.frame.owner ≠ caller →
+      active i.frame.owner ∧ Covers ds r w (live i.frame.owner) i.frame) := by
   let keys := PairScope.scope (PairScope.collect ds r w (qs.map PairScope.probe))
   let live : World.Address → LP.Scope := fun x =>
     if j.ledger.code x = code then keys else fun _ _ => True
@@ -117,14 +120,29 @@ private theorem mixedScopedProof
     · rename_i image
       exact facts.2 f (input image)
     simp [Covers,PairReceipts.Readable,PairReceipts.Writable]
-  obtain ⟨_,start,_⟩ := initialBooks empty cert noPeers policy (fun _ _ => rfl) sep origin
-  obtain ⟨_,_,result⟩ := path.account cert policy acts std layout sep rfl start
+  exact ⟨sep,origin,
     (fun vs hv v mem =>
       let seen : involved caller calls chunks v.frame.owner := .inl ⟨vs,hv,v,mem,rfl⟩
-      ⟨seen,cover _ (fun h => (setup _ seen h).1 vs hv v mem rfl)⟩)
+      ⟨seen,cover _ (fun h => (setup _ seen h).1 vs hv v mem rfl)⟩),
     (fun i mem ne =>
       let seen : involved caller calls chunks i.frame.owner := .inr ⟨ne,i,mem,rfl⟩
-      ⟨seen,cover _ (fun h => (setup _ seen h).2.1 i mem ne rfl)⟩)
+      ⟨seen,cover _ (fun h => (setup _ seen h).2.1 i mem ne rfl)⟩)⟩
+
+private theorem mixedScopedProof
+    (empty : σ) (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (noPeers : IR.Auto.Coverage.NoPeers ds gs)
+    (policy : guarded = false → localRows gs = true)
+    (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
+    (std : Standard book ds) (layout : Physical book slots base) (checked : PairScope.VisitScope ds r w qs) :
+    MixedProof (mixedScopedProvider boot code ds r w base book safe qs) P
+      (fun caller j calls receipts chunks =>
+        (SupplyReceipt book safe ds slots pairs events → Stock j.ledger.code code base j receipts chunks) ∧
+        Archive caller j.ledger.code code base j receipts chunks ∧
+        directTokenHistory code ds base book safe caller j calls receipts) := by
+  intro τ link step accept caller calls receipts final chunks runtime s peers op j path setup
+  obtain ⟨sep,origin,pool,direct⟩ := scopedInputs checked setup
+  obtain ⟨_,start,_⟩ := initialBooks empty cert noPeers policy (fun _ _ => rfl) sep origin
+  obtain ⟨_,_,result⟩ := path.account cert policy acts std layout sep rfl start pool direct
   exact result
 
 theorem mixedScopedAudit
