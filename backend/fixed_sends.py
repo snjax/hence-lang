@@ -178,7 +178,53 @@ class InlineTooDeep(ValueError):
     """The shared path can address a deeper slot than the inline window."""
 
 
-def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target, terminal=False):
+def repeated(calls):
+    """One selector and target per batch, no intervening local state changes.
+
+    Every shared helper entry must agree on the location of the target. Keep
+    mixed reads, arithmetic bindings and post-call expressions on their own
+    schedules. A method may still have a caller guard and publish results.
+    """
+    return bool(calls) and all(
+        c.following and not c.reads and not c.effect
+        and all(not s.before and (s.target, s.tag) == (c.target, c.tag)
+                for s in (c, *c.following)) for c in calls)
+
+
+def _batch_words(call):
+    # Address checks already load their word. Count only request arguments
+    # actually packed, since unchanged adjacent words remain in memory.
+    uses, previous = Counter(), ()
+    for step in (call, *call.following):
+        uses.update(src for k, src in enumerate(step.args)
+                    if k >= len(previous) or previous[k] != src)
+        previous = step.args
+    carried = bool(call.writes and call.writes[0][1].startswith("arg") and call.writes[0][1] in uses)
+    uses.update(src for _, src in call.writes)
+    return {i: uses[f"arg{i}"] for i, t in enumerate(call.types)
+            if t == "address" and f"arg{i}" in uses}, carried
+
+
+def batch_savings(calls, *, inline):
+    """Successful-path gas saved relative to the same uncached layout."""
+    swap = not inline and _windows(calls)[1]
+    saved = {}
+    for call in calls:
+        n = 1 + len(call.following)
+        # First SLOAD still cold. Later ones would already be warm. Each
+        # cached target and selector uses a DUP, even at the first site.
+        target = (n - 1) * (100 + (3 if call.target else 2)) - 3*n
+        selector = (n - 1) * (3 if call.tag else 2) - 3*n
+        words, carried = _batch_words(call)
+        # Retain checked addresses via DUP1. A previously carried commit
+        # argument instead needs reloading or duplicating from the cache.
+        abi = sum(3*(count - 1) for count in words.values()) - 3*carried
+        saved[call.name] = target + selector + abi + 3*n*swap
+    return saved
+
+
+def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target, terminal=False,
+          saved_target=False):
     size = 4 + 32 * len(step.args)
     if not shared:
         emit(f"32 0 {size} 28 0 {target} {DIRECT}")
@@ -203,8 +249,17 @@ def _call(emit, step, i, j, shared, varying_slot, varying_size, *, target, termi
             emit("28 0 32 SWAP5")
         else:
             emit("0 32 SWAP2" if varying_size else f"32 0 {size}")
-            emit(f"28 0 {step.target}")
-        emit(f"SLOAD {DIRECT} JUMP")
+            emit("28 0")
+        # Five CALL operands plus the return PC cover the saved target.
+        # In a batch, Sequence.Trace.eval and Gate.Intact justify using the
+        # same persistent slot after each acknowledged call under the lock.
+        if saved_target:
+            emit("DUP7")
+        else:
+            if not varying_slot:
+                emit(str(step.target))
+            emit("SLOAD")
+        emit(f"{DIRECT} JUMP")
     else:
         emit("@acknowledge JUMP")
     if not terminal:
@@ -278,7 +333,7 @@ def _groups(calls, *, share_mixed=True):
     return list(groups.values())
 
 
-def _shared(group, i, arm, emit):
+def _shared(group, i, arm, emit, *, retained=()):
     """Each gate leaves its own constants on the stack. Each trace is re-lifted."""
     varying = [j for j, column in enumerate(zip(*(row[1] for row in group))) if len(set(column)) > 1]
     if group[0][0].reads:
@@ -286,7 +341,7 @@ def _shared(group, i, arm, emit):
     for n, (call, keys) in enumerate(group):
         arm(call.name)
         if "address" in call.types:
-            emit(fixed_updates.address_checks(call.types, "@reject JUMPI"))
+            emit(fixed_updates.address_checks(call.types, "@reject JUMPI", retained=retained))
         for j in varying:
             emit(str(keys[j]))
         if n + 1 < len(group):
@@ -345,10 +400,13 @@ def _cache(call, budget, reuse):
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
-         exit_owner=None):
+         exit_owner=None, batch=False):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
+    batch = batch and repeated(calls)
+    if batch and windows[0]:
+        windows = (True, False, windows[2])
     if exit_owner is not None and not windows[0]:
         raise ValueError("a common release requires a shared CALL window")
     read_window = None
@@ -360,7 +418,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         # their own continuation. No jump is added on the shared path.
         terminal = exit_owner is not None and not call.writes and not call.effect
         finish = "release: DEST " + done if call.name == exit_owner else done
-        keys = _shared(group, i, arm, emit)
+        retained = tuple(_batch_words(call)[0]) if batch else ()
+        keys = _shared(group, i, arm, emit, retained=retained)
         budget = 0
         # Do not displace the snapshot emitter for local logs or multiple
         # simultaneous writes. It has its own rules for reusing staged data.
@@ -426,7 +485,13 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             emit(part)
         depth = fixed_updates.results(call.before)
 
+        # A batch has no intermediate bindings. Between requests, the
+        # selector and target cover at most seven checked address words.
+        addresses = {f"arg{k}": f"DUP{2+len(retained)-j}" for j, k in enumerate(retained)}
+
         def source(src):
+            if src in addresses:
+                return addresses[src]
             if src.startswith("temp"):
                 return resolve(("temp", int(src[4:])), depth)
             if src.startswith("arg"):
@@ -437,7 +502,11 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         # the commit. With no intermediate bindings all request sources are
         # absolute, so an extra word cannot change a later DUP's depth.
         tail = []
-        if compact and not call.reads and not any(s.before for s in (call, *call.following)):
+        if batch:
+            # Only immutable ABI operands and the two stable request words
+            # are live. Keep the address on top for both CALL layouts.
+            emit(f"{call.tag} {call.target} SLOAD")
+        if compact and not batch and not call.reads and not any(s.before for s in (call, *call.following)):
             tail = [f"{source(src)} {slot} SSTORE" for slot, src in call.writes]
             if call.effect:
                 tail.extend(fixed_updates.effects(call.effect, reject, depth, reuse=reuse, scale=scale, positive=positive))
@@ -481,7 +550,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 else:
                     emit(f"SWAP{n} SLOAD SWAP{n}" if n else "SLOAD")
                 pending_targets.remove(step.target)
-            emit(f"{step.tag} 0 STORE")
+            emit("DUP2 0 STORE" if batch else f"{step.tag} 0 STORE")
             for k, src in enumerate(step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
                     offset = "MSIZE" if compact and k > peak else 32*k
@@ -505,7 +574,9 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 raise InlineTooDeep("target outside inline CALL DUP window")
             address = ("target", step.target)
             target = resolve(address, at) if address in saved else key(step.target, at)
-            if not windows[0] and step.target not in cached:
+            if batch:
+                target = "DUP6"
+            elif not windows[0] and step.target not in cached:
                 target += " SLOAD"
             if direct_read:
                 # Earlier requests can leave memory larger than one word.
@@ -525,7 +596,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 depth += 1
             else:
                 _call(emit, step, i, j, *windows, target=target,
-                      terminal=terminal and j == len(call.following))
+                      terminal=terminal and j == len(call.following), saved_target=batch)
         if terminal and call.name != exit_owner:
             continue
         if tail:

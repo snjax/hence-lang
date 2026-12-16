@@ -211,7 +211,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
-          live_targets=True, last_use=True, stage=False, exit_owner=None, getter_layout=None):
+          live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -271,7 +271,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
                      scale=scale, simplify_div=simplify_div,
-                     live_targets=live_targets, last_use=last_use, exit_owner=exit_owner)
+                     live_targets=live_targets, last_use=last_use, exit_owner=exit_owner, batch=batch)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -303,12 +303,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
     def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
-                  live_targets=False, last_use=False, stage=False, exit_owner=None, getter_layout=None):
+                  live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
-                             live_targets=live_targets, last_use=last_use, stage=stage, exit_owner=exit_owner,
+                             live_targets=live_targets, last_use=last_use, stage=stage, batch=batch, exit_owner=exit_owner,
                              getter_layout=getter_layout)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
@@ -363,6 +363,16 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         joined = [(opts | dict(exit_owner=name), gains | delta)
                   for name, delta in exits for opts, gains in layouts if not opts.get("inline_calls")]
         layouts = joined + [row for row in layouts if match_code is not None or row[0].get("inline_calls")]
+
+    if fixed_sends.repeated(calls):
+        # Include the original layout for archived images and for short
+        # selectors where caching costs more to deploy than it saves.
+        cached = []
+        for opts, gains in layouts:
+            delta = fixed_sends.batch_savings(calls, inline=opts.get("inline_calls", False))
+            cached.append((opts | dict(batch=True), gains | {
+                name: gains.get(name, 0) + amount for name, amount in delta.items()}))
+        layouts.extend(cached)
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.

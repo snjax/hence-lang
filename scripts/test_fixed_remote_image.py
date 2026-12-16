@@ -425,6 +425,62 @@ class RemoteImage(unittest.TestCase):
                             self.assertEqual(hint.count("(.word 1 "), 1)
                             self.assertIn(".done", hint)
 
+    def test_batch_targets(self):
+        # Different selectors, slots and arities between methods. Within
+        # each method every call is acknowledged independently.
+        first = dict(target=2, tag=0x12345678, args=["arg0"])
+        second = dict(target=4, tag=0x25263373, args=["arg0", "arg1"])
+        rows = [dict(step, types=["address", "address"], writes=[], name=f"call{i}",
+                     following=[dict(step, args=["arg1", *step["args"][1:]])])
+                for i, step in enumerate((first, second))]
+        methods = {r["name"]: (0x03450678 + i, 2, False) for i, r in enumerate(rows)}
+
+        def build(**kw):
+            return compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kw)
+
+        for options in ({}, dict(expected_calls=10000)):
+            with patch.object(fixed_sends, "repeated", return_value=False):
+                previous = build(**options)
+            cached = build(**options)
+            self.assertLess(len(cached.code), len(previous.code))
+            for image, loads in ((previous, 2), (cached, 1)):
+                self.assertEqual(build(match_code=image.code), image)
+                for pc in image.body_pc:
+                    trace = lift_remote.trace(image.code, pc, effects=True, mixed=True)
+                    self.assertEqual(trace.count(".move .direct "), 2)
+                    self.assertEqual(trace.count(".next .load"), loads)
+                    self.assertEqual(trace.count(".shr "), 2)
+                    if image == cached:
+                        self.assertEqual(trace.count(".next .input"), 2)
+            guard = bytes.fromhex("8060a01c")
+            self.assertIn(guard, cached.code)
+            with self.assertRaisesRegex(ValueError, "runtime.hex"):
+                build(match_code=cached.code.replace(guard, bytes.fromhex("8060a11c"), 1))
+
+        for changes in (dict(reads=[0]), dict(following=[]), dict(target=7), dict(tag=3),
+                        dict(before=[["lt", ["lit", 0], ["arg", 0]]])):
+            self.assertFalse(fixed_sends.repeated([fixed_sends.Send.parse(rows[0] | changes)]))
+
+    def test_batch_amortization(self):
+        # A one-byte selector and a cheap commit make retaining the words
+        # cost extra bytes. Only a sufficiently busy profile should buy them.
+        step = dict(target=2, tag=5, args=["arg0"])
+        row = dict(step, name="write", types=["uint256"], writes=[[4, "arg0"]], following=[step])
+
+        def build(**opts):
+            return compile_runtime(fixed_updates.Updates([]), methods={"write": (0xabcabcab, 1, False)},
+                                   sends=[row], **opts)
+
+        previous, cached = build(), build(expected_calls=20)
+        self.assertGreater(len(cached.code), len(previous.code))
+        self.assertEqual(previous, build(call_weights={"0xffffffff": 1000}))
+        self.assertEqual(cached, build(match_code=cached.code))
+        cost = fixed_dispatch.deployment(cached.code, None) - fixed_dispatch.deployment(previous.code, None)
+        saved = fixed_sends.batch_savings([fixed_sends.Send.parse(row)], inline=False)["write"]
+        threshold = (cost + saved - 1) // saved
+        self.assertEqual(previous, build(expected_calls=threshold-1))
+        self.assertEqual(cached, build(expected_calls=threshold))
+
     def test_profiled_call_layouts(self):
         for separate in (False, True):
             for slots, sizes in ((1, 1), (2, 1), (1, 2), (2, 2)):

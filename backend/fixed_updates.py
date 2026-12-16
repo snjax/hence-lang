@@ -43,14 +43,15 @@ def source_word(x, depth=0):
     return {"caller": "CALLER", "time": "TIMESTAMP"}[kind]
 
 
-def address_checks(types, reject):
+def address_checks(types, reject, *, retained=()):
     checks = []
     for i, kind in enumerate(types):
         if kind == "uint256":
             continue
         if kind != "address" or 4 + i*32 >= 256:
             raise ValueError("unsupported ABI width guard")
-        checks.append(f"{4 + i*32} LOAD 160 SHR {reject}")
+        keep = " DUP1" if i in retained else ""
+        checks.append(f"{4 + i*32} LOAD{keep} 160 SHR {reject}")
     return " ".join(checks)
 
 
