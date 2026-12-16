@@ -413,6 +413,11 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
   apply PairScope.{lemma}
   {closed}""")
             evidence.append(f"scope{i}")
+            claims, terms, proof = fixed_pair_scope.link_keys(rows, label, i, names[i], v, closed)
+            if proof:
+                clauses.extend(claims)
+                evidence.extend(terms)
+                proofs.append(proof)
     if rules:
         for i in laws:
             claims, terms, proof = asset(i, names[i], abi[i])
@@ -543,8 +548,8 @@ def link_variants(client, package, peers, variants, *, trust=None, distinct=()):
             outputs.add(path)
         rules = read_rules(row.flow_rules, fields) if row.flow_rules is not None else None
         fixed_roles.validate(fields, (*distinct, *(rules.distinct if rules else ())))
-        options.append(dict(requests=fixed_pair_scope.read(row.pair_scope) if row.pair_scope is not None else None,
-                            peer_requests=fixed_pair_scope.read(row.peer_scope) if row.peer_scope is not None else None,
+        options.append(dict(requests=fixed_pair_scope.read_link(row.pair_scope) if row.pair_scope is not None else None,
+                            peer_requests=fixed_pair_scope.read_link(row.peer_scope) if row.peer_scope is not None else None,
                             rules=rules))
 
     results = []
@@ -580,8 +585,8 @@ def _publish_variants(variants, results):
 
 
 def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None, flow_rules=None):
-    requests = fixed_pair_scope.read(pair_scope) if pair_scope is not None else None
-    peer_requests = fixed_pair_scope.read(peer_scope) if peer_scope is not None else None
+    requests = fixed_pair_scope.read_link(pair_scope) if pair_scope is not None else None
+    peer_requests = fixed_pair_scope.read_link(peer_scope) if peer_scope is not None else None
     inputs, fields, indices = _inputs(client, package, peers)
     rules = read_rules(flow_rules, fields) if flow_rules is not None else None
     if rules:

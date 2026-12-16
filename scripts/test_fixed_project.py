@@ -14,6 +14,7 @@ import fixed_project as project
 ROOT = project.views.fixed.ROOT
 EXAMPLES = ROOT / "examples/fixed"
 MARKET = EXAMPLES / "Market.json"
+CHECKS = EXAMPLES / "MarketChecks.json"
 POOL = EXAMPLES / "Pool.json"
 
 
@@ -60,15 +61,32 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project.profiles(bad)
 
+    def test_checks(self):
+        plan = project.read(CHECKS)
+        self.assertEqual(set(plan.checks), {"owners", "four-keys"})
+        self.assertEqual(len(plan.checks["four-keys"]["peer_requests"]), 6)
+        self.assertEqual(plan.checks["owners"]["rules"], plan.rules)
+        self.assertEqual(project.obligations(**plan.checks["owners"])["peerAllowances"],
+                         json.loads((EXAMPLES / "Market.allowances.json").read_bytes())["allowances"])
+        spec = {k: str(EXAMPLES / v) for k, v in json.loads(MARKET.read_bytes()).items()}
+        override = {"peerScope": str(EXAMPLES / "Market.allowances.json")}
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.json"
+            for bad in ({}, [], {"../x": override}, {"empty": {}}, {"other": {"optimization": {}}},
+                        {"duplicate": {"rules": spec["rules"]}}, {"a": override, "b": override}):
+                path.write_text(json.dumps(spec | {"checks": bad}))
+                with self.assertRaises(ValueError):
+                    project.read(path)
 
-def replay(package, tmp, anvil):
+
+def replay(package, tmp, anvil, source):
     def run(name, *params):
         subprocess.run([sys.executable, "-B", "scripts/" + name + ".py", *params], cwd=ROOT, check=True)
 
     if package is None:
         package = tmp / "original"
-        run("fem", "build", MARKET, package, "--engine", "project", "--trust", "native")
-    run("fem", "verify", MARKET, package, "--engine", "project", "--trust", "native")
+        run("fem", "build", source, package, "--engine", "project", "--trust", "native")
+    run("fem", "verify", source, package, "--engine", "project", "--trust", "native")
     manifest = json.loads((package / "project.json").read_bytes())
     assert manifest["roles"] == project.read(MARKET).roles
     assert set(manifest["images"]) == {"client", "provider1"}
@@ -80,6 +98,15 @@ def replay(package, tmp, anvil):
     assert b"Batch.Asset.MixedCheckedStock " in cert
     assert cert.count(b"Batch.Asset.MixedTripleHistory ") == 3
     assert cert.count(b"Batch.Asset.MixedHistory ") == 2
+    if source == CHECKS:
+        assert manifest["checks"]["four-keys"]["peerScopeRequests"] == 6
+        assert len(manifest["checks"]["owners"]["peerAllowances"]) == 5
+        for name in ("owners", "four-keys"):
+            path = package / "checks" / (name + ".lean")
+            report = json.loads(path.with_suffix(".lean.trust.json").read_bytes())
+            assert report["sourceProofSHA256"] == sha256(path.read_bytes()).hexdigest()
+            assert report["theorem"] == audit["theorem"]
+            assert (b"theorem scopeKeys1" in path.read_bytes()) == (name == "owners")
     candidate = tmp / "copy"
     shutil.copytree(package, candidate)
     for file in sorted(package.rglob("*")):
@@ -97,11 +124,12 @@ def replay(package, tmp, anvil):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true")
+    parser.add_argument("--checks", action="store_true")
     parser.add_argument("--package", type=Path)
     parser.add_argument("--anvil", action="store_true")
     args = parser.parse_args()
     if not unittest.main(argv=[sys.argv[0]], exit=False).result.wasSuccessful():
         sys.exit(1)
-    if args.linked or args.anvil or args.package:
+    if args.linked or args.checks or args.anvil or args.package:
         with TemporaryDirectory() as tmp:
-            replay(args.package.absolute() if args.package else None, Path(tmp), args.anvil)
+            replay(args.package.absolute() if args.package else None, Path(tmp), args.anvil, CHECKS if args.checks else MARKET)

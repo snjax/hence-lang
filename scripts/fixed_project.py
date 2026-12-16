@@ -4,11 +4,13 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 
 import auto_trust
 import fixed_pair_link as link
 import fixed_pair_scope
+import fixed_rules
 import fixed_views as views
 from verify import unique
 from verify_pair_bundle import compare
@@ -18,10 +20,11 @@ from verify_pair_bundle import compare
 class Project:
     paths: list
     indices: list
-    rules: object
+    rules: fixed_rules.Rules
     requests: list | None
     peer_requests: list | None
     profiles: dict
+    checks: dict
 
     @property
     def roles(self):
@@ -71,16 +74,16 @@ def read(source):
     spec = json.loads(source.read_text(), object_pairs_hook=unique)
     required = {"client", "providers", "rules"}
     if (not isinstance(spec, dict) or not required <= spec.keys() or
-            spec.keys() - required - {"clientScope", "peerScope", "optimization"}):
-        raise ValueError("project needs client, providers, rules and optionally clientScope, peerScope, optimization")
+            spec.keys() - required - {"clientScope", "peerScope", "optimization", "checks"}):
+        raise ValueError("project needs client, providers, rules and optionally clientScope, peerScope, optimization, checks")
 
     def path(name):
         if not isinstance(name, str) or not name.strip():
             raise ValueError("expected a project file name")
         return (source.parent / name).absolute()
 
-    def scope(key):
-        return fixed_pair_scope.read(path(spec[key])) if key in spec else None
+    def scope(key, obj):
+        return fixed_pair_scope.read_link(path(obj[key])) if key in obj else None
 
     rules = link.read_rules(path(spec["rules"]))
     providers = spec["providers"]
@@ -94,8 +97,60 @@ def read(source):
         if file not in paths[1:]:
             paths.append(file)
         indices.append(paths.index(file, 1))
-    return Project(paths, indices, rules, scope("clientScope"), scope("peerScope"),
-                   profiles(spec.get("optimization", {})))
+    primary = dict(rules=rules, requests=scope("clientScope", spec), peer_requests=scope("peerScope", spec))
+    checks = {}
+    if "checks" in spec:
+        if not isinstance(spec["checks"], dict) or not spec["checks"]:
+            raise ValueError("checks must be a nonempty object")
+        for name, override in spec["checks"].items():
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", name):
+                raise ValueError("use a lower-case name for each check")
+            if not isinstance(override, dict) or not override or override.keys() - {"rules", "clientScope", "peerScope"}:
+                raise ValueError("each check may override rules, clientScope or peerScope")
+            option = primary.copy()
+            if "rules" in override:
+                option["rules"] = link.read_rules(path(override["rules"]), rules.tokens)
+            for key, arg in (("clientScope", "requests"), ("peerScope", "peer_requests")):
+                if key in override:
+                    option[arg] = scope(key, override)
+            if any(same_obligations(option, other) for other in (primary, *checks.values())):
+                raise ValueError("duplicate set of proof obligations")
+            checks[name] = option
+    return Project(paths, indices, profiles=profiles(spec.get("optimization", {})), checks=checks, **primary)
+
+
+def same_obligations(a, b):
+    # Explicit keys prove an extra equality, even with identical probe bytes.
+    return a == b and all(getattr(a[k], "allowances", None) == getattr(b[k], "allowances", None)
+                          for k in ("requests", "peer_requests"))
+
+
+def obligations(rules, requests, peer_requests):
+    info = {"distinct": rules.distinct, "product": rules.products, "liquidity": rules.liquidity}
+    for tag, rows in (("client", requests), ("peer", peer_requests)):
+        info[tag + "ScopeRequests"] = len(rows or [])
+        keys = getattr(rows, "allowances", None)
+        if keys:
+            info[tag + "Allowances"] = [[f"0x{x:040x}", f"0x{y:040x}"] for x, y in keys]
+    return info
+
+
+def certify(plan, items, trust, out):
+    args = (items, plan.rules.tokens, plan.indices, trust, [])
+    primary = dict(requests=plan.requests, peer_requests=plan.peer_requests, rules=plan.rules)
+    if plan.checks:
+        variants = link.assemble_variants(*args, [primary, *plan.checks.values()])
+        main, *reports = variants.check()
+        auto_trust.publish(out / "Linked.lean", *main, announce=False)
+        for name, result in zip(plan.checks, reports, strict=True):
+            auto_trust.publish(out / "checks" / (name + ".lean"), *result, announce=False)
+        return
+    abi, expected, proof, binding, namespaces = link.assemble(*args, **primary)
+    with TemporaryDirectory() as folder:
+        report = auto_trust.check({"Certificate.lean": "import Expected\n" + proof, "abi.json": abi},
+                                  Path(folder), expected, "import Expected\nimport Certificate\n" + binding,
+                                  trust, namespaces)
+    auto_trust.publish(out / "Linked.lean", expected + proof + binding, report, announce=False)
 
 
 def compile_project(plan, programs, trust, out):
@@ -112,14 +167,7 @@ def compile_project(plan, programs, trust, out):
         items = list(pool.map(generate, range(len(plan.paths)), plan.paths, programs))
     # Replay the joint theorem once. It contains constructor and runtime
     # obligations for each distinct image, including the client.
-    abi, expected, proof, binding, namespaces = link.assemble(
-        items, plan.rules.tokens, plan.indices, trust, [], requests=plan.requests,
-        peer_requests=plan.peer_requests, rules=plan.rules)
-    with TemporaryDirectory() as folder:
-        report = auto_trust.check({"Certificate.lean": "import Expected\n" + proof, "abi.json": abi},
-                                  Path(folder), expected, "import Expected\nimport Certificate\n" + binding,
-                                  trust, namespaces)
-    auto_trust.publish(out / "Linked.lean", expected + proof + binding, report, announce=False)
+    certify(plan, items, trust, out)
     images = {}
     for i, (program, name, files) in enumerate(items):
         key = f"provider{i}" if i else "client"
@@ -132,10 +180,9 @@ def compile_project(plan, programs, trust, out):
             code = bytes.fromhex(files[part + ".hex"])
             images[key][part] = {"bytes": len(code), "sha256": sha256(code).hexdigest()}
     info = {"trust": trust or "kernel", "images": images, "roles": plan.roles,
-            "distinct": plan.rules.distinct, "product": plan.rules.products,
-            "liquidity": plan.rules.liquidity,
-            "clientScopeRequests": len(plan.requests or []),
-            "peerScopeRequests": len(plan.peer_requests or [])}
+            **obligations(plan.rules, plan.requests, plan.peer_requests)}
+    if plan.checks:
+        info["checks"] = {name: obligations(**opt) for name, opt in plan.checks.items()}
     if plan.profiles:
         info["compilerOptions"] = plan.profiles
     (out / "project.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
@@ -146,7 +193,7 @@ def run(action, source, directory, trust):
     for path in plan.paths:
         views.validate("explain", path, None, trust)
     programs = [path.read_text() for path in plan.paths]
-    if plan.requests and not views.address_modules(programs[0]):
+    if (plan.requests or any(o["requests"] for o in plan.checks.values())) and not views.address_modules(programs[0]):
         raise ValueError("clientScope requires a pair-table client")
     if action == "explain":
         print("Client", plan.paths[0].name)
@@ -155,6 +202,8 @@ def run(action, source, directory, trust):
         print("Pair scope requests, client and providers", len(plan.requests or []), len(plan.peer_requests or []))
         if plan.profiles:
             print("Compiler options", json.dumps(plan.profiles, sort_keys=True))
+        for name, option in plan.checks.items():
+            print("Additional check", name, json.dumps(obligations(**option), sort_keys=True))
         print("Plan only. No bytecode or theorem checked.")
         return
     if action not in ("build", "verify"):
@@ -173,5 +222,7 @@ def run(action, source, directory, trust):
         else:
             compare(out, directory)
     print(f"Verified joint delivery for {len(plan.paths)} images and {len(plan.indices)} provider roles.")
+    if plan.checks:
+        print("Additional independent checks", ", ".join(plan.checks))
     print("Requires deployed images, valid activation, covered and separated keys and local-only direct calls.")
     print("Receipts may revert. No gas guarantee. See Linked.lean for the exact premises.")
