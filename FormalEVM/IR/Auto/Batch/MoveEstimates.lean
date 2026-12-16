@@ -25,17 +25,27 @@ def MoveEstimate.Checked (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.Sta
     (encode : σ → List Nat) (d : Endpoint σ) (b : MoveEstimate) :=
   ∃ tr, MoveFunded c p pre encode d tr optionalMoves ∧ priceMove p d.header tr = some b
 
-def moveEstimates {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
-    (proof : moveRows c p pre encode ds ts optionalMoves) :
-    Option {bs : List MoveEstimate // obligations (MoveEstimate.Checked c p pre encode) ds bs} :=
+/-- A table retains both the generator's exact trace and the corresponding
+    proof. The two lists must match, and every trace must have a price. -/
+def estimateRows {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
+    {meaning : Endpoint σ → Remote.Sequence.Trace → Prop}
+    (price : Header → Remote.Sequence.Trace → Option MoveEstimate)
+    (proof : obligations meaning ds ts) :
+    Option {bs : List MoveEstimate // obligations (fun d b => ∃ tr, meaning d tr ∧
+      price d.header tr = some b) ds bs} :=
   match ds, ts with
   | [], [] => some ⟨[],True.intro⟩
   | d::rest, tr::tail =>
-    match eq : priceMove p d.header tr, moveEstimates (ds:=rest) (ts:=tail)
-        proof.2 with
+    match eq : price d.header tr, estimateRows (ds:=rest) (ts:=tail) price proof.2 with
     | some b, some bs => some ⟨b::bs.val,⟨⟨tr,proof.1,eq⟩,bs.property⟩⟩
     | _, _ => none
   | _, _ => none
+
+def moveEstimates {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
+    (proof : moveRows c p pre encode ds ts optionalMoves) :
+    Option {bs : List MoveEstimate // obligations (MoveEstimate.Checked c p pre encode) ds bs} :=
+  estimateRows (ds:=ds) (ts:=ts) (meaning:=fun d tr =>
+    MoveFunded c p pre encode d tr optionalMoves) (priceMove p) proof
 
 theorem MoveEstimate.runs {d : Endpoint σ} {b : MoveEstimate}
     (certificate : MoveEstimate.Checked c p pre encode d b)

@@ -16,9 +16,9 @@ theorem imbalancePaths : verifyWith Remote.Sequence.check code plan (jumpdests c
     (pick methods imbalanceRows) (pick tags imbalanceRows) [imbalanceBody] = true :=
   (Bool.and_eq_true_iff.mp changePaths).2
 
-theorem unbalanced : imbalanceSet code plan := by
-  apply Remote.Sequence.certify (ts := [imbalanceBody]) (indices := imbalanceRows) entries rfl allTags
-    (by decide +kernel) imbalancePaths
+theorem imbalanceMeaning : obligations
+    (Remote.Sequence.Semantics (Eventful.Ready singleWriteWords storage) storage)
+    (pick methods imbalanceRows) [imbalanceBody] := by
   replay_batch_exit Pool.killed using imbalanceBody storage
     with [singleWriteWords,ampWords,remoteWords,Triple.Fits]
     trace_rules [amplifier,invariantD,Math.invariantKernel]
@@ -27,6 +27,11 @@ theorem unbalanced : imbalanceSet code plan := by
       unit,rate,precision,charge,feeDenominator]
     post_rules [Pool.redeem,Assets.redeem,Assets.move,allCoins,Pool.pay,Assets.transfer,Triple.get]
     events [emit,DSL.ThreePool.words,Events.imbalance]
+
+theorem unbalanced : imbalanceSet code plan := by
+  apply Remote.Sequence.certify (ts := [imbalanceBody]) (indices := imbalanceRows) entries rfl allTags
+    (by decide +kernel) imbalancePaths
+  exact imbalanceMeaning
 
 end FormalEVM.ThreePool
 
