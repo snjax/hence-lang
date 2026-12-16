@@ -10,9 +10,13 @@ import fixed_views
 MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairRoles")
 
 
-def obligation(name, files, trust, fields, token, suffix, *, requests=None):
+def modules(distinct):
+    return MODULES + (("IR.Auto.Batch.Apart",) if distinct else ())
+
+
+def obligation(name, files, trust, fields, token, suffix, *, requests=None, distinct=()):
     """Generate an independent role request, its bytecode proof and audit binding."""
-    fixed_roles.validate(fields, token_only=True)
+    fixed_roles.validate(fields, distinct, token_only=True)
     if type(suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
     policy = json.loads(files.get("assumptions.json", "{}"))
@@ -31,7 +35,12 @@ def obligation(name, files, trust, fields, token, suffix, *, requests=None):
     role_defs = "\n".join(f"def {role} := infer_role {dsl}.State.{field} from addresses with requests"
                           for role, field in zip(roles, fields, strict=True))
     effects = " ∧\n    ".join(f"TokenPeer.Effects {role} tokenBody" for role in roles)
-    imports = "".join(f"import FormalEVM.{module}\n" for module in MODULES)
+    imports = "".join(f"import FormalEVM.{module}\n" for module in modules(distinct))
+    apart_claim = "".join(f"Timed.DeployedApart {boot} {code} p {dsl}.init "
+                          f"{dsl}.State.{left} {dsl}.State.{right} ∧\n    " for left, right in distinct)
+    apart_witness = "".join(
+        f"FixedRequest.certified.installed.deployedApart (by first | verify_apart {dsl}.init "
+        f'| fail "could not verify --distinct {left} {right}"), ' for left, right in distinct)
     scope_decl = scope_claim = scope_proof = scope_witness = ""
     if requests is not None:
         import fixed_pair_scope
@@ -72,7 +81,7 @@ def images := [{images}]
     Token.Implements tokenBody ∧
     {effects} ∧
     Remote.Supplies roles images ∧
-    {scope_claim}Batch.PairHistory.WithRoles {inputs} targets images
+    {apart_claim}{scope_claim}Batch.PairHistory.WithRoles {inputs} targets images
 #eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)
 end FormalEVM.Request
 """
@@ -104,7 +113,7 @@ theorem providers : Remote.Supplies roles images :=
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
   exact ⟨FixedRequest.certified, rfl, fixed, routed, TokenPeer.installed, Token.certified,
-    {evidence}, providers, {scope_witness}FixedRequest.certified.withRoles fixed routed providers⟩
+    {evidence}, providers, {apart_witness}{scope_witness}FixedRequest.certified.withRoles fixed routed providers⟩
 end FormalEVM.RoleLink
 """
     binding = """

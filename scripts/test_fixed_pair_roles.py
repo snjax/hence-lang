@@ -11,11 +11,13 @@ from test_pair_replay import SMALL as TICKETS
 FLAGS = ["--engine", "fixed", "--trust", "native", "--expected-calls", "100"]
 
 
-def certify(folder, source, fields, *, scope=None, suffix=False):
+def certify(folder, source, fields, *, scope=None, suffix=False, distinct=()):
     out = folder / source.stem
     args = ["certify", source, out, *FLAGS]
     for field in fields:
         args.extend(["--token", field])
+    for left, right in distinct:
+        args.extend(["--distinct", left, right])
     if scope is not None:
         args.extend(["--pair-scope", scope])
     if suffix:
@@ -61,6 +63,10 @@ def certify(folder, source, fields, *, scope=None, suffix=False):
         assert f"def role{i} := infer_role {dsl}.State.{field} from addresses with requests" in text
         assert f"TokenPeer.Effects role{i} tokenBody ∧" in statement
     assert "Remote.Supplies roles images ∧" in statement
+    assert statement.count("Timed.DeployedApart ") == len(distinct)
+    for left, right in distinct:
+        assert (f"Timed.DeployedApart {boot} {code} p {dsl}.init {dsl}.State.{left} "
+                f"{dsl}.State.{right} ∧") in statement
     assert statement.endswith(f"Batch.PairHistory.WithRoles {inputs} targets images")
     assert "theorem delivered : RoleDelivery := RoleLink.verified" in text
     if scope is None:
@@ -99,8 +105,13 @@ def main():
                            .replace("transferFrom(", "moveFrom("))
         reject(folder, receipt, "ERC20 ABI mismatch at asset", "--token", "asset")
         # Reversing fields is valid, but a scope never substitutes for a missing target.
-        certify(folder, pool, ["coinY", "coinX"], scope=scope)
+        certify(folder, pool, ["coinY", "coinX"], scope=scope, distinct=[("coinY", "coinX")])
         reject(folder, pool, "an external address field is missing", "--token", "coinX", "--pair-scope", scope)
+        unchecked = folder / "Unchecked.lean"
+        unchecked.write_text(pool.read_text().replace("contract SharePool", "contract Unchecked")
+                             .replace("    require (token ≠ other)\n", ""))
+        reject(folder, unchecked, "could not verify --distinct coinX coinY", "--token", "coinX", "--token", "coinY",
+               "--distinct", "coinX", "coinY")
 
 
 if __name__ == "__main__":

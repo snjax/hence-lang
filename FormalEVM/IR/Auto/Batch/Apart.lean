@@ -21,13 +21,19 @@ def DeployedApart (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
     Creation.run (init ++ data) r = .created code s fee →
     code = rt ∧ ∃ a, invoke ctor r (decode plan.types.length data) = .done a ∧ left a ≠ right a
 
-theorem Certified.deployedApart
-    (cert : Certified init rt plan ctor encode inv router events ds groups ready)
+theorem Verified.deployedApart
+    (cert : Verified init rt plan ctor encode inv)
     (apart : Initially ctor (fun a => left a ≠ right a)) :
     DeployedApart init rt plan ctor left right := by
   intro r data code s fee made
-  obtain ⟨_,_,deployed,a,ok,_⟩ := cert.constructor.deployed made
+  obtain ⟨_,_,deployed,a,ok,_⟩ := cert.deployed made
   exact ⟨deployed,a,ok,apart _ _ _ ok⟩
+
+theorem Certified.deployedApart
+    (cert : Certified init rt plan ctor encode inv router events ds groups ready)
+    (apart : Initially ctor (fun a => left a ≠ right a)) :
+    DeployedApart init rt plan ctor left right :=
+  cert.constructor.deployedApart apart
 
 macro "verify_initial " ctor:ident " finish " close:tacticSeq : tactic =>
   `(tactic| (
