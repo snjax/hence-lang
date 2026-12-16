@@ -16,42 +16,31 @@ from test_three_pool_rebuild import ROOT, SOURCE, check_linked_trust, digest, im
 
 
 def generate():
-    """Run only in the staged checkout. Package the API candidate without invoking verifier export."""
+    """Reject a stale layout and restore the stock artifacts before the regular package export."""
     from backend import fixed, three_pool
-    import verify_three_pool as verifier
 
-    assert Path.cwd() == ROOT == fixed.ROOT == verifier.ROOT and not (ROOT / ".git").exists()
-    before = images(ROOT)
-    init, code, mode = three_pool.candidate(check=True)
-    assert before == {"runtime.hex": code, "creation.hex": init}
-    init, code, compact_mode = three_pool.candidate(write=True, compact_tail=True)
-    assert mode == compact_mode
-    after = images(ROOT)
-    assert after == {"runtime.hex": code, "creation.hex": init}
-    for key, data in after.items():
-        old = before[key]
-        assert len(old) > len(data)
-        print(f"{key} {len(old)} {digest(old)} -> {len(data)} {digest(data)}")
-    assert three_pool.candidate(check=True, compact_tail=True) == (init, code, compact_mode)
-    three_pool.sync(three_pool.artifacts(compact_tail=True), write=False)
+    assert Path.cwd() == ROOT == fixed.ROOT and not (ROOT / ".git").exists()
+    legacy = images(ROOT)
+    init, code, mode = three_pool.candidate(check=True, compact_tail=False)
+    assert legacy == {"runtime.hex": code, "creation.hex": init}
+    three_pool.sync(three_pool.artifacts(compact_tail=False), write=False)
     try:
         three_pool.candidate(check=True)
     except ValueError as exc:
         if "stale artifact" not in str(exc):
             raise
     else:
-        raise AssertionError("default layout accepted compact artifacts")
-    abi = fixed.query("FormalEVM.DSL.ThreePool.Contract",
-                      "IO.println FormalEVM.DSL.ThreePool.abi.json.compress",
-                      "FormalEVM.DSL.Fixed.Json")
-    files = verifier.approved(ROOT / SOURCE)
-    files["abi.json"] = (json.dumps(abi, indent=2, sort_keys=True) + "\n").encode()
+        raise AssertionError("stock layout accepted legacy artifacts")
+    init, code, compact_mode = three_pool.candidate(write=True)
+    assert mode == compact_mode
+    after = images(ROOT)
+    assert after == {"runtime.hex": code, "creation.hex": init}
     for key, data in after.items():
-        files[key] = b"0x" + data.hex().encode() + b"\n"
-    package = ROOT / "Pool"
-    package.mkdir()
-    for key, data in files.items():
-        (package / key).write_bytes(data)
+        old = legacy[key]
+        assert len(old) > len(data)
+        print(f"{key} {len(old)} {digest(old)} -> {len(data)} {digest(data)}")
+    assert three_pool.candidate(check=True, compact_tail=True) == (init, code, compact_mode)
+    three_pool.sync(three_pool.artifacts(), write=False)
 
 
 def exercise(root, native_images):
@@ -60,16 +49,22 @@ def exercise(root, native_images):
     def run(*command):
         subprocess.run([sys.executable, "-Bu", *command], env=env, cwd=root, check=True)
 
+    run("backend/three_pool.py", "--write", "--legacy-tail")
+    legacy = images(root)
     run("-c", "import sys; sys.path.insert(0,'scripts'); import test_three_pool_compact as test; test.generate()")
     measured = json.loads((ROOT / "bench/results/bucket-tail.json").read_text())["threePool"]["images"]
     expected = images(root)
-    for mode, generated in (("default", images(ROOT)), ("compact", expected)):
+    assert expected == images(ROOT), "stock images differ after regenerating from the DSL"
+    for mode, generated in (("default", legacy), ("compact", expected)):
         runtime = generated["runtime.hex"]
         assert digest(runtime) == measured[mode]["runtimeSha256"], f"stale {mode} benchmark"
         assert len(runtime) == measured[mode]["bytes"]
     proof = root / "Linked.lean"
     flags = ["--native-images"] if native_images else []
-    run("scripts/verify_three_pool.py", SOURCE, "Pool", "--link-peers", proof, *flags)
+    run("scripts/verify_three_pool.py", SOURCE, "Pool", "--export", "--link-peers", proof, *flags)
+    assert (root / "Pool/ThreePool.fem").read_bytes() == (root / SOURCE / "ThreePool.fem").read_bytes()
+    for name, data in expected.items():
+        assert (root / "Pool" / name).read_bytes() == b"0x" + data.hex().encode() + b"\n"
     check_linked_trust(proof, native_images)
     text = proof.read_text()
     assert "theorem delivered : Required" in text and "ThreePool.Linked boot body lpImage coinImage" in text

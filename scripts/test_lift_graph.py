@@ -67,8 +67,10 @@ def catalogue(code):
         assert code.startswith(guard, pc), (name, pc)
         starts[name] = pc + len(guard)
     for mode in bucket.MODES:
-        if code.startswith(bucket.prefix(landings, None, mode, gate=True, sized_arms=True)):
-            return methods, targets, starts, mode
+        for compact in (True, False):
+            head = bucket.prefix(landings, None, mode, gate=True, sized_arms=True, compact_tail=compact)
+            if code.startswith(head):
+                return methods, targets, starts, mode
     raise ValueError("unrecognized dispatcher")
 
 
@@ -650,6 +652,7 @@ def main():
     probes = {}
     for index, code in enumerate(candidates):
         paths = graphs(code)
+        refuse(lambda: catalogue(bytes((code[0] ^ 1,)) + code[1:]))
         print(len(code), "bytes,", {name:g.nodes[g.entry].pc for name,g in paths.items()})
         if args.anvil:
             compare(code, paths, ref)

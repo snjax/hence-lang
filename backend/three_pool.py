@@ -326,7 +326,7 @@ def _entries(methods):
 
 
 @_plans.compile
-def runtime(*, updates=None, compact_tail=False):
+def runtime(*, updates=None, compact_tail=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     methods, events = catalogue()
     image = generate.Image()
@@ -347,7 +347,7 @@ def runtime(*, updates=None, compact_tail=False):
 
 
 @_plans.compile
-def artifacts(*, compact_tail=False):
+def artifacts(*, compact_tail=True):
     plans = recurrence_plans()
     return _artifacts(runtime(updates=plans, compact_tail=compact_tail), plans)
 
@@ -562,6 +562,8 @@ def main():
     flags = parser.add_mutually_exclusive_group()
     flags.add_argument("--write",action="store_true")
     flags.add_argument("--check",action="store_true")
+    parser.add_argument("--legacy-tail", action="store_true",
+                        help="reproduce the original selector group order for comparison")
     opts = parser.parse_args()
     _run(opts)
 
@@ -580,7 +582,7 @@ def sync(generated, *, write):
 
 
 @_plans.compile
-def candidate(*, write=False, check=False, compact_tail=False):
+def candidate(*, write=False, check=False, compact_tail=True):
     """Bind the exported bytes and every proof hint to the same resolved layout."""
     plans = recurrence_plans()
     build = runtime(updates=plans, compact_tail=compact_tail)
@@ -602,7 +604,7 @@ def from_sources(invariant, reserve):
 
 def _run(opts):
     try:
-        init, code, mode = candidate(write=opts.write, check=opts.check)
+        init, code, mode = candidate(write=opts.write, check=opts.check, compact_tail=not opts.legacy_tail)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     print(f"runtime {len(code)}, creation {len(init)}, mode {mode}")
