@@ -898,7 +898,7 @@ class Bundle(unittest.TestCase):
                              for stage in ("deployed", "preserved"))
             release.dump(bundle / "trust.json", dict(policy=policy, theorem=receipt["theorem"], additional=facts))
 
-        with patch("fixed_views.run", side_effect=compile_fixed) as run:
+        with patch("fixed_views.workers", return_value=1), patch("fixed_views.run", side_effect=compile_fixed) as run:
             fixed = profile["fixed"] = dict(trust_suite.fixed_packages(trusted))
         self.assertEqual({c.args[1].stem for c in run.call_args_list if c.args[0] == "verify"}, {"Bounds", "Settings"})
         self.assertEqual(set(fixed), release.FIXED_BY_VERSION[release.TRUSTED_FORMAT])
