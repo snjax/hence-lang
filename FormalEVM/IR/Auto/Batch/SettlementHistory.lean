@@ -26,10 +26,12 @@ def Paid (opening : State) (f : World.Frame) (o : Outcome) (images : Remote.Imag
       FlowBalance f.owner token who (vs.map Visit.entryValue)
         (balance opening token who) (balance o.pending token who))
 
-def Rule (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
-    (encode : σ → List Nat) (events : List Event) (targets : σ → List Nat) (codes : List Bytes)
+/-- A rule uses only selector uniqueness. The history certificate supplies
+the storage-specific proof of execution for the selected endpoint. -/
+def Rule (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)) (_groups : List (Group σ))
+    (_encode : σ → List Nat) (_events : List Event) (targets : σ → List Nat) (codes : List Bytes)
     (d : Endpoint σ) (p : Property σ) : Prop :=
-  d ∈ ds ∧ (Complete rt router encode events ds groups →
+  d ∈ ds ∧ ((∃ rows, FixedEntry.Checked rt router (ds.map Endpoint.header) rows) →
   ∀ (a s : σ) (opening j : State) (f : World.Frame) (o : Outcome) (images : Remote.Images)
       (vs : List Visit), targets s = targets a → Remote.pins images (targets a) codes = true →
     Hit f d → (∃ e ∈ ds, Hit f e ∧ Allows f e ∧
@@ -42,6 +44,37 @@ variable {σ : Type} {init rt : Bytes} {plan : Plan} {ctor : Constructor σ}
     {ready : σ → Storage.State → Prop} {roles : List (List Header)} {codes : List Bytes}
     {p : Property σ} {d : Endpoint σ}
 
+/-- Storage-specific dialogues need only preserve the target list and
+supply a replay of the observed calls. The postcondition of that replay
+may express updates to arbitrary storage layouts. -/
+theorem Dialogues.everyOf {images : Remote.Images} {caller : World.Address}
+    {opening j final : State} {a s b : σ} {calls : List Invocation}
+    {receipts : List Outcome} {chunks : List (List Visit)}
+    {link : State → σ → Prop} {step : State → σ → World.Frame → Outcome → σ → Prop}
+    {observe : σ → State → World.Frame → Outcome → List Visit → Prop}
+    (steps : Dialogues link step observe calls j s receipts final b chunks)
+    (fixed : ∀ ⦃j s⦄, link j s → targets s = targets a)
+    (replay : ∀ ⦃z t f o vs⦄, observe z t f o vs → ∃ post, Observed ds post z t f o vs)
+    (balances : HistoricalBalances caller images opening receipts chunks)
+    (direct : ∀ i ∈ calls, Direct caller i.frame)
+    (pins : Remote.pins images (targets a) codes = true)
+    (ordered : ∀ e ∈ ds, Dialogue.Ordered e)
+    (routed : ∃ rows, FixedEntry.Checked rt router (ds.map Endpoint.header) rows)
+    (rule : Rule rt router ds groups encode events targets codes d p) :
+    Every d (p a) opening calls receipts := by
+  induction steps generalizing opening with
+  | nil => exact .nil
+  | @cons i rest j s o next receipts final last vs chunks pre entry step observed _ ih =>
+    refine .cons ?_ (ih balances.tail (fun i mem => direct i (.tail _ mem)))
+    intro hit ok
+    obtain ⟨_,seen⟩ := replay observed
+    obtain ⟨e,mem,sel,allows,r,shape,_⟩ := seen.shapePost ordered ok
+    refine rule.2 routed a s opening (i.enter j) i.frame o images vs (fixed entry) pins
+      hit ⟨e,mem,sel,allows,r,shape⟩ ?_
+    unfold Paid
+    rw [(direct i List.mem_cons_self).2]
+    exact balances.committed ok
+
 theorem Dialogues.every {images : Remote.Images} {caller : World.Address}
     {opening j final : State} {a s b : σ} {calls : List Invocation}
     {receipts : List Outcome} {chunks : List (List Visit)}
@@ -53,17 +86,9 @@ theorem Dialogues.every {images : Remote.Images} {caller : World.Address}
     (ordered : ∀ e ∈ ds, Dialogue.Ordered e)
     (runtime : Complete rt router encode events ds groups)
     (rule : Rule rt router ds groups encode events targets codes d p) :
-    Every d (p a) opening calls receipts := by
-  induction steps generalizing opening with
-  | nil => exact .nil
-  | @cons i rest j s o next receipts final last vs chunks pre entry step observed _ ih =>
-    refine .cons ?_ (ih balances.tail (fun i mem => direct i (.tail _ mem)))
-    intro hit ok
-    refine rule.2 runtime a s opening (i.enter j) i.frame o images vs entry.2.2 pins
-      hit (observed.shape ordered ok) ?_
-    unfold Paid
-    rw [(direct i List.mem_cons_self).2]
-    exact balances.committed ok
+    Every d (p a) opening calls receipts :=
+  steps.everyOf (fun _ _ h => h.2.2) (fun _ _ _ _ _ h => ⟨_,h⟩)
+    balances direct pins ordered runtime.routed rule
 
 /-- Scope and separation range over the actual accesses in the whole
 series. No fresh assumptions about a peer are introduced at a later frame. -/

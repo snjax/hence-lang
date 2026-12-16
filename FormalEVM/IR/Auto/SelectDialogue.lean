@@ -8,16 +8,24 @@ open EVM World.Execution DSL.Fixed FrameProof Lean.Parser.Tactic
 
 namespace Coverage
 
+theorem selectedDialogue {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
+    {a : σ} {j : State} {f : World.Frame} {d : Endpoint σ} {tr : Transcript}
+    (routed : ∃ rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (hit : Hit f d) (mem : d ∈ ds)
+    (success : ∃ e ∈ ds, Hit f e ∧ Allows f e ∧ ∃ r, Dialogue.Shape (Remote.program e a j f) tr r) :
+    Allows f d ∧ ∃ r, Dialogue.Shape (Remote.program d a j f) tr r := by
+  obtain ⟨e,hm,sel,body⟩ := success
+  cases uniqueSelector routed mem hm (hit.symm.trans sel)
+  exact body
+
 theorem Complete.dialogue {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
     {events : List Event} {encode : σ → List Nat} {gs : List (Group σ)}
     {a : σ} {j : State} {f : World.Frame} {d : Endpoint σ} {tr : Transcript}
     (ok : Complete c p encode events ds gs)
     (hit : Hit f d) (mem : d ∈ ds)
     (success : ∃ e ∈ ds, Hit f e ∧ Allows f e ∧ ∃ r, Dialogue.Shape (Remote.program e a j f) tr r) :
-    Allows f d ∧ ∃ r, Dialogue.Shape (Remote.program d a j f) tr r := by
-  obtain ⟨e,hm,sel,body⟩ := success
-  cases ok.unique mem hm (hit.symm.trans sel)
-  exact body
+    Allows f d ∧ ∃ r, Dialogue.Shape (Remote.program d a j f) tr r :=
+  selectedDialogue ok.routed hit mem success
 
 end Coverage
 
@@ -40,14 +48,19 @@ macro "describe_selected" "[" rules:ident,* "]" loc:(location)? : tactic =>
 /-- Extract the typed result and expand only the selected dialogue.
 The intermediate shape stays internal so elaboration does not reduce the
 entire endpoint before the symbolic rewrites run. -/
-macro "select_dialogue " result:rcasesPatLo "," details:ident " using " cert:term:max hit:term:max
+macro "select_routed_dialogue " result:rcasesPatLo "," details:ident " using " cert:term:max hit:term:max
     steps:term:max "[" rules:ident,* "]" : tactic =>
   `(tactic| (
-    have path := (Coverage.Complete.dialogue $cert $hit (List.getElem_mem _) $steps).2
+    have path := (Coverage.selectedDialogue $cert $hit (List.getElem_mem _) $steps).2
     obtain ⟨$result, facts⟩ := path
     describe_selected [$[$rules:ident],*] at facts
     have $details := facts
     clear facts))
+
+macro "select_dialogue " result:rcasesPatLo "," details:ident " using " cert:term:max hit:term:max
+    steps:term:max "[" rules:ident,* "]" : tactic =>
+  `(tactic| select_routed_dialogue $result, $details using (Coverage.Complete.routed $cert)
+      $hit $steps [$[$rules:ident],*])
 
 open Lean Meta Elab Tactic in
 private partial def dialoguePattern (p : Expr) (eqName : Ident) (trail := true) :

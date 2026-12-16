@@ -107,7 +107,7 @@ theorem measuredExchange {pool x y trader : World.Address} {first reserve last a
 macro "verify_product " table:ident " with " fields:ident images:ident : tactic =>
   `(tactic| (
     refine ⟨List.getElem_mem _,?_⟩
-    intro router a s opening j f o world visits addresses pins hit accepted paid
+    intro routed a s opening j f o world visits addresses pins hit accepted paid
     unfold Product
     intro x y first second separate
     have same : ∀ c ∈ $images, c = Token.code := by
@@ -116,7 +116,8 @@ macro "verify_product " table:ident " with " fields:ident images:ident : tactic 
       repeat' first | exact True.intro | apply And.intro | rfl
     have left := pinnedToken (token := x) pins same (by unfold $fields; simp [first])
     have right := pinnedToken (token := y) pins same (by unfold $fields; simp [second])
-    open_dialogue result, trace using router hit accepted [$table]
+    select_routed_dialogue result, facts using routed hit accepted [$table]
+    unpack_dialogue facts as trace
     unfold $fields at addresses
     simp only [List.cons.injEq, and_true] at addresses
     simp only [Surface.message, addresses, first, second, Nat.zero_add] at trace
