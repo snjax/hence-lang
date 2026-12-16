@@ -3,14 +3,25 @@ import hashlib
 import json
 import re
 
+import fixed_query_gas
 import lake_build
 import verify
 
 
-MODULE = "IR.Auto.Batch.GetterGas"
+def modules(shared):
+    return ("IR.Auto.Batch.GetterGas", *fixed_query_gas.modules(shared))
 
 
-def source(ns, code, *, shared, paths):
+def tables(shared):
+    # Each row group supplies a proof root, a list of ABI indices and whether
+    # its methods are views. Different groups may interleave in the DSL.
+    groups = [("checked", "ids", True)]
+    if shared:
+        groups.append(("queries", "queryIds", True))
+    return groups
+
+
+def source(ns, code, *, shared, paths, files):
     """Check the final byte image against the DSL-derived subset in source order.
 
     For a shared kernel, the public reads use a different proof namespace and
@@ -19,7 +30,17 @@ def source(ns, code, *, shared, paths):
     """
     entry, wire, router = ("entry", "wiring", "table") if shared else ("entries", "wired", "router")
     scope = "open FixedRequest.Image" if shared else ""
-    return f"""import FormalEVM.{MODULE}
+    imports = "\n".join("import FormalEVM." + name for name in modules(shared))
+    audits, output = [], []
+    for root, indices, _ in tables(shared):
+        audits.append("#print axioms FormalEVM.FixedGas." + root)
+        rows = "checked.val" if root == "checked" else f"({root}.map (·.val)).getD []"
+        output.append(f'''("{root}", Json.mkObj [("indices", toJson {indices}),
+      ("bounds", toJson (({rows}).map fun b => Json.mkObj [
+        ("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]))])''')
+    exports = ",\n  ".join(output)
+    audit = "\n".join(audits)
+    return f"""{imports}
 import Certificate
 namespace FormalEVM.FixedGas
 open EVM IR IR.Auto IR.Auto.FrameProof DSL.Fixed IR.Auto.Batch.Timed FixedRequest Lean
@@ -39,6 +60,7 @@ def checked : {{bs : List Calls.GetterEstimate //
     (by verify_read_paths) (by replay_reads) {wire} rfl
   exact ⟨cert.val, {entry}, by verify_projection layout, cert.property⟩
 
+{fixed_query_gas.source(ns, shared=shared, files=files)}
 def dispatch (h : DSL.Fixed.Header) :=
   Calls.frameEstimate {router} {{ h with «view» := true }} 0
 
@@ -55,21 +77,21 @@ def header (h : DSL.Fixed.Header) : Json :=
 
 #eval IO.println ("FIXED_GAS " ++ (Json.mkObj [
   ("methods", toJson (_root_.{ns}.methods.map fun d => header d.header)),
-  ("indices", toJson ids),
-  ("bounds", toJson (checked.val.map fun b => Json.mkObj [
-    ("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]))
+  {exports}
   ]).compress)
 end FormalEVM.FixedGas
-#print axioms FormalEVM.FixedGas.checked
+{audit}
 #print axioms FormalEVM.FixedGas.dispatch_eq
 """
 
 
-def parse(output, files, trust):
+def parse(output, files, trust, *, shared):
     # Any native facts must already have been audited on the base certificate.
     roots = re.findall(r"^'FormalEVM\.FixedGas\.(\w+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
     lines = re.findall(r"^FIXED_GAS (.+)$", output, re.M)
-    if sorted(k for k, _ in roots) != ["checked", "dispatch_eq"] or len(lines) != 1:
+    groups = tables(shared)
+    expected = ["dispatch_eq", *(name for name, _, _ in groups)]
+    if sorted(k for k, _ in roots) != sorted(expected) or len(lines) != 1:
         raise ValueError("Missing or ambiguous Fixed gas evidence")
     used = {item.strip() for _, items in roots for item in items.split(",")}
     allowed = verify.ALLOWED | {fact["name"] for fact in (trust or {}).get("additional", [])}
@@ -86,23 +108,26 @@ def parse(output, files, trust):
         if type(h["entryFee"]) is not int or h["entryFee"] <= 0:
             raise ValueError("Invalid entry fee")
         h.update(selector=f"0x{h['selector']:08x}", status="unknown", frame=None, body=None)
-    last = -1
-    for i, row in zip(data["indices"], data["bounds"], strict=True):
-        if type(i) is not int or not last < i < len(methods):
-            raise ValueError("Invalid or duplicate getter index")
-        last = i
-        h = methods[i]
-        if (not h["view"] or h["signature"] != row["signature"] or
-                type(row["body"]) is not int or row["body"] <= 0 or
-                type(row["frame"]) is not int or row["frame"] != h["entryFee"] + row["body"]):
-            raise ValueError("Getter bound does not match the checked method")
-        h.update(status="conditional", body=row["body"], frame=row["frame"])
+    for root, _, view in groups:
+        last = -1
+        table = data[root]
+        for i, row in zip(table["indices"], table["bounds"], strict=True):
+            if type(i) is not int or not last < i < len(methods) or methods[i]["frame"] is not None:
+                raise ValueError("Invalid or duplicate gas index")
+            last = i
+            h = methods[i]
+            if (h["view"] is not view or h["signature"] != row["signature"] or
+                    type(row["body"]) is not int or row["body"] <= 0 or
+                    type(row["frame"]) is not int or row["frame"] != h["entryFee"] + row["body"]):
+                raise ValueError("Gas bound does not match the checked method")
+            h.update(status="conditional", body=row["body"], frame=row["frame"])
     code = bytes.fromhex(files["runtime.hex"])
     return {
         "format": "fem-fixed-gas-v1",
         "runtime": {"bytes": len(code), "sha256": hashlib.sha256(code).hexdigest()},
         "basis": {"table": "FormalEVM.FixedGas.checked", "entryRule": "FormalEVM.FixedGas.dispatch_eq",
-                  "axioms": sorted(used)},
+                  "axioms": sorted(used),
+                  "tables": ["FormalEVM.FixedGas." + name for name, _, _ in groups]},
         "scope": {
             "entryFee": "Dispatch through ABI checks. Excludes action lock acquisition and body.",
             "frame": "Sufficient frame gas including dispatch for the checked getter outcome. "
@@ -125,7 +150,7 @@ def evaluate(folder, ns, files, trust, *, shared):
     paths = "paths"
     if shared:
         paths = "readPaths" if "def readPaths :" in files["Certificate.lean"] else "[]"
-    text = source(ns, code, shared=shared, paths=paths)
+    text = source(ns, code, shared=shared, paths=paths, files=files)
     path = folder / "FixedGas.lean"
     path.write_text(text)
     env = verify.environment(folder)
@@ -134,4 +159,4 @@ def evaluate(folder, ns, files, trust, *, shared):
     if proc.returncode:
         raise ValueError(proc.stdout + proc.stderr)
     verify._check_modules(env, "FixedGas")
-    return parse(proc.stdout, files, trust)
+    return parse(proc.stdout, files, trust, shared=shared)

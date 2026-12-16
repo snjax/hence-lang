@@ -102,6 +102,15 @@ end FormalEVM.FixedRequest
 """
 
 
+class SharedFiles(dict):
+    """Keep locally regenerated layout hints in memory, outside the package files."""
+
+    def __init__(self, files, runtime, group):
+        super().__init__(files)
+        self.runtime = runtime
+        self.group = group
+
+
 def package(action, path, directory, trust, source, *, expected_calls, call_weights):
     ns = path.stem
     group, plan, abi, order, getters, updates, methods = propose(source, ns)
@@ -137,4 +146,4 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
         for name, data in files.items():
             if (directory / name).read_bytes() != data.encode():
                 raise ValueError(f"{name} differs from local compilation")
-    return files
+    return SharedFiles(files, out, group)

@@ -28,6 +28,30 @@ def mixed(program):
             + "  view endTime() : uint256 => s.deadline\n" + program[schedule:freeze] + "}\n")
 
 
+def check_prices(report, expected):
+    gas = report["gas"]
+    assert "FormalEVM.FixedGas.queries" in gas["basis"]["tables"]
+    views = [m for m in gas["methods"] if m["view"]]
+    assert {m["signature"] for m in views} == expected
+    for m in views:
+        assert m["status"] == "conditional" and m["body"] > 0
+        assert m["frame"] == m["body"] + m["entryFee"]
+
+
+def check_single(tmp):
+    """A kernel view with no other methods still needs a checked price."""
+    path = tmp / "Clock.lean"
+    source = EXAMPLE.read_text().split("  external schedule(")[0] + "}\n"
+    path.write_text(source.replace("contract Schedule", "contract Clock"))
+    cli = [sys.executable, "-B", "scripts/fem.py"]
+    args = [path, tmp / "clock", "--engine", "fixed", "--gas"]
+    built = subprocess.check_output([*cli, "build", *args], cwd=ROOT)
+    checked = subprocess.check_output([*cli, "verify", *args], cwd=ROOT)
+    report = json.loads(built.splitlines()[-1])
+    assert json.loads(checked.splitlines()[-1]) == report
+    check_prices(report, {"current()"})
+
+
 def check_mixed(tmp):
     path = tmp / EXAMPLE.name
     path.write_text(mixed(EXAMPLE.read_text()))
@@ -36,17 +60,22 @@ def check_mixed(tmp):
     def package(name, exits, *forecast):
         out = tmp / name
         args = [path, out, "--engine", "fixed"]
-        if name == "combined":
+        if name != "inline":
             args.append("--gas")
         built = subprocess.check_output([*cli, "build", *args, *forecast], cwd=ROOT)
         # Verification has only the approved source and package. In particular
         # it must recover both the dispatcher order and the word-return layout.
         checked = subprocess.check_output([*cli, "verify", *args], cwd=ROOT)
-        if name == "combined":
+        if "--gas" in args:
             report = json.loads(built.splitlines()[-1])
             assert json.loads(checked.splitlines()[-1]) == report
-            assert {m["signature"] for m in report["gas"]["methods"] if m["frame"]} == {
-                "manager()", "endTime()"}
+            check_prices(report, {"manager()", "endTime()", "current()"})
+            if name == "combined":
+                # Price proofs belong only to the temporary replay module.
+                plain = tmp / "withoutGas"
+                subprocess.check_output([*cli, "build", path, plain, "--engine", "fixed", *forecast], cwd=ROOT)
+                assert {p.name: p.read_bytes() for p in out.iterdir()} == {
+                    p.name: p.read_bytes() for p in plain.iterdir()}
         code = bytes.fromhex((out / "runtime.hex").read_text())
         assert code.count(lift.SIZED_RETURN) == exits, name
         assert "theorem total : Timed.Total" in (out / "Certificate.lean").read_text()
@@ -56,6 +85,7 @@ def check_mixed(tmp):
     inline = package("inline", 2, "--call-weight", "endTime=10000")
     split = package("split", 1, "--call-weight", "current=5000")
     cert = (tmp / "split" / "Certificate.lean").read_text()
+    assert "Ramp.runActive" in cert
     assert ".branch " in cert and ".swap 1" in cert and "then [4, 2] else [4, 3, 2, 1]" in cert
     assert shared == inline == split
     assert [r["name"] for r in shared if r["type"] == "function"] == [
@@ -105,6 +135,7 @@ def main(linked):
                     assert "expected an unconditional local result" in str(err), err
                 else:
                     raise AssertionError(f"accepted nonlocal check {guard}")
+            check_single(tmp)
             check_mixed(tmp)
             alt = tmp / "Auction.lean"
             alt.write_text(program.replace("contract Schedule ", "contract Auction ")

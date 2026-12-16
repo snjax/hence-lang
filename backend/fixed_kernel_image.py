@@ -215,17 +215,21 @@ def _body(group, emit_library, methods, getters, updates, layout):
     return body, names
 
 
-def ramp(code):
+def ramp(code, *, priced=False):
     """Adapter for a previously proved library function, independent of user contracts."""
     pc, live, up, bad = lift_kernel.amplification(code, allow_active=True)
+    name = "pricedFn" if priced else "sharedFn"
     if live == pc:
-        kernel = lift_kernel.Kernel("sharedFn", pc, bad, 5, 25, "DSL.ThreePool.Math.ramp",
-                                    "ThreePool.Math.Ramp.runActive", "validFn", "ThreePool.Math.Ramp.active")
+        price = ("ThreePool.Math.limitRampActive", (up, bad)) if priced else None
+        kernel = lift_kernel.Kernel(name, pc, bad, 5, 25, "DSL.ThreePool.Math.ramp",
+                                    "ThreePool.Math.Ramp.runActive", "validFn", "ThreePool.Math.Ramp.active",
+                                    price=price)
         return kernel, f"""theorem validFn :
     ThreePool.Math.Ramp.liveCheck code {live} {up} {bad} = true ∧
       {bad} ∈ EVM.jumpdests code := by decide +kernel"""
-    kernel = lift_kernel.Kernel("sharedFn", pc, bad, 5, 25, "DSL.ThreePool.Math.ramp",
-                                "ThreePool.Math.runRamp", "validFn")
+    price = ("ThreePool.Math.limitRamp", (live, up, bad)) if priced else None
+    kernel = lift_kernel.Kernel(name, pc, bad, 5, 25, "DSL.ThreePool.Math.ramp",
+                                "ThreePool.Math.runRamp", "validFn", price=price)
     return kernel, f"""theorem validFn :
     ThreePool.Math.checkRamp code {pc} {live} {up} {bad} = true := by decide +kernel"""
 
@@ -244,21 +248,42 @@ def partitions(runtime, group):
     return uses, reads, writes
 
 
+def replay_rules(storage, kernel, rules=()):
+    return [storage, "FrameProof.Words", "List.forall_mem_cons", "List.not_mem_nil", "false_implies",
+            kernel.name, *rules]
+
+
+def query_replay(code, pc, group, kernel, storage):
+    """Use the same lifted path and conditional slot reads with or without prices."""
+    if len(group["operands"]) != kernel.arity:
+        raise ValueError("shared kernel shape mismatch")
+    slots = [n for kind, n in reversed(group["operands"]) if kind == "slot"]
+    if any(type(n) is not int or n < 0 for n in slots):
+        raise ValueError("invalid slot")
+    trace = lift.trace(code, pc, query=True, kernels={kernel.pc: (kernel.name, kernel.arity)})
+    read_plan = f"(fun _ _ => {slots})"
+    extra = []
+    if ".branch " in trace and kernel.model == "DSL.ThreePool.Math.ramp":
+        if not fixed_kernel.ramp_slots(group):
+            raise ValueError("unexpected ramp inputs")
+        deadline, _, future, _ = slots
+        read_plan = (f"(fun a ctx => if (({storage} a)[{deadline}]?).getD 0 ≤ ctx.time "
+                     f"then {[deadline, future]} else {slots})")
+        extra = ["ThreePool.Math.expired"]
+    if kernel.accepts:
+        extra.append(kernel.accepts)
+    return trace, read_plan, extra
+
+
 def certificate(runtime, group, library, *, methods, storage, events, rules=(), namespace="Installed",
                 deployment=None):
     """Generate one proof for the full runtime. Supply only the library adapter and DSL definitions."""
     fixed.validate_names(methods, storage, events, namespace, *rules)
     kernel, checked_fn = library(runtime.code)
     uses, reads, writes = partitions(runtime, group)
-    if len(group["operands"]) != kernel.arity:
-        raise ValueError("shared kernel shape mismatch")
-    slots = [n for kind, n in reversed(group["operands"]) if kind == "slot"]
-    if any(type(n) is not int or n < 0 for n in slots):
-        raise ValueError("invalid slot")
     inv = f"(FrameProof.Words {storage})"
     pre = f"(Eventful.Ready {inv} {storage})"
-    base = [storage, "FrameProof.Words", "List.forall_mem_cons", "List.not_mem_nil", "false_implies",
-            kernel.name, *rules]
+    base = replay_rules(storage, kernel, rules)
     text = [f"""
 namespace {namespace}
 open FormalEVM IR IR.Auto IR.Auto.FrameProof EVM
@@ -286,24 +311,16 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
         query = tag == group["selector"]
         if not query and tag not in uses:
             continue
-        trace = lift.trace(runtime.code, pc, query=query, effects=not query, arithmetic=not query,
-                           kernels={kernel.pc: (kernel.name, kernel.arity)})
         if query:
             kind = "Query.Trace"
             validate, link = "certifyWith Query.check", "Query.link"
-            read_plan = f"(fun _ _ => {slots})"
-            extra = []
-            if ".branch " in trace and kernel.model == "DSL.ThreePool.Math.ramp":
-                if not fixed_kernel.ramp_slots(group):
-                    raise ValueError("unexpected ramp inputs")
-                deadline, _, future, _ = slots
-                read_plan = (f"(fun a ctx => if (({storage} a)[{deadline}]?).getD 0 ≤ ctx.time "
-                         f"then {[deadline, future]} else {slots})")
-                extra = ["ThreePool.Math.expired"]
+            trace, read_plan, extra = query_replay(runtime.code, pc, group, kernel, storage)
             claim = f"Query.Implements {pre} {read_plan}"
             linked = f"Query.Linked code table {pre} {read_plan}"
             tactic = "replay_queries"
         else:
+            trace = lift.trace(runtime.code, pc, effects=True, arithmetic=True,
+                               kernels={kernel.pc: (kernel.name, kernel.arity)})
             kind = "FrameProof.Flow"
             validate, link = "FrameProof.certify", "Eventful.link"
             claim = f"Eventful.Implements {events} {inv} {storage}"
@@ -313,10 +330,10 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
                 t[0] in fixed_updates.ARITHMETIC for t in row.get("before", ()))
             tactic = "replay_calculations" if arithmetic else "replay_events"
             extra = ["Kernel.eval"] + ([] if arithmetic else ["modulus"])
-        if kernel.accepts:
-            extra.append(kernel.accepts)
-            if not query and kernel.model == "DSL.ThreePool.Math.ramp":
-                extra.append("ThreePool.Math.expired")
+            if kernel.accepts:
+                extra.append(kernel.accepts)
+                if kernel.model == "DSL.ThreePool.Math.ramp":
+                    extra.append("ThreePool.Math.expired")
         text.append(f"""
 def path{i} : {kind} := {trace}
 theorem method{i} : (pick {methods} [{i}]).length = 1 ∧

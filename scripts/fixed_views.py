@@ -374,7 +374,7 @@ def build_modules(*extra, gas=False):
     # One Lake invocation per batch. Never reuse readiness between commands.
     if gas:
         import fixed_gas
-        extra = (*extra, fixed_gas.MODULE)
+        extra = (*extra, *fixed_gas.modules("DSL.Fixed.Ramp" in extra))
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
                              "DSL.Fixed.CheckedMax", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))

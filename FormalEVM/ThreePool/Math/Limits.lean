@@ -30,6 +30,15 @@ def limitY (u : Loop.Update) (pc reject : Nat) :
     unfold gasY
     bound_gas ((Auto.billLimit u _ _ _).property _ _))
 
+/-- The caller already handles the expired case. The remaining subroutine
+    starts at the live branch, so its limit excludes the entry comparison. -/
+def limitRampActive (up reject : Nat) :
+    {n : Nat // ∀ a b s u t, Ramp.liveGas up reject a b s u t ≤ n} :=
+  inferLimit (by
+    intro a b s u t
+    unfold Ramp.liveGas
+    bound_gas (Nat.le_refl _))
+
 def limitRamp (live up reject : Nat) :
     {n : Nat // ∀ a b s u t, gasRamp live up reject a b s u t ≤ n} :=
   inferLimit (by
