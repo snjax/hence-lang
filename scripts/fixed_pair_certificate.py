@@ -29,6 +29,7 @@ theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots
 
 def coverage(dsl, out, pairs, param, projection):
     read_ids, write_ids = pairs
+    mode = "" if out.guarded else " false"
     # WidthGuard verifies both 9-byte address checks before the memory trace.
     paths = ",\n".join(lift.read_memory(out.code, out.body_pc[i] + 18) for i in read_ids)
     changes = ",\n".join(lift.guarded(out.code, out.body_pc[i], arithmetic=True,
@@ -37,14 +38,14 @@ def coverage(dsl, out, pairs, param, projection):
 def pairWriteIds : List Nat := {write_ids}
 def pairPaths : List Emit := [{paths}]
 def pairChanges : List WidthGuard.Trace := [{changes}]
-theorem pairQueries : ∀ d ∈ pick {dsl}.methods pairReadIds, PairQuery.Linked pairBase code router d :=
-  PairQuery.certify (indices := pairReadIds) (queries := pairPaths) pairBase entries destinations
+theorem pairQueries : ∀ d ∈ pick {dsl}.methods pairReadIds, PairQuery.Linked pairBase code router d{mode} :=
+  PairQuery.{"certify" if out.guarded else "certifyAt"} (indices := pairReadIds) (queries := pairPaths) pairBase entries destinations
     wired rfl (by decide +kernel) (by replay_pair_reads)
 theorem pairSemantics : obligations (PairWrites.Implements events slots pairBase)
     (pick {dsl}.methods pairWriteIds) pairChanges := by
   replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase]
 theorem pairUpdates : ∀ d ∈ pick {dsl}.methods pairWriteIds,
-    PairWrites.Linked events slots pairBase code router d :=
+    PairWrites.Linked events slots pairBase code router d{mode} :=
   PairWrites.certify pairWriteIds pairChanges entries destinations wired
     rfl (by verify_guard_paths) pairSemantics
 theorem boundedPairs : DSL.Fixed.Stable (fun a => ∀ x y, pairBase a x y < 2^256) {dsl}.methods := by
@@ -52,13 +53,13 @@ theorem boundedPairs : DSL.Fixed.Stable (fun a => ∀ x y, pairBase a x y < 2^25
 theorem unchangedPairs : PairInvariant.Preserves pairBase
     (pick {dsl}.methods (groups.flatMap Coverage.Group.indices)) := by
   verify_pair_unchanged pairBase
-theorem regular : Coverage.Proofs code router slots events {dsl}.methods groups ∧
+theorem regular : Coverage.Proofs code router slots events {dsl}.methods groups{mode} ∧
     Coverage.Supplied ready slots groups :=
   Batch.Mixed.regular (layout := fields) (reads := readIds) (writes := writeIds){param}
     queries updates remotes calls (by {projection})
     (fun _ h => h.1) (by intro s; simp [slots, scalarSlots, EVM.modulus])
 theorem certified : Batch.PairCertificate boot code creationPlan {dsl}.init slots pairBase Safe
-    router events {dsl}.methods groups pairReadIds pairWriteIds :=
+    router events {dsl}.methods groups pairReadIds pairWriteIds{mode} :=
   ⟨deployed, ⟨rows, entries⟩, (by intro s; simp [slots, scalarSlots]), preserved, bounded,
    boundedPairs, unchangedPairs, regular.1, regular.2, pairQueries, pairUpdates, by decide⟩"""
 
@@ -96,13 +97,22 @@ def local_claim(dsl, local):
             "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl), ")
 
 
+def direct(code):
+    """A proposal only. The Lean checker verifies the complete entry and local partition."""
+    return code.startswith(bytes.fromhex("5f3560e01c"))
+
+
 def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False):
     """Pin the same deployment, state encoding, routing and partition for both claims."""
     if type(allow_constructor_suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
+    if direct(code) and not local:
+        raise ValueError("direct entry requires a local pair profile")
+    mode = " false" if direct(code) else ""
+    total = "localTotal (by rfl)" if direct(code) else "total"
     dsl = "_root_." + ns
     inputs = f"""{list(boot)} {list(code)} p {dsl}.init slots pairBase condition
-      router events {dsl}.methods gs reads writes"""
+      router events {dsl}.methods gs reads writes{mode}"""
     imports, claim, witness = local_claim(dsl, local)
     expected = imports + "import FormalEVM.IR.Auto.Batch.PairHistory\n" + source + f"""
 namespace FormalEVM.Request
@@ -125,7 +135,7 @@ theorem delivered : Delivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
-  exact ⟨FixedRequest.certified, FixedRequest.certified.total, {witness}rfl⟩
+  exact ⟨FixedRequest.certified, FixedRequest.certified.{total}, {witness}rfl⟩
 #print axioms delivered
 end FormalEVM.Request
 """

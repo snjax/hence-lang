@@ -217,10 +217,11 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas "
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry "
                              "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
+                               guarded=not getattr(args, "direct_entry", False),
                                zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),
                                allow_constructor_suffix=getattr(args, "allow_constructor_suffix", False),
                                gas=getattr(args, "gas", False))
@@ -380,6 +381,9 @@ def main():
                              help="pin the exact peer package, required for scalar peers")
         if name == "build":
             build_options(cmd)
+            cmd.add_argument("--direct-entry", action="store_true",
+                             help="Fixed local pair tables only: omit the entry lock check. "
+                                  "Requires a proof of local calls and a free lock throughout the history.")
             cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots and entity banks from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),
@@ -492,6 +496,11 @@ def main():
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
+    if getattr(args, "direct_entry", False):
+        if args.engine != "fixed":
+            parser.error("--direct-entry requires --engine fixed")
+        if getattr(args, "gas", False):
+            parser.error("--gas does not yet support --direct-entry")
     if getattr(args, "allow_constructor_suffix", False) and args.engine != "fixed":
         parser.error("--allow-constructor-suffix requires --engine fixed")
     if getattr(args, "zero_transfer_percent", 0):

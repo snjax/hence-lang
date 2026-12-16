@@ -361,19 +361,25 @@ def call_methods(dsl, out, sends, *, split=True):
     end = "\nend" if scope else ""
     semantics = method_semantics(dsl, out.send_indices, replay, reads=False, split=split,
                                  local_rules=local_rules)
+    certify = """apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
+    rfl (by verify_sequence_paths)
+  exact moveSemantics""" if out.guarded else "simp [sendIds, pick]"
     return f"""
 {scope}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 {semantics}theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
     ∀ d ∈ pick {dsl}.methods sendIds, Remote.Sequence.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
-  apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
-    rfl (by verify_sequence_paths)
-  exact moveSemantics{end}
+  {certify}{end}
 """
 
 
 def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False):
+    if not out.guarded:
+        if pairs is None or out.remote_indices or out.send_indices or remotes or sends:
+            raise ValueError("direct entry requires a local pair profile")
+        typed = True  # the header checker accepts both void and acknowledged local updates
+    mode = "" if out.guarded else " false"
     code = out.code
     tags = [arm[0] for arm in out.arms]
     sizes = [arm[3] for arm in out.route_arms]
@@ -504,7 +510,7 @@ def paths : List WP.Trace := [{traces}]
 def tags : List Nat := {tags}
 theorem destinations : jumpdests code = {generate.jumpdests(code)} := by decide +kernel
 theorem wired : {dsl}.methods.map (fun d => FixedEntry.tag d.header) = tags := by decide +kernel
-theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.header) rows := by
+theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.header) rows{mode} := by
   refine ⟨by verify_gated_router destinations, rfl, by decide +kernel, ?_, by decide +kernel⟩
   exact Batch.Views.wireSizes wired (by decide +kernel)
 
@@ -512,13 +518,13 @@ def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 {deployment}
 {remote_proof}{group_modifier}def groups := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
 def ready := Batch.Views.ready slots Safe
-theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=
+theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds){mode} :=
   Batch.{read_set}.readSet (tags := tags) (ts := paths) entries destinations
     (by verify_read_paths) (by replay_reads) wired rfl
 {update_proof}theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
     ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.{link} code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
-      (Eventful.{relation} events slots) d :=
+      (Eventful.{relation} events slots) d{mode} :=
   IR.Auto.Update.{collector} (pre := Eventful.Ready (fun a => Words slots a ∧ Safe a) slots)
     writeIds changes entries destinations wired
     rfl (by verify_guard_paths) {update_witness}
@@ -678,7 +684,7 @@ def _suffix_hint(boot):
 
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False,
-                     zero_transfer_percent=0):
+                     zero_transfer_percent=0, guarded=True):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -689,6 +695,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
     paired = pair_layout(program)
+    if type(guarded) is not bool or (not guarded and (not paired or action != "build")):
+        raise ValueError("direct entry can only be selected when building a local pair package")
     if shared := shared_modules(program):
         if paired:
             raise ValueError("shared arithmetic does not support pair storage")
@@ -758,16 +766,18 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     plan = dict(plan, allow_suffix=allow_constructor_suffix)
     reads = list(fixed_remote.plans(remotes))
     match_code = None
-    if action in ("verify", "renew") and (updates.rows or sends or fixed_dispatch.supported(len(methods))):
+    if action in ("verify", "renew") and (paired or updates.rows or sends or fixed_dispatch.supported(len(methods))):
         try:
             match_code = _image(directory, "runtime")
         except ValueError:
             raise ValueError("runtime.hex differs from local compilation") from None
+    if paired and match_code is not None and not remote:
+        guarded = not fixed_pair_certificate.direct(match_code)
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
                                              order=list(methods), remotes=reads, sends=sends,
                                              expected_calls=expected_calls, match_code=match_code,
                                              creation_plan=plan, call_weights=call_weights,
-                                             zero_transfer_percent=zero_transfer_percent)
+                                             zero_transfer_percent=zero_transfer_percent, guarded=guarded)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
@@ -892,6 +902,10 @@ def _verify(path, directory, trust, program, *, gas=False):
 
 def _deliver(action, path, directory, trust, files, report, folder, gas, program):
     if gas:
+        if pair_layout(program):
+            import fixed_pair_certificate
+            if fixed_pair_certificate.direct(bytes.fromhex(files["runtime.hex"])):
+                raise ValueError("--gas does not yet support --direct-entry")
         import fixed_gas
         prices = fixed_gas.evaluate(folder, path.stem, files, report, shared=bool(shared_modules(program)))
     result = finish(action, path, directory, trust, files, report)
@@ -935,8 +949,12 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None):
 
 
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
-        allow_constructor_suffix=False, zero_transfer_percent=0):
+        allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True):
     validate(action, path, directory, trust)
+    if not guarded and gas:
+        raise ValueError("--gas does not yet support --direct-entry")
+    if not guarded and action != "build":
+        raise ValueError("direct entry can only be selected when building a local pair package")
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
     program = path.read_text()
@@ -947,7 +965,7 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
     build_modules(*shared_modules(program), *address_modules(program), gas=gas)
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
                              call_weights=call_weights, allow_constructor_suffix=allow_constructor_suffix,
-                             zero_transfer_percent=zero_transfer_percent)
+                             zero_transfer_percent=zero_transfer_percent, guarded=guarded)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))
