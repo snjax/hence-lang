@@ -132,15 +132,12 @@ theorem paths (priced : r.priced code reject collect (sites r.exact)) :
   simp only [dite_eq_left hit]
   exact (bound d x y a b m hit).choose_spec
 
-theorem eval (priced : r.priced code reject collect (sites r.exact))
+theorem Paths.eval {fee : Fee} (proof : Paths code reject collect sites r fee)
     (charge : ServiceCharge.Certificate code reject collect perform gas)
     (payment : ServicePeerPayment.Certificate code reject paid
       ⟨(sites .input).collected,peerInput⟩ ⟨(sites .output).collected,peerOutput⟩)
     (logs : ServiceCompletion.Certificate raw deps code tokenPaid paid done reply) :
-    ∃ fee, Paths code reject collect sites r fee ∧
-      Settles raw deps code sites collect perform gas paid peerInput peerOutput r fee := by
-  obtain ⟨fee,proof⟩ := paths priced
-  refine ⟨fee,proof,?_⟩
+    Settles raw deps code sites collect perform gas paid peerInput peerOutput r fee := by
   intro p price quote token peer recipient m img cpu mem fit slot rw hit j
   have step := proof (snapshot p) price quote peer recipient m hit
   unfold outcome
@@ -154,6 +151,16 @@ theorem eval (priced : r.priced code reject collect (sites r.exact))
   · cases r.exact
     · exact EVM.read_lt 32 _
     · exact fit
+
+theorem eval (priced : r.priced code reject collect (sites r.exact))
+    (charge : ServiceCharge.Certificate code reject collect perform gas)
+    (payment : ServicePeerPayment.Certificate code reject paid
+      ⟨(sites .input).collected,peerInput⟩ ⟨(sites .output).collected,peerOutput⟩)
+    (logs : ServiceCompletion.Certificate raw deps code tokenPaid paid done reply) :
+    ∃ fee, Paths code reject collect sites r fee ∧
+      Settles raw deps code sites collect perform gas paid peerInput peerOutput r fee := by
+  obtain ⟨fee,proof⟩ := paths priced
+  exact ⟨fee,proof,proof.eval charge payment logs⟩
 
 end ServiceRouteSettlement
 end FormalEVM.IR.Auto
