@@ -454,9 +454,7 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
     distinct = tuple(distinct)
     validate(fields, distinct, products=products, token_only=tokens and not peers and not accounts)
-    if peers and views.pair_layout(client.read_text()):
-        if tokens or accounts or products:
-            raise ValueError("mixed-table Fixed peers cannot be combined with other role types or --product")
+    if peers and not (tokens or accounts) and views.pair_layout(client.read_text()):
         import fixed_pair_link
         return fixed_pair_link.link(client, package, peers, out, trust, distinct,
                                     pair_scope=pair_scope, peer_scope=peer_scope)
@@ -484,6 +482,8 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
 
     def verify_roles(items, policy):
         nonlocal table
+        if peers and views.pair_layout(items[0][0]):
+            raise ValueError("mixed-table Fixed peers cannot be combined with other role types")
         if funded:
             # Use the pinned source and regenerated files from join. Never change
             # the package undergoing standalone verification in the other task.
