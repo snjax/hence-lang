@@ -227,6 +227,10 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
             if pos == 0 or not isinstance(ops[pos - 1], tuple):
                 raise ValueError("expected an immediate calldata offset")
             ops[pos - 1] = (ops[pos - 1][0], offset)
+
+    def reach_step(rule):
+        return f"BoundedReach.step {rule} (by decide)" if timed else f"Reach.step {rule}"
+
     for index, op in enumerate(ops):
         name = f"op{index}"
         if guard is not None:
@@ -257,7 +261,8 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
                 proof.extend(_fork(guard, pc, index, timed))
             continue
         if reach:
-            proof.append(f"  refine Reach.step (ReadPath.{apply} (by simp)) ?_")
+            rule = f"(ReadPath.{apply} (by simp))"
+            proof.append(f"  refine {reach_step(rule)} ?_")
             continue
         proof.append(f"  refine ReadPath.first (ReadPath.{apply} (by simp)) (by decide) ?_")
         if op == "branch" and fallthrough:
@@ -273,7 +278,7 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
             return gas, predicate, "\n".join(cached)
     elif shape in read_blocks.HOT and fallthrough is None:
         rule = f"(ReadPath.{read_blocks.name(shape)} facts {_target(shape[-1] == 0x57)} (by simp))"
-        step = f"Reach.step {rule}" if reach else f"ReadPath.first {rule} (by decide)"
+        step = reach_step(rule) if reach else f"ReadPath.first {rule} (by decide)"
         return gas, predicate, f"  refine {step} ?_"
     return gas, predicate, "\n".join([
         "  simp only [IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq] at facts",
@@ -392,7 +397,11 @@ def decoder_blocks(row, reject, first):
     return "[" + ", ".join("." + ty for ty in types) + "]", blocks
 
 
-def decoding(plan, code, labels, *, timed_routes=False):
+def decoding(plan, code, labels, *, timed_routes=False, metered=False):
+    """Meter each decoder once, even when it doubles as the first guard of a route."""
+    timed_routes = metered or timed_routes
+    done = "BoundedReach.done" if metered else "Reach.done"
+    fees, rows = [], []
     routes = {r["name"]: r for r in plan["routes"]}
     keys, proofs = [], []
     for i, row in enumerate(plan["surface"]["abi"]):
@@ -403,10 +412,13 @@ def decoding(plan, code, labels, *, timed_routes=False):
             keys.append(key)
             proofs.append(routed_decoder(key, routes[name], types, start, labels["acquire_" + name], code,
                                          timed=timed_routes))
+            fees.append(f"{key}_cost.2")
+            rows.append(f"({key}_timed d).bounded (by simp)")
             continue
-        body = []
+        body, total = [], 0
         for j, block in enumerate(blocks):
-            _, span, steps = entry_steps(pc, block, reach=True)
+            cost, span, steps = entry_steps(pc, block, reach=True, timed=metered)
+            total += cost
             pc += sum(2 if type(op) is int else 1 for op in block)
             proofs.append(f"theorem {key}_block{j} : {span} := by native_decide")
             body.extend([f"  have facts := {key}_block{j}", steps])
@@ -417,10 +429,10 @@ def decoding(plan, code, labels, *, timed_routes=False):
             if j + 1 < len(blocks):
                 # simp turns the flag_zero test into a positive equality with flipped arms.
                 denied = "isTrue" if "eq" in block else "isFalse"
-                body.extend(["  split", f"  case {denied} h => simp [h, -Nat.reducePow] <;> exact Reach.done (by simp)",
+                body.extend(["  split", f"  case {denied} h => simp [h, -Nat.reducePow] <;> exact {done} (by simp)",
                              "  rename_i accepted" + str(j),
                              f"  simp [accepted{j}, -Nat.reducePow]"])
-        body.append("  exact Reach.done (by simp)")
+        body.append(f"  exact {done} (by simp)")
         simp = [key, "fits", "IR.ServiceRoute.values", "Decoder.extra", "passes", "DSL.Ty.fits", "-Nat.reducePow"]
         if types != "[]":
             simp.append("List.range_succ")
@@ -428,28 +440,41 @@ def decoding(plan, code, labels, *, timed_routes=False):
             simp.append("full")
         steps = "\n".join(body)
         keys.append(key)
+        fees.append(str(total))
+        rows.append(f"{key}_metered d")
+        claim = (f"{key}_metered : {key}.Metered code reject {total}" if metered
+                 else f"{key}_checked : {key}.Checked code reject")
         proofs.append(f"""def {key} : Decoder := ⟨{json.dumps(name)}, {types}, {start}, {pc}, []⟩
-theorem {key}_checked : {key}.Checked code reject := by
+theorem {claim} := by
   intro d
   simp [{', '.join(simp)}]
 {steps}
 """)
-    paths = "\n".join(f"    · exact {key}_checked" for key in keys)
+    cases = f"""by
+    intro r mem
+    simp only [readers, List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with {" | ".join(["rfl"] * len(keys))}"""
+    costs = ""
+    if metered:
+        paths = "\n".join(f"    · exact fun d => ({term}).weaken (by decide +kernel)" for term in rows)
+        costs = f"""def refusalCap : Nat := [{', '.join(fees)}].foldr max 0
+theorem refusalCosts : DeniedCosts code plan readers refusalCap := {cases}
+{paths}
+"""
+        evidence = "fun r mem => (refusalCosts r mem).forget"
+    else:
+        evidence = cases + "".join(f"\n    · exact {key}_checked" for key in keys)
     return f"""section
 open IR.Auto.ServiceReplay World.Execution
-attribute [local irreducible] CheckedPath{" TimedPath" if timed_routes else ""}
+attribute [local irreducible] CheckedPath{" TimedPath" if timed_routes else ""}{" BoundedReach" if metered else ""}
 set_option linter.unusedSimpArgs false
 {chr(10).join(proofs)}
 def readers : List Decoder := [{', '.join(keys)}]
-theorem decoding : Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers where
+{costs}theorem decoding : Decoding raw DSL.Exchange.Full.imports code plan targets {labels['receive']} gates readers where
   admission := admission
   linked := by native_decide
   distinct := by native_decide
-  paths := by
-    intro r mem
-    simp only [readers, List.mem_cons,List.not_mem_nil,or_false] at mem
-    rcases mem with {" | ".join(["rfl"] * len(keys))}
-{paths}
+  paths := {evidence}
 
 theorem invalidCall {{p : DSL.Service.Program}} (source : DSL.Service.Translation raw DSL.Exchange.Full.imports p)
     {{j : State}} {{f : World.Frame}} (installed : j.ledger.code f.codeAt = code)
@@ -501,6 +526,7 @@ def witness : Market.Replay.Witness where
   receiver := {labels['receive']}
   gates := gates
   readers := readers
+  refusalCap := refusalCap
   floor := {floor}
   lpLayout := liquidityLayout
   lpCosts := lpCosts
@@ -550,6 +576,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   earlyLinked := by native_decide
   entry := IR.Auto.ServiceReplay.entry creation decoding
   views := views
+  refusalCosts := refusalCosts
   updates := updates
   prices := prices.execution
   direct := direct.execution
@@ -585,7 +612,7 @@ end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)
     proof = "\n".join([extra, prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
-                       admission(plan, labels), decoding(plan, code, labels, timed_routes=True),
+                       admission(plan, labels), decoding(plan, code, labels, metered=True),
                        market_views.views(plan, code, labels), market_updates.generate(plan, code, labels),
                        market_quotes.generate(plan, code, labels), market_reserve.generate(plan, code, labels),
                        market_price_inputs.generate(plan, code, labels),

@@ -6,6 +6,7 @@ import FormalEVM.IR.Auto.ServiceRouteFrame
 import FormalEVM.IR.Auto.ServiceRouteCosts
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
+import FormalEVM.IR.Auto.ServiceRefusalGas
 import FormalEVM.IR.Auto.ServiceEarly
 import FormalEVM.IR.Auto.ServiceBranchGuard
 import FormalEVM.DSL.Exchange.Liquidity.Add
@@ -41,6 +42,7 @@ structure Witness where
   receiver : Nat
   gates : List ServiceReplay.Header
   readers : List ServiceReplay.Decoder
+  refusalCap : Nat
   quotes : List QuoteReplay.Route
   trades : List ServiceTrades.Route
   guardCosts : ServiceTrades.GuardCosts
@@ -159,6 +161,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   earlyLinked : ServiceReplay.Early.linked actions imports w.early = true
   entry : ServiceReplay.Entry actions imports boot body base total
   views : GetterReplay.Certificate actions body w.plan w.targets w.receiver w.gates w.readers
+  refusalCosts : ServiceReplay.DeniedCosts body w.plan w.readers w.refusalCap
   updates : UpdateReplay.Certificate actions body w.plan w.targets w.receiver w.gates w.readers
   prices : ServiceQuotes.Execution actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.quotes w.query w.reply w.priceExit
