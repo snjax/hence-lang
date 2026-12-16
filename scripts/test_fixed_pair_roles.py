@@ -36,7 +36,7 @@ def certify(folder, source, fields, *, scope=None, suffix=False, distinct=()):
     assert {f["provider"] for f in facts} == {"native_decide"}
     assert {f["name"].split(".")[1] for f in facts} == {"FixedRequest", "RoleLink"}
     role_facts = {f["name"].split(".")[2] for f in facts if f["name"].startswith("FormalEVM.RoleLink.")}
-    expected = {"scanned", *(f"effects{i}" for i in range(len(fields)))}
+    expected = {"scanned", "catalog", *(f"effects{i}" for i in range(len(fields)))}
     if scope is not None:
         expected.add("covered")
     assert role_facts == expected
@@ -67,6 +67,8 @@ def certify(folder, source, fields, *, scope=None, suffix=False, distinct=()):
     for left, right in distinct:
         assert (f"Timed.DeployedApart {boot} {code} p {dsl}.init {dsl}.State.{left} "
                 f"{dsl}.State.{right} ∧") in statement
+    assert f"(∀ d ∈ {dsl}.methods, Dialogue.Ordered d) ∧" in statement
+    assert f"Batch.PairHistory.DialogueSeries {inputs} targets images ∧" in statement
     assert statement.endswith(f"Batch.PairHistory.WithRoles {inputs} targets images")
     assert "theorem delivered : RoleDelivery := RoleLink.verified" in text
     if scope is None:

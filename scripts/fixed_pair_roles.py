@@ -7,7 +7,7 @@ import fixed_token_link
 import fixed_views
 
 
-MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairRoles")
+MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairDialogue")
 
 
 def modules(distinct):
@@ -81,7 +81,9 @@ def images := [{images}]
     Token.Implements tokenBody ∧
     {effects} ∧
     Remote.Supplies roles images ∧
-    {apart_claim}{scope_claim}Batch.PairHistory.WithRoles {inputs} targets images
+    {apart_claim}{scope_claim}(∀ d ∈ {dsl}.methods, Dialogue.Ordered d) ∧
+    Batch.PairHistory.DialogueSeries {inputs} targets images ∧
+    Batch.PairHistory.WithRoles {inputs} targets images
 #eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)
 end FormalEVM.Request
 """
@@ -108,12 +110,17 @@ theorem routed : Routes roles targets {dsl}.methods := by
 theorem scanned : Remote.TotalImage tokenBody := Remote.TotalImage.scanned (by {closed})
 theorem providers : Remote.Supplies roles images :=
   {providers}
+theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
+theorem ordered : ∀ d ∈ {dsl}.methods, Dialogue.Ordered d := by
+  verify_dialogues {dsl}.methods
 {scope_proof}theorem verified : RoleDelivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
   exact ⟨FixedRequest.certified, rfl, fixed, routed, TokenPeer.installed, Token.certified,
-    {evidence}, providers, {apart_witness}{scope_witness}FixedRequest.certified.withRoles fixed routed providers⟩
+    {evidence}, providers, {apart_witness}{scope_witness}ordered,
+    FixedRequest.certified.dialogueSeries fixed routed providers catalog,
+    FixedRequest.certified.withRoles fixed routed providers⟩
 end FormalEVM.RoleLink
 """
     binding = """
