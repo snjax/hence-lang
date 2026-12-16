@@ -85,6 +85,26 @@ def distinct_owners(base):
           creation_fault=change(52, 0x14, 0x18))
 
 
+def shared_owners(base):
+    raw = (check.ROOT / "examples/auto/SharedGrant.fem").read_bytes()
+    # Lean checks both address cases, the unread owners and the global sum.
+    trial(base / "credits", "Credits with possibly overlapping addresses", raw)
+    creator = raw.replace(b"first: address, ", b"").replace(b"first", b"msg.sender")
+    trial(base / "creatorCredits", "Credit to creator and an assignment",
+          creator.replace(b"b.points += 60", b"b.points = 60"))
+    trial(base / "wrongCredit", "Incorrect equality for accumulating grants", raw,
+          reject=True, reason="false", creation_fault=change(67, 0x14, 0x18))
+    for invalid in (raw.replace(b"+= 40", f"+= {2**256-1}".encode()),
+                    raw.replace(b"second: address", b"second: address, amount: Nat")
+                       .replace(b"+= 40", b"+= amount")):
+        try:
+            list(auto_batch.assignments(check.parse(invalid)))
+        except ValueError as err:
+            assert "exceed" in str(err)
+        else:
+            raise AssertionError("accepted a possible wraparound when owners coincide")
+
+
 def main():
     # An argument may coincide with msg.sender. A second assignment to
     # the same field cannot then describe a valid transition.
@@ -112,6 +132,7 @@ def main():
             assert ctor["type"] == "constructor" and [x["type"] for x in ctor["inputs"]] == inputs
             assert json.loads((package / "plan.json").read_bytes())["slots"] == slots
         distinct_owners(base)
+        shared_owners(base)
         two = (check.ROOT / "examples/auto/Reservations.fem").read_bytes()
         dynamic = (two.replace(b"constructor()", b"constructor(initial: Nat)")
                    .replace(b" = 100", b" = initial")

@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.Credits
 import FormalEVM.IR.Auto.Batch.Pairwise
 import FormalEVM.IR.Auto.Batch.Store
 import FormalEVM.IR.Auto.Genesis.Endow
@@ -11,16 +12,23 @@ structure FieldBinding where
   key : Nat
   owner : Source
   src : Source
+  prior : Credits.Terms := []
 
 structure Schedule where
   fixed : List Binding
   fields : List FieldBinding
   distinct : Pairwise.Pairs := []
 
-def FieldBinding.resolve (sender : Nat) (args : List Nat) (b : FieldBinding) : Binding :=
-  ⟨Genesis.Endow.key (b.owner.value sender args) b.key, b.src⟩
+def FieldBinding.amount (sender : Nat) (args : List Nat) (b : FieldBinding) :=
+  Credits.value sender args b.owner b.prior (b.src.value sender args)
 
-def FieldBinding.addPC (b : FieldBinding) (pc : Nat) := b.owner.endPC (b.src.endPC pc + 5)
+def FieldBinding.resolve (sender : Nat) (args : List Nat) (b : FieldBinding) : Binding :=
+  ⟨Genesis.Endow.key (b.owner.value sender args) b.key, .lit (b.amount sender args)⟩
+
+def FieldBinding.basePC (b : FieldBinding) (pc : Nat) :=
+  Credits.after b.owner b.prior (b.src.endPC pc)
+
+def FieldBinding.addPC (b : FieldBinding) (pc : Nat) := b.owner.endPC (b.basePC pc + 5)
 
 namespace Schedule
 
@@ -35,8 +43,9 @@ def stores (c : Bytes) (offset arity : Nat) (fixed : List Binding) : List FieldB
   | [], pc => Batch.stores c offset arity fixed pc
   | b::bs, pc =>
     b.src.checked c pc offset arity &&
-      site c (b.src.endPC pc) [.lit 1 b.key,.lit 1 160,.op 0x1b] &&
-      b.owner.checked c (b.src.endPC pc + 5) offset arity &&
+      Credits.checked c offset arity b.owner b.prior (b.src.endPC pc) &&
+      site c (b.basePC pc) [.lit 1 b.key,.lit 1 160,.op 0x1b] &&
+      b.owner.checked c (b.basePC pc + 5) offset arity &&
       site c (b.addPC pc) [.op 0x01,.op 0x55] &&
       stores c offset arity fixed bs (b.addPC pc + 2)
 
@@ -44,8 +53,8 @@ def pay (sender : Nat) (args : List Nat) (fixed : List Binding) : List FieldBind
   | [], s => paid sender args fixed s
   | b::bs, s =>
     let k := Genesis.Endow.key (b.owner.value sender args) b.key
-    let x := b.src.value sender args
-    b.src.fee + 9 + b.owner.fee + 3 + price s {} k x + pay sender args fixed bs (s.store {} k x)
+    let x := b.amount sender args
+    b.src.fee + Credits.pay b.owner b.prior + 9 + b.owner.fee + 3 + price s {} k x + pay sender args fixed bs (s.store {} k x)
 
 private theorem bank {pc tag x sender addr : Nat} {c mem : Bytes} {s : Storage.State} {i : Input}
     (h : sees c pc [.lit 1 tag,.lit 1 160,.op 0x1b] = true) :
@@ -72,12 +81,13 @@ theorem save {c rt data : Bytes} {pc n : Nat} {s : Storage.State} {i : Input}
   | nil => exact Batch.save sender addr ok full
   | cons b bs ih =>
     simp only [stores,Bool.and_eq_true] at ok
-    obtain ⟨⟨⟨⟨src,index⟩,owner⟩,ops⟩,tail⟩ := ok
+    obtain ⟨⟨⟨⟨⟨src,prior⟩,index⟩,owner⟩,ops⟩,tail⟩ := ok
     let who := b.owner.value sender (decode n data)
     let k := Genesis.Endow.key who b.key
-    let x := b.src.value sender (decode n data)
+    let x := b.amount sender (decode n data)
     have push := Source.push (sender := sender) (addr := addr) (s := s) (i := i) src full
-    have shifted := Storage.join push (bank (site.append index data))
+    have value := Storage.join push (Credits.sum _ prior full)
+    have shifted := Storage.join value (bank (site.append index data))
     have loaded := Storage.join shifted (Source.pushOn _ (by simp) owner full)
     have pair := site.append ops data
     simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at pair

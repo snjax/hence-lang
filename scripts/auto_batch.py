@@ -13,7 +13,7 @@ def distinct(data):
     written = False
     pairs = []
     for op, reason, test in rules(ctor["body"]):
-        if op == "assign":
+        if op in ("assign", "credit"):
             written = True
         if op != "require":
             continue
@@ -29,8 +29,8 @@ def distinct(data):
     return pairs
 
 
-def assignments(data):
-    """The same argument may initialize many fields, each key is written once."""
+def schedule(data):
+    """Record earlier contributions that may be addressed to the same owner."""
     ctor = data["constructor"]
     spec = data["ast"]["contract"]
     types = ctor["inputs"]
@@ -45,25 +45,42 @@ def assignments(data):
     for op, name, x in rules(ctor["body"]):
         if op == "require" or op == "check" and address(x):
             continue
-        if op != "assign" or x[0] not in ("arg", "sender", "lit", "addr") or name in seen:
-            raise ValueError("expected one constructor assignment per initialized field")
+        field_credit = op == "credit" and isinstance(name, tuple)
+        if (op != "assign" and not field_credit or x[0] not in ("arg", "sender", "lit", "addr")
+                or not field_credit and name in seen):
+            raise ValueError("expected a constructor assignment or a field credit")
         kind, n = x
+        prior = []
         ty = types[n] if kind == "arg" else "uint" if kind == "lit" else "address"
         if isinstance(name, tuple):
             _, field, owner = name
             if not address(owner) or field not in spec["fields"] or ty != "uint":
                 raise ValueError("expected an address owner and a Nat source for the field")
-            # No implicit last-write-wins: different address arguments may
-            # coincide and two assignments have no solution in that case.
             previous = banks.setdefault(field, [])
-            if any(frozenset((owner[1], prior)) not in separated for prior in previous):
-                raise ValueError("constructor assignments may alias the same field")
-            previous.append(owner[1])
+            for who, action, k, v in previous:
+                if frozenset((owner[1], who)) in separated:
+                    continue
+                if op == action == "assign":
+                    raise ValueError("constructor assignments may alias the same field")
+                prior.append((who, k, v))
+            # Nat has no implicit truncation. For arguments this conservative
+            # test uses their whole ABI range. Lean checks actual equations too.
+            bound = sum((v if k == "lit" else 2**256 - 1)
+                        for _, k, v in [*prior, (owner[1], kind, n)])
+            if bound >= 2**256:
+                raise ValueError("constructor field total may exceed one word")
+            previous.append((owner[1], op, kind, n))
         elif name not in spec["scalars" if ty == "uint" else "addresses"]:
             raise ValueError("constructor assignment has the wrong type")
         if kind in ("lit", "addr") and n >= 2**(256 if ty == "uint" else 160):
             raise ValueError("constructor literal out of range")
-        seen.add(name)
+        if op == "assign":
+            seen.add(name)
+        yield op, name, kind, n, prior
+
+
+def assignments(data):
+    for _, name, kind, n, _ in schedule(data):
         yield name, kind, n
 
 
@@ -76,17 +93,20 @@ def creation(data, image):
         from backend import constructor
     finally:
         sys.path.pop(0)
-    fixed, fields = [], []
-    for name, kind, n in assignments(data):
+    fixed, fields, credits = [], [], []
+    for op, name, kind, n, _ in schedule(data):
         if isinstance(name, tuple):
+            if op == "credit":
+                credits.append(len(fields))
             fields.append((image.banks.index(name[1]) + 1, kind, n, name[2][1]))
         else:
             fixed.append((image.slots[name], kind, n))
     return constructor.creation(image.runtime, data["constructor"]["inputs"], fixed, fields=fields,
-                                distinct=distinct(data))
+                                credits=credits, distinct=distinct(data))
 
 
-BINDINGS = "bindings, Batch.Schedule.atSender, Batch.FieldBinding.resolve, Batch.Source.value"
+BINDINGS = ("bindings, Batch.Schedule.atSender, Batch.FieldBinding.resolve, Batch.FieldBinding.amount, "
+            "Batch.Credits.value, Batch.Source.value, EVM.flag, modulus")
 
 
 def equations(image, *, batch, field_owners=None):
@@ -170,7 +190,9 @@ def certificate(data, image, init, *, closed="decide +kernel"):
     args = seq(f"x{i}" for i in range(arity))
     pairs = distinct(data)
     comparisons = seq(f"({operand(a)}, {operand(b)})" for a, b in pairs)
-    for name, kind, n in assignments(data):
+    aliases = []
+    folded = False
+    for op, name, kind, n, prior in schedule(data):
         if kind == "arg":
             src, value = f".arg {n}", f"x{n}"
         elif kind == "sender":
@@ -181,9 +203,19 @@ def certificate(data, image, init, *, closed="decide +kernel"):
             tag = image.banks.index(name[1]) + 1
             index = name[2][1]
             owner, addr = operand(index), value_name(index)
-            field_owners.setdefault(name[1], []).append(addr)
-            fields.append(f"⟨{tag}, {owner}, {src}⟩")
-            updates.append(f".assign (.field {quote(name[1])} {addr}) {value}")
+            owners = field_owners.setdefault(name[1], [])
+            if addr not in owners:
+                owners.append(addr)
+            terms = []
+            if prior:
+                folded = True
+            for who, k, v in prior:
+                prev = f".arg {v}" if k == "arg" else f".lit {v}"
+                terms.append(f"({operand(who)}, {prev})")
+                if who != index and (who, index) not in aliases and (index, who) not in aliases:
+                    aliases.append((who, index))
+            fields.append(f"⟨{tag}, {owner}, {src}, {seq(terms)}⟩")
+            updates.append(f".{op} (.field {quote(name[1])} {addr}) {value}")
             addresses.append(f"  have bank{tag}_{len(fields)} : Genesis.Endow.key {addr} {tag} = {tag << 160} + {addr} := "
                              f"Genesis.Endow.address (by omega) (by {closed})")
         else:
@@ -198,9 +230,23 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
         yield from ("  " + line for step in argument_bounds(arity) for line in step.splitlines())
         yield from ("  " + eq for eq in passed_guards(pairs))
         yield from ("  " + eq for eq in addresses)
-        yield f"    simp [-Nat.reduceEqDiff, {BINDINGS}, *] <;> omega"
+        yield "    constructor"
+        yield "    · intro addr access"
+        if folded:
+            yield from split_owners(aliases, "      ")
+            yield f"""      all_goals simp [-Nat.reduceEqDiff, {BINDINGS}, Batch.apply, Storage.State.store,
+        Storage.refundDelta, Deployment.initial, Storage.State.touch, *]
+      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]
+      all_goals try omega"""
+        else:
+            yield "      apply Batch.refund _ (fun _ _ => rfl)"
+            yield f"      simp [-Nat.reduceEqDiff, {BINDINGS}, *] <;> omega"
+        yield f"    · simp [{BINDINGS}] <;> omega"
     else:
-        yield f"    exact ⟨by change (bindings.fixed.map Batch.Binding.key).Nodup; {closed}, by simp [bindings]⟩"
+        yield f"""    constructor
+    · intro addr access
+      exact Batch.refund (by change (bindings.fixed.map Batch.Binding.key).Nodup; {closed}) (fun _ _ => rfl)
+    · simp [bindings]"""
     yield f"""  refine ⟨parsed, by {closed}, Batch.run (by {closed}) safe,
     ?_, ?_, runtime, safe, by {closed}, by {closed}⟩"""
     yield from rejected(pairs, arity, args, closed)
@@ -209,6 +255,26 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     yield from passed_guards(pairs)
     yield "  dsimp only"
     yield from addresses
+    yield from split_owners(aliases, "  ")
+    if aliases:
+        yield "  all_goals ("
+    lines = initialized(image, args, field_owners, updates, fields, closed)
+    for line in lines:
+        yield ("  " if aliases else "") + line.replace("\n", "\n  " if aliases else "\n")
+    if aliases:
+        yield "  )"
+    yield "\n#print axioms verified"
+
+
+def split_owners(aliases, indent):
+    for i, (first, second) in enumerate(aliases):
+        yield f"{indent}all_goals by_cases joined{i} : {value_name(first)} = {value_name(second)}"
+        yield f"{indent}all_goals try have apart{i} := Ne.symm joined{i}"
+        if i:
+            yield f"{indent}all_goals try omega"
+
+
+def initialized(image, args, field_owners, updates, fields, closed):
     state = f"(Batch.apply sender {args} (bindings.atSender sender {args}) (Deployment.initial addr access))"
     if image.totals:
         import auto_totals
@@ -219,7 +285,7 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     yield f"""  have good : Good spec layout {state} := by
     constructor
     · apply Batch.valid (by simp [Storage.State.Valid, Deployment.initial, modulus])
-      simp [{BINDINGS}, modulus] <;> omega
+      simp [{BINDINGS}, *] <;> omega
     · simp [spec, Contract.invariant, Ty.fits, Invariant.holdsAt, Expr.eval, state, layout,
         slot, List.lookup, Batch.apply, {BINDINGS}, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure, *]
@@ -233,4 +299,3 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     simp [ctor, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key, Expr.eval,
       List.foldlM, bind, Option.bind, pure{close}, *] <;> rfl"""
     yield from equations(image, batch=True, field_owners=field_owners)
-    yield "\n#print axioms verified"

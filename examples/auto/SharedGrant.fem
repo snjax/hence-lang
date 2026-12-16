@@ -1,0 +1,11 @@
+contract SharedGrant {
+  entity Wallet(owner: address) { points: Nat }
+  invariant sum(Wallet.points) = 100
+  constructor(first: address, second: address) {
+    let a = Wallet(first)
+    let b = Wallet(second)
+    a.points += 40
+    b.points += 60
+  }
+  external view pointsOf(who: Wallet) = who.points
+}

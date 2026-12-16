@@ -42,11 +42,12 @@ def receipt (c rt : Bytes) (ts : List DSL.Ty) (bs : Schedule) (data : Bytes)
       (base + (29 + loadFee (rt.length + 32*ts.length) + checks ts args + 5)) []
   else Deployment.reject gas base (base + (29+5)) []
 
-/-- All resolved owners are proper addresses and no write aliases another
-    for any accepted ABI tuple. Generated from the typed constructor signature. -/
+/-- Owners must be real addresses. Exact deployment fees also require that
+    no update earns a refund. Distinct writes prove this via Batch.refund.
+    Repeated credits can instead establish it directly on the resolved trace. -/
 def Schedule.safe (p : Schedule) (ts : List DSL.Ty) : Prop :=
   ∀ sender args, sender < 2^160 → clean ts args = true → Pairwise.clean p.distinct sender args = true →
-    ((p.atSender sender args).map Binding.key).Nodup ∧
+    (∀ addr access, (apply sender args (p.atSender sender args) (Deployment.initial addr access)).refund = 0) ∧
     ∀ b ∈ p.fields, b.owner.value sender args < 2^160
 
 variable {c rt data : Bytes} {pc : Nat} {bs : Schedule} {ts : List DSL.Ty}
@@ -101,7 +102,7 @@ theorem run (ok : checked c rt ts bs = true)
             sender addr w words
           obtain ⟨out,halt⟩ := output (rt := rt) (data := data) (site.append f data)
           have all := (paired.trans writes).trans (Storage.Path.ofPure out)
-          exact Genesis.installed size valid (refund (keys sender _ caller accepted unique).1 (fun _ _ => rfl)) (by omega) all halt gas
+          exact Genesis.installed size valid ((keys sender _ caller accepted unique).1 addr access) (by omega) all halt gas
         · next equal =>
           rw [ite_eq_right equal] at paired
           exact Parameter.abortPlain bad (by simp) paired size gas

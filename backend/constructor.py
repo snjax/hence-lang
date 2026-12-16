@@ -13,11 +13,13 @@ def push(n: int, width=None) -> bytes:
 
 
 def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, int]],
-             *, fields=(), nonzero=(), distinct=(), deadline=None) -> bytes:
+             *, fields=(), credits=(), nonzero=(), distinct=(), deadline=None) -> bytes:
     """Bindings are (slot, arg|sender|lit|addr, index-or-literal).
 
     Fields are (bank tag, kind, value, owner argument). The owner index
     is None for the creator. A bank tag occupies one nonzero byte.
+    Credits identify field indices with additive semantics. For each
+    overlapping pair, accumulate the earlier source iff the owners match.
     Validate every address, including unused inputs, before the first SSTORE.
     Nonzero checks use argument indices. Distinct checks use pairs of
     argument indices or None for the creator, in evaluation order.
@@ -69,17 +71,25 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
 
     tags = {}
     separated = {frozenset((a, b)) for a, b in distinct if a != b}
-    for tag, kind, n, owner in fields:
+    credits = set(credits)
+    for i, (tag, kind, n, owner) in enumerate(fields):
         if not 0 < tag < 256:
             raise ValueError("expected a nonzero constructor bank tag")
         previous = tags.setdefault(tag, [])
-        if any(frozenset((owner, prior)) not in separated for prior in previous):
-            raise ValueError("expected distinct owners for a shared constructor bank tag")
-        previous.append(owner)
         who = operand(owner)
+        contribution = source(kind, n)
+        amount = contribution
+        for j, prior, value in previous:
+            if frozenset((owner, prior)) in separated:
+                continue
+            if i not in credits and j not in credits:
+                raise ValueError("expected distinct owners for a shared constructor bank tag")
+            amount += who + operand(prior) + b"\x14" + value + b"\x02\x01"
+        # Keep the original contribution, never the cumulative amount.
+        previous.append((i, owner, contribution))
         if owner is not None and types[owner] != "address":
             raise ValueError("expected address argument for field owner")
-        stores += source(kind, n) + push(tag, 1) + bytes.fromhex("60a01b") + who + b"\x01\x55"
+        stores += amount + push(tag, 1) + bytes.fromhex("60a01b") + who + b"\x01\x55"
     for slot, kind, n in bindings:
         stores += source(kind, n) + store(slot)
 
