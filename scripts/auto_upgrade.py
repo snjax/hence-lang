@@ -1,4 +1,4 @@
-"""Check two scalar deployments and an in-place storage upgrade in one replay."""
+"""Check two deployments and an in-place storage upgrade in one replay."""
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -69,7 +69,7 @@ def assemble(a, b, *, trust=None):
         code.append(f"namespace FormalEVM.{name}\n" +
                     body.replace("end FormalEVM.Generated", f"end FormalEVM.{name}"))
     fresh = sorted(set(b.slots.values()) - set(a.slots.values()))
-    hints = "\n".join(f"  have free{k} := zero {k} (by {tactics.closed})" for k in fresh)
+    hints = "\n".join(f"  have free{k} := zero {k} (by unfold Allocated; {tactics.closed})" for k in fresh)
     facts = "".join(f", free{k}" for k in fresh)
     proof = f"""
 namespace FormalEVM.AutoUpgrade
@@ -79,18 +79,24 @@ set_option maxRecDepth 32000
 set_option linter.unusedSimpArgs false
 
 theorem compatible : Compatible Earlier.spec Earlier.layout Later.spec Later.layout := by
-  refine ⟨by {tactics.closed}, ?_⟩
+  refine ⟨by unfold BankLayout; {tactics.closed}, ?_⟩
   intro s ready
   obtain ⟨⟨valid,inv⟩,zero⟩ := ready
-  have subset : ∀ k ∈ occupied Earlier.layout, k ∈ occupied Later.layout := by {tactics.closed}
+  have slots : ∀ k ∈ occupied Earlier.layout, k ∈ occupied Later.layout := by {tactics.closed}
+  have fields : ∀ p ∈ banks Earlier.layout, p ∈ banks Later.layout := by {tactics.closed}
 """ + hints + f"""
   simp [Earlier.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Earlier.layout,
     List.lookup,bind,Option.bind,pure] at inv
-  refine ⟨⟨⟨valid,?_⟩,?_⟩,?_⟩
+  refine ⟨⟨⟨valid,?_⟩,?_⟩,?_,?_⟩
   · simp [Later.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Later.layout,
       List.lookup,bind,Option.bind,pure{facts}] <;> {tactics.arithmetic}
-  · exact fun k h => zero k (fun old => h (subset _ old))
+  · exact fun k h => zero k (fun old => h (old.extend slots fields))
   · simp [Earlier.spec,Later.spec,state,Earlier.layout,Later.layout,List.lookup{facts}] <;> {tactics.arithmetic}
+  · simp [Earlier.spec,Later.spec,state,banks,Earlier.layout,Later.layout,List.lookup]
+    repeat' constructor
+    all_goals
+      intro owner bound
+      exact zero.fieldZero bound (by {tactics.closed}) (by {tactics.closed})
 
 theorem stableEarlier : Durable Earlier.layout := by
   simp [Durable, Earlier.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
