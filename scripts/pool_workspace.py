@@ -123,7 +123,7 @@ def stage(root):
     _seed(root)
 
 
-def specialize(engine, source, folder, create):
+def specialize(engine, source, folder, create, *, gas=False):
     """The selected bytes are read by the same Lean code as the stock rule.
 
     Regenerate local proof hints from the independent model even on verify.
@@ -165,6 +165,9 @@ def specialize(engine, source, folder, create):
         hit = _seed(root, key)
         run("backend/three_pool.py", "--write")
         flags = ["--trust", "native"] if engine == "three-pool-linked" else []
+        if gas:
+            # Evaluate gas certificates in the regenerated workspace too.
+            flags.append("--gas")
         output = run("scripts/fem.py", "build" if create else "verify", SOURCE,
                      folder.absolute(), "--engine", engine, *flags)
         report = json.loads(output.splitlines()[-1])

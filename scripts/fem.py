@@ -326,6 +326,7 @@ def main():
   python3 scripts/fem.py build examples/fixed/Registry.lean .work/Registry --engine fixed --trust native
   python3 scripts/fem.py build examples/historical .work/Exchange --engine market
   python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
+  python3 scripts/fem.py build examples/historical/ThreePool.fem .work/Linked --engine three-pool-linked --trust native --gas
   python3 scripts/fem.py build plan.json .work/Release --engine bundle
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
@@ -350,6 +351,9 @@ def main():
             cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="enable native Lean evaluation and optionally one SMT solver for auto. "
                                   "For a certified scalar peer, repeat its exact build policy")
+            cmd.add_argument("--gas", action="store_true", default=argparse.SUPPRESS,
+                             help="three-pool-linked only: include checked gas bounds, assumptions "
+                                  "and unknowns in the final JSON for these exact images")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--auto-pack", action="store_true",
@@ -452,6 +456,8 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
+    if getattr(args, "gas", False) and args.engine != "three-pool-linked":
+        parser.error("--gas requires --engine three-pool-linked")
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
         parser.error("--expected-calls must be nonnegative")
     try:
