@@ -1,4 +1,6 @@
 """Emit a constructor for a fixed ABI and arbitrary runtime argument values."""
+from functools import cache
+
 from auto_ast import rules
 from auto_spec import quote, seq
 
@@ -27,6 +29,31 @@ def distinct(data):
         if (a, b) not in pairs and (b, a) not in pairs:
             pairs.append((a, b))
     return pairs
+
+
+def may_overflow(terms, separated):
+    """Can mutually compatible owners contribute a full word or more?"""
+    limit = 2**256
+    weights = {}
+    for owner, kind, n in terms:
+        # Include the full ABI range for amounts supplied at deployment.
+        weights[owner] = weights.get(owner, 0) + (n if kind == "lit" else limit - 1)
+    if sum(weights.values()) < limit:
+        return False
+
+    # The most recent owner can overlap with several prior owners that
+    # cannot all coincide. For each conflicting pair, at least one endpoint
+    # must be absent. Memoize the possible groups, not their permutations.
+    @cache
+    def search(group):
+        if sum(weights[i] for i in group) < limit:
+            return False
+        for pair in separated:
+            if pair <= group:
+                return any(search(group - {i}) for i in pair)
+        return True
+
+    return search(frozenset(weights))
 
 
 def schedule(data):
@@ -63,11 +90,9 @@ def schedule(data):
                 if op == action == "assign":
                     raise ValueError("constructor assignments may alias the same field")
                 prior.append((who, k, v))
-            # Nat has no implicit truncation. For arguments this conservative
-            # test uses their whole ABI range. Lean checks actual equations too.
-            bound = sum((v if k == "lit" else 2**256 - 1)
-                        for _, k, v in [*prior, (owner[1], kind, n)])
-            if bound >= 2**256:
+            # A word must fit each possible key. Lean independently checks
+            # the exact Nat equations after evaluating all address guards.
+            if may_overflow([*prior, (owner[1], kind, n)], separated):
                 raise ValueError("constructor field total may exceed one word")
             previous.append((owner[1], op, kind, n))
         elif name not in spec["scalars" if ty == "uint" else "addresses"]:

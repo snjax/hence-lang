@@ -108,6 +108,30 @@ def shared_owners(base):
             raise AssertionError("accepted a possible wraparound when owners coincide")
 
 
+def guarded_credits(base):
+    # A single key can receive either of the first two amounts, never both.
+    # The total is wider than a word but every account fits, even on equality.
+    maximum = 2**256 - 1
+    raw = (check.ROOT / "examples/auto/SharedGrant.fem").read_bytes()
+    guarded = (raw.replace(b"= 100", f"= {maximum+12}".encode())
+               .replace(b"second: address", b"second: address, third: address")
+               .replace(b"let a =", b"require first != second\n    let a =")
+               .replace(b"b.points += 60", b"b.points += 12\n    let c = Wallet(third)\n" +
+                        f"    c.points += {maximum-40}".encode()))
+    trial(base / "guarded", "Overlapping credits with mutually exclusive earlier owners", guarded)
+    # Changing just the guard in creation must invalidate the certificate.
+    trial(base / "guardFlip", "Mutated credit separation guard", guarded,
+          reject=True, reason="false", creation_fault=change(62, 0x14, 0x18))
+    for invalid in (guarded.replace(b"require first != second", b""),
+                    guarded.replace(b"+= 40", b"+= 41")):
+        try:
+            list(auto_batch.assignments(check.parse(invalid)))
+        except ValueError as err:
+            assert "exceed" in str(err)
+        else:
+            raise AssertionError("accepted an overflowing subset of credits")
+
+
 def main():
     # An argument may coincide with msg.sender. A second assignment to
     # the same field cannot then describe a valid transition.
@@ -136,6 +160,7 @@ def main():
             assert json.loads((package / "plan.json").read_bytes())["slots"] == slots
         distinct_owners(base)
         shared_owners(base)
+        guarded_credits(base)
         two = (check.ROOT / "examples/auto/Reservations.fem").read_bytes()
         dynamic = (two.replace(b"constructor()", b"constructor(initial: Nat)")
                    .replace(b" = 100", b" = initial")
