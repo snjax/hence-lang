@@ -768,9 +768,21 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "  ")
                 return
             destination = "jump" if dest == str(image.reject) else f"(by {closed})"
-            yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
-            yield "  case inr =>"
-            facts.append((f"g{pc}", condition + " ≠ 0"))
+            # A positive guard can fall through to a typed encoder and
+            # jump directly to the common continuation on success.
+            inverse = (split is None and code.startswith(b"\x5b\x63", nxt)
+                       and code.startswith(b"\x59\x52", nxt+6))
+            if inverse:
+                if not dest.isdigit() or not nxt < int(dest) < len(code) or code[int(dest)] != 0x5b:
+                    raise ValueError("expected a forward jump past a typed failure")
+                yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},q⟩ | ⟨g{pc},{hyp}⟩"
+                yield "  case inl =>"
+                facts.append((f"g{pc}", condition + " = 0"))
+                dest, nxt = str(nxt), int(dest)
+            else:
+                yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
+                yield "  case inr =>"
+                facts.append((f"g{pc}", condition + " ≠ 0"))
             # An implicit debit may precede all address comparisons. The
             # rollback block can sit before or after the method depending
             # on dispatch. Its instructions are replayed below in either case.
@@ -833,7 +845,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                     yield f"    have failed := warmFailure d2 (by rfl) writable rfl (by rfl) (by {closed}) (by simp)"
             if why is None:
                 yield from finish(j, m, image, proofs, facts, hints, "empty", "s", None, "    ", dest != str(image.reject))
-            facts[-1] = (f"g{pc}", condition + " = 0")
+            facts[-1] = (f"g{pc}", condition + (" ≠ 0" if inverse else " = 0"))
             math = None
             cost = None
         elif op == 0:

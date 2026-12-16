@@ -1,6 +1,7 @@
 """Check scalar tuning, gas receipts, constructor inputs and selection replay."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -62,8 +63,12 @@ LOTS = b"""contract Lots {
 """
 
 
-def shared_tails(linked):
-    parsed = parse(LOTS)
+def shared_tails(linked, *, typed):
+    raw = LOTS
+    if typed:
+        raw = raw.replace(b"error Exhausted(Nat)", b"error Exhausted(Nat) error Zero()")
+        raw = raw.replace(b"require 0 < n", b"require 0 < n else Zero()")
+    parsed = parse(raw)
     calls = [dict(name=name, method=method, args=args, expect=outcome) for name, method, args, outcome in (
         ("first", "take", [1], "success"), ("limit", "capped", [5, 4], "revert"),
         ("second", "capped", [10, 15], "success"), ("third", "debit", [4, True], "success"),
@@ -72,28 +77,38 @@ def shared_tails(linked):
         ("empty", "debit", [1000, True], "revert"))]
     with TemporaryDirectory(dir=WORK) as tmp:
         root = Path(tmp)
-        winner, report = auto_tune.select(root, LOTS, parsed, obj(dict(version=1, calls=calls)))
-        check_shared(report)
+        winner, report = auto_tune.select(root, raw, parsed, obj(dict(version=1, calls=calls)))
+        check_shared(report, inverted=typed)
         if linked:
             from test_auto import trial
-            audit(winner, LOTS, parsed, create=True, gas=True)
+            audit(winner, raw, parsed, create=True, gas=True)
 
             def wrong(image):
-                # Reverse the inventory comparison at the shared target.
-                marker = bytes.fromhex("5b5f54808211")
-                assert image.runtime.count(marker) == 1
-                image.runtime = image.runtime.replace(marker, marker[:-1] + b"\x10")
+                if typed:
+                    # The branch must still emit the original error. Flip
+                    # its selector in the relocated fallthrough block.
+                    pattern = rb"\x80\x60.\x57\x5b\x63"
+                    target, = re.finditer(pattern, image.runtime, flags=re.DOTALL)
+                    pc = target.end()
+                    image.runtime = (image.runtime[:pc] + bytes([image.runtime[pc] ^ 1])
+                                     + image.runtime[pc+1:])
+                else:
+                    # Reverse the inventory comparison at the shared target.
+                    marker = bytes.fromhex("5b5f54808211")
+                    assert image.runtime.count(marker) == 1
+                    image.runtime = image.runtime.replace(marker, marker[:-1] + b"\x10")
 
-            trial(root/"wrong", "Incorrect shared check", LOTS, fault=wrong, router="grouped",
-                  reject=True, tails=True)
+            trial(root/"wrong", "Incorrect shared check", raw, fault=wrong, router="grouped",
+                  reject=True, tails=True, reason="errorBlock code" if typed else "omega could not prove")
 
 
-def check_shared(report):
+def check_shared(report, *, inverted):
     shared = score(report)
     assert report["winner"].endswith("-tail")
     plain = report["candidates"][report["winner"].removesuffix("-tail")]
     assert shared["runtimeBytes"] < plain["runtimeBytes"] and shared["deploy"] < plain["deploy"]
-    assert sum(shared["gas"].values()) > sum(plain["gas"].values())
+    diff = sum(shared["gas"].values()) - sum(plain["gas"].values())
+    assert diff < 0 if inverted else diff > 0
     assert shared["total"] < plain["total"]
 
 
@@ -164,7 +179,7 @@ def scenarios():
         assert all(tx["state"]["fields"]["x"] == limit for tx in report["observed"]["calls"].values())
 
     report, best = profile(recorded)
-    check_shared(report)
+    check_shared(report, inverted=True)
     # The same transactions, with much more weight on calls. The unshared
     # code now wins even though it costs more to deploy.
     frequent = json.loads(recorded)
@@ -263,7 +278,8 @@ if __name__ == "__main__":
     parser.add_argument("--linked", action="store_true", help="also rebuild and replay a fresh package")
     args = parser.parse_args()
     scenarios()
-    shared_tails(args.linked)
+    shared_tails(args.linked, typed=False)
+    shared_tails(args.linked, typed=True)
     if args.linked:
         replay()
     print("Scalar workloads passed")
