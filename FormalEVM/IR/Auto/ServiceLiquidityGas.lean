@@ -70,16 +70,17 @@ theorem redeemEval (h : ServiceLiquidityPay.Certificate raw deps code reject
 /-- The storage guard and spend may differ at SSTORE. Keep both numbers
     and the path witnessing them until a uniform bound is supplied. -/
 def AfterStorage (code : Bytes) (p : Process) (frame : EVM.Frame) (t : Storage.State)
-    (c : Limits) (token : Address) (tail : Nat) (out : Option Outcome) : Prop :=
-  ∃ spent need, Storage.Path code (Pure.input p.env) (World.Execution.context p.journal p.env)
-    p.cpu (project p.journal p.env.owner) spent need frame t ∧
+    (c : Limits) (token : Address) (tail : Nat) (out : Option Outcome)
+    (limit : Option Nat := none) : Prop :=
+  ∃ spent need, Market.Liquidity.Replay.Capped limit need (Storage.Path code (Pure.input p.env)
+    (World.Execution.context p.journal p.env) p.cpu (project p.journal p.env.owner) spent need frame t) ∧
     Funded c token p (max need (spent + tail)) out
 
-theorem provisional {frame : EVM.Frame} {t : Storage.State} {live : LP.Scope}
+theorem provisional {limit : Option Nat} {frame : EVM.Frame} {t : Storage.State} {live : LP.Scope}
     {post : DSL.State} {k replies : ServiceLPSettlement.Replies} {tail : Nat}
-    (prep : ServiceLPSettlement.Provisional code p frame t live post k replies)
+    (prep : ServiceLPSettlement.Provisional code p frame t live post k replies limit)
     (next : ∀ q, Funded c token q tail (k j q)) :
-    AfterStorage code p frame t c token tail (replies j p) := by
+    AfterStorage code p frame t c token tail (replies j p) limit := by
   obtain ⟨_,_,_,spent,need,path,res⟩ := prep
   refine ⟨spent,need,path,?_⟩
   rw [res j]
@@ -96,6 +97,102 @@ theorem AfterStorage.funded {frame : EVM.Frame} {t : Storage.State} {out : Optio
   obtain ⟨spent,need,path,paid⟩ := h
   obtain ⟨_,_⟩ := bounded spent need path
   exact paid.weaken (by omega)
+
+section
+open DSL.Exchange.Full (imports)
+open Market.Liquidity.Replay (Bound)
+variable {st : DSL.State} {live : LP.Scope} {replies : ServiceLPSettlement.Replies}
+  {x y cap : Nat}
+
+/-- Replay certifies need on this very path. A separate cap on spend is
+    unnecessary because Path.cost_le_need follows from the step rules. -/
+theorem provisionalBounded {frame : EVM.Frame} {t : Storage.State} {post : DSL.State}
+    {k : ServiceLPSettlement.Replies} {tail : Nat}
+    (prep : ServiceLPSettlement.Provisional code p frame t live post k replies (some cap))
+    (continuation : ∀ q, Funded c token q tail (k j q)) :
+    Funded c token p (cap + tail) (replies j p) := by
+  obtain ⟨spent,need,⟨path,bound⟩,funded⟩ := provisional prep continuation
+  have := path.cost_le_need
+  exact funded.weaken (by omega)
+
+theorem more (paid : ServiceMoreIssue.Payment raw code collect issued perform gas
+    token live st p x y replies (some cap)) :
+    Funded c token p (cap + issueBudget raw imports code issued c) (replies j p) := by
+  dsimp only [ServiceMoreIssue.Payment] at paid
+  exact provisionalBounded paid fun _ => issue
+
+theorem remove (paid : ServiceRedemption.Payment raw code refund perform gas removed
+    token live st p x y replies (some cap)) :
+    Funded c token p (cap + redeemBudget raw imports code removed c) (replies j p) := by
+  dsimp only [ServiceRedemption.Payment] at paid
+  exact provisionalBounded paid fun _ => redeem
+
+/-- The successful proportion path pays 118 + PUSH + JUMPI + JUMP.
+    A failed quotient omits JUMP and executes the cheaper reject instead. -/
+def ratioCost := 118 + 3 + 10 + 8
+
+theorem proportional {cost bad priced shares tail : Nat} {result : Option (Nat × Nat)}
+    {k : Process → Nat → Nat → Prop}
+    (pricedPath : ServiceLPSettlement.Priced p cost bad priced shares result k replies)
+    (continuation : ∀ q a d, k q a d → Funded c token q tail (replies j q)) :
+    Funded c token p (cost + ratioCost + tail) (replies j p) := by
+  have push : Exchange.Price.pushFee bad ≤ 3 := by
+    unfold Exchange.Price.pushFee
+    split <;> decide
+  cases result with
+  | none =>
+    rw [pricedPath j]
+    apply denied
+    simp only [Exchange.Proportion.fee,ratioCost]
+    omega
+  | some pair =>
+    obtain ⟨a,d⟩ := pair
+    obtain ⟨exec,proceed⟩ := pricedPath
+    rw [exec j]
+    exact (timed (p:=p) (j:=j) (fee:=cost + Exchange.Proportion.fee bad (some (a,d)))
+      (continuation _ a d proceed) rfl rfl rfl).weaken (by
+      simp only [Exchange.Proportion.fee,ratioCost]
+      omega)
+
+def addBudget (raw : List Nat) (code : Bytes) (issued guardCost testCost cap : Nat) (c : Limits) :=
+  60 + ratioCost + max (guardCost + testCost + 5) (cap + issueBudget raw imports code issued c)
+
+def removeBudget (raw : List Nat) (code : Bytes)
+    (removed guardCost ownerCost fundsCost cap : Nat) (c : Limits) :=
+  36 + ratioCost + max (guardCost + (ownerCost + 2100 + fundsCost) + 5)
+    (cap + redeemBudget raw imports code removed c)
+
+variable {gs : List Bound} {bad priced guardCost testCost ownerCost fundsCost n : Nat} {b : Process}
+
+theorem addResult (result : ServiceMoreIssue.Result raw code gs bad priced collect issued perform gas
+    guardCost testCost token live st p b n replies (some cap)) :
+    Funded c token b (addBudget raw code issued guardCost testCost cap c) (replies j b) := by
+  unfold ServiceMoreIssue.Result at result
+  refine proportional result ?_
+  intro q a d path
+  dsimp only at path
+  split at path
+  · exact (more path).weaken (Nat.le_max_right _ _)
+  rw [path j]
+  exact denied (Nat.le_trans (by split <;> omega) (Nat.le_max_left _ _))
+
+attribute [local irreducible] ServiceRedemption.quote in
+theorem removeResult (result : ServiceRedemption.Result raw code gs bad priced refund perform gas
+    removed guardCost ownerCost fundsCost token live st p b n replies (some cap)) :
+    Funded c token b (removeBudget raw code removed guardCost ownerCost fundsCost cap c) (replies j b) := by
+  unfold ServiceRedemption.Result at result
+  refine proportional result ?_
+  intro q a d path
+  dsimp only at path
+  split at path
+  · exact (remove path).weaken (Nat.le_max_right _ _)
+  rw [path j]
+  have cold := Storage.readBound ((project q.journal q.env.owner).warm (LP.units q.env.sender.val))
+  refine denied (Nat.le_trans ?_ (Nat.le_max_left _ _))
+  unfold ServiceRedemption.testCost
+  split <;> omega
+
+end
 
 /- First issuance also has a numerical path certificate for the writes.
    Both the charge and the SSTORE headroom are covered by the cold cap. -/
