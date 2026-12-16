@@ -11,7 +11,7 @@ open EVM World.Execution DSL.Fixed FrameProof
 set_option maxHeartbeats 1800000
 set_option maxRecDepth 16000
 
-/-- The action prefix is either a guard or a zero-slot probe. The common
+/-- Actions can acquire, probe or begin with a forced write. The common
 ceiling reserves the full guard price and covers the selected reply or denial.
 The checked trace certifies which exit is valid for the selected prefix. -/
 def priceLocal (c : Bytes) (p : Bucket.Plan) (h : Header) (tr : FrameProof.Flow) (count : Nat)
@@ -19,7 +19,8 @@ def priceLocal (c : Bytes) (p : Bucket.Plan) (h : Header) (tr : FrameProof.Flow)
     Option MoveEstimate :=
   if h.view = false ∧ (p.methods.all fun m => decide (m.tag ≠ FixedEntry.tag h) ||
       FrameProof.guards c (Bucket.body m.pc h.size + 9*count) ||
-      Region.sees c (Bucket.body m.pc h.size + 9*count) [.op 95,.op 95,.op 93]) = true then
+      Region.sees c (Bucket.body m.pc h.size + 9*count) [.op 95,.op 95,.op 93] ||
+      (tr.forcesWrite && tr.check c (jumpdests c) false ack (Bucket.body m.pc h.size + 9*count))) = true then
     tr.localLimit.map fun cost =>
       let body := cost + exitCap ack + 25*count
       ⟨h.canonical,body,frameEstimate p h body⟩
@@ -64,12 +65,15 @@ private theorem bounded {j : State} {f : World.Frame} {m : Bucket.Method}
   rename_i enabled
   obtain ⟨gas,cost,rfl⟩ := Option.map_eq_some_iff.mp price
   simp only [Flow.guarded,Bool.or_eq_true,Bool.and_eq_true] at mode
-  rcases mode with ⟨lock,check⟩|⟨probe,check⟩
+  rcases mode with (⟨lock,check⟩|⟨probe,check⟩)|⟨_,check⟩
   · refine path.bounded native ready (acquireOf lock) check model cost ?_
     simp only [frameEstimate_eq hit allow,enabled.1,Bool.false_eq_true,↓reduceIte]
     omega
   · simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at probe
     refine path.boundedProbe native ready ⟨probe.1,probe.2.1,probe.2.2⟩ check model cost ?_
+    simp only [frameEstimate_eq hit allow,enabled.1,Bool.false_eq_true,↓reduceIte]
+    omega
+  · refine path.boundedDirect native ready check model cost ?_
     simp only [frameEstimate_eq hit allow,enabled.1,Bool.false_eq_true,↓reduceIte]
     omega
 

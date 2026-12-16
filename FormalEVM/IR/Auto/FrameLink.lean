@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Flow
+import FormalEVM.IR.Auto.StaticEffect
 import FormalEVM.IR.Auto.Surface
 
 namespace FormalEVM.IR.Auto.FrameProof
@@ -139,12 +139,20 @@ def LinkedPost (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
       else World.Execution.run j f = if f.gas < FixedEntry.fee p f d.header + 5 then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],f.gas - (FixedEntry.fee p f d.header + 5),[]⟩)
 
-/-- A fully local Flow can probe a free slot instead of acquiring it.
-The prefix selects the matching exit on every branch. The probe still faults
-in static frames, including before an otherwise reverting body. -/
+theorem Prefix.direct {extra : Nat} (path : Prefix p h pc j f extra)
+    (native : World.Calls.precompile f.codeAt = false)
+    (free : j.ledger.state.transient f.owner 0 = 0)
+    (tail : At j f pc [] (project j f.owner) Q false ack) : Receipt j f Q ack := by
+  apply complete native
+  apply Suffix.straight _ path
+  simpa only [At,inside,Bool.false_eq_true,ite_false,idleSlot free,patch_project] using tail
+
+/-- A local action may acquire the lock, probe a free slot, or start
+directly when a checked instruction forces an exception in static frames. -/
 def Flow.guarded (tr : FrameProof.Flow) (c : Bytes) (labels : List Nat) (ack : Bool) (pc : Nat) :=
   (guards c pc && tr.check c labels true ack (pc+4)) ||
-  (Region.sees c pc [.op 95,.op 95,.op 93] && tr.check c labels false ack (pc+3))
+  (Region.sees c pc [.op 95,.op 95,.op 93] && tr.check c labels false ack (pc+3)) ||
+  (tr.forcesWrite && tr.check c labels false ack pc)
 
 theorem Prefix.guarded {extra : Nat} (path : Prefix p h pc j f extra)
     (img : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
@@ -153,7 +161,7 @@ theorem Prefix.guarded {extra : Nat} (path : Prefix p h pc j f extra)
     (model : Models j f Q tr [] (project j f.owner)) :
     if f.readOnly then run j f = some ⟨j,.exception,0,[]⟩ else Receipt j f Q ack := by
   simp only [Flow.guarded,Bool.or_eq_true,Bool.and_eq_true] at mode
-  rcases mode with ⟨lock,valid⟩ | ⟨probe,valid⟩
+  rcases mode with (⟨lock,valid⟩ | ⟨probe,valid⟩) | ⟨forced,valid⟩
   · have acq := acquireOf lock
     rw [← img] at acq
     cases ro : f.readOnly
@@ -166,6 +174,14 @@ theorem Prefix.guarded {extra : Nat} (path : Prefix p h pc j f extra)
     cases ro : f.readOnly
     · exact path.probe zero native ro free (Flow.sound img scan free ro valid model)
     · exact path.staticProbe zero native ro
+  · cases ro : f.readOnly
+    · exact path.direct native free (Flow.sound img scan free ro valid model)
+    · simp only [World.Execution.run,native,Bool.false_eq_true,↓reduceIte]
+      change eval j (proc f {} j f.gas) = _
+      by_cases low : f.gas < FixedEntry.fee p f h + extra
+      · exact (path f.gas).low low j
+      rw [(path f.gas).paid (Nat.le_of_not_gt low)]
+      exact Flow.staticFault img scan ro valid model forced _
 
 def check (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (tr : FrameProof.Flow) :=
   p.methods.any fun m =>

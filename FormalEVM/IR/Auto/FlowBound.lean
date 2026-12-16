@@ -392,4 +392,21 @@ theorem Prefix.boundedProbe {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budg
   change (writeTransient j f.owner 0 0).ledger = (patch j f.owner (project j f.owner)).ledger
   rw [idleSlot ready.free,patch_project]
 
+/-- Direct local actions need no transient-prefix debit. The time budget
+only assumes writable execution, as in the other two entry modes. -/
+theorem Prefix.boundedDirect {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budget : Nat}
+    (path : Prefix p h pc j f extra)
+    (native : World.Calls.precompile f.codeAt = false)
+    (ready : Ready j f true)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) false ack pc = true)
+    (model : FrameProof.Models j f Q tr [] (project j f.owner))
+    (priced : tr.localLimit = some cap)
+    (upper : FixedEntry.fee p f h + extra + cap + exitCap ack ≤ budget) :
+    BoundedReceipt j f Q budget ack := by
+  have rw := ready.writable rfl
+  refine path.boundTail (fee := 0) (start := proc f ⟨pc,[],[]⟩ j 0) native ready
+    (path.direct native ready.free (Flow.sound rfl rfl ready.free rw ok model))
+    ?_ debit.zero.symm ok model priced upper
+  exact ⟨rfl,rfl,(congrArg (·.ledger) (patch_project j f.owner)).symm,rfl,rfl⟩
+
 end FormalEVM.IR.Auto.FrameProof
