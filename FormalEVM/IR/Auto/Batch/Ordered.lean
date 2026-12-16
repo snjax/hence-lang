@@ -74,7 +74,7 @@ macro "verify_token_actions " table:ident : tactic =>
       | exact eachNil
       | (refine Or.inr ⟨rfl, rfl, ?_⟩; verify_ordered_action)
       | (apply Or.inl
-         first | refine Uses.query ?_ | refine Uses.action ?_
+         first | refine Uses.query ?_ | refine Uses.action ?_ | refine Uses.ackAction ?_
          intro s c
          check_requests [readWord, transfer, transferFrom, send, unchanged])))
 

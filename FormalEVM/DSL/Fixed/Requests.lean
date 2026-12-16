@@ -53,6 +53,19 @@ theorem Uses.action {name : String} {ts : List Field}
   next valid => exact (safe s c).applied valid
   · trivial
 
+theorem Uses.ackAction {name : String} {ts : List Field}
+    {f : σ → Context → Args ts (Flow (Result σ))}
+    (safe : ∀ s c, Inputs (Flow.Requests (policy s)) ts (f s c)) :
+    Uses policy (ackAction name ts f) := by
+  intro s c xs
+  unfold Endpoint.admit
+  split
+  next valid =>
+    apply Flow.Requests.bind ((safe s c).applied valid)
+    intro result
+    trivial
+  · trivial
+
 theorem Uses.query {name : String} {ts : List Field} {out : Atom}
     {f : σ → Context → Args ts (Flow Nat)}
     (safe : ∀ s c, Inputs (Flow.Requests (policy s)) ts (f s c)) :
@@ -154,7 +167,7 @@ macro "verify_requests " table:ident " with " "[" defs:ident,* "]" : tactic =>
     repeat' with_reducible apply Dependencies.cons
     all_goals first
       | exact Dependencies.nil
-      | (first | refine Uses.query ?_ | refine Uses.action ?_
+      | (first | refine Uses.query ?_ | refine Uses.action ?_ | refine Uses.ackAction ?_
          intro s c
          check_requests [$[$defs:ident],*])))
 
