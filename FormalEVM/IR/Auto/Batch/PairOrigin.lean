@@ -88,6 +88,40 @@ def FromActivation (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor �
     AccountsFor false boot code plan ctor slots pairs safe p events ds gs r w
       caller j receipts final chunks
 
+/-- Construct an initial representation from deployment and any prehistory.
+The caller chooses the set of relevant accounts and keys once for the whole
+series. Direct provider calls may add accounts not reached by a child. -/
+theorem initialBooks (empty : σ)
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (localRows : IR.Auto.Coverage.NoPeers ds gs)
+    (policy : guarded = false → Coverage.localRows gs = true)
+    {caller : World.Address} {j : State} {active : Peers} {keys : World.Address → LP.Scope}
+    (free : guarded = false → ∀ x, j.ledger.state.transient x 0 = 0)
+    (sep : ∀ x, j.ledger.code x = code → LP.Separate (keys x))
+    (origin : ∀ x, active x → j.ledger.code x = code → Origin boot ds r w caller j x (keys x)) :
+    ∃ book, AtEntry guarded code slots pairs safe caller j.ledger.code active keys j book ∧
+      ∀ x, active x → j.ledger.code x = code →
+        ∃ (req : Creation.Request) (data : Bytes) (a : σ), req.addr = x ∧
+          invoke ctor req (decode plan.types.length data) = .done a ∧ DSL.Fixed.History ds a (book x) := by
+  classical
+  have state (x : World.Address) : ∃ b : σ, active x → j.ledger.code x = code →
+      (x ≠ caller ∧ (guarded = false → j.ledger.state.transient x 0 = 0) ∧
+        Ready (keys x) slots pairs safe b (project j x)) ∧
+      ∃ (req : Creation.Request) (data : Bytes) (a : σ), req.addr = x ∧
+        invoke ctor req (decode plan.types.length data) = .done a ∧ DSL.Fixed.History ds a b := by
+    by_cases used : active x ∧ j.ledger.code x = code
+    · obtain ⟨ne,native,req,data,runtime,s,fee,peers,op,prior,rs,last,addr,created,
+        direct,scope,ran,storage⟩ := origin x used.1 used.2
+      subst x
+      obtain ⟨_,_,_,a,b,_,_,init,_,_,_,actual,_,linked,past⟩ :=
+        cert.totalAt policy peers op prior _ created native direct (sep _ used.2) scope (localRows _ _ _ _ _)
+      obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj (actual.symm.trans ran))
+      exact ⟨b,fun _ _ => ⟨⟨ne,fun h => free h _,linked.1.2.same storage.symm⟩,req,data,a,rfl,init,past⟩⟩
+    exact ⟨empty,fun h k => False.elim (used ⟨h,k⟩)⟩
+  let book := fun x => Classical.choose (state x)
+  exact ⟨book,fun x seen image => (Classical.choose_spec (state x) seen image).1,
+    fun x seen image => (Classical.choose_spec (state x) seen image).2⟩
+
 private theorem replay (empty : σ)
     (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (localRows : IR.Auto.Coverage.NoPeers ds gs)
@@ -98,29 +132,12 @@ private theorem replay (empty : σ)
     (free : guarded = false → ∀ x, j.ledger.state.transient x 0 = 0) :
     AccountsFor guarded boot code plan ctor slots pairs safe p events ds gs r w
       caller j receipts final chunks := by
-  classical
   intro extra keys aligned sep origin
-  have state (x : World.Address) : ∃ b : σ, reached chunks x → j.ledger.code x = code →
-      (x ≠ caller ∧ (guarded = false → j.ledger.state.transient x 0 = 0) ∧
-        Ready (keys x) slots pairs safe b (project j x)) ∧
-      ∃ (req : Creation.Request) (data : Bytes) (a : σ), req.addr = x ∧
-        invoke ctor req (decode plan.types.length data) = .done a ∧ DSL.Fixed.History ds a b := by
-    by_cases used : reached chunks x ∧ j.ledger.code x = code
-    · obtain ⟨ne,native,req,data,runtime,s,fee,peers,op,prior,rs,last,addr,created,
-        direct,scope,ran,storage⟩ := origin x used.1 used.2
-      subst x
-      obtain ⟨_,_,_,a,b,_,_,init,_,_,_,actual,_,linked,past⟩ :=
-        cert.totalAt policy peers op prior _ created native direct (sep _ used.2) scope (localRows _ _ _ _ _)
-      obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj (actual.symm.trans ran))
-      exact ⟨b,fun _ _ => ⟨⟨ne,fun h => free h _,linked.1.2.same storage.symm⟩,req,data,a,rfl,init,past⟩⟩
-    exact ⟨empty,fun h k => False.elim (used ⟨h,k⟩)⟩
-  let book := fun x => Classical.choose (state x)
-  have initial : aligned j book :=
-    fun x seen image => (Classical.choose_spec (state x) seen image).1
+  obtain ⟨book,initial,createdAt⟩ := initialBooks empty cert localRows policy free sep origin
   obtain ⟨last,steps,ready⟩ := rule timeline extra book sep initial
   refine ⟨book,last,initial,?_,steps,ready⟩
   intro x seen image
-  obtain ⟨req,data,a,addr,created,past⟩ := (Classical.choose_spec (state x) seen image).2
+  obtain ⟨req,data,a,addr,created,past⟩ := createdAt x seen image
   exact ⟨req,data,a,addr,created,past,advance (x := x) steps past⟩
 
 theorem fromHistory (empty : σ)

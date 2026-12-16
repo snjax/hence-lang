@@ -47,7 +47,7 @@ private theorem observed (scan : Scan P images caller o j obs vs)
     obtain ⟨v,h,owner⟩ := ih ⟨e,rest,eq⟩
     exact ⟨v,List.mem_cons_of_mem _ h,owner⟩
 
-private theorem archive {scope : World.Address → LP.Scope} {peers : Peers} {b last}
+theorem archive {scope : World.Address → LP.Scope} {peers : Peers} {b last}
     (layout : Physical book slots base)
     (netted : Matches book guarded code slots pairs p events ds gs r w P)
     (path : Timeline P caller calls j receipts final chunks)

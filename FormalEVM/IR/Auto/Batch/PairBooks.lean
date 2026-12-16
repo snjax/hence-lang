@@ -54,7 +54,7 @@ def ChangeAt (guarded : Bool) (code : Bytes) (slots : σ → List Nat) (pairs : 
       v.frame v.outcome b ∧ after = fun x => if x = v.frame.owner then b else before x
   else after = before
 
-private theorem books (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
+theorem books (acts : LocalAt code (RespondsAt guarded code slots pairs safe p events ds gs r w) P)
     (separate : ∀ x, images x = code → LP.Separate (scope x)) :
     BookRules P caller images (AtEntry guarded code slots pairs safe caller images peers scope)
       (ChangeAt guarded code slots pairs p events ds gs r w)
