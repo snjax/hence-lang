@@ -137,8 +137,10 @@ def check_repeated(rpc, repeated):
     call("nested(uint256)", None, maximum)
     call("mix(uint256)", word(5), 2)
     call("mix(uint256)", None, 4)
+    call("mix(uint256)", None, maximum)  # overflow before the second use of the cached words
     call("slot()", word(16))
     call = deploy(rpc, repeated, 0, 0)
+    call("mix(uint256)", word(0), 0)  # in-frame cache cannot carry values over to this deployment
     call("ratio()", None)  # x / x is partial even if both operands were shared
 
 
@@ -150,7 +152,9 @@ def repeated_package(folder):
     traces = [line for line in (out / "Certificate.lean").read_text().splitlines()
               if line.startswith("def path")]
     assert [line.count(".calc ") for line in traces] == [2, 2, 2, 3, 3, 1]
-    assert [line.count(".load ") for line in traces] == [1, 1, 2, 2, 2, 1]
+    assert [line.count(".load ") for line in traces] == [1, 1, 2, 2, 1, 1]
+    # The sum and difference use both a common SLOAD and common calldata.
+    assert traces[4].count(".input ") == 1
     changed_model(out, "s.a + x", "s.a - x")
     return image
 

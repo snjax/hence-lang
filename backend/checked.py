@@ -123,6 +123,55 @@ class Iteration:
         image.emit("POP " * self.arity + "SWAP1 JUMP")
 
 
+def prepare(stack, x, y, live, materialize):
+    """Arrange x,y at the top without consuming their live copies.
+
+    Words and the remaining stack are top first. The caller supplies
+    materialization instructions for operands that are absent.
+    """
+    ops, words = [], list(stack)
+
+    def swap(k):
+        if not k:
+            return
+        if k > 16:
+            raise OverflowError
+        words[0], words[k] = words[k], words[0]
+        ops.append(("swap", k))
+
+    def copy(i):
+        if len(words) >= 18:
+            raise OverflowError
+        if i not in words:
+            ops.append(materialize(i))
+        else:
+            pos = words.index(i) + 1
+            if pos > 16:
+                raise OverflowError
+            ops.append(("dup", pos))
+        words.insert(0, i)
+
+    take_x = x in words and x not in live
+    take_y = y in words and y not in live and x != y
+    if take_y and take_x:
+        if words[1] != y:
+            swap(words.index(y))
+            swap(1)
+        swap(words.index(x))
+    elif take_x:
+        swap(words.index(x))
+        copy(y)
+        if x != y:
+            swap(1)
+    else:
+        if take_y:
+            swap(words.index(y))
+        else:
+            copy(y)
+        copy(x)
+    return tuple(ops), tuple(words[2:])
+
+
 class Graph:
     """Intern strict subexpressions once. Nodes follow their dependencies."""
     def __init__(self, arity, expr, *, keep=False, outputs=()):
@@ -232,48 +281,10 @@ class Graph:
             initial.insert(0, i)
             prefix.append(self.steps[i])
 
-        def prepare(stack, x, y, live):
-            ops, words = [], list(stack)
-
-            def swap(k):
-                if not k:
-                    return
-                if k > 16:
-                    raise OverflowError
-                words[0], words[k] = words[k], words[0]
-                ops.append(("swap", k))
-
-            def copy(i):
-                if len(words) >= 18:
-                    raise OverflowError
-                if self.nodes[i][0] == "lit" and i not in words:
-                    ops.append(self.steps[i])
-                else:
-                    pos = words.index(i) + 1
-                    if pos > 16:
-                        raise OverflowError
-                    ops.append(("dup", pos))
-                words.insert(0, i)
-
-            take_x = x in words and x not in live
-            take_y = y in words and y not in live and x != y
-            if take_y and take_x:
-                if words[1] != y:
-                    swap(words.index(y))
-                    swap(1)
-                swap(words.index(x))
-            elif take_x:
-                swap(words.index(x))
-                copy(y)
-                if x != y:
-                    swap(1)
-            else:
-                if take_y:
-                    swap(words.index(y))
-                else:
-                    copy(y)
-                copy(x)
-            return tuple(ops), tuple(words[2:])
+        def materialize(i):
+            if self.nodes[i][0] != "lit":
+                raise ValueError("expected live input")
+            return self.steps[i]
 
         def rank(pair):
             (remaining, stack), (gas, _) = pair
@@ -307,7 +318,7 @@ class Graph:
                         operands.append((b, a, _step(op, True)))
                     for x, y, step in operands:
                         try:
-                            pre, rest = prepare(stack, x, y, live)
+                            pre, rest = prepare(stack, x, y, live, materialize)
                         except OverflowError:
                             continue
                         key = left, (i,) + rest

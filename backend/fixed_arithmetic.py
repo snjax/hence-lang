@@ -1,5 +1,5 @@
 """Inline checked arithmetic in Fixed views. Replay owns all word checks."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from . import checked, fixed, fixed_queries, fixed_updates
 
 
@@ -12,6 +12,7 @@ class Calculation:
     reads: tuple[int, ...]
     commute: bool = False
     original: tuple[str, tuple[int, ...]] | None = None
+    prior: "Calculation | None" = None
 
     @classmethod
     def plan(cls, data, catalogue):
@@ -36,9 +37,30 @@ class Calculation:
         if old is None and new is None:
             raise ValueError("checked result outside EVM DUP window")
         if new is None or (old and not _improves(old[0], new[0])):
-            return cls(name, inputs, selector, *old[:2])
-        operations, reads, flipped = new
-        return cls(name, inputs, selector, operations, reads, commute or flipped, old and old[:2])
+            baseline = cls(name, inputs, selector, *old[:2])
+        else:
+            operations, reads, flipped = new
+            baseline = cls(name, inputs, selector, operations, reads, commute or flipped, old and old[:2])
+        cached = _cache(shared, final, baseline.operations)
+        if cached is None:
+            return baseline
+        operations, reads, flipped = cached
+        return replace(baseline, operations=operations, reads=reads, commute=commute or flipped,
+                       prior=baseline)
+
+
+def _cost(code):
+    gas = size = 0
+    for op in code.split():
+        if op.isdecimal():
+            n = int(op)
+            gas += 3 if n else 2
+            size += 1 + (n.bit_length() + 7) // 8
+        else:
+            gas += {"SLOAD": 100, "CALLER": 2, "TIMESTAMP": 2, "POP": 2,
+                    "MUL": 5, "DIV": 5, "JUMPI": 10}.get(op, 3)
+            size += 2 if op == "@reject" else 1
+    return gas, size
 
 
 def _improves(old, new):
@@ -47,22 +69,10 @@ def _improves(old, new):
     Both paths touch the same set of slots. Label widths cannot increase
     if we only replace a path with fewer or equal bytes and guards.
     """
-    def cost(code):
-        gas = size = 0
-        for op in code.split():
-            if op.isdecimal():
-                n = int(op)
-                gas += 3 if n else 2
-                size += 1 + (n.bit_length() + 7) // 8
-            else:
-                gas += {"SLOAD": 100, "CALLER": 2, "TIMESTAMP": 2, "POP": 2,
-                        "MUL": 5, "DIV": 5, "JUMPI": 10}.get(op, 3)
-                size += 2 if op == "@reject" else 1
-        return gas, size
     if old == new:
         return False
-    g, n = cost(new)
-    h, m = cost(old)
+    g, n = _cost(new)
+    h, m = _cost(old)
     return g <= h and n <= m and (g < h or n < m)
 
 
@@ -81,6 +91,67 @@ def _share(steps, result):
             nodes.append(key)
         aliases["temp", i] = seen[key]
     return nodes, aliases[result], commute
+
+
+def _cache(steps, result, baseline):
+    """Explore keeping read-only words live between checked operations.
+
+    Source order and rejection points are fixed. A preload only uses the
+    current operation's operands. Discard schedules outside DUP/SWAP reach.
+    """
+    last = {}
+    repeated = False
+    for i, (_, a, b) in enumerate(steps):
+        for w in (a, b):
+            if w[0] in ("slot", "arg") and w in last and last[w] != i:
+                repeated = True
+            last[w] = i
+    if not repeated:
+        return None
+    last[result] = len(steps)
+    _, limit = _cost(baseline)
+    # Keep the best path per stack. Bound search independently of the
+    # number of fields in the contract. The previous plan is always valid.
+    frontier = {(): (0, 0, "", (), False)}
+    for i, (op, a, b) in enumerate(steps):
+        live = {w for w in (a, b) if last[w] > i}
+        orders = [(a, b)]
+        if op in ("add", "mul") and a != b:
+            orders.append((b, a))
+        choices = {}
+        for stack, (gas, size, code, reads, flipped) in frontier.items():
+            save = [w for w in dict.fromkeys((a, b))
+                    if w in live and w not in stack and w[0] in ("slot", "arg")]
+            starts = [()] + [(w,) for w in save]
+            if len(save) == 2:
+                starts.extend([tuple(save), tuple(reversed(save))])
+            for preload in starts:
+                words = preload[::-1] + stack
+                for x, y in orders:
+                    try:
+                        pre, rest = checked.prepare(words, x, y, live, lambda w: ("load", w))
+                    except OverflowError:
+                        continue
+                    ops = [("load", w) for w in preload] + list(pre)
+                    prefix = [fixed_updates.source_word(w) if kind == "load" else kind.upper() + str(w)
+                              for kind, w in ops]
+                    prefix.extend((checked.GUARDS[op.upper() + "!"], "@reject JUMPI"))
+                    word = "temp", i
+                    if word in last:
+                        rest = (word,) + rest
+                    else:
+                        prefix.append("POP")
+                    part = " ".join(prefix)
+                    g, n = _cost(part)
+                    score = gas + g, size + n
+                    if score[1] > limit or (rest in choices and choices[rest][:2] <= score):
+                        continue
+                    slots = tuple(w[1] for kind, w in ops if kind == "load" and w[0] == "slot")
+                    choices[rest] = (*score, code + part + " ", reads + slots, flipped or x != a)
+        frontier = dict(sorted(choices.items(), key=lambda row: row[1][:2])[:16])
+    best = frontier.get((result,))
+    if best and _improves(baseline, best[2].rstrip()):
+        return best[2].rstrip(), best[3], best[4]
 
 
 def _schedule(steps, result, *, reuse):
@@ -162,7 +233,9 @@ class Views:
         return tuple(r.name for r in self.rows)
 
     def archive(self):
-        """Restore the previous complete schedule for replaying archived images."""
+        """Restore a complete preceding schedule for replaying archived images."""
+        if any(row.prior for row in self.calculations):
+            return Views(self.fields, tuple(row.prior or row for row in self.calculations))
         if not any(row.original for row in self.calculations):
             return None
         return Views(self.fields, tuple(
