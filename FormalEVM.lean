@@ -1,3 +1,4 @@
+import FormalEVM.Market.FrameGas
 import FormalEVM.Market.StateHistory
 import FormalEVM.Market.GetterReplay
 import FormalEVM.Market.UpdateReplay

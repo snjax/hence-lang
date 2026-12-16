@@ -48,7 +48,8 @@ DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 
 HISTORY = "FormalEVM.Market.StateHistory"
-REPLAY_MODULES = (HISTORY,)
+FRAME_GAS = "FormalEVM.Market.FrameGas"
+REPLAY_MODULES = (HISTORY, FRAME_GAS)
 
 
 def fragments(code, labels, row, side, *, costs=None):

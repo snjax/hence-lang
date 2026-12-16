@@ -400,6 +400,7 @@ class MarketAudit(auto_trust.Audit):
 def request(files, base, total):
     # Only bounded lists of bytes and two checked prices enter Expected.
     expected = f"""import {ENTRY}
+import {replay.FRAME_GAS}
 import {ABI}
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
@@ -469,7 +470,7 @@ def run(source, folder, *, export=False):
     if export and (folder.exists() or folder.is_symlink()):
         raise FileExistsError(folder)
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build(ENTRY, ABI,
+    lake_build.build(*replay.REPLAY_MODULES, ABI,
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export)
     if export:
