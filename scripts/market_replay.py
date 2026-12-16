@@ -493,6 +493,7 @@ def witness : Market.Replay.Witness where
   ethPaid := {labels['ethPaid']}
   done := {labels['done']}
   hops := hops
+  routeCosts := routeCosts
   find := {labels['find']}
   peerSites := peerSites
   settlements := settlements
@@ -527,6 +528,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   directLimits := by native_decide
   settlement := ⟨payout, directEth⟩
   routed := routed.execution
+  routeTiming := routeTiming
   routedBounds := by decide +kernel
   factory := factoryLookup
   seed := seed
@@ -553,14 +555,14 @@ end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)
     proof = "\n".join([extra, prelude(source, plan, code, labels, init=init, bound=not standalone), creation,
-                       admission(plan, labels), decoding(plan, code, labels),
+                       admission(plan, labels), decoding(plan, code, labels, timed_routes=True),
                        market_views.views(plan, code, labels), market_updates.generate(plan, code, labels),
                        market_quotes.generate(plan, code, labels), market_reserve.generate(plan, code, labels),
                        market_price_inputs.generate(plan, code, labels),
                        market_price_limits.generate(plan, code, labels),
                        market_payout.generate(plan, code, labels), market_pay_eth.generate(plan, code, labels),
                        market_trades.generate(plan, code, labels, OPS, entry_steps),
-                       market_routes.generate(plan, code, labels, OPS, entry_steps),
+                       market_routes.generate(plan, code, labels, OPS, entry_steps, timed=True),
                        market_find.generate(plan, code, labels), market_seed.generate(plan, code, labels),
                        market_peer_quote.generate(plan, code, labels),
                        market_routed_price.generate(plan, code, labels),

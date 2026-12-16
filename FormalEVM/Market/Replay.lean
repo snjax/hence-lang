@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ServiceTradeFrame
 import FormalEVM.IR.Auto.ServiceTradeTiming
+import FormalEVM.IR.Auto.ServiceRouteTiming
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
 import FormalEVM.IR.Auto.ServiceEarly
@@ -54,6 +55,7 @@ structure Witness where
   ethPaid : Nat
   done : Nat
   hops : List ServiceRoutes.Hop
+  routeCosts : ServiceTrades.GuardCosts
   find : Nat
   peerSites : ServiceRoutes.Sites
   settlements : ServiceRoutes.Settlements
@@ -163,6 +165,7 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.locks w.priceSites w.limits w.perform w.transferGas w.sendEth w.collect w.ethPaid w.tokenPaid w.done w.reply
   routed : ServiceRoutes.Execution actions imports body w.plan w.targets w.receiver w.gates w.readers
     w.hops w.find w.peerSites w.query w.collect w.settlements
+  routeTiming : ServiceRoutes.Priced body w.reject w.hops w.routeCosts
   routedBounds : w.hops.all ServiceRouteSource.bounded = true
   factory : ServiceFind.Certificate body w.reject w.find w.factoryGas (w.peerSites .input).1 (w.peerSites .output).1
   peerQuote : ServicePeerQuote.Certificate body w.query w.reject (w.peerSites .output).2
@@ -223,8 +226,9 @@ theorem Stages.early {actions boot body base total w} (h : Stages actions boot b
   · exact finish ((h.direct.toCertificate.empty d hit).denied fun yes => bad ⟨yes,trivial⟩)
   · obtain ⟨_,_,_,_,path⟩ := h.direct.toCertificate.named src m d hit
     exact finish (path.denied fun yes => bad yes.2.2)
-  · obtain ⟨_,_,_,_,path⟩ := h.routed.toCertificate.named src m d hit
-    exact finish (path.denied fun yes => bad yes.2.2)
+  · obtain ⟨_,_,_,_,path⟩ :=
+      ServiceRoutes.timedPrefix (d := d) h.routed.toCertificate src m hit h.routeTiming
+    exact finish (path.forget.denied fun yes => bad yes.2.2)
   · exact h.lpPaths.refused h.views.decoding h.lpSource src m img native hit bad
 
 /-- The public input determines the direction, quantity, limit, recipient,
