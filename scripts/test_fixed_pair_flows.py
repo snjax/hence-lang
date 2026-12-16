@@ -69,7 +69,8 @@ class PairFlows(unittest.TestCase):
     def generate(self, rules):
         # Replace only package loading and whole-image replay. The CLI, rule
         # parser, joint declaration and individual Lean tactics are exercised.
-        def join(inputs, trust, out, modules, replay):
+        def join(inputs, trust, out, modules, replay, *, direct_providers):
+            self.assertTrue(direct_providers)
             self.assertIn("IR.Auto.Batch.PairFlow", modules)
             self.assertEqual([path for path, _ in inputs], [POOL, TOKEN])
             files = {"creation.hex": "00", "runtime.hex": "00", "Certificate.lean": "import Expected\n"}

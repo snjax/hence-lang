@@ -5,7 +5,6 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import fixed_liquidity_rule
-import fixed_pair_certificate
 import fixed_pair_scope
 import fixed_product
 import fixed_roles
@@ -55,6 +54,7 @@ def read_rules(path, fields):
 
 
 def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None):
+    import fixed_pair_certificate
     if rules:
         distinct = (*distinct, *rules.distinct)
     fixed_roles.validate(fields, distinct)
