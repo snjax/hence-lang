@@ -1,5 +1,6 @@
 import FormalEVM.Market.FrameGas
-import FormalEVM.IR.Auto.ServiceExecution
+import FormalEVM.IR.Auto.ServiceActivation
+import FormalEVM.Market.InputCoverage
 
 /-! From the checked Exchange bytes to an ordered execution of input frames.
     All observations, including failures, use the same witness and receipts. -/
@@ -30,14 +31,34 @@ theorem Checked.journal (h : Checked actions boot body base total w)
   (h.stateHistory src sep).executeJournal h.opcodes (h.allOutcomes src sep) Applied.result
     ((h.stateHistory src sep).reverts (h.classifiedRule src sep)) (h.fundedHistory src sep) StateAt.same
 
+/-- The finite image list can be empty for requests discharged by the
+    input checker. For other requests only reached code matters. -/
+def Witness.active (w : Witness) (raw : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (p : DSL.Service.Program) (live : LP.Scope) :=
+  ∀ table : List EVM.Bytes, table.all World.Execution.Coverage.accepts = true →
+    ServiceReplay.ActiveHistory boot body base total p (Inputs live) (StateAt p live)
+      (Applied raw w p live) DSL.empty w.protection (w.funded raw body p)
+      (w.inputPolicy p (fun j f => World.Execution.Coverage.UsesImages (body :: table) j f ∧
+        World.Execution.Coverage.Ordinary j f))
+
+theorem Checked.active (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
+    w.active actions boot body base total p live := by
+  intro table checked
+  apply (h.stateHistory src sep).activate (h.journal src sep) h.safety src (h.stateStep src sep) StateAt.same
+  intro j f a img fit st test
+  exact h.policyChildren src sep img fit st test
+    (ServiceReplay.Sufficient.images h.opcodes checked img fit st)
+
 theorem Required.execution {lp exchange} (h : Required lp exchange actions boot body base total)
     (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
     ∃ raw w, Sources lp exchange actions raw ∧
       ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live ∧
-        Witness.journal w raw boot body base total p live := by
+        Witness.journal w raw boot body base total p live ∧ Witness.active w raw boot body base total p live := by
   obtain ⟨raw,w,sources,checked,_,_⟩ := h.checked
   have translated := sources.translation.mp src
-  exact ⟨raw,w,sources,fun {_} sep => ⟨checked.execution translated sep,checked.journal translated sep⟩⟩
+  exact ⟨raw,w,sources,fun {_} sep => ⟨checked.execution translated sep,checked.journal translated sep,
+    checked.active translated sep⟩⟩
 
 /-- The exported trust report covers the proof of execution as well as
     the compiler witness from which it was obtained. -/
@@ -46,7 +67,7 @@ structure Certified (lp exchange actions : List Nat) (boot body : EVM.Bytes) (ba
   executes : ∀ {p}, DSL.Service.Translation actions (dependencies lp exchange) p →
     ∃ raw w, Sources lp exchange actions raw ∧
       ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live ∧
-        Witness.journal w raw boot body base total p live
+        Witness.journal w raw boot body base total p live ∧ Witness.active w raw boot body base total p live
 
 theorem Required.certify {lp exchange} (h : Required lp exchange actions boot body base total) :
     Certified lp exchange actions boot body base total :=
