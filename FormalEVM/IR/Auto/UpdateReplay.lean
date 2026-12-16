@@ -65,17 +65,18 @@ theorem certify
 /-- Checked operations remain symbolic. The arithmetic decoder supplies
 the same Option equations that the source computation binds, so even an
 unused overflowing result must roll back the whole action. -/
-macro "replay_ready" "[" rules:ident,* "]" : tactic => `(tactic|
+macro "replay_ready_with" "[" rules:ident,* "]" " finish " w:ident f:ident " => " close:tacticSeq :
+    tactic => `(tactic|
   (repeat
     apply addWrite
     · factor_words
       constructor
       · check_widths []
-      intro j f a s ready input
+      intro j $f:ident a s ready input
       obtain ⟨fits, bounds⟩ := ready
-      have senderWidth := f.sender.isLt
+      have senderWidth := ($f:ident).sender.isLt
       apply symbolic input
-      intro w accepted
+      intro $w:ident accepted
       unfold expectation Endpoint.admit
       simp only [accepted,↓reduceIte]
       rw [expand fits]
@@ -87,8 +88,11 @@ macro "replay_ready" "[" rules:ident,* "]" : tactic => `(tactic|
         normalize_events [Field.decode, Atom.decode, List.range_succ,
           Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
           timeBound, guardThenFail, arguments, accepted, $[$rules:ident],*]
-        finish_events
+        ($close:tacticSeq)
    exact True.intro))
+
+macro "replay_ready" "[" rules:ident,* "]" : tactic =>
+  `(tactic| replay_ready_with [$[$rules:ident],*] finish w f => finish_events)
 
 /- Compute each declared topic once. Discharge the numeric equalities in
 the kernel before symbolic replay, so a mismatched PUSH32 is a simple

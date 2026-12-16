@@ -98,6 +98,15 @@ def propose(source, ns):
     address = bool(address_modules(source))
     prefix, layout = inference_layout("", address)
     read_rows = "infer_address_reads" if address else "infer_reads"
+    select = "def plans := infer_updates localActions using " + prefix
+    moves = ""
+    if address:
+        source = "import FormalEVM.IR.Auto.Batch.AddressMoves\n" + source
+        select = f"""def moveIds := infer_address_moves localActions using accountBase with_events events
+def moved := infer_move_plans (IR.Auto.FrameProof.pick localActions moveIds) using accountBase with_events events
+def ordinary := localActions.zipIdx.filterMap fun (d,i) => if moveIds.contains i then none else some d
+def plans := infer_updates ordinary using {prefix}"""
+        moves = "#eval IR.Auto.Update.exportPlans moved"
     request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
 namespace FormalEVM.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using {prefix}
@@ -107,7 +116,9 @@ def signatures := infer_call_interfaces _root_.{ns}.methods using {layout}
 def locals := _root_.{ns}.methods.filter fun d =>
   !(remotes.any fun r => r.name == d.header.name) && !(sends.any fun r => r.name == d.header.name)
 def fields := {read_rows} (locals.filter fun d => d.header.view) using {layout}
-def plans := infer_updates (locals.filter fun d => !d.header.view) using {prefix}
+def localActions := locals.filter fun d => !d.header.view
+{select}
+{moves}
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
 #eval IR.Auto.SendPlan.exportPlans sends
@@ -124,6 +135,9 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
+    if address:
+        actions.extend(dict(row, senderBase=plan["width"]) for row in json.loads(out.splitlines()[-12]))
+        actions.sort(key=lambda row: names.index(row["name"]))
     if address and (not sends or any(r["output"] is not None for r in remotes)):
         raise ValueError("a caller-indexed balance currently requires checked external actions")
     tails = {row["name"]: row for row in effects}
@@ -366,8 +380,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
             update_proof = f"""theorem localSemantics : obligations (WidthGuard.Implements
     (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) (Eventful.Agrees events slots))
     (pick {dsl}.methods writeIds) changes := by
-  replay_updates slots with events using [safe_eq, condition, scalarSlots, accountBase,
-    AddressTail.limits, AddressTail.store, Remote.addrBound]
+  replay_address_updates slots with events using [safe_eq, condition, scalarSlots, accountBase,
+    Remote.addrBound]
 """
             update_witness = "localSemantics"
         read_rows, read_layout, read_set = "infer_address_reads", "scalarSlots with_book accountBase", "AddressReads"
@@ -442,6 +456,8 @@ end FormalEVM.FixedRequest
 """
     if out.round_up:
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
+    if address and writes:
+        proof = "import FormalEVM.IR.Auto.Batch.AddressLocal\n" + proof
     return boot, proof.replace("decide +kernel", tactics.closed)
 
 
@@ -521,7 +537,8 @@ def build_modules(*extra, gas=False):
         import fixed_gas
         arithmetic = "DSL.Fixed.Arithmetic" in extra
         extra = (*extra, *fixed_gas.modules("DSL.Fixed.Ramp" in extra or arithmetic, arithmetic))
-    modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
+    local = ("IR.Auto.Batch.AddressMoves", "IR.Auto.Batch.AddressLocal") if "IR.Auto.Batch.AddressReplay" in extra else ()
+    modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", *local,
                              "DSL.Fixed.CheckedMax", "IR.Auto.Remote.Sequence.RoundUp", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
 
@@ -574,7 +591,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"  {row.name} 0x{methods[row.name][0]:08x} slot {row.slot} "
                   f"{row.kind}" + ("" if row.count is None else f"[{row.count}]"))
         for name, row in updates.rows.items():
-            print(f"  {name} 0x{methods[name][0]:08x} {len(row['writes'])} writes, "
+            effect = "checked balance transfer" if "senderBase" in row else f"{len(row['writes'])} writes"
+            print(f"  {name} 0x{methods[name][0]:08x} {effect}, "
                   f"{len(row['logs'])} events")
         for r in remotes:
             dest = "return" if r["output"] is None else f"slot {r['output']}"
