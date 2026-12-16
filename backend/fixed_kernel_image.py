@@ -280,6 +280,22 @@ def query_replay(code, pc, group, kernel, storage):
     return trace, read_plan, extra
 
 
+def action_replay(code, pc, use, kernel, base):
+    """Lift the complete action and select the same replay rules for either kernel price."""
+    trace = lift.trace(code, pc, effects=True, arithmetic=True,
+                       kernels={kernel.pc: (kernel.name, kernel.arity)})
+    row, branch = use
+    arithmetic = branch or row["types"] or any(
+        t[0] in fixed_updates.ARITHMETIC for t in row.get("before", ()))
+    tactic = "replay_calculations" if arithmetic else "replay_events"
+    extra = ["Kernel.eval"] + ([] if arithmetic else ["modulus"])
+    if kernel.accepts:
+        extra.append(kernel.accepts)
+        if kernel.model == "DSL.ThreePool.Math.ramp":
+            extra.append("ThreePool.Math.expired")
+    return trace, f"{tactic} [{','.join(base + extra)}]"
+
+
 def certificate(runtime, group, library, *, methods, storage, events, rules=(), namespace="Installed",
                 deployment=None):
     """Generate one proof for the full runtime. Supply only the library adapter and DSL definitions."""
@@ -333,22 +349,11 @@ theorem deployed : Batch.Timed.Verified initCode code creationPlan {ctor} {stora
             claim = f"Query.Implements {pre} {read_plan}"
             linked = f"Query.Linked code table {pre} {read_plan}"
         else:
-            trace = lift.trace(runtime.code, pc, effects=True, arithmetic=True,
-                               kernels={kernel.pc: (kernel.name, kernel.arity)})
+            trace, replay = action_replay(runtime.code, pc, uses[tag], kernel, base)
             kind = "FrameProof.Flow"
             validate, link = "FrameProof.certify", "Eventful.link"
             claim = f"Eventful.Implements {events} {inv} {storage}"
             linked = f"Eventful.Linked {events} {inv} code table {storage}"
-            row, branch = uses[tag]
-            arithmetic = branch or row["types"] or any(
-                t[0] in fixed_updates.ARITHMETIC for t in row.get("before", ()))
-            tactic = "replay_calculations" if arithmetic else "replay_events"
-            extra = ["Kernel.eval"] + ([] if arithmetic else ["modulus"])
-            if kernel.accepts:
-                extra.append(kernel.accepts)
-                if kernel.model == "DSL.ThreePool.Math.ramp":
-                    extra.append("ThreePool.Math.expired")
-            replay = f"{tactic} [{','.join(base + extra)}]"
         text.append(f"""
 def path{i} : {kind} := {trace}""")
         evidence = f"(by unfold path{i}; {replay})"

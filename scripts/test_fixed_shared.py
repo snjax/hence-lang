@@ -75,8 +75,11 @@ def check_mixed(tmp):
             assert local["status"] == "conditional" and local["body"] > 22100
             assert local["frame"] == local["entryFee"] + 105 + local["body"]
             assert actions.keys() == {"schedule(uint256,uint256)", "freeze()"}
-            assert all(m["status"] == "unknown" and m["body"] is m["frame"] is None
-                       for m in actions.values())
+            for action in actions.values():
+                assert action["status"] == "conditional" and action["body"] > 4 * 22100
+                assert action["frame"] == action["entryFee"] + 105 + action["body"]
+            tables = report["gas"]["basis"]["tables"]
+            assert sum(t.startswith("FormalEVM.FixedGas.rampActions") for t in tables) == len(actions)
             if name == "combined":
                 # Price proofs belong only to the temporary replay module.
                 plain = tmp / "withoutGas"

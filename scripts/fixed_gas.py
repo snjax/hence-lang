@@ -5,6 +5,7 @@ import re
 
 import fixed_action_gas
 import fixed_query_gas
+import fixed_ramp_action_gas
 import lake_build
 import verify
 
@@ -24,6 +25,8 @@ def tables(shared, files=None):
             groups.extend((f"queries{i}", f"queryIds{i}", True) for i, _ in rows)
         else:
             groups.append(("queries", "queryIds", True))
+        groups.extend((f"rampActions{i}", f"rampIds{i}", False)
+                      for i, _ in fixed_ramp_action_gas.rows(files))
     groups.append(("actions", "actionIds", False))
     return groups
 
@@ -69,6 +72,7 @@ def checked : {{bs : List Calls.GetterEstimate //
   exact ⟨cert.val, {entry}, by verify_projection layout, cert.property⟩
 
 {fixed_query_gas.source(ns, shared=shared, files=files)}
+{fixed_ramp_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.source(ns, shared=shared, files=files)}
 def dispatch (h : DSL.Fixed.Header) :=
   Calls.frameEstimate {router} {{ h with «view» := true }} 0
