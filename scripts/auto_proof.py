@@ -925,7 +925,10 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st}{decls} := {receipt}"
     if image.fees:
         path = {"typed": "priced", "empty": "failed"}.get(kind, "paid")
-        price = ".inl ⟨hs,failed⟩" if kind == "static" else f".done {path} (by decide +kernel)"
+        # Payload costs depend on arity alone. Erase the values of the
+        # arguments, which can include free state and calldata variables.
+        check = "simp [fields] <;> decide +kernel" if entries or kind == "typed" else "decide +kernel"
+        price = ".inl ⟨hs,failed⟩" if kind == "static" else f".done {path} (by {check})"
         yield indent + f"refine namedPaid dispatch.valid (dispatch.names .k{j}) env good ?_ ({price})"
     lemma = f"obligation{j}_{len(proofs)}"
     args, actuals, formals = binders(lemma, m, proofs, facts)
