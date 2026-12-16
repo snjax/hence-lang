@@ -365,6 +365,40 @@ python3 -B scripts/fem.py certify examples/fixed/AssetVault.lean .work/AssetVaul
 python3 -B scripts/test_asset_vault_evm.py .work/AssetVault/package
 ```
 
+### Переводы долей по разрешению
+
+В [SharePool](SharePool.lean) 13 методов. Контракт ведёт балансы и разрешения, выпускает и погашает доли, обменивает два внешних токена. Сумма балансов должна совпадать с выпуском. Для разрешений достаточно добавить в состояние одну таблицу и описать её чтение и два перехода.
+
+```lean
+state limits : Nat[address, address]
+
+view allowance(owner : address, spender : address) : uint256 => s.limits owner spender
+
+external approve(spender : address, n : uint256) : bool =>
+  update s { limits[msg.sender, spender] = n } emit Approval(msg.sender, spender, n)
+
+external transferFrom(owner : address, dst : address, n : uint256) : bool =>
+  update s { shares[owner] -= n, shares[dst] += n, limits[owner, msg.sender] -= n unless max }
+  emit Transfer(owner, dst, n)
+```
+
+По умолчанию все разрешения равны нулю. При совпадении владельца и получателя баланс не меняется, достаточность средств всё равно проверяется. Конечный лимит уменьшается. Оговорка `unless max` сохраняет разрешение, равное максимальному `uint256`. Без этой оговорки списание применяется ко всем значениям. Порядок дельт внутри `update` не задаёт порядок операций EVM.
+
+```sh
+python3 -B scripts/fem.py certify examples/fixed/SharePool.lean .work/ShareScope \
+  --engine fixed --trust native --expected-calls 100 \
+  --pair-scope examples/fixed/SharePool.calls.json
+python3 -B scripts/fem.py verify examples/fixed/SharePool.lean .work/ShareScope/package \
+  --engine fixed --trust native
+python3 -B scripts/test_share_pool_evm.py .work/ShareScope/package
+```
+
+В [списке запросов](SharePool.calls.json) для каждого вызова укажи `from` в виде 20 байт и `data` в виде произвольных байтов, оба в hex с префиксом `0x`. Поле `value` допускает целое число или hex, по умолчанию 0. Включи прямые вызовы проверяемого контракта. Для последней команды нужен Anvil.
+
+* `package/Request.lean` связывает создание и исполнение с исходной моделью. [PairHistory.Total](../../FormalEVM/IR/Auto/Batch/PairHistory.lean) охватывает конечные истории прямых вызовов после успешного создания вне адресов прекомпилятов. Для отображения пар в слоты нужны покрытие затронутых пар и отсутствие коллизий на этом множестве. Внешние контракты в этом профиле проверяются по ABI. Исполнение дочерних вызовов должно поддерживаться моделью EVM. Достоверность ответов токенов требует отдельного доказательства.
+* `PairScope.lean` доказывает оба условия о ключах для любого порядка и числа повторений запросов из файла. [Проверка](../../FormalEVM/IR/Auto/Batch/PairScope.lean) восстанавливает пары по ABI и отправителю, вычисляет ключи и проверяет обратное соответствие. Успех каждого вызова не требуется. Условия о внешних контрактах остаются. Новые запросы можно проверить повторным запуском `certify` в свежий каталог.
+* `verify` перепроверяет базовый пакет. Свидетельство о наборе запросов отдельно проверяет `certify`. Оба отчёта о доверенных вычислениях доступны в `package/trust.json` и `PairScope.lean.trust.json`. Для сборки без конкретного набора используй обычный `build`. Тогда оба условия о ключах остаются явными предпосылками.
+
 ## Вызовы с изменением состояния токена
 
 В [Collection](Collection.lean) метод `collect` вызывает `transferFrom` и запоминает запрошенную сумму. [Treasury](Treasury.lean) дополнительно проверяет адрес управляющего при каждом выводе.
