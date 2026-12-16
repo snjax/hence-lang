@@ -20,7 +20,7 @@ from test_pool_shares_evm import BALANCE, PUBLIC, PULL, SEND as TRANSFER
 MOVE = "send(address,uint256)"
 
 
-def source():
+def source(*, ack=False):
     text = (ROOT / "examples/fixed/PoolShares.lean").read_text()
     for anchor, replacement in (
         ("contract PoolShares (", "contract MobilePool ("),
@@ -35,14 +35,19 @@ def source():
         if text.count(anchor) != 1:
             raise ValueError(f"expected one occurrence of {anchor!r} in PoolShares")
         text = text.replace(anchor, replacement)
+    if ack:
+        text = text.replace("external send(dst : address, n : uint256) =>",
+                            "external transfer(dst : address, n : uint256) : bool =>")
     return text
 
 
-def exercise(rpc, package):
-    assert source() in (package / "Expected.lean").read_text()
+def exercise(rpc, package, *, ack=False):
+    selector = TRANSFER if ack else MOVE
+    assert source(ack=ack) in (package / "Expected.lean").read_text()
     abi = json.loads((package / "abi.json").read_bytes())
-    move, = (e for e in abi if e["type"] == "function" and signature(e) == MOVE)
-    assert move["stateMutability"] == "nonpayable" and not move["outputs"]
+    move, = (e for e in abi if e["type"] == "function" and signature(e) == selector)
+    assert move["stateMutability"] == "nonpayable"
+    assert [p["type"] for p in move["outputs"]] == (["bool"] if ack else [])
     event, = (e for e in abi if e["type"] == "event" and e["name"] == "Transfer")
     assert signature(event) == "Transfer(address,address,uint256)" and not event.get("anonymous")
     assert [p["indexed"] for p in event["inputs"]] == [True, True, False]
@@ -80,7 +85,8 @@ def exercise(rpc, package):
         ok = n <= shares[src]
         logs = [log(pool, "Transfer", src, dst, n)] if ok else []
         # Even an unsuccessful send must not enter either token.
-        assert not f.send(src, pool, data(MOVE, dst, n), ok=ok, logs=logs)
+        assert not f.send(src, pool, data(selector, dst, n), ok=ok, logs=logs,
+                          reply=TRUE if ack and ok else "0x")
         if ok:
             shares[src] -= n
             shares[dst] += n
@@ -91,7 +97,7 @@ def exercise(rpc, package):
         state(("denied", src, n))
 
     state("seed")
-    for payload in (data(MOVE, alice), data(MOVE, int(alice, 16) + 2**160, 1)):
+    for payload in (data(selector, alice), data(selector, int(alice, 16) + 2**160, 1)):
         assert not f.send(owner, pool, payload, ok=False)
         state("malformed send")
     send(alice, owner, 0)
@@ -124,11 +130,12 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--source", action="store_true", help="print MobilePool.lean derived from PoolShares.lean")
     group.add_argument("package", nargs="?", type=Path, help="test a certified MobilePool package")
+    parser.add_argument("--ack", action="store_true", help="use transfer(address,uint256) returning true")
     args = parser.parse_args()
     if args.source:
-        print(source(), end="")
+        print(source(ack=args.ack), end="")
     elif not __debug__:
         parser.error("assertions are required")
     else:
         with chain.anvil() as rpc:
-            exercise(rpc, args.package)
+            exercise(rpc, args.package, ack=args.ack)
