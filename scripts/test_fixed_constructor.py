@@ -1,5 +1,6 @@
 """Infer constructor hints, emit EVM and replay a generic certificate on the actual bytes."""
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -58,6 +59,69 @@ def proposals():
     return {name: json.loads(row) for name, row in zip(CASES, lines)}
 
 
+def check_cancun(plan):
+    """Replay the same timed array plan on Anvil, including the initcode limit."""
+    sys.path.insert(0, str(ROOT / "experiment/erc20"))
+    import chain
+    from scenario import word
+
+    def args(*values):
+        return b"".join(n.to_bytes(32, "big") for n in values)
+
+    with chain.anvil() as rpc:
+        sender = rpc.call("eth_accounts")[0]
+        standard = args(1, 2, 3)
+        gas = None
+        for allow in (False, True):
+            code = constructor.creation(RUNTIME, **plan, allow_suffix=allow)
+
+            def tx(data, value=0):
+                return {"from": sender, "gas": hex(2_000_000),
+                        "data": "0x" + (code + data).hex(), "value": hex(value)}
+
+            for bad in [b"", standard[:-1], args(0, 2, 3), args(1, 1, 3), args(1, 2, 2),
+                        args(1, 2, 2**160), args(1, 2**160, 3) + b"\xff"]:
+                assert rpc.query(tx(bad)) == (False, "0x")
+            assert rpc.query(tx(standard, 1)) == (False, "0x")
+            assert rpc.query(tx(standard + b"\x00", 1)) == (False, "0x")
+            size = len(code) + len(standard)
+            for tail in (b"", b"\x00", b"\x5b", bytes(32), b"\xff" * 33, b"\x60\x00\xfd" * 37):
+                call = tx(standard + tail)
+                if tail and not allow:
+                    assert rpc.query(call) == (False, "0x")
+                    continue
+                receipt = rpc.send(call)
+                assert receipt["status"] == "0x1"
+                address = receipt["contractAddress"]
+                assert rpc.call("eth_getCode", address, "latest") == "0x" + RUNTIME.hex()
+                block = rpc.call("eth_getBlockByNumber", receipt["blockNumber"], False)
+                now = int(block["timestamp"], 16)
+                rpc.check([("eth_getStorageAt", [address, hex(k), "latest"], "0x" + word(n))
+                           for k, n in enumerate([3, 1, now + 3600, 2, 0])], "fixed ABI prefix")
+                # Only charged for transaction bytes and additional initcode words.
+                cost = int(receipt["gasUsed"], 16)
+                if gas is None:
+                    gas = cost
+                extra_words = (size + len(tail) + 31) // 32 - (size + 31) // 32
+                assert cost == gas + 16 * len(tail) - 12 * tail.count(0) + 2 * extra_words
+                assert rpc.send(dict(call, gas=hex(cost)))["status"] == "0x1"
+                denied = rpc.send(dict(call, gas=hex(cost - 1)))
+                assert denied["status"] == "0x0" and not denied["logs"]
+                if denied["contractAddress"]:
+                    assert rpc.call("eth_getCode", denied["contractAddress"], "latest") == "0x"
+
+        # The initcode ceiling counts the entire transaction, including ignored bytes.
+        maximum = standard + bytes(49152 - size)
+        assert rpc.query(tx(maximum)) == (True, "0x" + RUNTIME.hex())
+        try:
+            rpc.query(tx(maximum + b"\x00"))
+        except RuntimeError as exc:
+            assert "initcode" in str(exc).lower(), exc
+        else:
+            raise AssertionError("oversized creation input admitted")
+    print("Cancun: exact and prefix plans, lengths, guards, slots, fee and one-gas-short rollback checked")
+
+
 def main():
     fixed._lake("build", "FormalEVM.IR.Auto.Batch.Infer", "FormalEVM.IR.Auto.Batch.Replay",
                 "FormalEVM.DSL.Fixed.Syntax")
@@ -65,7 +129,9 @@ def main():
     if plans["base"] != plans.pop("conditional"):
         raise AssertionError("control failed to agree on all sampled runs")
     imports = "import FormalEVM.DSL.Fixed.Syntax\nimport FormalEVM.IR.Auto.Batch.Replay\n"
-    request = [imports, MODEL, "set_option maxHeartbeats 2000000\nset_option maxRecDepth 16000"]
+    request = [imports, MODEL, "set_option maxHeartbeats 2000000\nset_option maxRecDepth 16000",
+               "#print axioms FormalEVM.IR.Auto.Batch.Timed.run",
+               "#print axioms FormalEVM.IR.Auto.Batch.Timed.Verified.progressWithSuffix"]
     for name, plan in plans.items():
         width = plan.pop("width")
         code = constructor.creation(RUNTIME, **plan)
@@ -85,6 +151,21 @@ theorem checked : Timed.Verified init body creationPlan {name} slots validState 
   verify_constructor with []
 #print axioms checked
 example : Timed.checked {list(code[:1]+bytes([code[1]^1])+code[2:])} body creationPlan = false := by
+  decide +kernel
+""")
+        prefix = constructor.creation(RUNTIME, **plan, allow_suffix=True)
+        if code[4] != 0x18 or prefix != code[:4] + b"\x10" + code[5:]:
+            raise AssertionError("expected exactly one header opcode change")
+        request.append(constructor.plan_decl(**plan, allow_suffix=True).replace(
+            "def creationPlan", "def prefixPlan"))
+        request.append(f"""def prefixInit : EVM.Bytes := {list(prefix)}
+theorem prefixChecked : Timed.Verified prefixInit body prefixPlan {name} slots validState := by
+  verify_constructor with []
+#print axioms prefixChecked
+example : Timed.checked init body prefixPlan = false := by decide +kernel
+example : Timed.checked prefixInit body creationPlan = false := by decide +kernel
+-- Even when the suffix is allowed, the CODECOPY width is fixed by the ABI.
+example : Timed.checked (prefixInit.set 18 {prefix[18] ^ 1}) body prefixPlan = false := by
   decide +kernel
 """)
         if name == "base":
@@ -121,10 +202,16 @@ example : True := by
         request.append(f"end {ns}\n")
         print(f"{name}  {len(code)} init bytes  {width} slots", flush=True)
     report = fixed._lake("env", "lean", "--trust=0", "--stdin", source="\n".join(request))
-    for name in plans:
-        if f"'Probe_{name}.checked' depends on axioms: [propext, Classical.choice, Quot.sound]" not in report:
+    proofs = ["FormalEVM.IR.Auto.Batch.Timed.run", "FormalEVM.IR.Auto.Batch.Timed.Verified.progressWithSuffix"]
+    proofs.extend(f"Probe_{name}.{proof}" for name in plans for proof in ("checked", "prefixChecked"))
+    for proof in proofs:
+        if f"'{proof}' depends on axioms: [propext, Classical.choice, Quot.sound]" not in report:
             raise AssertionError(report)
-    print("All constructors checked, altered code and indistinguishable samples rejected")
+    print("All constructors checked in both modes, mismatched plans and altered code rejected")
+    if os.environ.get("FIXED_ANVIL") == "1":
+        if not __debug__:
+            raise RuntimeError("assertions required")
+        check_cancun(plans["several"])
 
 
 if __name__ == "__main__":
