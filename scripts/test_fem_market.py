@@ -187,11 +187,13 @@ def main():
                 for name in signatures}
             classified = report["coverage"]["storageHistory"]["classifiedReverts"]
             quotes = report["coverage"]["checkedFields"]["quotes.observed"]
-            assert len(classified["signatures"]) == 24
-            assert set(classified["signatures"]) == {*getters, *updates, *signatures, *quotes}
-            assert set(classified["reentry"]["blocked"]) == {*getters, *updates, *signatures}
+            direct = report["coverage"]["checkedFields"]["swap"]
+            assert "receive()" in direct
+            assert len(classified["signatures"]) == 33
+            assert set(classified["signatures"]) == {*getters, *updates, *direct, *signatures, *quotes}
+            assert set(classified["reentry"]["blocked"]) == {*getters, *updates, *direct, *signatures}
             assert classified["reentry"]["sameEntryLedger"] == quotes
-            assert classified["requires"] == ["matchingSelector", "separateKeys"]
+            assert classified["requires"] == ["matchingSelectorOrEmpty", "separateKeys"]
             assert classified["locked"] == "gateRefusal"
             assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
             reverts = routes["completedReverts"]

@@ -106,11 +106,15 @@ theorem passCheck {c : Prop} [Decidable c] {bad : Outcome} {k : Option Outcome}
   · exact (impossibleExit eq ok failed).elim
   · exact eq
 
-macro "payment_prefix " path:ident " with " ok:ident : tactic =>
+macro "payment_program " path:ident : tactic =>
   `(tactic|
     (simp (config := { failIfUnchanged := false }) only [Market.Exact.low,ServiceReceipt.tokenResult,ServiceReceipt.refundResult,
         ServicePayout.refundThen,ServiceDirectEth.outcome,ServiceDirectEth.collectThen,
-        ServicePayEth.payThen,ServiceCharge.finishWith,ServiceCharge.outcome,ServiceLiquidityPay.payToken] at $path:ident
+        ServicePayEth.payThen,ServiceCharge.finishWith,ServiceCharge.outcome,ServiceLiquidityPay.payToken] at $path:ident))
+
+macro "payment_prefix " path:ident " with " ok:ident : tactic =>
+  `(tactic|
+    (payment_program $path
      repeat' (payment_op $path is ite
               replace $path := passCheck $path $ok rfl)))
 

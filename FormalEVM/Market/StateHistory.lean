@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceRevertHistory
+import FormalEVM.IR.Auto.ServiceTradeRevert
 import FormalEVM.DSL.Exchange.Sources
 import FormalEVM.Market.Selection
 import FormalEVM.Market.BasePost
@@ -202,13 +203,14 @@ theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base
 
 /-- The reporter uses this very filter on the certified method table. -/
 def Role.protection : Role → Option Protection
-  | .getter _ | .update _ | .routed _ => some .gated
+  | .getter _ | .update _ | .routed _ | .direct _ => some .gated
   | .quote _ => some .snapshot
-  | .direct _ | .liquidity _ => none
+  | .liquidity _ => none
 
 /-- Select by calldata alone. The ABI decoder is part of the proof, so
     truncated or ill-typed arguments need no successful decode premise. -/
 def Witness.classifiedSelector (w : Witness) (mode : Protection) (f : Frame) : Prop :=
+  mode = .gated ∧ f.data = [] ∨
   4 ≤ f.data.length ∧ ∃ r ∈ w.roles, r.protection = some mode ∧
     Region.sig (Pure.input f) = ServiceRoute.tag (w.describe r)
 
@@ -228,6 +230,58 @@ theorem Chosen.accepts {d : Snapshot} {e : DSL.Service.Endpoint}
     | true => exact .inl rfl
     | false => exact .inr (Decidable.byContradiction fun sent => allowed ⟨ep,sent⟩)
   exact ⟨by simp [ServiceReplay.Header.accepts,before,width,pay,size,value],typed⟩
+
+open ServiceTradeEntry in
+private theorem Checked.directRevert (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) {j f s o bs}
+    (img : ServiceReplay.Installed body j f) (fit : Inputs live j f)
+    (st : StateAt p live (project j f.owner) s)
+    (ran : run j f = some o) (stop : o.exit = .reverted bs)
+    (free : ¬ Gate.locked j f.owner) (call : ServiceTradeEntry.Call)
+    (sel : Selected w.trades call f) (acc : accepted call (snapshot (start j f))) :
+    ServiceReplay.SourceRevert p j f s o bs := by
+  let token : Address := ⟨DSL.Exchange.token s,st.valid.metadata.token⟩
+  obtain ⟨model,⟨g,eq⟩,_,_⟩ := h.swap (token:=token) src sel img.image img.native
+    st.represented.token img.direct fit.1.balance fit.1.payment
+  rw [ite_eq_left acc,ite_eq_right free,ran] at eq
+  have path := (Revert.low eq.symm stop).2
+  let d := snapshot (start j f)
+  let t := trade call d
+  let to : Address := ⟨t.recipient % 2^160, Nat.mod_lt _ (by decide)⟩
+  let b := ServiceTradeEntry.entry j f w.locks call g
+  obtain ⟨args,agree⟩ := model acc
+  obtain ⟨verified,shape⟩ := h.program src
+  have action := ServiceTradeHistory.reduce (certify h.direct) src sel acc h.directLimits rfl
+  have installed : j.ledger.code f.owner = body := by rw [←img.direct]; exact img.image
+  obtain ⟨rw,empty,rs,tr,trace,post⟩ := ServiceTradeRefusal.Source.reverted
+    (raw := actions) (deps := imports) (b := b) (token := token) (to := to) (call := call)
+    (resume := (w.priceSites t.direction t.exact).resume) (perform := w.perform)
+    (gas := w.transferGas) (sendEth := w.sendEth) (collect := w.collect)
+    (ethPaid := w.ethPaid) (tokenPaid := w.tokenPaid)
+    ⟨action,verified,shape,args,fit.1,f.sender.isLt,agree⟩
+    (h.direct.reserves.site t.direction t.exact) img.image installed st.represented.token rfl
+    img.direct (Nat.mod_eq_of_lt args.recipient) h.settlement.tokens.shared
+    rfl st.clean st.valid path stop
+  change f.readOnly = false at rw
+  refine ⟨empty,rs,tr,trace,?_⟩
+  have key : ServiceRoute.route p (Pure.input f) = _ := args.resolved
+  rw [rw,key]
+  exact post
+
+open ServiceTradeEntry ServiceTrades ServiceReplay DSL.Exchange in
+private theorem directAccepted {r : Route} {d : Snapshot}
+    (size : 4 + 32*r.endpoint.types.length ≤ d.input.data.length)
+    (value : r.ether = true ∨ d.input.value = 0)
+    (typed : fits r.endpoint.types d.input) (passed : passes d r.guards) :
+    accepted (some r) d := by
+  refine ⟨size,value,?_,passed⟩
+  intro recipient
+  unfold fits at typed
+  rw [←words r d] at typed
+  cases dir : r.ether <;>
+    simp [Route.endpoint,Trade.Build.entry,Trade.Build.types,Route.order,Route.index,
+      order,Trade.Order.args,dir,recipient,DSL.Ty.fits,arg,full,
+      -List.all_eq_true, -Nat.reducePow] at typed ⊢ <;> exact typed
 
 private theorem Checked.routedRevert (h : Checked actions boot body base total w)
     (src : DSL.Service.Translation actions imports p) {j f s o bs}
@@ -284,7 +338,12 @@ theorem Checked.classifiedRule (h : Checked actions boot body base total w)
     exact (st.valid.inject fit.1).pre
   apply h.safety.revertRule src (fun fit st => ⟨fit.1,st.clean,pre fit st⟩)
   intro j f s o bs img fit st scope ran stop free allowed
-  obtain ⟨long,r,mem,covered,hit⟩ := scope
+  rcases scope with ⟨rfl,empty⟩ | ⟨long,r,mem,covered,hit⟩
+  · by_cases acc : 0 < f.value
+    · exact h.directRevert src img fit st ran stop free none empty acc
+    · have rejected := h.earlyFailures src ⟨none,[.value]⟩ (List.mem_cons_self)
+        img.image img.native (congrArg Prod.fst (ServiceRoute.empty empty)) (fun ok => acc ok.1)
+      exact rejected.sourceRevert fit.1 st.clean (pre fit st) ran stop
   have chosen : Chosen p (Pure.input f) (w.describe r) := by
     rcases (h.dispatch src).2 (Pure.input f) with invalid | ⟨empty,_⟩ | ⟨role,_,xs,key,len,_,dec,uniq,_⟩
     · simp [ServiceReplay.denied,invalid] at allowed
@@ -300,6 +359,24 @@ theorem Checked.classifiedRule (h : Checked actions boot body base total w)
     first | contradiction | subst mode
   case getter => exact inherited (.inl (Witness.member mem)) chosen
   case update => exact inherited (.inr (Witness.member mem)) chosen
+  case direct r =>
+    have member : r ∈ w.trades := Witness.member mem
+    let d := snapshot (start j f)
+    by_cases guards : ServiceReplay.passes d r.guards
+    · let token : Address := ⟨DSL.Exchange.token s,st.valid.metadata.token⟩
+      obtain ⟨head,m,matched,_⟩ := h.direct.methods src r member j f token
+        img.image img.native hit st.represented.token
+      obtain ⟨_,width,pay,before⟩ := ServiceTradeEntry.linked h.direct src member m matched
+      obtain ⟨pass,typed⟩ := chosen.accepts (d:=d) allowed matched before
+      simp only [ServiceReplay.Header.accepts,width,pay,before,Bool.and_true,decide_eq_true_eq] at pass
+      exact h.directRevert src img fit st ran stop free (some r) ⟨member,hit⟩
+        (directAccepted pass.1 pass.2 typed guards)
+    · have row : (⟨some r.endpoint,r.guards⟩ : ServiceReplay.Early) ∈ w.early := by
+        simp only [Witness.early,List.mem_cons,List.mem_append,List.mem_map]
+        exact .inr (.inl (.inl ⟨r,member,rfl⟩))
+      obtain ⟨_,key,_⟩ := chosen.args
+      have rejected := h.earlyFailures src _ row img.image img.native (congrArg Prod.fst key) guards
+      exact rejected.sourceRevert fit.1 st.clean (pre fit st) ran stop
   case routed r =>
     exact h.routedRevert src img fit st (pre fit st) ran stop free allowed r (Witness.member mem) chosen
   case quote =>

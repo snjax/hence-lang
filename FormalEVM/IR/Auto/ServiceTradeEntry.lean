@@ -100,7 +100,7 @@ private theorem payment {e : Entry} (ok : p.valid = true) (mem : e ∈ p.methods
   obtain ⟨base,selected⟩ := ServiceGuardPrefix.selectEntry ok mem
   simp [Program.payable,base,selected]
 
-private theorem linked (c : ServiceTrades.Execution raw deps code q ts receiver hs rs query locks)
+theorem linked (c : ServiceTrades.Execution raw deps code q ts receiver hs rs query locks)
     (src : Translation raw deps p) (mem : r ∈ rs) (member : h ∈ hs)
     (bound : h.matchesSource p ts r.endpoint = true) :
     r.endpoint ∈ p.endpoints ∧ h.width = 4 + 32*r.endpoint.types.length ∧

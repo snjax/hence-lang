@@ -1,9 +1,8 @@
 """Run python3 -B scripts/test_market_denial.py from the repository root.
 
 Requires the pinned Anvil from python3 bench/toolchain.py and the Lean
-toolchain. Each DSL variant runs on a fresh local Cancun Anvil. Token faults
-change only how the deployed balanceOf returns after reading pool storage.
-Routed stubs vary registry, reserve, peer and payment replies without changing the pool.
+toolchain. Each DSL variant runs on a fresh local Cancun Anvil. External stubs
+vary registry, reserve, peer and payment replies without changing the pool.
 """
 from contextlib import ExitStack
 import os
@@ -137,8 +136,9 @@ def quote_denials(rpc, m, tx):
     print(f"Verified {checks} quotation refusals including 24 successful nested reads, 4 normal quotations")
 
 
-def routed_denials(rpc, m, tx, routes):
-    """Check route reads, arithmetic, limits, nested observations, rollback and costs."""
+def interaction_denials(rpc, m, tx, plan):
+    """Check swaps, routes, nested observations, rollback and costs."""
+    routes = plan["routes"]
     pool, factory = v1.address(m.p[0]), v1.address(m.f)
     asset, peer = m.t[1], m.p[1]
     query = v1.calldata(m.s, "getExchange", [asset])
@@ -171,6 +171,7 @@ def routed_denials(rpc, m, tx, routes):
     def check(target, query, previous, faults, *, payment=False, peer_value=None):
         nonlocal checks
         sending = payment or peer_value is not None
+        stipend = sending and query == "0x"
 
         def snapshot():
             return tuple(account(rpc, addr) for addr in {pool, target, v1.address(m.t[0])})
@@ -180,7 +181,7 @@ def routed_denials(rpc, m, tx, routes):
             for payload, halt, cost in faults:
                 code = view_call + v1.push(int.from_bytes(payload.ljust(32, b"\0"), "big")) + bytes.fromhex("5f52")
                 code += v1.push(len(payload)) + bytes([0x5f, halt])
-                if sending:
+                if sending and not stipend:
                     # A normal reserve or quote on STATICCALL. On CALL, first
                     # change storage and emit an event to exercise rollback.
                     reserve = v1.push(2 * eth if payment else 1) + bytes.fromhex("5f5260205ff3")
@@ -204,7 +205,7 @@ def routed_denials(rpc, m, tx, routes):
                     "disableStorage": True, "disableMemory": True})["structLogs"]
                 parent = [step for step in steps if step["depth"] == 1]
                 resumes = [i + 1 for i, step in enumerate(parent) if step["op"] in ("STATICCALL", "CALL")]
-                if sending:
+                if sending and not stipend:
                     effects = [step["op"] for step in steps if step["depth"] == 2 and
                                step["op"] in ("SSTORE", "LOG0", "LOG3")]
                     assert effects[-2:] == ["SSTORE", "LOG0"], effects
@@ -350,6 +351,38 @@ def routed_denials(rpc, m, tx, routes):
     print(f"Verified {entry_refusals} entry, {reads} read, {prices} arithmetic, {limits} limit, {payments} transferFrom "
           f"and {peers} peer payment failures with blocked views, gas and rollback")
 
+    # Reuse the same failure oracle after every direct swap, including
+    # receive. Before a rejected ERC-20 call the pool may already have
+    # transferred ETH to the recipient or refunded the caller.
+    checks = 0
+    sender, recipient = m.users[:2]
+    balance = v1.calldata(m.s, "balanceOf", [m.p[0]])
+    for row in [*plan["direct"], dict(name="receive", path="ethInput", recipient=None)]:
+        method = row["name"]
+        buying, output = row["path"].startswith("eth"), row["path"].endswith("Output")
+        dst = sender if row["recipient"] is None else recipient
+        x, y = (eth, 2 * eth) if buying else (2 * eth, eth)
+        price = v1.quote(output, x, y, 10)
+        sold, bought = (price, 10) if output else (10, price)
+        limit = sold + 1 if output else 1
+        args = [10 if output else limit, v1.FUTURE] if buying else [10, limit, v1.FUTURE]
+        if dst != sender:
+            args.append(dst)
+        request = tx(m.p[0], method, [] if method == "receive" else args,
+                     (limit if output else sold) if buying else 0)
+        assert rpc.query(request) == (v1.OK if method == "receive" else v1.result(price))
+        previous = [("STATICCALL", pool, target, balance, 0, None, v1.result(2 * eth)[1])]
+        if not buying or output:
+            receiver, payment = (sender, limit - sold) if buying else (dst, bought)
+            if receiver != sender:
+                check(v1.address(receiver), "0x", previous, [(b"", 0xfd, 21)], peer_value=payment)
+            previous.append(("CALL", pool, v1.address(receiver), "0x", payment, None, "0x"))
+        data = (v1.calldata(m.s, "transfer", [dst, bought]) if buying else
+                v1.calldata(m.s, "transferFrom", [sender, m.p[0], sold]))
+        check(target, data, previous, charge_faults, payment=True)
+    assert checks == 9 * len(charge_faults) + 2
+    print(f"Verified {checks} direct payment refusals including receive, refunds and blocked nested views")
+
 
 def exercise(plan, strict):
     code, labels, _ = market.link_runtime(plan)
@@ -373,7 +406,7 @@ def exercise(plan, strict):
 
         local_denials(rpc, m, tx)
         quote_denials(rpc, m, tx)
-        routed_denials(rpc, m, tx, plan["routes"])
+        interaction_denials(rpc, m, tx, plan)
         target = v1.address(token)
         normal = v1.result(reserve)[1]
 

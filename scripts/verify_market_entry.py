@@ -171,7 +171,7 @@ private def coverageField : Market.Replay.Role → String
   let rows := w.roles.map fun r => ((w.describe r).canonical, coverageField r)
   let signatures := fun mode : IR.Auto.ServiceReplay.Protection =>
     (w.roles.filter (fun r => r.protection == some mode)).map fun r => (w.describe r).canonical
-  let classified := (signatures .gated,signatures .snapshot)
+  let classified := (signatures .gated ++ ["receive()"],signatures .snapshot)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
   let price := w.trades.map fun r =>
@@ -223,7 +223,7 @@ class MarketAudit(auto_trust.Audit):
         if "receive()" in methods or Counter(admitted) != Counter(returns):
             raise ValueError("Market success coverage differs from the independent ABI")
         gated, snapshot = self.classified
-        if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["routedResult"])
+        if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"])
                 or Counter(snapshot) != Counter(groups["quotes.observed"])):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)
@@ -286,7 +286,7 @@ class MarketAudit(auto_trust.Audit):
                                                reasons=["localRefusal", *child_failures]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
-                       classifiedReverts=dict(signatures=gated + snapshot, requires=["matchingSelector", "separateKeys"],
+                       classifiedReverts=dict(signatures=gated + snapshot, requires=["matchingSelectorOrEmpty", "separateKeys"],
                                               reentry=dict(blocked=gated, sameEntryLedger=snapshot),
                                               locked="gateRefusal", unlocked="sourceFailureWithObservedCallTree"),
                        successfulCalls=successes, liquidityTransitions=liquidity,

@@ -61,7 +61,8 @@ theorem ServicePayout.reverted
     (stop : o.exit = .reverted bs) :
     let q := ready p gas token req (ret::tail)
     Transfer.fee q token ≤ q.env.gas ∧
-      ((∃ ex fin launched, ServiceCharge.Refusal q token req (ret::tail) ex fin launched) ∨
+      ((∃ ex fin launched, ServiceCharge.Refusal q token req (ret::tail) ex fin launched ∧
+        Gate.rejected j fin 46 = some o) ∨
        (q.journal.depth + 1 ≤ 1024 ∧ ∃ b, ServiceCharge.Returned q token req ret tail b ∧ k b = some o)) := by
   unfold invokeThen at eq
   dsimp only at eq
@@ -69,7 +70,7 @@ theorem ServicePayout.reverted
   rename_i _ paid
   refine ⟨Nat.le_of_not_lt paid,?_⟩
   split at eq
-  next deep => exact .inl ⟨_,_,_,.depth deep⟩
+  next deep => exact .inl ⟨_,_,_,.depth deep,eq⟩
   next depth =>
     follow_revert eq with stop
     rename_i a ran
@@ -78,7 +79,7 @@ theorem ServicePayout.reverted
       follow_revert eq with stop
       rename_i fuel
       exact .inr ⟨Nat.le_of_not_lt depth,_,⟨a,ran,of_decide_eq_true ack,Nat.le_of_not_lt fuel,rfl⟩,eq⟩
-    next bad => exact .inl ⟨_,_,_,.child (Nat.le_of_not_lt depth) ran (fun ok => bad (decide_eq_true ok))⟩
+    next bad => exact .inl ⟨_,_,_,.child (Nat.le_of_not_lt depth) ran (fun ok => bad (decide_eq_true ok)),eq⟩
 
 def ServiceCharge.Reversion (q : Process) (token : Address) (req : Transfer.Request)
     (ret : Nat) (tail : List Nat) (k : Continuation) (o : Outcome) : Prop :=
@@ -92,7 +93,10 @@ theorem ServiceCharge.reverted
     let q := ready p perform gas ret sold token tail
     Reversion q token (request p sold) ret tail k o := by
   unfold outcome at eq
-  exact ServicePayout.reverted (Revert.low eq stop).2 stop
+  obtain ⟨paid,failed | next⟩ := ServicePayout.reverted (Revert.low eq stop).2 stop
+  · obtain ⟨_,_,_,refused,_⟩ := failed
+    exact ⟨paid,.inl ⟨_,_,_,refused⟩⟩
+  exact ⟨paid,.inr next⟩
 
 theorem CallWord.reverted {data : EVM.Bytes} {next : StaticWord.Continuation}
     (eq : invoke j p token value data tail next = some o) (stop : o.exit = .reverted bs)

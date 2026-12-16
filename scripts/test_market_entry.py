@@ -53,12 +53,12 @@ def main():
         assert history["liquidityTransitions"] == groups["liquidityRun.success"]
         assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
         classified = history["classifiedReverts"]
-        gated = groups["views"] + groups["updates"] + groups["routedResult"]
+        gated = groups["views"] + groups["updates"] + groups["swap"][:-1] + groups["routedResult"] + ["receive()"]
         snapshot = groups["quotes.observed"]
         assert classified["reentry"] == {"blocked": gated, "sameEntryLedger": snapshot}
         assert classified["signatures"] == gated + snapshot
-        assert len(set(classified["signatures"])) == 24
-        assert classified["requires"] == ["matchingSelector", "separateKeys"]
+        assert len(set(classified["signatures"])) == 33
+        assert classified["requires"] == ["matchingSelectorOrEmpty", "separateKeys"]
         assert classified["locked"] == "gateRefusal"
         assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
         success = history["successfulCalls"]
