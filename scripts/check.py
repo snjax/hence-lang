@@ -1091,6 +1091,7 @@ def checks(args):
                     *([] if pool.exists() else ["--export"]))
                 run(sys.executable, "-B", "scripts/three_pool_gas.py", "--runtime", pool / "runtime.hex",
                     "--export", WORK / "ThreePoolGas")
+                run(sys.executable, "-B", "scripts/test_three_pool_limits.py")
                 run(sys.executable, "scripts/test_inventory.py", "--output", WORK)
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
