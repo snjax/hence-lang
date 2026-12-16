@@ -46,6 +46,10 @@ def check(pool, guarded, direct):
                        "Batch.Asset.Settles Provider2.accountBase _root_.Provider2DSL.Token.methods"):
             assert clause in statement, clause
         assert "Batch.PairHistory.FromHistory init2" not in statement
+        assert statement.count("Batch.Asset.History ") == 5
+        assert statement.count("(provider1 rd1 wr1) (provider2 rd2 wr2)") == 4
+        assert statement.count("(provider2 rd2 wr2) (provider1 rd1 wr1)") == 1
+        assert "audit1 audit2" in proof and "audit2 audit1" in proof
         assert "Provider2.certified.localTotal" in proof and "PairHistory.fromActivation" in proof
         audit = json.loads(out.with_name(out.name + ".trust.json").read_text())
         assert audit["theorem"] == "FormalEVM.Request.delivered" and audit["policy"] == "native"

@@ -1,4 +1,5 @@
 """Generate checked initial issue, deposit and withdrawal rules for Fixed token roles."""
+from typing import NamedTuple
 import re
 
 CALLER = "[msg.sender]"
@@ -43,13 +44,24 @@ def validate(rows, fields, token_only, products):
             raise ValueError("liquidity requires a separate supply field")
 
 
-def flow(rule, name, client, endpoint, method, params, base):
+class Observed(NamedTuple):
+    claim: str
+    proof: str
+    endpoint: str
+    header: str
+    rule: str
+    params: str
+    inputs: tuple[str, str]
+
+
+def flow(rule, name, client, endpoint, method, params, base, x, y):
     types = ", ".join([".scalar .uint"] * (2 if rule in ("seed", "exchange") else 3))
     header = f'⟨"{method}",[{types}],[],false⟩'
     prefix = f"{base}.slots {base}.pairBase"
     law = f"Timed.{rule.title()}Flow {params}"
-    return (f"Batch.PairHistory.Flow {client}.methods {prefix} {endpoint} {header} ({law})",
-            f"{base}.certified.flow (flow := {law}) ordered (List.getElem_mem _) (by rfl) {name}")
+    return Observed(f"Batch.PairHistory.Flow {client}.methods {prefix} {endpoint} {header} ({law})",
+                    f"{base}.certified.flow (flow := {law}) ordered (List.getElem_mem _) (by rfl) {name}",
+                    endpoint, header, rule, params, (x, y))
 
 
 def obligations(rows, abi, client, boot, code, *, base="Client", pair_inputs=None, observed=False):
@@ -83,5 +95,6 @@ theorem {name} : Timed.{rule.title()}Rule {endpoint} {params} := by
         witness = (f"{base}.certified.{rule}History fixed routed providers catalog ordered "
                    f"(List.getElem_mem _) (by rfl) {name}")
         if observed:
-            claim, witness = flow(rule, name, client, endpoint, method, params, base)
+            yield flow(rule, name, client, endpoint, method, params, base, x, y), lemma
+            continue
         yield claim, witness, lemma

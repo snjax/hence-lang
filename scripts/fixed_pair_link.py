@@ -17,7 +17,41 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
 
 
 def dependencies(rules):
-    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairAudit") if rules else ())
+    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairResults") if rules else ())
+
+
+def selection(fields, field):
+    index = fields.index(field)
+    eq = "same" + ".2" * index + ".1"
+    mem = "List.mem_cons_self"
+    for _ in range(index):
+        mem = f"(List.mem_cons_of_mem _ {mem})"
+    return eq, mem
+
+
+def settlement(row, fields, indices, client, effects):
+    x, y = row.inputs
+    left, right = (indices[fields.index(f)] for f in row.inputs)
+    source = " ".join(f"(provider{i} rd{i} wr{i})" for i in (left, right))
+    assets = f"{client}.State.{x} {client}.State.{y}"
+    law = f"Timed.{row.rule.title()}Flow {row.params}"
+    if row.rule == "exchange":
+        result = f"Asset.Exchange {row.params.removeprefix(assets + ' ')}"
+    elif row.rule in ("seed", "shares"):
+        result = f"Asset.FromUser (Asset.{row.rule.title()}Result {row.params})"
+    else:
+        # External LP tokens require a third independent ledger.
+        return None
+    claim = (f"Batch.Asset.History init0 image0 p0 {client}.init Client.slots {client}.methods rd0 wr0 "
+             f"targets images ({effects}) {source} {row.endpoint} {assets} ({law}) ({result})")
+    xeq, xmem = selection(fields, x)
+    yeq, ymem = selection(fields, y)
+    selected = (f"by intro a s same; simp only [targets, List.cons.injEq] at same; "
+                f"exact ⟨{xeq},{yeq},{xmem},{ymem}⟩")
+    term = (f"Asset.history (header := {row.header}) Client.certified "
+            f"(Client.certified.withServices fixed routed supplied services) "
+            f"audit{left} audit{right} ({selected}) ({row.proof}) Asset.{row.rule}")
+    return claim, term
 
 
 def asset(i, ns, abi):
@@ -101,6 +135,7 @@ theorem routed : Routes roles targets {client}.methods := by
   verify_routes {client}.methods with targets and roles [{role_names}, {actions[1:-1]}]""")
     clauses, evidence, binders, args, inputs = [], [], [], [], []
     laws, proved, modes = {}, {}, {}
+    audits = []
     for i, (v, ns, boot, runtime, _) in enumerate(specs):
         parts.append(f"def init{i} : Bytes := {boot}\ndef image{i} : Bytes := {runtime}")
         binders.append(f"p{i} r{i} gs{i} rd{i} wr{i}")
@@ -192,6 +227,8 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             base = f"({v}.scalarSlots ({{}} : _root_.{names[i]}.State)).length"
             guarded = "false" if mode else "true"
             history = evidence[-1]
+            parts.append(f"def provider{i} (r w : List Nat) := Asset.provider init{i} image{i} "
+                         f"_root_.{names[i]}.methods r w {base}")
             clauses += [f"Batch.Asset.Physical {v}.accountBase {v}.slots {base}",
                         f"Batch.Asset.Matches {v}.accountBase {guarded} image{i} {v}.slots "
                         f"{v}.pairBase r{i} {v}.events _root_.{names[i]}.methods gs{i} rd{i} wr{i} "
@@ -201,12 +238,14 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             physical = f"Asset.physical (fields := {v}.scalarSlots) (fun _ => rfl)"
             net = (f"Asset.net (safe := {v}.Safe) {branch} "
                    f"(asset{i}.settles {v}.certified.routed)")
-            evidence += [physical, net,
+            evidence += [physical, net, f"audit{i}"]
+            audits.append(f"theorem audit{i} : Asset.Complete (provider{i} {v}.pairReadIds {v}.pairWriteIds) "
+                         f"({combined(proved)}) :=\n  "
                          f"Asset.audit (book := {v}.accountBase) (slots := {v}.slots) "
                          f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
                          f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
                          f"(plan := {v}.creationPlan) (ctor := _root_.{names[i]}.init) "
-                         f"({physical}) ({net}) ({history})"]
+                         f"({physical}) ({net}) ({history})")
     for rows, label, ids, predicate, lemma in (
         (requests, "clientInputs", [0], "Covered", "requests"),
         (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
@@ -231,10 +270,14 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
         proofs.append(f"""theorem ordered : ∀ d ∈ {client}.methods, Dialogue.Ordered d := by
   verify_dialogues {client}.methods""")
         for rows, engine in ((rules.products, fixed_product), (rules.liquidity, fixed_liquidity_rule)):
-            for goal, term, lemma in engine.obligations(rows, abi[0], client, "init0", "image0", observed=True):
-                clauses.append(goal)
-                evidence.append(term)
+            for row, lemma in engine.obligations(rows, abi[0], client, "init0", "image0", observed=True):
+                clauses.append(row.claim)
+                evidence.append(row.proof)
                 proofs.append(lemma)
+                settled = settlement(row, fields, indices, client, combined(laws))
+                if settled:
+                    clauses.append(settled[0])
+                    evidence.append(settled[1])
     claim = " ∧\n    ".join(clauses)
     parts.append(f"""def Delivery : Prop :=
   ∃ {" ".join(binders)},
@@ -246,9 +289,11 @@ end FormalEVM.Request
     chain = "True.intro"
     for service in reversed(services):
         chain = f"And.intro ({service}) ({chain})"
+    audits_text = "\n".join(audits)
     proofs.append(f"""theorem supplied : Remote.Supplies roles images :=
   Remote.suppliesOfChecks (by {closed})
 theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
+{audits_text}
 theorem verified : Delivery := by
   refine ⟨{", ".join(args)}, ?_⟩
   rw [{", ".join("← " + v + ".safe_eq" for v in versions)}]
@@ -298,7 +343,16 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         print("Verified rules on actual requests, replies and client storage for",
               ", ".join([r[0] for r in rules.products] + [r[1] for r in rules.liquidity]))
         print("Verified balanceOf and exact per-account deltas for successful transfer and transferFrom "
-              "on each provider. Pool rules use observed replies.")
+              "on each provider, including rollback of failed parent calls.")
+        settled = [r[0] for r in rules.products] + [
+            r[1] for r in rules.liquidity if r[4].endswith(fixed_liquidity_rule.CALLER)]
+        if settled:
+            print("Verified payments against both token ledgers for", ", ".join(settled))
+            print("Requires distinct token addresses and provider histories from deployment. "
+                  "Liquidity payment bounds apply when sender differs from the pool.")
+        external = [r[1] for r in rules.liquidity if not r[4].endswith(fixed_liquidity_rule.CALLER)]
+        if external:
+            print("External share transfers use observed requests and replies for", ", ".join(external))
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
     if requests is not None:

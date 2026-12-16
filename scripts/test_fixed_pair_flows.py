@@ -152,6 +152,12 @@ class PairFlows(unittest.TestCase):
         self.assertIn(f"Timed.DeployedApart init0 image0 p0 {CLIENT}.init {CLIENT}.State.coinX {CLIENT}.State.coinY",
                       statement)
         self.assertEqual(statement.count("Batch.PairHistory.Flow "), 5)
+        self.assertEqual(statement.count("Batch.Asset.History "), 5)
+        self.assertEqual(statement.count("(Asset.Exchange 997 1000)"), 2)
+        self.assertEqual(statement.count("Asset.FromUser (Asset.SeedResult"), 1)
+        self.assertEqual(statement.count("Asset.FromUser (Asset.SharesResult"), 2)
+        self.assertEqual(proof.count("Asset.history (header :="), 5)
+        self.assertEqual(proof.count("audit1 audit1"), 5)
         self.assertIn("Batch.Asset.Settles Provider1.accountBase _root_.Provider1DSL.Token.methods", statement)
         self.assertIn("Batch.Asset.Physical Provider1.accountBase Provider1.slots "
                       "(Provider1.scalarSlots ({} : _root_.Provider1DSL.Token.State)).length", statement)

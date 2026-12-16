@@ -37,14 +37,14 @@ def obligations(products, abi, client, boot, code, *, base="Client", pair_inputs
         params = f"{client}.State.{src} {client}.State.{dst} {int(fee)} {int(scale)}"
         if observed:
             from fixed_liquidity_rule import flow
-            claim, witness = flow("exchange", name, client, endpoint, method, params, base)
+            rule = flow("exchange", name, client, endpoint, method, params, base, src, dst)
             lemma = f"""
 theorem {name} : Timed.ExchangeRule {endpoint} {params} := by
   first
   | verify_exchange {client}.methods
   | fail "could not verify observed product {method} {src} {dst} {int(fee)} {int(scale)}"
 """
-            yield claim, witness, lemma
+            yield rule, lemma
             continue
         history = (f"Batch.PairHistory.ProductHistory {pair_inputs} targets images" if pair_inputs else
                    f"Timed.ProductHistory {boot} {code} pc {client}.init targets images {client}.methods")
