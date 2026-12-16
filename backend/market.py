@@ -443,13 +443,13 @@ def routes(emit, method, rows, selectors, entries):
             emit("DUP1 SWAP2 SWAP1 @ethPaid JUMP")
 
 
-def runtime(source=None):
+def runtime(source=None, *, compact_tail=False):
     if source is None:
         source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
-    return link_runtime(trade_plans([source])[0])
+    return link_runtime(trade_plans([source])[0], compact_tail=compact_tail)
 
 
-def link_runtime(plan):
+def link_runtime(plan, *, compact_tail=False):
     if isinstance(plan, str):
         raise ValueError(plan)
     logs = {name: event(layout) for name, layout in plan["events"].items()}
@@ -457,7 +457,8 @@ def link_runtime(plan):
     coverage = fixed.EntryCoverage(rows)
     tags = [tag for tag, _ in rows.values()]
     mode = bucket.choose(tags, True)
-    stub = bucket.prefix(dict.fromkeys(tags, 0), 0, mode, gate=True)
+    layout = dict(gate=True, compact_tail=compact_tail)
+    stub = bucket.prefix(dict.fromkeys(tags, 0), 0, mode, **layout)
     image = Image()
     emit = image.emit
     emit("0 " * 63 + "reject: " + "0 " * (len(stub) - 63))
@@ -474,7 +475,7 @@ def link_runtime(plan):
     data = image.link()
     labels = image.labels
     targets = {tag: labels[name] for name, (tag, _) in rows.items()}
-    prefix = bucket.prefix(targets, labels["receive"], mode, gate=True)
+    prefix = bucket.prefix(targets, labels["receive"], mode, **layout)
     if len(prefix) != len(stub) or len(data) > 24576:
         raise ValueError("invalid layout")
     runtime = prefix + data[len(prefix):]

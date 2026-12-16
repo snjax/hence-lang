@@ -58,7 +58,7 @@ def fixed_layout(image, methods, stub, names=None):
     return data, image.labels, targets
 
 
-def fixed_link(image, methods, *, mode=None):
+def fixed_link(image, methods, *, mode=None, compact_tail=False):
     """Link a Fixed body with a gated bucket and no fallback. Resolve PCs once
     the table size and all optional size guards are known.
     """
@@ -67,9 +67,10 @@ def fixed_link(image, methods, *, mode=None):
         raise ValueError("expected distinct method selectors in a nonempty table")
     if mode is None:
         mode = choose(tags, False, sized_arms=True)
-    stub = prefix(dict.fromkeys(tags, 0), None, mode, gate=True, sized_arms=True)
+    layout = dict(gate=True, sized_arms=True, compact_tail=compact_tail)
+    stub = prefix(dict.fromkeys(tags, 0), None, mode, **layout)
     data, labels, targets = fixed_layout(image, methods, stub)
-    head = prefix(targets, None, mode, gate=True, sized_arms=True)
+    head = prefix(targets, None, mode, **layout)
     if len(head) != len(stub) or len(data) > 24576:
         raise ValueError("invalid layout")
     return head + data[len(stub):], labels, mode
@@ -135,7 +136,29 @@ class BranchOverflow(ValueError):
     """A first-level jump destination no longer fits a table entry."""
 
 
-def prefix(targets, fallback, mode, *, gate=False, sized_arms=False, absolute=False):
+def _compact(rows, start, scale):
+    """Put the largest removable alignment gap last, preserving lookup order.
+
+    A group is DEST, n fixed-width comparisons and PUSH1 miss JUMP.
+    Its rounded span contributes to every later address. Only the final
+    span needs no padding, so one linear scan suffices. A long final
+    group may be the only way to keep all destination bytes in range.
+    """
+    if len(rows) < 2:
+        return rows
+    lengths = [4 + 11 * len(tags) for _, tags in rows]
+    padding = [-n % scale for n in lengths]
+    end = start + (-start % scale) + sum(lengths) + sum(padding)
+    possible = ((pad, i) for i, pad in enumerate(padding)
+                if end - lengths[i] - pad < 256 * scale)
+    # Ties favor the previous last entry. Keep the usual diagnostic if
+    # no choice fits (prefix will raise BranchOverflow).
+    _, last = max(possible, default=(0, len(rows) - 1))
+    return rows[:last] + rows[last+1:] + [rows[last]]
+
+
+def prefix(targets, fallback, mode, *, gate=False, sized_arms=False, absolute=False,
+           compact_tail=False):
     """Emit code before arbitrary external JUMPDESTs. Targets map selectors to absolute PCs."""
     if absolute and not gate:
         raise ValueError("absolute table requires a gated dispatcher")
@@ -143,9 +166,10 @@ def prefix(targets, fallback, mode, *, gate=False, sized_arms=False, absolute=Fa
     miss = 49 if absolute else 56 if gate else 48
     code = bytearray(miss) + refusal(fallback)
     table = [miss // scale] * 32
-    for k, bucket in enumerate(groups(targets, mode, sized_arms=sized_arms)):
-        if not bucket:
-            continue
+    rows = [(k, g) for k, g in enumerate(groups(targets, mode, sized_arms=sized_arms)) if g]
+    if compact_tail:
+        rows = _compact(rows, len(code), scale)
+    for k, bucket in rows:
         code.extend(bytes(-len(code) % scale))
         if len(code) >= 256 * scale:
             raise BranchOverflow("no room for branch destination")

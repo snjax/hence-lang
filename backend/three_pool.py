@@ -326,7 +326,7 @@ def _entries(methods):
 
 
 @_plans.compile
-def runtime(*, updates=None):
+def runtime(*, updates=None, compact_tail=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     methods, events = catalogue()
     image = generate.Image()
@@ -337,7 +337,8 @@ def runtime(*, updates=None):
     inv, out = recurrence_plans() if updates is None else updates
     three_math.emit_d(image, update=inv)
     three_math.emit_y(image, update=out)
-    code, labels, mode = bucket.fixed_link(image, {entries[n]: row for n, row in methods.items()})
+    code, labels, mode = bucket.fixed_link(image, {entries[n]: row for n, row in methods.items()},
+                                           compact_tail=compact_tail)
     # Retain unambiguous names for diagnostics and legacy consumers only.
     for name, entry in entries.items():
         for suffix in ("", ".landing", ".body"):
