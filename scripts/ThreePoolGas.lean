@@ -1,3 +1,4 @@
+import FormalEVM.ThreePool.MoveGas
 import FormalEVM.ThreePool.ReadGas
 
 /-! Only computed results leave Lean. Keep the indices and ordered calls
@@ -20,6 +21,13 @@ private def group {P : List Calls.ReadEstimate → Prop} (indices : List Nat)
     (rate : DSL.Fixed.Header → Nat) (result : Option {bs // P bs}) : Json :=
   Json.mkObj [("indices",toJson indices), ("rows",toJson (result.map fun r => r.val.map (row rate)))]
 
+private def moveGroup : Json :=
+  let rows := MoveGas.checked.map fun bs => bs.val.map fun b => Json.mkObj
+    [("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]
+  Json.mkObj [("indices",toJson sequenceRows), ("rows",toJson rows)]
+
+#print axioms MoveGas.checked
+#print axioms Calls.MoveEstimate.runs
 #print axioms Coins.checked
 #print axioms Coins.effects
 #print axioms Calls.ReadEstimate.runs
@@ -29,7 +37,7 @@ private def group {P : List Calls.ReadEstimate → Prop} (indices : List Nat)
 #eval IO.println ("READ_GAS " ++ (Json.mkObj [
   ("client",toJson (code.map UInt8.toNat)), ("coin",toJson (Token.code.map UInt8.toNat)),
   ("lp",toJson (CurveLP.code.map UInt8.toNat)), ("methods",toJson (methods.map (method ·.header))),
-  ("coins",group remoteRows Calls.queryCost Coins.checked),
+  ("moves",moveGroup), ("coins",group remoteRows Calls.queryCost Coins.checked),
   ("shares",group virtualRows Shares.peer.rate Shares.checked)]).compress)
 
 end ThreePoolGas

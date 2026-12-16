@@ -36,7 +36,10 @@ def main():
         if i in expected:
             assert row["status"] == "conditional" and row["profile"] in gas.PROFILES
             assert row["frame"] >= row["body"] > 0
-            assert row["reads"] and all(r["peerGas"] > 0 for r in row["reads"])
+            if row["profile"] == "moves":
+                assert row["reads"] is None and not method["view"]
+            else:
+                assert row["reads"] and all(r["peerGas"] > 0 for r in row["reads"])
         else:
             assert row["status"] == "unknown" and row["reason"]
             assert row["frame"] is row["body"] is row["reads"] is None
@@ -62,7 +65,7 @@ def main():
         wrong = dict(data, **{profile: dict(group, rows=[different, *rest])})
         rejected(lambda: gas.methods(wrong), "does not match")
     rejected(lambda: gas.parse("READ_GAS {}"), "axiom report")
-    print(f"ThreePool funded read tables: {len(expected)} conditional, {len(rows) - len(expected)} unknown")
+    print(f"ThreePool funded gas tables: {len(expected)} conditional, {len(rows) - len(expected)} unknown")
 
 
 if __name__ == "__main__":

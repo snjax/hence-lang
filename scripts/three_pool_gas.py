@@ -1,4 +1,4 @@
-"""Export sufficient entry gas for ThreePool methods with certified peer reads.
+"""Export sufficient entry gas for ThreePool methods with certified peer calls.
 
 Run python3 scripts/three_pool_gas.py [--runtime PACKAGE/runtime.hex].
 The default client is the image imported by Lean. Optional image arguments
@@ -38,6 +38,20 @@ PROFILES = {
             "including key coverage and the results from those token states.",
         ],
     },
+    "moves": {
+        "peer": "coin",
+        "pricing": "Maximum over live call paths, including optional transfers, "
+                   "using MoveTree.readCap and Token.MaxGas.reserve.",
+        "table": "FormalEVM.ThreePool.MoveGas.checked",
+        "rule": CALLS + ".MoveEstimate.runs",
+        "conditions": [
+            "Eventful.Ready remoteWords storage holds. The pool owner address is nonzero.",
+            "Calls.Ready holds for the initial token books and the required storage keys.",
+            "Calls.PredictedMoves holds for the actual DSL path, including enabled transfers, "
+            "the return data from each read and the updated token states after each transfer. "
+            "The number and order of the calls may vary with the input state.",
+        ],
+    },
     "shares": {
         "peer": "lp",
         "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
@@ -68,7 +82,7 @@ def parse(output):
 
 
 def evaluate():
-    lake_build.build(PROOFS, stdout=sys.stderr)
+    lake_build.build(PROOFS, "FormalEVM.ThreePool.MoveGas", stdout=sys.stderr)
     run = lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/ThreePoolGas.lean",
                          capture_output=True, text=True)
     if run.returncode:
@@ -78,7 +92,7 @@ def evaluate():
 
 def methods(data):
     result = [dict(h, selector=f"0x{h['selector']:08x}", profile=None, status="unknown",
-                   frame=None, body=None, reads=None, reason="Outside the checked read tables")
+                   frame=None, body=None, reads=None, reason="Outside the checked gas tables")
               for h in data["methods"]]
     for key in PROFILES:
         group = data[key]
@@ -93,9 +107,9 @@ def methods(data):
             if row is None:
                 h["reason"] = "No complete estimate for this group"
                 continue
-            if row["signature"] != h["signature"] or not row["reads"]:
+            if row["signature"] != h["signature"] or (key != "moves" and not row["reads"]):
                 raise ValueError("Estimate does not match the checked method")
-            h.update(status="conditional", body=row["body"], frame=row["frame"], reads=row["reads"])
+            h.update(status="conditional", body=row["body"], frame=row["frame"], reads=row.get("reads"))
             del h["reason"]
     return result
 
@@ -109,13 +123,14 @@ def report(runtime=None, coin=COIN, lp=LP):
             raise ValueError(f"{key} bytecode differs from the checked Lean image: {path}")
         images[key] = {"bytes": len(image), "sha256": hashlib.sha256(image).hexdigest()}
     return {
-        "format": "fem-three-pool-read-gas-v1",
+        "format": "fem-three-pool-gas-v2",
         "images": images,
         "scope": {
             "frame": "Sufficient gas at EVM frame entry for successful execution with the "
                      "predicted DSL result, including dispatch. Excludes transaction intrinsic "
                      "gas, deployment and any parent frame. Actual consumption may be lower.",
             "body": "Includes lock release for actions. Already included in frame.",
+            "reads": "Ordered getter schedule for fixed reads. Null for variable paths and unknown rows.",
             "peerGas": "Child budget from the certified peer profile, included in body.",
             "unknown": "No sufficiency claim. Null is not zero.",
         },
