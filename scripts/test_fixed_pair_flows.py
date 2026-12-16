@@ -14,6 +14,8 @@ import lake_build
 
 BASE = lake_build.ROOT / "examples/fixed"
 POOL, TOKEN, RULES = (BASE / name for name in ("SharePool.lean", "Token.lean", "SharePool.rules"))
+MARKET = BASE / "LiquidityMarket.lean"
+TRIPLE = BASE / "LiquidityMarket.peers.rules"
 CLIENT = "_root_.ClientDSL.SharePool"
 COMMAND = ["fem", "link-roles", POOL, "pool", "--peer", "coinX", TOKEN, "token",
            "--peer", "coinY", TOKEN, "token", "--pair-scope", BASE / "SharePool.scope.json",
@@ -92,7 +94,7 @@ class PairFlows(unittest.TestCase):
         def abi(path):
             src = link.views.prelude(path) + "\n#eval IO.println FormalEVM.FixedRequest.abi.json.compress\n"
             return link.views.fixed._lake(*LEAN, source=src).splitlines()[-1]
-        cls.abi, cls.token = abi(POOL), abi(TOKEN)
+        cls.abi, cls.token, cls.market = abi(POOL), abi(TOKEN), abi(MARKET)
 
     def generate(self, rules):
         # Replace only package loading and whole-image replay. The CLI, rule
@@ -193,6 +195,36 @@ class PairFlows(unittest.TestCase):
             expected, proof = self.generate(path)
         self.replay_rules(expected, proof, ("could not verify observed product sellX coinX coinY 996 1000",
                                             "could not verify liquidity remove addLiquidity"))
+
+    def test_external_inventory(self):
+        # The order of declarations, providers and legs need not coincide.
+        fields = ["shares", "coinY", "coinX"]
+        client = {"creation.hex": "00", "runtime.hex": "5f5c", "Certificate.lean": "import Expected\n",
+                  "abi.json": self.market, "assumptions.json": '{"calls":[{}]}'}
+        items = [(MARKET.read_text(), MARKET.stem, client)]
+        for image in ("5f5c01", "5f5c02", "5f5c03"):
+            files = {"creation.hex": "00", "runtime.hex": image, "abi.json": self.token,
+                     "Certificate.lean": "import Expected\n"}
+            items.append((TOKEN.read_text(), TOKEN.stem, files))
+        _, expected, proof, *_ = link.assemble(items, fields, [1, 2, 3], "native", [],
+                                                rules=link.read_rules(TRIPLE, fields))
+        statement = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+        self.assertIn("PairCertificate.scalar certified", proof)
+        self.assertIn("rd0 = [] ∧", statement)
+        self.assertIn("wr0 = [] ∧", statement)
+        self.assertEqual(statement.count("Batch.Asset.History "), 2)
+        self.assertEqual(statement.count("Batch.Asset.TripleHistory "), 3)
+        self.assertEqual(statement.count("Asset.InventoryResult "), 1)
+        self.assertEqual(statement.count("Asset.LiquidityResult "), 2)
+        self.assertEqual(statement.count("(provider3 rd3 wr3) (provider2 rd2 wr2) (provider1 rd1 wr1)"), 3)
+        self.assertEqual(proof.count("audit3 audit2 audit1"), 3)
+        self.assertIn("audit2 audit3", proof)
+        self.assertNotIn("scopedProvider", expected)
+        self.replay_rules(expected, proof)
+        # A traditional built-in token rule must not accept the external inventory option.
+        import fixed_rules
+        with self.assertRaisesRegex(ValueError, "seed requires local shares"):
+            fixed_rules.read(TRIPLE)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ CALLER = "[msg.sender]"
 
 def rule_name(side, lp):
     if side == "seed":
-        return "seed"
+        return "seed" if lp.endswith(CALLER) else "inventory"
     return "shares" if lp.endswith(CALLER) else "liquidity"
 
 
@@ -20,14 +20,14 @@ def field_name(name):
     return name != "_" and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name)
 
 
-def validate(rows, fields, token_only, products):
+def validate(rows, fields, token_only, products, *, external_inventory=False):
     if not token_only:
         raise ValueError("liquidity requires token roles only")
     seen = {row[0] for row in products}
     for side, method, x, y, lp, supply in rows:
         if side not in ("seed", "add", "remove"):
             raise ValueError("liquidity expects seed, add or remove")
-        if side == "seed" and not lp.endswith(CALLER):
+        if side == "seed" and not external_inventory and not lp.endswith(CALLER):
             raise ValueError("liquidity seed requires local shares indexed by msg.sender")
         if not field_name(method) or method in seen:
             raise ValueError("liquidity requires a valid, unique method name")
@@ -51,17 +51,18 @@ class Observed(NamedTuple):
     header: str
     rule: str
     params: str
-    inputs: tuple[str, str]
+    inputs: tuple[str, ...]
+    result: str
 
 
-def flow(rule, name, client, endpoint, method, params, base, x, y):
-    types = ", ".join([".scalar .uint"] * (2 if rule in ("seed", "exchange") else 3))
+def flow(rule, name, client, endpoint, method, params, base, inputs, result):
+    types = ", ".join([".scalar .uint"] * (2 if rule in ("seed", "inventory", "exchange") else 3))
     header = f'⟨"{method}",[{types}],[],false⟩'
     prefix = f"{base}.slots {base}.pairBase"
     law = f"Timed.{rule.title()}Flow {params}"
     return Observed(f"Batch.PairHistory.Flow {client}.methods {prefix} {endpoint} {header} ({law})",
                     f"{{cert}}.flow (flow := {law}) ordered (List.getElem_mem _) (by rfl) {name}",
-                    endpoint, header, rule, params, (x, y))
+                    endpoint, header, rule, params, inputs, result)
 
 
 def obligations(rows, abi, client, boot, code, *, base="Client", pair_inputs=None, observed=False):
@@ -95,6 +96,11 @@ theorem {name} : Timed.{rule.title()}Rule {endpoint} {params} := by
         witness = (f"{base}.certified.{rule}History fixed routed providers catalog ordered "
                    f"(List.getElem_mem _) (by rfl) {name}")
         if observed:
-            yield flow(rule, name, client, endpoint, method, params, base, x, y), lemma
+            result = f"Asset.{rule.title()}Result {params}"
+            local = lp.endswith(CALLER)
+            if local:
+                result = f"Asset.FromUser ({result})"
+            yield flow(rule, name, client, endpoint, method, params, base,
+                       (x, y) if local else (x, y, lp), result), lemma
             continue
         yield claim, witness, lemma

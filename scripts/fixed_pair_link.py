@@ -17,7 +17,8 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.
 
 
 def dependencies(rules):
-    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider") if rules else ())
+    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
+                       "IR.Auto.Batch.PairTriple") if rules else ())
 
 
 def selection(fields, field):
@@ -30,27 +31,20 @@ def selection(fields, field):
 
 
 def settlement(row, fields, indices, client, effects, cert):
-    x, y = row.inputs
-    left, right = (indices[fields.index(f)] for f in row.inputs)
-    source = " ".join(f"(provider{i} rd{i} wr{i})" for i in (left, right))
-    assets = f"{client}.State.{x} {client}.State.{y}"
+    ids = [indices[fields.index(f)] for f in row.inputs]
+    source = " ".join(f"(provider{i} rd{i} wr{i})" for i in ids)
+    audits = " ".join(f"audit{i}" for i in ids)
+    assets = " ".join(f"{client}.State.{f}" for f in row.inputs)
     law = f"Timed.{row.rule.title()}Flow {row.params}"
-    if row.rule == "exchange":
-        result = f"Asset.Exchange {row.params.removeprefix(assets + ' ')}"
-    elif row.rule in ("seed", "shares"):
-        result = f"Asset.FromUser (Asset.{row.rule.title()}Result {row.params})"
-    else:
-        # External LP tokens require a third independent ledger.
-        return None
-    claim = (f"Batch.Asset.History init0 image0 p0 {client}.init Client.slots {client}.methods rd0 wr0 "
-             f"targets images ({effects}) {source} {row.endpoint} {assets} ({law}) ({result})")
-    xeq, xmem = selection(fields, x)
-    yeq, ymem = selection(fields, y)
+    statement, lemma = ("TripleHistory", "tripleHistory") if len(ids) == 3 else ("History", "history")
+    claim = (f"Batch.Asset.{statement} init0 image0 p0 {client}.init Client.slots {client}.methods rd0 wr0 "
+             f"targets images ({effects}) {source} {row.endpoint} {assets} ({law}) ({row.result})")
+    eq, mem = zip(*(selection(fields, f) for f in row.inputs), strict=True)
     selected = (f"by intro a s same; simp only [targets, List.cons.injEq] at same; "
-                f"exact ⟨{xeq},{yeq},{xmem},{ymem}⟩")
-    term = (f"Asset.history (header := {row.header}) {cert} "
+                f"exact ⟨{','.join((*eq, *mem))}⟩")
+    term = (f"Asset.{lemma} (header := {row.header}) {cert} "
             f"({cert}.withServices fixed routed supplied services) "
-            f"audit{left} audit{right} ({selected}) ({row.proof}) Asset.{row.rule}")
+            f"{audits} ({selected}) ({row.proof}) Asset.{row.rule}")
     return claim, term
 
 
@@ -77,7 +71,7 @@ theorem asset{i} : {method} := by
 
 def read_rules(path, fields):
     import fixed_rules
-    rules = fixed_rules.read(path)
+    rules = fixed_rules.read(path, external_inventory=True)
     if rules.query is not None or rules.posts or rules.sends or rules.funded:
         raise ValueError("--flow-rules only accepts token, distinct, product and liquidity")
     if set(fields) != set(rules.tokens):
@@ -302,10 +296,9 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 clauses.append(row.claim)
                 evidence.append(row.proof)
                 proofs.append(lemma)
-                settled = settlement(row, fields, indices, client, combined(laws), cert)
-                if settled:
-                    clauses.append(settled[0])
-                    evidence.append(settled[1])
+                statement, term = settlement(row, fields, indices, client, combined(laws), cert)
+                clauses.append(statement)
+                evidence.append(term)
     claim = " ∧\n    ".join(clauses)
     parts.append(f"""def Delivery : Prop :=
   ∃ {" ".join(binders)},
@@ -376,11 +369,12 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
             r[1] for r in rules.liquidity if r[4].endswith(fixed_liquidity_rule.CALLER)]
         if settled:
             print("Verified payments against both token ledgers for", ", ".join(settled))
-            print("Requires distinct token addresses and provider histories from deployment. "
-                  "Liquidity payment bounds apply when sender differs from the pool.")
         external = [r[1] for r in rules.liquidity if not r[4].endswith(fixed_liquidity_rule.CALLER)]
         if external:
-            print("External share transfers use observed requests and replies for", ", ".join(external))
+            print("Verified payments against both reserve ledgers and the external share ledger for",
+                  ", ".join(external))
+        print("Requires distinct token addresses and provider histories from deployment. "
+              "Liquidity payment bounds apply when sender differs from the pool.")
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
     if requests is not None:

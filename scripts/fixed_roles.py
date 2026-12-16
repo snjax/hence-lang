@@ -30,7 +30,7 @@ def require_tokens(token, peers, accounts):
         raise ValueError("--funded requires --token roles only, without --peer or --account")
 
 
-def validate(fields, distinct=(), *, products=(), liquidity=(), token_only=False):
+def validate(fields, distinct=(), *, products=(), liquidity=(), token_only=False, external_inventory=False):
     if not fields or len(set(fields)) != len(fields):
         raise ValueError("supply a unique field for every external role")
     if not all(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", f) for f in fields):
@@ -49,7 +49,7 @@ def validate(fields, distinct=(), *, products=(), liquidity=(), token_only=False
     if products:
         fixed_product.validate(products, fields, token_only)
     if liquidity:
-        fixed_liquidity_rule.validate(liquidity, fields, token_only, products)
+        fixed_liquidity_rule.validate(liquidity, fields, token_only, products, external_inventory=external_inventory)
 
 
 def injections(terms):

@@ -55,7 +55,7 @@ end FormalEVM.Request
         return prop.standalone(source, files, (imports, spec, "".join(proofs), binding))
 
 
-def read(path):
+def read(path, *, external_inventory=False):
     order = query = None
     posts, sends = [], []
     tokens, distinct, products, liquidity = [], [], [], []
@@ -110,7 +110,8 @@ def read(path):
         if not tokens:
             raise ValueError(f"{path}: distinct, product, liquidity and funded require token FIELD")
         try:
-            validate(tokens, distinct, products=products, liquidity=liquidity, token_only=True)
+            validate(tokens, distinct, products=products, liquidity=liquidity, token_only=True,
+                     external_inventory=external_inventory)
         except ValueError as exc:
             raise ValueError(f"{path}: {exc}") from exc
     elif order is None and not posts and not sends:

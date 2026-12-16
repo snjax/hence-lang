@@ -37,7 +37,8 @@ def obligations(products, abi, client, boot, code, *, base="Client", pair_inputs
         params = f"{client}.State.{src} {client}.State.{dst} {int(fee)} {int(scale)}"
         if observed:
             from fixed_liquidity_rule import flow
-            rule = flow("exchange", name, client, endpoint, method, params, base, src, dst)
+            rule = flow("exchange", name, client, endpoint, method, params, base, (src, dst),
+                        f"Asset.Exchange {int(fee)} {int(scale)}")
             lemma = f"""
 theorem {name} : Timed.ExchangeRule {endpoint} {params} := by
   first
