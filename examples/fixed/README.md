@@ -209,6 +209,10 @@ python3 scripts/test_oracle_cache.py .work/OracleCache
 
 В примере нет обмена активов. Свойство котировки доказано для любого ответа, удовлетворяющего ABI. Достоверность возвращённого токеном баланса требует отдельного условия или сертификата токена.
 
+В `quoteOut` условие `n < y` гарантирует, что `y - n` положительно. Компилятор использует это свойство при вычитании и делении, а также учитывает границы частного при прибавлении единицы. Для умножения на ненулевой множитель можно проверить переполнение одним делением и сравнением. Автопрувер заново обосновывает эти сокращения по исполняемым байтам. [Измерения на Cancun](../../bench/results/remote_quotes/README.md) сравнивают обе котировки с solc, Solar и Lithe.
+
+[AdjustedBalance](AdjustedBalance.lean) показывает, как передать в `balanceOf` адрес из ABI, использовать другой аргумент в арифметике и отдельно сохранить значение через `sync`. За чтение и запись отвечают разные методы.
+
 ```sh
 python3 scripts/fem.py build examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
 python3 scripts/fem.py verify examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native

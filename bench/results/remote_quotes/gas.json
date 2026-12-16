@@ -1,0 +1,288 @@
+{
+  "solc": "0.9.0+e1c1dafd",
+  "solar": "0.3.1+a849fe3d",
+  "lithe": "0.7.0+ce0b12f7",
+  "litheTarget": "prague",
+  "anvil": "anvil/v1.4.4",
+  "fork": "cancun",
+  "gas": "receipt.gasUsed including intrinsic",
+  "solcMetadata": false,
+  "reserve": 997,
+  "balance": 1000003,
+  "fee": 997,
+  "token": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+  "tokenRuntimeSha256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e",
+  "rows": [
+    {
+      "profiles": [
+        "fixed"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": false,
+      "initBytes": 331,
+      "initSha256": "17e4aeb378cd6a6200239b6c814cd7b8186d223000ea6fce3803196776c3e25c",
+      "runtimeBytes": 279,
+      "runtimeSha256": "4a9f2175e503227bdf960f19d1e92383e654fb4abbf9478f0fecd526cf403c8b",
+      "deploy": 158984,
+      "calls": {
+        "quoteIn(1)": 30775,
+        "quoteIn(10001)": 30787,
+        "quoteIn(1000002)": 30799,
+        "quoteOut(1)": 30787,
+        "quoteOut(10001)": 30799,
+        "quoteOut(1000002)": 30811
+      },
+      "callsTotal": 184758,
+      "total": 343742
+    },
+    {
+      "profiles": [
+        "solc/viaIR/1"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 557,
+      "initSha256": "fd0864b3eac6d855967facb05bba1c913b8866dd9e4b8cfac1ff841c0985f076",
+      "runtimeBytes": 413,
+      "runtimeSha256": "a5e7b92ed8bcc44465376d499e1f9570d6fb000a06ca7c6fa6cd2f9156a56492",
+      "deploy": 189378,
+      "calls": {
+        "quoteIn(1)": 30928,
+        "quoteIn(10001)": 30940,
+        "quoteIn(1000002)": 30952,
+        "quoteOut(1)": 30878,
+        "quoteOut(10001)": 30890,
+        "quoteOut(1000002)": 30902
+      },
+      "callsTotal": 185490,
+      "total": 374868
+    },
+    {
+      "profiles": [
+        "solc/legacy/1"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 653,
+      "initSha256": "52cd27fad13d897cb1553fe4d1b925b2a785049d597a61694a72c48f5189a485",
+      "runtimeBytes": 505,
+      "runtimeSha256": "33bbf0e480676ac88e4a17ed0c5708f5929ea71c0bd4ba235e6c6e829eeac415",
+      "deploy": 209437,
+      "calls": {
+        "quoteIn(1)": 31078,
+        "quoteIn(10001)": 31090,
+        "quoteIn(1000002)": 31102,
+        "quoteOut(1)": 31027,
+        "quoteOut(10001)": 31039,
+        "quoteOut(1000002)": 31051
+      },
+      "callsTotal": 186387,
+      "total": 395824
+    },
+    {
+      "profiles": [
+        "solar/gas/1"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 363,
+      "initSha256": "568df0b1ba3a584d8e72fa75927ea8152a250c40946ce550e916cf53c0625bb6",
+      "runtimeBytes": 286,
+      "runtimeSha256": "26b236352904d076d985e4ac6be13760c053d85b325dfa9450239f20be83461f",
+      "deploy": 160956,
+      "calls": {
+        "quoteIn(1)": 30772,
+        "quoteIn(10001)": 30784,
+        "quoteIn(1000002)": 30796,
+        "quoteOut(1)": 30767,
+        "quoteOut(10001)": 30779,
+        "quoteOut(1000002)": 30791
+      },
+      "callsTotal": 184689,
+      "total": 345645
+    },
+    {
+      "profiles": [
+        "solar/size/1",
+        "solar/size/200",
+        "solar/size/10000",
+        "solar/size/1000000"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 363,
+      "initSha256": "df69f62cc36412a32f048cb8c0e694b641cbb5ff6ce78730eda92f9bbf5a397d",
+      "runtimeBytes": 286,
+      "runtimeSha256": "b1ac6e16345ded573c05d56d4312201cc09cf9fbfc16df6cf7678670778e9309",
+      "deploy": 160956,
+      "calls": {
+        "quoteIn(1)": 30772,
+        "quoteIn(10001)": 30784,
+        "quoteIn(1000002)": 30796,
+        "quoteOut(1)": 30767,
+        "quoteOut(10001)": 30779,
+        "quoteOut(1000002)": 30791
+      },
+      "callsTotal": 184689,
+      "total": 345645
+    },
+    {
+      "profiles": [
+        "solc/viaIR/200"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 560,
+      "initSha256": "828b488ff2fd712b16ef95eeeff7249dec7a5b4be6fc9c3d210702049f9108c2",
+      "runtimeBytes": 416,
+      "runtimeSha256": "955dbbb2520057c8d3c32260e14a38eec28370323b0c6b4a7609aa2a22ee3f4b",
+      "deploy": 190038,
+      "calls": {
+        "quoteIn(1)": 30899,
+        "quoteIn(10001)": 30911,
+        "quoteIn(1000002)": 30923,
+        "quoteOut(1)": 30849,
+        "quoteOut(10001)": 30861,
+        "quoteOut(1000002)": 30873
+      },
+      "callsTotal": 185316,
+      "total": 375354
+    },
+    {
+      "profiles": [
+        "solc/legacy/200"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 656,
+      "initSha256": "d82bb61bcd87d98d092b68cb315ec582290ae2ef8bdd3ca4b696abea46ab11c4",
+      "runtimeBytes": 508,
+      "runtimeSha256": "f8298e01f5d41862303e981f2615ecc35a30e9703cd15bdbca0b0de63fdc2ae0",
+      "deploy": 210109,
+      "calls": {
+        "quoteIn(1)": 31049,
+        "quoteIn(10001)": 31061,
+        "quoteIn(1000002)": 31073,
+        "quoteOut(1)": 30998,
+        "quoteOut(10001)": 31010,
+        "quoteOut(1000002)": 31022
+      },
+      "callsTotal": 186213,
+      "total": 396322
+    },
+    {
+      "profiles": [
+        "solar/gas/200",
+        "solar/gas/10000",
+        "solar/gas/1000000"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 384,
+      "initSha256": "ddcfef6b66c32576923e82d1d599cc44b483c8b8f2c0b5826df1d5593ae177a2",
+      "runtimeBytes": 307,
+      "runtimeSha256": "f6e7e3b6d2543e85bc940874f4c0928d9f018341e207f1c301c37d7fe6916522",
+      "deploy": 165498,
+      "calls": {
+        "quoteIn(1)": 30755,
+        "quoteIn(10001)": 30767,
+        "quoteIn(1000002)": 30779,
+        "quoteOut(1)": 30728,
+        "quoteOut(10001)": 30740,
+        "quoteOut(1000002)": 30752
+      },
+      "callsTotal": 184521,
+      "total": 350019
+    },
+    {
+      "profiles": [
+        "solc/viaIR/10000",
+        "solc/viaIR/1000000"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 665,
+      "initSha256": "514c6401e60266070ed064f904a8bf81ddaec4e78a5a5fcef17218dd3d0cd6fa",
+      "runtimeBytes": 521,
+      "runtimeSha256": "523a0c2a473e9c590fc741871299a7b976b5ff85586a5b573ecb9c48231c9439",
+      "deploy": 212785,
+      "calls": {
+        "quoteIn(1)": 30882,
+        "quoteIn(10001)": 30894,
+        "quoteIn(1000002)": 30906,
+        "quoteOut(1)": 30834,
+        "quoteOut(10001)": 30846,
+        "quoteOut(1000002)": 30858
+      },
+      "callsTotal": 185220,
+      "total": 398005
+    },
+    {
+      "profiles": [
+        "solc/legacy/10000",
+        "solc/legacy/1000000"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 669,
+      "initSha256": "34463f928dcb5ef2cb66d0c66b97d8d93dd5ca160fde1f734b43d53c3b994fc6",
+      "runtimeBytes": 521,
+      "runtimeSha256": "34901f4ec966433c0d981c24b361a7302709ad608d746ac4d81e70296bcddf17",
+      "deploy": 212923,
+      "calls": {
+        "quoteIn(1)": 31037,
+        "quoteIn(10001)": 31049,
+        "quoteIn(1000002)": 31061,
+        "quoteOut(1)": 30986,
+        "quoteOut(10001)": 30998,
+        "quoteOut(1000002)": 31010
+      },
+      "callsTotal": 186141,
+      "total": 399064
+    },
+    {
+      "profiles": [
+        "lithe/prague"
+      ],
+      "client": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "guardSlot": 2,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 406,
+      "initSha256": "4bc56b3aa3dfa894de6d4d039dea4a22caed398bd038b1d9cbdd403e5ad739e1",
+      "runtimeBytes": 335,
+      "runtimeSha256": "6a14ef65e2366d6a591d3a64f4eb62ddc3aff05aacdfeae2acde494489420fc8",
+      "deploy": 171400,
+      "calls": {
+        "quoteIn(1)": 30933,
+        "quoteIn(10001)": 30945,
+        "quoteIn(1000002)": 30957,
+        "quoteOut(1)": 30940,
+        "quoteOut(10001)": 30952,
+        "quoteOut(1000002)": 30964
+      },
+      "callsTotal": 185691,
+      "total": 357091
+    }
+  ]
+}
