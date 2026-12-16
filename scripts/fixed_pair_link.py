@@ -123,12 +123,12 @@ def inventory_roles(rules):
                    if side == "seed" and not lp.endswith(fixed_liquidity_rule.CALLER)})
 
 
-def read_rules(path, fields):
+def read_rules(path, fields=None):
     import fixed_rules
     rules = fixed_rules.read(path, external_inventory=True)
     if rules.query is not None or rules.posts or rules.sends or rules.funded:
         raise ValueError("--flow-rules only accepts token, distinct, product and liquidity")
-    if set(fields) != set(rules.tokens):
+    if fields is not None and set(fields) != set(rules.tokens):
         raise ValueError("--flow-rules needs exactly one token declaration for each --peer field")
     if not rules.products and not rules.liquidity:
         raise ValueError("--flow-rules needs a product or liquidity rule")
@@ -334,12 +334,19 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                            f"({combined(laws)})")
             evidence.append(f"mixed{i}")
             policy = "(fun _ => by rfl)" if mode else "(by simp)"
-            audits.append(f"theorem mixed{i} : Asset.MixedComplete "
-                          f"(mixedProvider{i} {v}.pairReadIds {v}.pairWriteIds {v}.Safe) "
-                          f"({combined(proved)}) :=\n  Asset.{mixed}Audit ({{}} : _root_.{names[i]}.State) "
-                          f"{v}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) {policy} "
-                          f"{branch} asset{i} ({physical})" + (f" scope{i}" if scoped else ""))
+            msrc = f"(mixedProvider{i} {v}.pairReadIds {v}.pairWriteIds {v}.Safe)"
+            margs = (f"({{}} : _root_.{names[i]}.State) {v}.certified "
+                     f"(IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) {policy} "
+                     f"{branch} asset{i} ({physical})" + (f" scope{i}" if scoped else ""))
+            audits.append(f"theorem mixed{i} : Asset.MixedComplete {msrc} ({combined(proved)}) :=\n  "
+                          f"Asset.{mixed}Audit {margs}")
             if i in issuers:
+                clauses.append(f"Batch.Asset.MixedCheckedStock (mixedProvider{i} rd{i} wr{i} {v}.condition) "
+                               f"({combined(laws)})")
+                evidence.append(f"mixedStock{i}")
+                audits.append(f"theorem mixedStock{i} : Asset.MixedCheckedStock {msrc} "
+                              f"({combined(proved)}) :=\n  Asset.{mixed}CheckStock {margs} "
+                              f"(supply{i}.settles {v}.certified.routed)")
                 clauses.append(f"Batch.Asset.CheckedStock (provider{i} rd{i} wr{i}) ({combined(laws)})")
                 evidence.append(f"stock{i}")
                 keys, check = ("(some peerInputs)", f"scope{i}") if scoped else ("none", "True.intro")
