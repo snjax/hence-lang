@@ -114,10 +114,12 @@ def controls(linked):
     import check
 
     modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
+    modules.extend(["DSL.Fixed.Arithmetic", "IR.Auto.InferArithmetic"])
     probes = ["FixedMeasure", "FixedProperties"]
     modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
+        modules.append("IR.Auto.Batch.TokenEstimates")
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Batch.TokenPeer",

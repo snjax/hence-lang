@@ -37,6 +37,7 @@ import FormalEVM.IR.Auto.Batch.ReadPlan
 import FormalEVM.IR.Auto.Batch.TokenPlan
 import FormalEVM.IR.Auto.Batch.TokenMoveBudget
 import FormalEVM.IR.Auto.Batch.TokenBudget
+import FormalEVM.IR.Auto.Batch.TokenEstimates
 import FormalEVM.IR.Auto.Batch.TokenValues
 import FormalEVM.IR.Auto.Batch.TokenCoverage
 import FormalEVM.IR.Auto.Batch.AccountLayout
@@ -56,6 +57,7 @@ import FormalEVM.DSL.Fixed.CheckedMath
 import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.IR.Auto.InferSends
 import FormalEVM.DSL.Fixed.AssumeBounds
+import FormalEVM.DSL.Fixed.Arithmetic
 import FormalEVM.IR.Auto.Batch.Assumed
 import FormalEVM.IR.Auto.Batch.GetterValues
 import FormalEVM.IR.Auto.Batch.GetterPeer
@@ -63,6 +65,7 @@ import FormalEVM.IR.Auto.Batch.Catalog
 import FormalEVM.IR.Auto.Batch.Mixed
 import FormalEVM.IR.Auto.Batch.PeerProperty
 import FormalEVM.IR.Auto.InferRemote
+import FormalEVM.IR.Auto.InferArithmetic
 import FormalEVM.DSL.FactoryProperty
 import FormalEVM.IR.Auto.WorldProperty
 import FormalEVM.IR.Auto.World
