@@ -30,8 +30,8 @@ theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots
 def coverage(dsl, out, pairs, param, projection):
     read_ids, write_ids = pairs
     mode = "" if out.guarded else " false"
-    # WidthGuard verifies both 9-byte address checks before the memory trace.
-    paths = ",\n".join(lift.read_memory(out.code, out.body_pc[i] + 18) for i in read_ids)
+    # WidthGuard verifies the separate or fused guards before the memory trace.
+    paths = ",\n".join(lift.read_memory(out.code, lift.width_tests(out.code, out.body_pc[i])[1]) for i in read_ids)
     changes = ",\n".join(lift.guarded(out.code, out.body_pc[i], arithmetic=True,
                                       memory_arithmetic=True) for i in write_ids)
     return f"""def pairReadIds : List Nat := {read_ids}

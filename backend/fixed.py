@@ -238,16 +238,20 @@ def load(module, interface):
                                "FormalEVM.DSL.Fixed.Core", "FormalEVM.EVM.Keccak"))
 
 
-def address_checks(types, reject, *, retained=()):
+def address_checks(types, reject, *, retained=(), fuse=False):
     checks = []
     for i, kind in enumerate(types):
         if kind == "uint256":
             continue
         if kind != "address" or 4 + i*32 >= 256:
             raise ValueError("unsupported ABI width guard")
-        keep = " DUP1" if i in retained else ""
-        checks.append(f"{4 + i*32} LOAD{keep} 160 SHR {reject}")
-    return " ".join(checks)
+        checks.append(f"{4 + i*32} LOAD" + (" DUP1" if i in retained else ""))
+    if fuse and not retained:
+        # Drop both inputs at the common rejection edge. A retained word
+        # would change the stack presented to the rest of the method.
+        checks = [f"{a} {b} OR" for a, b in zip(checks[::2], checks[1::2])] + (
+            checks[-1:] if len(checks) % 2 else [])
+    return " ".join(f"{check} 160 SHR {reject}" for check in checks)
 
 
 def pair_key(owner, spender, *, window=False):
@@ -369,10 +373,10 @@ class PairGetters(Getters):
     def arity(self, row):
         return 2 if isinstance(row, PairGetter) else super().arity(row)
 
-    def emit(self, arm, emit, *, arg, reject, reply):
+    def emit(self, arm, emit, *, arg, reject, reply, fuse_widths=False):
         self.ordinary.emit(arm, emit, arg=arg, reject=reject, reply=reply)
         for name in self.pairs:
-            arm(name, address_checks(["address", "address"], reject))
+            arm(name, address_checks(["address", "address"], reject, fuse=fuse_widths))
             # MSIZE would return the second hash operand as a second ABI word.
             emit(f"{pair_key(arg, '36 LOAD')} SLOAD 0 STORE 32 0 RETURN")
 

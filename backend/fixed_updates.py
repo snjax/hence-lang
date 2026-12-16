@@ -581,10 +581,10 @@ class Updates:
         return [name for name, row in self.rows.items() if row["replay"] == mode]
 
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
-             retain_indexed=False, join=None, compact_debits=False):
+             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
-        arm(name, address_checks(row["types"], reject))
+        arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
         if retain_indexed and indexed_log(row):
             _indexed_log(row, emit, reject, done, event, join, compact_debits)
             return

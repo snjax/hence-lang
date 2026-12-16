@@ -17,14 +17,17 @@ namespace Accounts.PairRead
 
 def tests : List WidthGuard.Test := [⟨4,160⟩,⟨36,160⟩]
 
+def alternatives : List (List WidthGuard.Test) := [tests,[⟨.pair 4 36,160⟩]]
+
 def checkAt (guarded : Bool) : HeaderValidator Emit :=
   fun c p labels tag h ops =>
     p.methods.any fun m =>
       let pc := Bucket.body m.pc h.size
       let reject := GatedBucket.rejectPC p guarded
       decide (m.tag = tag) && Offset.gate c m.pc h.size reject &&
-        Offset.widths c reject tests pc &&
-        Offset.readMemory c labels ops (WidthGuard.endPC pc tests)
+        alternatives.any fun ts =>
+          Offset.widths c reject ts pc &&
+          Offset.readMemory c labels ops (WidthGuard.endPC pc ts)
 
 abbrev check := checkAt true
 
@@ -114,22 +117,23 @@ theorem checkedBody {ops : Emit} {tag : Nat}
           FinishedFrom (Surface.origin guarded) c i e s (Surface.entryCost p d.header i + limit ops) rev data t := by
   simp only [Accounts.PairRead.checkAt, ← Offset.gate_eq, ← Offset.widths_eq, ← Offset.readMemory_eq,
     List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at checked
-  obtain ⟨m,mem,⟨⟨tagged,gate⟩,widths⟩,path⟩ := checked
+  obtain ⟨m,mem,⟨tagged,gate⟩,ts,kind,widths,path⟩ := checked
   refine ⟨m,mem,tagged.trans wire.symm,gate,?_⟩
   intro a s ctx e i reached
   rw [limit, ← Nat.add_assoc]
   have deny := GatedBucket.deny ok.router
   have dest : GatedBucket.rejectPC p guarded ∈ jumpdests c := of_decide_eq_true (Bool.and_eq_true_iff.mp deny).2
-  have pathWidth := WidthGuard.path (i := i) (ts := tests) widths dest
-  have bound : WidthGuard.charge i tests ≤ 25 * tests.length := by
-    simp only [tests, WidthGuard.charge, List.length_cons, List.length_nil]
-    split <;> (first | decide | split <;> decide)
+  have pathWidth := WidthGuard.path (i := i) widths dest
+  simp only [alternatives,List.mem_cons,List.not_mem_nil,or_false] at kind
+  have bound : WidthGuard.charge i ts ≤ 25 * tests.length :=
+    Nat.le_trans (WidthGuard.charge_le i ts) (by rcases kind with rfl|rfl <;> decide)
+  have accepted : ts.all (·.clean i) = true ↔ WP.words i 4 < 2^160 ∧ WP.words i 36 < 2^160 := by
+    rcases kind with rfl|rfl <;> simp [tests,WidthGuard.Test.clean]
   have q := ReachedFrom.trans reached (Storage.Path.ofPure pathWidth) bound
   have answer : wanted pairs (endpoint pairs d.header.name) a s i ctx :=
     agrees pairs d.header.name a s i ctx
   rw [body.1] at answer
-  simp only [tests,List.all_cons,List.all_nil,WidthGuard.Test.clean,
-    Bool.and_eq_true,decide_eq_true_eq,and_true] at q
+  simp only [accepted] at q
   by_cases clean : WP.words i 4 < 2^160 ∧ WP.words i 36 < 2^160
   · rw [ite_eq_left clean] at q
     exact ReadMemory.priced (ws := []) (Q := report pairs d a ctx i s) path q

@@ -48,6 +48,10 @@ def headerProposals := Calls.widthHeaderEstimates
     (by rw [destinations]; verify_guard_paths) proposalMeaning)
 example : headerProposals.map (·.val) = proposalChecked.map (·.val) := by native_decide
 
+-- A pair and an unpaired argument have different strides and prices.
+example : WidthGuard.size [⟨.pair 4 36,160⟩,⟨68,160⟩] = 13 + 9 ∧
+    WidthGuard.cap [⟨.pair 4 36,160⟩,⟨68,160⟩] = 34 + 25 := by decide +kernel
+
 -- Two method bodies in one table. The first stops, the second returns true.
 -- Exercise both the held and probe paths without requiring another router.
 def mixedReplies (held : Bool) : Bool := Id.run do

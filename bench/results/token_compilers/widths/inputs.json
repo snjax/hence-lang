@@ -1,0 +1,27 @@
+{
+  "debits_inputs_sha256": "33bf3564e2901f58874c6654da6ff6e7e1cb103d5a056eb45d886cb66c626b61",
+  "images": {
+    "fused0": {
+      "creation_sha256": "6dd60fda383cc62a2683e32a12b2a0cb6130ece686e1858e975dcdd1b3a57bad",
+      "init_B": 499,
+      "runtime_B": 455,
+      "runtime_sha256": "5d150903f56de8b4150544829ce7f2367099216ece9e6f8a9406cebf70ba9cec",
+      "scope_native_obligations": 7,
+      "scope_sha256": "60b279535020503cef18117f8e7d5f9595b097241b394ebdc84a76bc13891c3b",
+      "trust_sha256": "2ad4e70adda67a12d184fac3a0af28bac41eb74ab1363789dbb1b29ad3d75111",
+      "zero_transfer_percent": 0
+    },
+    "fused20": {
+      "creation_sha256": "309466c3a83e7ba99f575731bc507703f1aa282053a33a3fb48ee843d21b8337",
+      "init_B": 514,
+      "runtime_B": 470,
+      "runtime_sha256": "a019c99fcec884164c845ec467984871b2417bf3a4dc565f511fdbdd03380877",
+      "scope_native_obligations": 7,
+      "scope_sha256": "22b36ec51354fc1476f5d3c72f6d27c070d73df275a23d226c7865dede2739f5",
+      "trust_sha256": "3b481950e4d32bec65c419f1b4a7063628af3a7345af4b4c8d2ae03abd50d5ab",
+      "zero_transfer_percent": 20
+    }
+  },
+  "mixed_inputs_sha256": "f1d15c80275ce10fcf20ea89415fbea833ad39b9d14c20419fb60d36d21d69f3",
+  "scope_requests_sha256": "fac88ce2fb30c312a931edad57790efa1dfb54243f5b610311da4d567de7be3a"
+}

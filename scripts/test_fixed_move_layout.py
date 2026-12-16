@@ -47,6 +47,29 @@ class MoveLayout(unittest.TestCase):
                 self.assertIn(".log 3", direct)
                 self.assertEqual(".go " in spend, image is joint)
 
+    def test_shared_width_guard(self):
+        build = fixed_update_image.compile_runtime
+        for base, unlimited in ((3, False), (2**160, True)):
+            opts = catalogue(base, unlimited=unlimited)
+            for n in (100, 100_000):
+                options = dict(expected_calls=n, zero_transfer_percent=20, compact_debits=True)
+                separate = build(**opts, **options)
+                fused = build(**opts, **options, fuse_widths=True)
+                self.assertEqual(fused, build(**opts, match_code=fused.code))
+                self.assertEqual(separate, build(**opts, match_code=separate.code))
+                self.assertLessEqual(len(fused.code), len(separate.code) - 10)
+                for i in (3, 4):
+                    pc = fused.body_pc[i]
+                    self.assertEqual(lift.width_tests(fused.code, pc), (["⟨.pair 4 36,160⟩"], pc+13))
+                    damaged = fused.code[:pc+6] + b"\x16" + fused.code[pc+7:]
+                    self.assertEqual(lift.width_tests(damaged, pc), ([], pc))
+                self.assertTrue(fused.code.startswith(lift.LOCAL, fused.body_pc[4]+13))
+                self.assertIn(".hashPair", lift.read_memory(fused.code, fused.body_pc[3]+13))
+        with self.assertRaisesRegex(ValueError, "differs"):
+            build(**opts, match_code=damaged)
+        with self.assertRaisesRegex(ValueError, "fuse widths"):
+            build(**opts, fuse_widths=1)
+
     def test_debit_before_sub(self):
         build = fixed_update_image.compile_runtime
         for base, unlimited in ((3, False), (2**160, True)):
@@ -156,6 +179,10 @@ class MoveLayout(unittest.TestCase):
                 gas = exercise(short.code)
                 self.assertTrue(all(a <= b for a, b in zip(gas, forecast, strict=True)))
                 self.assertLess(sum(gas), sum(forecast))
+                fused = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
+                                                          compact_debits=True, fuse_widths=True)
+                savings = [a - b for a, b in zip(gas, exercise(fused.code), strict=True)]
+                self.assertEqual(savings, [0, 0, 16, 0, 16, 16])
 
 
 if __name__ == "__main__":

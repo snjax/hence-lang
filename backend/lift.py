@@ -217,20 +217,28 @@ def read_memory(code, start):
                           ops=OPS, effects={}, query=True)[0]
 
 
+def width_tests(code, start):
+    """Decode independent SHR/JUMPI tests or a pair sharing one branch."""
+    pc, tests = start, []
+    while True:
+        raw = code[pc:pc + 13]
+        if raw[:1]+raw[2:4]+raw[5:8]+raw[9:11]+raw[12:13] == bytes.fromhex("6035603517601c6057"):
+            tests.append(f"⟨.pair {raw[1]} {raw[4]},{raw[8]}⟩")
+            pc += 13
+        elif raw[:1]+raw[2:4]+raw[5:7]+raw[8:9] == bytes.fromhex("6035601c6057"):
+            tests.append(f"⟨{raw[1]},{raw[4]}⟩")
+            pc += 9
+        else:
+            return tests, pc
+
+
 def guarded(code, start, *, arithmetic=False, memory_arithmetic=False):
     """Read fixed-width calldata checks before the action body.
 
     Both the jump targets and equivalence with the contract's own ABI are
     checked independently by WidthGuard.link.
     """
-    pc = start
-    tests = []
-    while True:
-        raw = code[pc:pc + 9]
-        if len(raw) != 9 or raw[:1]+raw[2:4]+raw[5:7]+raw[8:] != b"\x60\x35\x60\x1c\x60\x57":
-            break
-        tests.append(f"⟨{raw[1]},{raw[4]}⟩")
-        pc += 9
+    tests, pc = width_tests(code, start)
     path = trace(code, pc, effects=True, arithmetic=arithmetic, memory_arithmetic=memory_arithmetic)
     return f"⟨[{','.join(tests)}], {path}⟩"
 

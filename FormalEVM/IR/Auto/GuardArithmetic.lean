@@ -38,7 +38,7 @@ macro "check_widths" "[" rules:ident,* "]" : tactic => `(tactic|
    apply Bool.eq_iff_iff.mpr
    simp [action,WidthGuard.Test.clean,WidthGuard.accepted,Header.accepts,Header.layout,
      Surface.params,DSL.Fixed.accepts,Atom.accepts,Field.layout,WP.words,
-     WidthGuard.uint,-Nat.reducePow,List.range_succ,$[$rules:ident],*]
+     WidthGuard.uint,-Nat.reducePow,List.range_succ,and_assoc,$[$rules:ident],*]
    all_goals (repeat' first | apply and_congr | apply And.intro | exact WidthGuard.uint _ |
      exact ⟨of_decide_eq_true, fun h => decide_eq_true h⟩)))
 

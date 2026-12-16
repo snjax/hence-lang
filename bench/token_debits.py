@@ -1,4 +1,4 @@
-"""Certify compact checked debits and compare Anvil receipts with the two published mixed histories."""
+"""Compare certified compact debit or fused ABI guard layouts under two Anvil histories."""
 import argparse
 import csv
 import json
@@ -12,7 +12,7 @@ profiles = mixed.profiles
 OUT = bench.OUT / "debits"
 
 
-def measure(root):
+def measure(root, *, fuse_widths=False):
     baseline = json.loads((mixed.OUT / "inputs.json").read_bytes())
     inputs = (profiles.STRICT / "inputs.json").read_bytes()
     assert bench.digest(inputs) == baseline["strict_inputs_sha256"]
@@ -28,21 +28,26 @@ def measure(root):
     assert bench.digest(requests.read_bytes()) == baseline["scope_requests_sha256"]
     report = dict(images={}, scope_requests_sha256=baseline["scope_requests_sha256"],
                   mixed_inputs_sha256=bench.digest((mixed.OUT / "inputs.json").read_bytes()))
+    before_dir = OUT if fuse_widths else mixed.OUT
+    earlier = json.loads((before_dir / "inputs.json").read_bytes())
+    if fuse_widths:
+        assert earlier["mixed_inputs_sha256"] == report["mixed_inputs_sha256"]
+        report["debits_inputs_sha256"] = bench.digest((OUT / "inputs.json").read_bytes())
     output = {}
     for z in (0, 20):
-        label = "compact" + str(z)
+        label = ("fused" if fuse_widths else "compact") + str(z)
         folder = root / label
         profiles.certify(folder, (100, z, "self1"), weights, direct=True, mixed_jumps=True,
-                         compact_debits=True, requests=requests)
+                         compact_debits=True, fuse_widths=fuse_widths, requests=requests)
         init, rt, info = bench.fixed_image(folder / "package", True)
         assert all(info[k] == strict[k] for k in ("source_sha256", "abi", "assumptions_sha256"))
-        key = "mixed" + str(z)
-        assert len(rt) < baseline["images"][key]["runtime_B"] and mixed.direct(rt)
+        key = ("compact" if fuse_widths else "mixed") + str(z)
+        assert len(rt) < earlier["images"][key]["runtime_B"] and mixed.direct(rt)
         facts = profiles.check_package(folder, init, rt, strict)
         report["images"][label] = dict(facts, init_B=len(init), runtime_B=len(rt), zero_transfer_percent=z)
         for series, trial in mixed.receipts(init, rt, strict).items():
             assert trial["history"] == baseline["histories"][series]
-            with (mixed.OUT / (series + ".tsv")).open() as f:
+            with (before_dir / (series + ".tsv")).open() as f:
                 old = list(csv.DictReader(f, delimiter="\t"))
             gas = output.setdefault(series, [["case", "method", "status"], *trial["rows"]])
             gas[0].extend([key, label, f"delta{z}"])
@@ -57,6 +62,8 @@ def measure(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fuse-widths", action="store_true",
+                        help="compare fused address checks against the published compact debit layouts")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
@@ -64,13 +71,14 @@ def main():
         parser.error("enable assertions")
     args = parser.parse_args()
     with TemporaryDirectory() as folder:
-        output = measure(Path(folder))
+        output = measure(Path(folder), fuse_widths=args.fuse_widths)
+    destination = bench.OUT / "widths" if args.fuse_widths else OUT
     for name, contents in output.items():
         if args.write:
-            OUT.mkdir(exist_ok=True)
-            (OUT / name).write_text(contents)
+            destination.mkdir(exist_ok=True)
+            (destination / name).write_text(contents)
         else:
-            assert (OUT / name).read_text() == contents, name
+            assert (destination / name).read_text() == contents, name
         if name.endswith(".tsv"):
             print(name, contents.splitlines()[-1])
 

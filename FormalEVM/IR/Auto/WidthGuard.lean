@@ -4,45 +4,93 @@ namespace FormalEVM.IR.Auto.FrameProof.WidthGuard
 open EVM DSL.Fixed World.Execution
 set_option maxHeartbeats 2000000
 
-/-- Calldata byte offset and admissible bit width. Order matters for the
-gas charged on early rejection. -/
+/-- Inputs to one SHR/JUMPI. OR permits two equal-width arguments to
+share a branch without changing the rejected calldata set. -/
+inductive Source where
+  | word (offset : Nat)
+  | pair (first second : Nat)
+
+instance (n : Nat) : OfNat Source n := ⟨.word n⟩
+instance : Coe Nat Source := ⟨.word⟩
+
 structure Test where
-  offset : Nat
+  input : Source
   width : Nat
 
 def Test.clean (t : Test) (i : Input) :=
-  decide (WP.words i t.offset < 2^t.width)
+  match t.input with
+  | .word n => decide (WP.words i n < 2^t.width)
+  | .pair n m => decide (WP.words i n < 2^t.width ∧ WP.words i m < 2^t.width)
+
+def Test.ops (t : Test) (dst : Nat) : List Region.Insn :=
+  match t.input with
+  | .word n => [.lit 1 n,.op 53,.lit 1 t.width,.op 28,.lit 1 dst,.op 87]
+  | .pair n m => [.lit 1 n,.op 53,.lit 1 m,.op 53,.op 23,.lit 1 t.width,.op 28,.lit 1 dst,.op 87]
+
+def Test.bytes (t : Test) := match t.input with | .word _ => 9 | .pair _ _ => 13
+def Test.fee (t : Test) := match t.input with | .word _ => 25 | .pair _ _ => 34
 
 def Test.scan (t : Test) (c : Bytes) (pc dst : Nat) :=
-  Region.sees c pc [.lit 1 t.offset,.op 53,.lit 1 t.width,.op 28,.lit 1 dst,.op 87]
+  Region.sees c pc (t.ops dst)
 
 def scan (c : Bytes) (dst : Nat) : List Test → Nat → Bool
   | [], _ => true
-  | t::ts, pc => t.scan c pc dst && scan c dst ts (pc+9)
+  | t::ts, pc => t.scan c pc dst && scan c dst ts (pc+t.bytes)
 
 def charge (i : Input) : List Test → Nat
   | [] => 0
-  | t::ts => 25 + if t.clean i then charge i ts else 0
+  | t::ts => t.fee + if t.clean i then charge i ts else 0
 
-def endPC (pc : Nat) (ts : List Test) := pc + 9*ts.length
+def size (ts : List Test) := (ts.map Test.bytes).sum
+def cap (ts : List Test) := (ts.map Test.fee).sum
+def endPC (pc : Nat) (ts : List Test) := pc + size ts
+
+theorem charge_le (i : Input) (ts : List Test) : charge i ts ≤ cap ts := by
+  induction ts with
+  | nil => exact Nat.le_refl _
+  | cons t ts ih =>
+    simp only [charge,cap,List.map_cons,List.sum_cons] at *
+    split <;> omega
 
 variable {c : Bytes} {pc dst : Nat} {i : Input} {t : Test} {ts : List Test}
 
 theorem Test.path (ok : t.scan c pc dst = true) (dest : dst ∈ jumpdests c) :
-    EVM.Path c i ⟨pc,[],[]⟩ 25 ⟨if t.clean i then pc+9 else dst,[],[]⟩ := by
-  simp only [Test.scan, Region.sees, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨⟨a,v⟩,b,⟨d,w⟩,e,⟨f,u⟩,g,_⟩ := ok
-  refine EVM.Path.first (Proof.Steps.push1 a v) (by simp) ?_
-  refine EVM.Path.first (g := 3) (b := ⟨pc+3,[WP.words i t.offset],[]⟩) ?_ (by simp) ?_
-  · simp only [EVM.step,b,WP.words]
-  refine EVM.Path.first (Proof.Steps.push1 d w) (by simp) ?_
-  refine EVM.Path.first (g := 3) (b := ⟨pc+6,[WP.words i t.offset >>> t.width],[]⟩) ?_ (by simp) ?_
-  · simp only [EVM.step,e]
-  refine EVM.Path.first (Proof.Steps.push1 f u) (by simp) ?_
-  refine EVM.Path.first (Proof.Steps.conditional g dest) (by simp) ?_
-  simp only [clean,Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff_lt
-    (Nat.pow_pos (show 0 < 2 by decide)),decide_eq_true_eq]
-  exact .refl _
+    EVM.Path c i ⟨pc,[],[]⟩ t.fee ⟨if t.clean i then pc+t.bytes else dst,[],[]⟩ := by
+  rcases t with ⟨src,width⟩
+  cases src <;>
+    simp only [Test.scan, Test.ops, Region.sees, Bool.and_eq_true, decide_eq_true_eq] at ok <;> simp only [Test.fee,Test.bytes]
+  · rename_i n
+    obtain ⟨⟨a,v⟩,b,⟨d,w⟩,e,⟨f,u⟩,g,_⟩ := ok
+    refine EVM.Path.first (Proof.Steps.push1 a v) (by simp) ?_
+    refine EVM.Path.first (g := 3) (b := ⟨pc+3,[WP.words i n],[]⟩) ?_ (by simp) ?_
+    · simp only [EVM.step,b,WP.words]
+    refine EVM.Path.first (Proof.Steps.push1 d w) (by simp) ?_
+    refine EVM.Path.first (g := 3) (b := ⟨pc+6,[WP.words i n >>> width],[]⟩) ?_ (by simp) ?_
+    · simp only [EVM.step,e]
+    refine EVM.Path.first (Proof.Steps.push1 f u) (by simp) ?_
+    refine EVM.Path.first (Proof.Steps.conditional g dest) (by simp) ?_
+    simp only [clean,Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff_lt
+      (Nat.pow_pos (show 0 < 2 by decide)),decide_eq_true_eq]
+    exact .refl _
+  · rename_i n m
+    obtain ⟨⟨a,v⟩,b,⟨j,l⟩,k,r,⟨d,w⟩,e,⟨f,u⟩,g,_⟩ := ok
+    refine EVM.Path.first (Proof.Steps.push1 a v) (by simp) ?_
+    refine EVM.Path.first (g := 3) (b := ⟨pc+3,[WP.words i n],[]⟩) ?_ (by simp) ?_
+    · simp only [EVM.step,b,WP.words]
+    refine EVM.Path.first (Proof.Steps.push1 j l) (by simp) ?_
+    refine EVM.Path.first (g := 3) (b := ⟨pc+6,[WP.words i m, WP.words i n],[]⟩) ?_ (by simp) ?_
+    · simp only [EVM.step,k,WP.words]
+    refine EVM.Path.first (g := 3) (b := ⟨pc+7,[WP.words i m ||| WP.words i n],[]⟩) ?_ (by simp) ?_
+    · simp only [EVM.step,r]
+    refine EVM.Path.first (Proof.Steps.push1 d w) (by simp) ?_
+    refine EVM.Path.first (g := 3) (b := ⟨pc+10,[(WP.words i m ||| WP.words i n) >>> width],[]⟩) ?_ (by simp) ?_
+    · simp only [EVM.step,e]
+    refine EVM.Path.first (Proof.Steps.push1 f u) (by simp) ?_
+    refine EVM.Path.first (Proof.Steps.conditional g dest) (by simp) ?_
+    simp only [clean,Nat.shiftRight_or_distrib,Nat.or_eq_zero_iff]
+    simp only [Nat.shiftRight_eq_div_pow,
+      Nat.div_eq_zero_iff_lt (Nat.pow_pos (show 0 < 2 by decide)),decide_eq_true_eq,and_comm]
+    exact .refl _
 
 theorem path (ok : scan c dst ts pc = true) (dest : dst ∈ jumpdests c) :
     EVM.Path c i ⟨pc,[],[]⟩ (charge i ts)
@@ -56,7 +104,7 @@ theorem path (ok : scan c dst ts pc = true) (dest : dst ∈ jumpdests c) :
     · simpa only [pass,charge,List.all_cons,Bool.false_and,Bool.false_eq_true,↓reduceIte,
         Nat.add_zero] using first
     · simp only [pass,↓reduceIte] at first
-      have eq : endPC pc (t::ts) = endPC (pc+9) ts := by simp [endPC,Nat.mul_add]; omega
+      have eq : endPC pc (t::ts) = endPC (pc+t.bytes) ts := by simp [endPC,size,Nat.add_assoc]
       simp only [charge,pass,↓reduceIte,List.all_cons,Bool.true_and,eq]
       exact first.trans (ih tail)
 

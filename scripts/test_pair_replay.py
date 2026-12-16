@@ -1,5 +1,6 @@
 """Replay local pair updates lifted from two mixed contracts and compiler mutations."""
 from copy import deepcopy
+from dataclasses import replace
 from unittest.mock import patch
 
 import fixed_views as v
@@ -45,11 +46,11 @@ def regression(ns, program, grant, spend, unlimited):
     assert set(pair_ids) == {grant, spend}
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
-    def compile_image(actions=updates, *, compact=False):
+    def compile_image(actions=updates, *, compact=False, fuse=False):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
-            expected_calls=100, creation_plan=plan, compact_debits=compact)
+            expected_calls=100, creation_plan=plan, compact_debits=compact, fuse_widths=fuse)
 
     def trace(image, name):
         i = pair_ids[name]
@@ -97,6 +98,21 @@ example : {prop} (pick {methods_ref} [{pair_ids[name]}]) {label} ∨ True := by
     swapped = deepcopy(updates)
     swapped.rows[spend]["tests"][0][0] = "sub" if unlimited else "subFinite"
     request += reject("wrongPolicy", spend, compile_image(swapped))
+    fused = compile_image(fuse=True)
+    path = trace(fused, spend)
+    assert path.startswith("⟨[⟨.pair 4 36,160⟩]")
+    request += f"""
+def fused : List WidthGuard.Trace := [{path}]
+theorem combined : {prop} (pick {methods_ref} [{pair_ids[spend]}]) fused := by
+  {TACTIC}
+#print axioms combined
+"""
+    # Change only the second argument offset in the actual fused guard.
+    # The check now accepts a dirty second address and must fail replay.
+    pc = fused.body_pc[pair_ids[spend]]
+    assert fused.code[pc+4] == 36
+    wrong = replace(fused, code=fused.code[:pc+4] + bytes([4]) + fused.code[pc+5:])
+    request += reject("missingWidth", spend, wrong)
     if v.fixed_updates.indexed_log(updates.rows[spend]):
         compact = compile_image(compact=True)
         short = trace(compact, spend)

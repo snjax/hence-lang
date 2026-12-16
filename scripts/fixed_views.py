@@ -684,7 +684,7 @@ def _suffix_hint(boot):
 
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False,
-                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False):
+                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False, fuse_widths=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -695,6 +695,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
     paired = pair_layout(program)
+    if fuse_widths and (action != "build" or shared_modules(program)):
+        raise ValueError("--fuse-widths applies to Fixed builds without shared arithmetic")
     if compact_debits and (action != "build" or shared_modules(program)):
         raise ValueError("--compact-debits applies to Fixed builds without shared arithmetic")
     if mixed_jumps and (action != "build" or shared_modules(program)):
@@ -782,7 +784,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              expected_calls=expected_calls, match_code=match_code,
                                              creation_plan=plan, call_weights=call_weights,
                                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
-                                             mixed_jumps=mixed_jumps, compact_debits=compact_debits)
+                                             mixed_jumps=mixed_jumps, compact_debits=compact_debits, fuse_widths=fuse_widths)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
@@ -964,7 +966,7 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
 
 
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
-        allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False):
+        allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False, fuse_widths=False):
     validate(action, path, directory, trust)
     if not guarded and gas:
         raise ValueError("--gas does not yet support --direct-entry")
@@ -981,7 +983,7 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
                              call_weights=call_weights, allow_constructor_suffix=allow_constructor_suffix,
                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
-                             mixed_jumps=mixed_jumps, compact_debits=compact_debits)
+                             mixed_jumps=mixed_jumps, compact_debits=compact_debits, fuse_widths=fuse_widths)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))

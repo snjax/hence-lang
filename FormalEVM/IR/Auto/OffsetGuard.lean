@@ -6,8 +6,7 @@ open EVM DSL.Fixed FrameProof FrameProof.WidthGuard
 
 def widths (c : Bytes) (dst : Nat) : List Test → Nat → Bool
   | [], _ => true
-  | t::ts, pc => test c pc [.lit 1 t.offset,.op 53,.lit 1 t.width,.op 28,.lit 1 dst,.op 87] &&
-      widths c dst ts (pc+9)
+  | t::ts, pc => test c pc (t.ops dst) && widths c dst ts (pc+t.bytes)
 
 theorem widths_eq (c : Bytes) (dst : Nat) (ts : List Test) (pc : Nat) :
     scan c dst ts pc = widths c dst ts pc := by

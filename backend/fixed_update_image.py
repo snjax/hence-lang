@@ -241,7 +241,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
           join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
-          retain_indexed=False, joins=None, direct=(), compact_debits=False):
+          retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -292,11 +292,15 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                  direct=name in direct)
 
     load = {"share_load": True} if getter_layout == "shared_load" else {}
+    if fuse_widths and isinstance(getters, fixed.PairGetters):
+        load["fuse_widths"] = True
     getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply, **load)
     local_done = release if lock_local else "STOP"
     # A preceding LOG may have expanded memory past a single ABI word.
     ack_done = ("0 0 TSTORE " if lock_local else "") + "1 0 STORE 32 0 RETURN"
     schedule = {"stage": True} if stage else {}
+    if fuse_widths and type(updates) is fixed_updates.Updates:
+        schedule["fuse_widths"] = True
     for name in updates.names:
         done = ack_done if updates.rows[name].get("ack") else local_done
         if retain_indexed:
@@ -327,7 +331,7 @@ def _math_replay(calls):
 
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
-                    zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False):
+                    zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False, fuse_widths=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -345,8 +349,11 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     compact linear dispatch with a separate PUSH width per destination.
     compact_debits tests available funds before subtraction on indexed
     local moves and reuses the known LOG window for pair key constants.
-    Replay only needs match_code.
+    fuse_widths shares SHR and JUMPI between two address words in
+    local ABI gates. Replay only needs match_code.
     """
+    if type(fuse_widths) is not bool:
+        raise ValueError("expected a boolean fuse widths option")
     if type(compact_debits) is not bool:
         raise ValueError("expected a boolean compact debit option")
     if type(mixed_jumps) is not bool:
@@ -374,16 +381,22 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     batches = [optimized]
     if match_code is not None and optimized != calls:
         batches.append(calls)
-    for batch in batches:
+    # A byte signature is only a replay hint. Recompilation must still
+    # match the complete image, even if the sequence occurs in a literal.
+    modes = (fuse_widths,)
+    if match_code is not None:
+        modes = (True, False) if b"\x17\x60\xa0\x1c\x60" in match_code else (False,)
+    for batch, fuse in product(batches, modes):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
-                      creation_plan, call_weights, batch != calls, zero_transfer_percent, guarded, mixed_jumps, compact_debits)
+                      creation_plan, call_weights, batch != calls, zero_transfer_percent,
+                      guarded, mixed_jumps, compact_debits, fuse)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
 
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
-            creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps, compact_debits):
+            creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps, compact_debits, fuse_widths):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -400,7 +413,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                              read_helpers=read_helpers, reuse_checks=reuse_checks,
                              cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args,
-                             retain_indexed=retain_indexed, joins=joins, direct=direct, compact_debits=compact_debits)
+                             retain_indexed=retain_indexed, joins=joins, direct=direct, compact_debits=compact_debits,
+                             fuse_widths=fuse_widths)
 
         def link(body):
             return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded,
