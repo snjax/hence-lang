@@ -37,6 +37,11 @@ def main():
     assert getters and getters <= eligible
     local = eligible - getters
     assert expected and local and expected.isdisjoint(local)
+    assert expected | local == set(range(len(rows)))
+    paired = {h["signature"].split("(")[0] for h in rows
+              if gas.PROFILES.get(h["profile"], {}).get("peers") == ["coin", "lp"]}
+    assert paired == {"add_liquidity", "remove_liquidity", "remove_liquidity_imbalance",
+                      "remove_liquidity_one_coin"}
     assert {rows[i]["staticLocal"] for i in eligible} == {True, False}
     for i, (method, row) in enumerate(zip(data["methods"], rows, strict=True)):
         assert row["signature"] == method["signature"]

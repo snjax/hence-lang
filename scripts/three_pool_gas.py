@@ -115,6 +115,26 @@ PROFILES["single"] = dict(
     ],
 )
 
+LIQUIDITY = "FormalEVM.ThreePool.LiquidityGas"
+for group, table in (("deposit", "depositChecked"), ("remove", "removeChecked"),
+                     ("imbalance", "imbalanceChecked"), ("singleWrite", "singleChecked")):
+    layout = "removeWords" if group == "remove" else "singleWriteWords"
+    PROFILES[group] = {
+        "peers": ["coin", "lp"],
+        "variablePaths": True,
+        "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
+        "table": f"{LIQUIDITY}.{table}",
+        "rule": CALLS + ".MoveEstimate.mixedRuns",
+        "conditions": [
+            f"Eventful.Ready {layout} storage holds. The pool address is nonzero.",
+            "Mixed.Ready holds for the initial token books and covered keys. The CurveLP "
+            "image represents the LP state at a separate non-precompile address distinct "
+            "from the pool and all coin peers.",
+            "Mixed.Predict holds for the successful DSL path, with the specified child "
+            "results and state transitions for every token and LP call in sequence.",
+        ],
+    }
+
 
 def parse(output):
     roots = {p[k] for p in PROFILES.values() for k in ("table", "effects", "rule") if k in p}
@@ -133,7 +153,7 @@ def parse(output):
 
 def evaluate():
     lake_build.build(PROOFS, "FormalEVM.ThreePool.GetterGas", "FormalEVM.ThreePool.MoveGas",
-                     "FormalEVM.ThreePool.Ready",
+                     LIQUIDITY, "FormalEVM.ThreePool.Ready",
                      "FormalEVM.IR.Auto.Progress", stdout=sys.stderr)
     run = lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/ThreePoolGas.lean",
                          capture_output=True, text=True)

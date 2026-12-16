@@ -3,6 +3,7 @@ import FormalEVM.ThreePool.Ready
 import FormalEVM.ThreePool.MoveGas
 import FormalEVM.ThreePool.ReadGas
 import FormalEVM.ThreePool.GetterGas
+import FormalEVM.ThreePool.LiquidityGas
 
 /-! Only computed results leave Lean. Keep the indices and ordered calls
     paired with the original checked tables. See three_pool_gas.py for
@@ -71,6 +72,11 @@ private def getterGroup (indices : List Nat) (bs : List Calls.GetterEstimate) : 
 #print axioms MoveGas.checked
 #print axioms MoveGas.tradeChecked
 #print axioms Calls.MoveEstimate.runs
+#print axioms LiquidityGas.depositChecked
+#print axioms LiquidityGas.removeChecked
+#print axioms LiquidityGas.imbalanceChecked
+#print axioms LiquidityGas.singleChecked
+#print axioms Calls.MoveEstimate.mixedRuns
 #print axioms Coins.checked
 #print axioms Coins.effects
 #print axioms Calls.ReadEstimate.runs
@@ -86,6 +92,10 @@ private def getterGroup (indices : List Nat) (bs : List Calls.GetterEstimate) : 
   ("getters",getterGroup readRows GetterGas.checked.val),
   ("moves",moveGroup sequenceRows MoveGas.checked),
   ("trade",moveGroup tradeRows MoveGas.tradeChecked),
+  ("deposit",moveGroup depositRows LiquidityGas.depositChecked),
+  ("remove",moveGroup removeRows LiquidityGas.removeChecked),
+  ("imbalance",moveGroup imbalanceRows LiquidityGas.imbalanceChecked),
+  ("singleWrite",moveGroup singleWriteRows LiquidityGas.singleChecked),
   ("coins",group remoteRows Calls.queryCost Coins.checked),
   ("shares",group virtualRows Shares.peer.rate Shares.checked),
   ("estimate",group estimateRows Shares.peer.rate Shares.estimateChecked),

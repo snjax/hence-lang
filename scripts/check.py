@@ -689,7 +689,7 @@ def lean_suite(calls):
 
 
 # Always checked, either in compiler_regressions --linked or in the protocol suite.
-LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "ReadEstimates", "LeafRead", "MoveGas")
+LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "ReadEstimates", "LeafRead", "MoveGas", "LiquidityGas")
 
 
 def protocol_probes(bundle):
