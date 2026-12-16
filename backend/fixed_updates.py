@@ -422,23 +422,94 @@ def _indexed_row(row):
     return dict(row, log_offset=64)
 
 
-def _pair_effects(row, emit, reject):
-    if not row["tests"]:
-        emit(f"36 LOAD {fixed.pair_key('CALLER', '4 LOAD')} SSTORE")
-        return
-    base = row["pairBase"]
+def _spend(row, emit, reject, owner):
     # Keep the original amount below the key and the checked operands.
-    emit(f"68 LOAD {fixed.pair_key('4 LOAD', 'CALLER')}")
+    emit(fixed.pair_key(owner, "CALLER"))
     if row["tests"][0][0] == "subFinite":
         # Shift the allowance debit by 256 iff the stored word is max.
         emit("DUP1 SLOAD DUP3 DUP2 1 ADD ISZERO 8 SHL SHR SWAP1")
     else:
         emit("DUP2 DUP2 SLOAD")
+    emit(f"{checked.GUARDS['SUB!']} {reject} SWAP1 SSTORE")
+
+
+def _pair_effects(row, emit, reject):
+    if not row["tests"]:
+        emit(f"36 LOAD {fixed.pair_key('CALLER', '4 LOAD')} SSTORE")
+        return
+    base = row["pairBase"]
+    emit("68 LOAD")
+    _spend(row, emit, reject, "4 LOAD")
     debit = f"{checked.GUARDS['SUB!']} {reject} SWAP1 SSTORE"
-    emit(debit)
     emit(f"4 LOAD {base} ADD DUP2 DUP2 SLOAD {debit}")
     # Read after debit, including when owner == dst. All failed checks revert.
     emit(f"36 LOAD {base} ADD SWAP1 DUP2 SLOAD {checked.GUARDS['ADD!']} {reject} SWAP1 SSTORE")
+
+
+def indexed_log(row):
+    """Can the arguments used for the writes also feed the final LOG3?"""
+    if not row["logs"] or ("senderBase" not in row and "pairBase" not in row):
+        return False
+    if row.get("log_offset", 0) != (64 if "pairBase" in row else 0):
+        return False
+    first, i = (["arg", 0], 1) if row["tests"] else (["caller", 0], 0)
+    return row["logs"][0]["args"] == [[True, first], [True, ["arg", i]], [False, ["arg", i+1]]]
+
+
+def joint_moves(rows):
+    """Merge the two checked balance writes and LOG across different memory frames."""
+    uses = {}
+    for name, row in rows.items():
+        for log in row["logs"]:
+            key = event_tail(log), row.get("ack", False)
+            uses.setdefault(key, []).append(name)
+    joins, costs = {}, {}
+    for i, names in enumerate(uses.values()):
+        # Do not split a shared LOG exit already used by other methods.
+        if len(names) != 2 or not all(indexed_log(rows[n]) for n in names):
+            continue
+        direct, delegated = sorted(names, key=lambda n: bool(rows[n]["tests"]))
+        a, b = rows[direct], rows[delegated]
+        if "senderBase" not in a or not b["tests"] or a["senderBase"] != b["pairBase"]:
+            continue
+        label = f"move{i}"
+        joins[direct], joins[delegated] = (label, True), (label, False)
+        # DUP3 instead of PUSH0/1, SWAP2, DEST and one PUSH + JUMP.
+        costs[direct], costs[delegated] = -5, -15
+    return joins, costs
+
+
+def _indexed_log(row, emit, reject, done, event, join):
+    # Keep [dst, src, (offset, size), amount] bottom first. The pair hash
+    # occupies the first two memory words on grants and delegated moves.
+    offset = row.get("log_offset", 0)
+    window = f"{offset} 32" if join else ""
+    src = 4 if join else 2
+    if row["tests"]:
+        emit(f"36 LOAD 4 LOAD {window} 68 LOAD")
+        _spend(row, emit, reject, f"DUP{src}")
+    else:
+        emit(f"4 LOAD CALLER {window} 36 LOAD")
+    if "pairBase" in row and not row["tests"]:
+        emit(f"DUP1 {fixed.pair_key('CALLER', 'DUP4')} SSTORE")
+    else:
+        if join:
+            label, first = join
+            if not first:
+                emit(f"@{label} JUMP")
+                return
+            emit(f"{label}: DEST")
+        base = row["pairBase"] if row["tests"] else row["senderBase"]
+        # Only reuse the key, never the balance. A self-transfer must
+        # check the debit and then credit the updated slot.
+        for depth, op in ((src, "SUB!"), (src+1, "ADD!")):
+            emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {checked.GUARDS[op]} {reject} SWAP1 SSTORE")
+    log = row["logs"][0]
+    if join:
+        emit(f"DUP3 STORE {log['tag']} SWAP2 LOG3")
+        emit(done)
+    else:
+        emit_effects(row, emit, reject, done, event, planned=[f"{offset} STORE", event_tail(log, offset)])
 
 
 class Updates:
@@ -458,10 +529,14 @@ class Updates:
     def replay(self, mode):
         return [name for name, row in self.rows.items() if row["replay"] == mode]
 
-    def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False):
+    def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
+             retain_indexed=False, join=None):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
+        if retain_indexed and indexed_log(row):
+            _indexed_log(row, emit, reject, done, event, join)
+            return
         if "pairBase" in row:
             _pair_effects(row, emit, reject)
             emit_effects(dict(row, tests=[], writes=[]), emit, reject, done, event)

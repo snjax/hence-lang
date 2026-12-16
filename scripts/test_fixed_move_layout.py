@@ -1,0 +1,100 @@
+"""Cost and replay regressions for the indexed local update scheduler."""
+import os
+import unittest
+from unittest.mock import patch
+
+from allowance_fixture import chain, create, encode, word
+from backend import constructor, fixed_dispatch, fixed_update_image, fixed_updates, generate, lift
+from test_fixed_pairs import mixed
+
+
+def catalogue(base=3, *, unlimited=True):
+    opts = mixed(base, unlimited=unlimited)
+    opts["updates"].rows["send"]["ack"] = True
+    return opts
+
+
+def compare(opts):
+    with patch.object(fixed_updates, "indexed_log", return_value=False):
+        archived = fixed_update_image.compile_runtime(**opts, expected_calls=100)
+    return archived, fixed_update_image.compile_runtime(**opts, expected_calls=100)
+
+
+def paths(image):
+    return tuple(lift.guarded(image.code, image.body_pc[i], arithmetic=True, memory_arithmetic=True)
+                 for i in image.action_indices)
+
+
+class MoveLayout(unittest.TestCase):
+    def test_shared_and_private(self):
+        for base, unlimited in ((3, True), (2**160, False)):
+            opts = catalogue(base, unlimited=unlimited)
+            archived, joint = compare(opts)
+            hot = fixed_update_image.compile_runtime(**opts, call_weights={"transferFrom": 100_000})
+            topic = bytes.fromhex(generate.TRANSFER[2:])
+            self.assertEqual([img.code.count(topic) for img in (archived, joint, hot)], [2, 1, 2])
+            self.assertLessEqual(len(joint.code), len(archived.code) - 90)
+            self.assertLess(fixed_dispatch.deployment(joint.code, None),
+                            fixed_dispatch.deployment(archived.code, None))
+            for image in (archived, joint, hot):
+                self.assertEqual(image, fixed_update_image.compile_runtime(**opts, match_code=image.code))
+            for image in (joint, hot):
+                grant, spend, direct = paths(image)
+                self.assertEqual([t.count(".input") for t in (grant, spend, direct)], [2, 3, 2])
+                self.assertEqual([t.count(".store") for t in (grant, spend, direct)], [1, 3, 2])
+                self.assertIn(".logFrom 3 2", grant)
+                self.assertIn(".logFrom 3 2", spend)
+                self.assertIn(".log 3", direct)
+                self.assertEqual(".go " in spend, image is joint)
+
+    def test_distinct_exits(self):
+        for difference in ("ack", "base", "order", "tag"):
+            opts = catalogue()
+            row = opts["updates"].rows["send"]
+            log, = row["logs"]
+            if difference == "ack":
+                row["ack"] = False
+            elif difference == "base":
+                row["senderBase"] += 1
+            elif difference == "order":
+                log["args"][:2] = reversed(log["args"][:2])
+            else:
+                log["tag"] = 123
+            with self.subTest(difference=difference):
+                self.assertNotIn(".go ", paths(fixed_update_image.compile_runtime(**opts))[1])
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
+    def test_cancun(self):
+        opts = catalogue()
+        with chain.anvil() as rpc:
+            owner, agent = rpc.call("eth_accounts")[:2]
+
+            def exercise(code):
+                at = create(rpc, owner, code, constructor.creation(code, types=[], bindings=[]))
+                rpc.call("anvil_setStorageAt", at, "0x"+word(3+int(owner, 16)), "0x"+word(20))
+                gas = []
+                for name, caller, args, topic in (
+                        ("send", owner, (agent, 1), generate.TRANSFER),
+                        ("approve", owner, (agent, 5), generate.APPROVAL),
+                        ("transferFrom", agent, (owner, owner, 2), generate.TRANSFER),
+                        ("transferFrom", agent, (owner, agent, 3), generate.TRANSFER)):
+                    data = f"0x{opts['methods'][name][0]:08x}" + encode(args)
+                    tx = {"to": at, "data": data, "gas": hex(200_000), "from": caller}
+                    self.assertEqual(rpc.query(tx), (True, "0x"+word(1)))
+                    rc = rpc.send(tx)
+                    self.assertEqual(rc["status"], "0x1")
+                    topics = [topic, "0x"+word(owner), "0x"+word(args[-2])]
+                    self.assertEqual(chain.logs(rc), [dict(address=at, data="0x"+word(args[-1]), topics=topics)])
+                    gas.append(int(rc["gasUsed"], 16))
+                for user, amount in ((owner, 16), (agent, 4)):
+                    self.assertEqual(rpc.call("eth_getStorageAt", at, hex(3+int(user, 16)), "latest"),
+                                     "0x"+word(amount))
+                return gas
+
+            old, new = (exercise(image.code) for image in compare(opts))
+            self.assertTrue(all(a <= b for a, b in zip(new, old, strict=True)), (old, new))
+            self.assertLess(sum(new), sum(old))
+
+
+if __name__ == "__main__":
+    unittest.main()
