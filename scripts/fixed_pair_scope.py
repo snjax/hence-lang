@@ -13,7 +13,10 @@ def _object(items):
 
 
 def read(path):
-    rows = json.loads(path.read_text(), object_pairs_hook=_object)
+    return _requests(json.loads(path.read_text(), object_pairs_hook=_object))
+
+
+def _requests(rows):
     if not isinstance(rows, list) or not rows:
         raise ValueError("--pair-scope needs a nonempty list of requests")
     result = []
@@ -31,6 +34,63 @@ def read(path):
             raise ValueError(f"request {i} needs uint256 value")
         result.append((int(sender, 16), value, bytes.fromhex(data[2:])))
     return result
+
+
+class _AllowanceRequests(list):
+    """One allowance(address,address) probe per key, in declaration order."""
+    def __init__(self, keys):
+        self.allowances = tuple(keys)
+        selector = bytes.fromhex("dd62ed3e")
+        super().__init__((0, 0, selector + x.to_bytes(32, "big") + y.to_bytes(32, "big"))
+                         for x, y in self.allowances)
+
+
+def read_link(path):
+    """Read raw calls or explicit (owner, spender) keys for a joint delivery."""
+    doc = json.loads(path.read_text(), object_pairs_hook=_object)
+    if isinstance(doc, list):
+        return _requests(doc)
+    if not isinstance(doc, dict) or set(doc) != {"allowances"}:
+        raise ValueError("expected a request list or an object containing only allowances")
+    rows = doc["allowances"]
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("allowances needs a nonempty list of [owner, spender] pairs")
+    keys = {}
+    for i, row in enumerate(rows):
+        if not isinstance(row, list) or len(row) != 2:
+            raise ValueError(f"allowances[{i}] needs [owner, spender]")
+        for field, address in zip(("owner", "spender"), row):
+            if not isinstance(address, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", address):
+                raise ValueError(f"allowances[{i}] needs a 20-byte {field} address")
+        key = tuple(int(address, 16) for address in row)
+        if key in keys:
+            raise ValueError(f"allowances[{i}] repeats allowances[{keys[key]}]")
+        keys[key] = i
+    return _AllowanceRequests(keys)
+
+
+def link_keys(rows, label, i, name, version, closed):
+    """Bind every image's actual pair readers and writers to the declared keys.
+
+    A successful separation check alone could describe the empty set. Check
+    the full getter header too, so a selector match cannot substitute another
+    ABI. Keep the expected keys independent of the generated probe bytes.
+    """
+    if not isinstance(rows, _AllowanceRequests):
+        return [], [], ""
+    methods = f"_root_.{name}.methods"
+    keys = ", ".join(f"({x}, {y})" for x, y in rows.allowances)
+
+    def exact(reads, writes):
+        return (f"(Batch.TokenPeer.interface .allowance ∈ (pick {methods} {reads}).map (·.header) ∧\n"
+                f"      Batch.PairScope.collect {methods} {reads} {writes} "
+                f"({label}.map Batch.PairScope.probe) = [{keys}])")
+
+    theorem = f"scopeKeys{i}"
+    goal = exact(f"{version}.pairReadIds", f"{version}.pairWriteIds")
+    proof = (f"theorem {theorem} : {goal} := by\n"
+             f'  first | {closed} | fail "could not verify allowance(address,address) scope for {name}"')
+    return [exact(f"rd{i}", f"wr{i}")], [theorem], proof
 
 
 def literals(rows):
