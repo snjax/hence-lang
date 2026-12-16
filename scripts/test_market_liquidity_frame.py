@@ -39,7 +39,7 @@ def initial := witness.lpLayout.minimum
 def shares (b : Branch) := if b == .seed then 0 else 13
 def value (b : Branch) : Nat := if b == .seed then initial else if b == .add then 7 else 0
 
-def simulate (b : Branch) (gas : Nat) (c : Fixture := {}) : Option Outcome :=
+def request (b : Branch) (gas : Nat) (c : Fixture := {}) : State × World.Frame :=
   let args := if b == .remove then [7,if c.boundary then 7 else 6,1,1000] else
     [1,if c.boundary then 8 else 9,1000]
   let data := abi (IR.ServiceRoute.tag ((method b).endpoint witness.issueName witness.burnName))
@@ -56,7 +56,19 @@ def simulate (b : Branch) (gas : Nat) (c : Fixture := {}) : Option Outcome :=
       code := fun a => if a == 200 then code else if a == 300 then c.factory else
         if a == 400 then dispatch c.reserve c.transfer else if a == 100 then c.recipient else []}
     warm := fun _ => c.warm, warmSlot := fun _ _ => c.warm, depth := c.depth}
+  (j,f)
+
+def simulate (b : Branch) (gas : Nat) (c : Fixture := {}) : Option Outcome :=
+  let (j,f) := request b gas c
   run j f
+
+-- Probe the same runtime and call frame, including entry dispatch and
+-- the token payment after any successful external reads.
+def progress (b : Branch) (gas : Nat) : Bool :=
+  let (j,f) := request b gas
+  let (bad,_) := request b gas {transfer := [0x41]}
+  Coverage.Probe.checks 1024 j f && !Coverage.Probe.checks 1 j f &&
+    !Coverage.Probe.checks 1024 bad f && (run bad f).isNone
 
 def settled (o : Outcome) (units pool user : Nat) :=
   let s := o.pending.ledger.state
@@ -117,7 +129,7 @@ def checkBudget (b : Branch) : Bool := Id.run do
   let calls := if b == .remove then 3 else 2
   let exhaust : EVM.Bytes := [95,86]
   let failed : EVM.Bytes := [95,95,253]
-  return unpriced > g && o.gasLeft > 0 && correct b o && correct b warm && warm.gasLeft > o.gasLeft &&
+  return progress b g && unpriced > g && o.gasLeft > 0 && correct b o && correct b warm && warm.gasLeft > o.gasLeft &&
     correct b more && more.gasLeft == o.gasLeft + 1000 &&
     correct b any && any.gasLeft + g == o.gasLeft + unpriced &&
     low.exit == .exception && low.gasLeft == 0 &&
@@ -158,7 +170,7 @@ def variant(source):
 
 
 def main():
-    replay.lake_build.build(replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
+    replay.lake_build.build("FormalEVM.World.CodeProbe", replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
     source = replay.DEFAULT.read_text()
     sources = [source, variant(source)]
     reports = set()
@@ -166,7 +178,7 @@ def main():
     for raw, plan, minimum in zip(sources, plans, (1000000000, 16), strict=True):
         code, labels, _ = replay.market.link_runtime(plan)
         probes = CHECKS.replace("MINIMUM", str(minimum)).replace("STRICT", str(raw != source).lower())
-        text = replay.certificate(raw, plan, code, labels) + probes
+        text = "import FormalEVM.World.CodeProbe\n" + replay.certificate(raw, plan, code, labels) + probes
         try:
             report = replay.check(text)
         except subprocess.CalledProcessError as err:

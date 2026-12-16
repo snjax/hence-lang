@@ -62,6 +62,17 @@ def trades : List Sale := [
 def orders : List Sale :=
   trades ++ (trades.map fun c => {c with to := 600}) ++ [⟨.ethToToken,.input,3,1,100,true⟩]
 
+def progress (c : Sale) (gas : Nat) : Bool := Id.run do
+  -- The strict recipient layout rejects a sale of 5 at equality.
+  -- Increase that input to reach the token payment in every variant.
+  let data := if tight && c.dir == .tokenToEth && c.side == .input && c.to != 100 then
+    abi (tag c.dir c.side true) [8,c.limit,30,c.to.val] else c.data
+  let (j,f) := c.request yes [0] gas (data := data)
+  let (bad,_) := c.request (token [0x41]) [0] gas (data := data)
+  let some o := World.Execution.run j f | return false
+  return o.exit.success && Coverage.Probe.checks 1024 j f && !Coverage.Probe.checks 1 j f &&
+    !Coverage.Probe.checks 1024 bad f && (World.Execution.run bad f).isNone
+
 def entryChecks (c : Sale) : Bool := Id.run do
   let cap := frame c metered
   let full := frame c {}
@@ -74,14 +85,14 @@ def entryChecks (c : Sale) : Bool := Id.run do
   let burns := fun x => match simulate c true x [0] full (fromStart := true) with
     | some r => r.exit == Exit.reverted [] && r.lock == 0 && r.logs.isEmpty && !r.seen.isEmpty
     | none => false
-  return (selectOrder c).isNone == c.silent && fee > 115 && full == threshold c {} + fee &&
+  return progress c cap && (selectOrder c).isNone == c.silent && fee > 115 && full == threshold c {} + fee &&
     some ok == consistent c yes [0] (threshold c metered) &&
     simulate c true yes [0] full (fromStart := true) == consistent c yes [0] (threshold c {}) &&
     busy.exit == Exit.reverted [] && busy.gas + 120 == cap && busy.seen.isEmpty &&
     bad.exit == Exit.reverted [] && bad.seen.isEmpty &&
     burns [95,95,85] && burns (token [95,86])
 
-#guard orders.all entryChecks
+#guard orders.length == 9 && orders.all entryChecks
 #eval IO.println s!"Frame gas {orders.map (fun c => (frame c metered,frame c {}))}"
 
 #guard [metered,{}].all fun c =>
@@ -109,6 +120,7 @@ def exercise(source, plan, code, at):
     tight, = (r["strict"] for r in plan["direct"]
               if r["path"] == "tokenInput" and r["recipient"] is not None)
     return f"""import {MODULE}
+import FormalEVM.World.CodeProbe
 {imports}
 {guarded(source, plan, code, at)}
 {namespace}
@@ -137,7 +149,7 @@ def frame (c : Sale) (limits : Limits) :=
 
 
 def main():
-    replay.lake_build.build(MODULE, settlement.MODULE, replay.BOOT, replay.MODULE)
+    replay.lake_build.build("FormalEVM.World.CodeProbe", MODULE, settlement.MODULE, replay.BOOT, replay.MODULE)
     source = replay.DEFAULT.read_text()
     variants = [source, source.replace("indexed address, indexed Nat, indexed Nat", "address, Nat, Nat"),
                 split_prices(source)]

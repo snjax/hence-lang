@@ -84,18 +84,23 @@ structure Result where
   balances : List Nat
   deriving DecidableEq, Repr
 
-def simulate (c : Sale) (machine : Bool) (asset receiver : EVM.Bytes) (gas : Nat)
-    (static : Bool := false) (depth : Nat := 0) (fromStart : Bool := false)
-    (lock : Nat := 0) (data : EVM.Bytes := c.data) : Option Result :=
+def Sale.request (c : Sale) (asset receiver : EVM.Bytes) (gas : Nat)
+    (static : Bool := false) (depth : Nat := 0) (lock : Nat := 0) (data : EVM.Bytes := c.data) : State × World.Frame :=
   let j : State :=
     {{ledger := {{state := {{current := fun _ _ => 400, transient := fun _ _ => lock}},
                 balance := fun a => if a = 200 then 20+c.value else 0,
                 code := fun a => if a = 400 then asset else if a = 200 then code else receiver}}
      warm := fun _ => {str(warm).lower()}, warmSlot := fun _ _ => {str(warm).lower()}, depth}}
+  (j,⟨200,200,100,c.value,data,gas,static⟩)
+
+def simulate (c : Sale) (machine : Bool) (asset receiver : EVM.Bytes) (gas : Nat)
+    (static : Bool := false) (depth : Nat := 0) (fromStart : Bool := false)
+    (lock : Nat := 0) (data : EVM.Bytes := c.data) : Option Result :=
+  let (j,f) := c.request asset receiver gas static depth lock data
   let s := locks c.dir c.side
   let stack := ServicePriceLimits.saved c.dir c.side c.limit c.to.val
   let p : Process :=
-    {{env := ⟨200,200,100,c.value,data,gas,static⟩, journal := j, cpu := ⟨s.acquire,stack,[]⟩}}
+    {{env := f, journal := j, cpu := ⟨s.acquire,stack,[]⟩}}
   let out := if fromStart then World.Execution.run j p.env else if machine then eval j p else
     ServiceQuoteResult.outcome j p 400 {at['query']} {at['reject']} {at['priceExit']}
       s (priceSites c.dir c.side).resume c.dir c.side stack.head! stack.tail

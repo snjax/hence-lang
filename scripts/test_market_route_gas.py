@@ -35,7 +35,7 @@ structure Fixture where
 def abi (selector : Nat) (args : List Nat) : EVM.Bytes :=
   EVM.write 4 selector ++ args.flatMap (EVM.write 32)
 
-def simulate (r : Hop) (gas : Nat) (c : Fixture := {}) : Option Outcome :=
+def request (r : Hop) (gas : Nat) (c : Fixture := {}) : State × World.Frame :=
   let args := [5,c.cap,c.minimum,1000] ++ (if r.transfer then [600] else []) ++
     [if r.lookup then 700 else 500]
   let data := abi (IR.ServiceRoute.tag r.endpoint) (if c.short then [] else args)
@@ -51,7 +51,19 @@ def simulate (r : Hop) (gas : Nat) (c : Fixture := {}) : Option Outcome :=
         if a == 400 then dispatch c.reserve c.transfer else
         if a == 500 then dispatch c.quote c.payment else []}
     warm := fun _ => false, warmSlot := fun _ _ => false, depth := c.depth}
+  (j,f)
+
+def simulate (r : Hop) (gas : Nat) (c : Fixture := {}) : Option Outcome :=
+  let (j,f) := request r gas c
   run j f
+
+-- Probe the same runtime and call frame, including entry dispatch and
+-- the token payment after any successful external reads.
+def progress (r : Hop) (gas : Nat) : Bool :=
+  let (j,f) := request r gas
+  let (bad,_) := request r gas {transfer := [0x41]}
+  Coverage.Probe.checks 1024 j f && !Coverage.Probe.checks 1 j f &&
+    !Coverage.Probe.checks 1024 bad f && (run bad f).isNone
 
 def settled (o : Outcome) (eth : Nat) :=
   o.pending.ledger.state.transient 200 0 == 0 &&
@@ -116,7 +128,7 @@ def checkBudget (r : Hop) : Bool := Id.run do
   let some short := simulate r g {short := true} | return false
   let burn : EVM.Bytes := [95,86]
   let failure : EVM.Bytes := [95,95,253]
-  return unpriced > g && o.gasLeft > 0 && correct r o && correct r more && boundary r g &&
+  return progress r g && unpriced > g && o.gasLeft > 0 && correct r o && correct r more && boundary r g &&
     more.gasLeft == o.gasLeft + 1000 &&
     correct r any && any.gasLeft + g == o.gasLeft + unpriced &&
     low.exit == .exception && low.gasLeft == 0 &&
@@ -147,7 +159,7 @@ end FormalEVM.TestRouteGas
 
 
 def main():
-    replay.lake_build.build(replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
+    replay.lake_build.build("FormalEVM.World.CodeProbe", replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
     source = replay.DEFAULT.read_text()
     alternative = (split_limits(split_routes(source))
                    .replace("EthPurchase(indexed address, indexed Nat, indexed Nat)",
@@ -157,7 +169,7 @@ def main():
     reports = set()
     for raw, plan in zip(sources, replay.market.trade_plans(sources), strict=True):
         code, labels, _ = replay.market.link_runtime(plan)
-        text = replay.certificate(raw, plan, code, labels) + CHECKS
+        text = "import FormalEVM.World.CodeProbe\n" + replay.certificate(raw, plan, code, labels) + CHECKS
         try:
             report = replay.check(text)
         except subprocess.CalledProcessError as err:
