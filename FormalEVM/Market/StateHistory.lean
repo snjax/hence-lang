@@ -8,7 +8,7 @@ import FormalEVM.Market.InheritedReturn
 import FormalEVM.Market.LocalOutcomes
 import FormalEVM.Market.QuoteRevert
 import FormalEVM.Market.LiquidityReturn
-import FormalEVM.Market.LiquidityRefusal
+import FormalEVM.Market.LiquidityRevert
 
 /-! Compose the generated replay stages at the call boundary. The caller
     supplies neither the selected role nor its poststate. Failed frames
@@ -203,9 +203,8 @@ theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base
 
 /-- The reporter uses this very filter on the certified method table. -/
 def Role.protection : Role → Option Protection
-  | .getter _ | .update _ | .routed _ | .direct _ => some .gated
+  | .getter _ | .update _ | .routed _ | .direct _ | .liquidity _ => some .gated
   | .quote _ => some .snapshot
-  | .liquidity _ => none
 
 /-- Select by calldata alone. The ABI decoder is part of the proof, so
     truncated or ill-typed arguments need no successful decode premise. -/
@@ -221,15 +220,8 @@ theorem Chosen.accepts {d : Snapshot} {e : DSL.Service.Endpoint}
     {h : ServiceReplay.Header} {ts : ServiceReplay.Targets}
     (matched : h.matchesSource p ts e = true) (before : h.before = none) :
     h.accepts d = true ∧ ServiceReplay.fits e.types d.input := by
-  obtain ⟨xs,key,dec⟩ := c.args
-  obtain ⟨size,typed,_⟩ := (ServiceRoute.decode_iff c.long).mp dec
-  obtain ⟨_,_,width,pay⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp matched).1
-  have value : p.payable e.name = true ∨ d.input.value = 0 := by
-    simp only [ServiceReplay.denied,key] at allowed
-    cases ep : p.payable e.name with
-    | true => exact .inl rfl
-    | false => exact .inr (Decidable.byContradiction fun sent => allowed ⟨ep,sent⟩)
-  exact ⟨by simp [ServiceReplay.Header.accepts,before,width,pay,size,value],typed⟩
+  obtain ⟨header,typed⟩ := c.header allowed matched
+  exact ⟨by simp only [ServiceReplay.Header.accepts,before,decide_eq_true header,Bool.and_true],typed⟩
 
 open ServiceTradeEntry in
 private theorem Checked.directRevert (h : Checked actions boot body base total w)
@@ -379,6 +371,8 @@ theorem Checked.classifiedRule (h : Checked actions boot body base total w)
       exact rejected.sourceRevert fit.1 st.clean (pre fit st) ran stop
   case routed r =>
     exact h.routedRevert src img fit st (pre fit st) ran stop free allowed r (Witness.member mem) chosen
+  case liquidity =>
+    exact h.liquidityRevert src chosen img st.represented fit.1 st.valid st.clean ran stop free allowed
   case quote =>
     exact h.quoteRevert src (Witness.member mem) chosen allowed img free fit.1
       st.represented st.valid st.clean ran stop

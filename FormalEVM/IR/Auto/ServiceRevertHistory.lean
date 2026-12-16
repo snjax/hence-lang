@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ServiceStateHistory
 import FormalEVM.IR.Auto.ServiceAttempt
+import FormalEVM.IR.Auto.ServiceRefusalAt
 import FormalEVM.World.LocalReceipt
 
 /-! Recover the source reason for any selected REVERT in a history. The
@@ -77,14 +78,20 @@ theorem localRevert {cap rev data st} (bill : LocalReceipt j f cap rev data st)
   cases rev <;> cases stop
   exact ⟨rfl,rfl,rfl⟩
 
-theorem Rejected.sourceRevert (rejected : Rejected p j f)
+theorem RejectedAt.sourceRevert (rejected : RejectedAt p j f s)
     (env : (frameEnv (snapshot (start j f))).Valid) (clean : DSL.Ambient.Clean s)
     (inv : p.base.contract.invariant ((frameEnv (snapshot (start j f))).inject s))
     (ran : run j f = some o) (stop : o.exit = .reverted bs) : SourceRevert p j f s o bs mode := by
   obtain ⟨⟨_,eq⟩,model⟩ := rejected
   rw [ran] at eq
   split at eq <;> cases Option.some.inj eq <;> cases stop
-  exact ⟨rfl,[],[],mode.empty (f:=f),fun suffix => (model s suffix).2 env clean inv⟩
+  exact ⟨rfl,[],[],mode.empty (f:=f),fun suffix => (model suffix).2 env clean inv⟩
+
+theorem Rejected.sourceRevert (rejected : Rejected p j f)
+    (env : (frameEnv (snapshot (start j f))).Valid) (clean : DSL.Ambient.Clean s)
+    (inv : p.base.contract.invariant ((frameEnv (snapshot (start j f))).inject s))
+    (ran : run j f = some o) (stop : o.exit = .reverted bs) : SourceRevert p j f s o bs mode := by
+  exact (rejected.atState s).sourceRevert env clean inv ran stop
 
 def Classified (p : DSL.Service.Program) (j : State) (f : Frame)
     (s : DSL.State) (o : Outcome) (bs : EVM.Bytes) (mode : Protection := .gated) : Prop :=

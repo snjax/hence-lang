@@ -127,7 +127,9 @@ def liquidityGuards (w : Witness) : Bool :=
   decide ([.after 2, .positive 1, .value] ⊆ ServiceLiquidityEntry.Method.issue.guards l ∧
     [.positive 0] ⊆ l.funded ∧ w.floor.minimum = l.minimum ∧
     [.positive 0, .after 3, .positive 1, .positive 2] ⊆ l.redeemed ∧
-    ∀ g ∈ w.gates, g.name = w.burnName → g.payable = false)
+    (∀ g ∈ w.gates, g.name = w.burnName → g.payable = false) ∧
+    ServiceLiquidityEntry.Method.issue.guards l ⊆ [.after 2, .positive 1, .value] ∧
+    l.funded ⊆ [.positive 0] ∧ l.redeemed ⊆ [.positive 0, .after 3, .positive 1, .positive 2])
 
 structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop where
   covered : w.covered actions = true

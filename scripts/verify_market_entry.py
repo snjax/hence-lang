@@ -223,7 +223,7 @@ class MarketAudit(auto_trust.Audit):
         if "receive()" in methods or Counter(admitted) != Counter(returns):
             raise ValueError("Market success coverage differs from the independent ABI")
         gated, snapshot = self.classified
-        if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"])
+        if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"] + liquidity)
                 or Counter(snapshot) != Counter(groups["quotes.observed"])):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)

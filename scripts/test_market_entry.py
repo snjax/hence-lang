@@ -53,11 +53,11 @@ def main():
         assert history["liquidityTransitions"] == groups["liquidityRun.success"]
         assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
         classified = history["classifiedReverts"]
-        gated = groups["views"] + groups["updates"] + groups["swap"][:-1] + groups["routedResult"] + ["receive()"]
+        gated = groups["views"] + groups["updates"] + groups["swap"][:-1] + groups["routedResult"] + groups["liquidityRun.success"] + ["receive()"]
         snapshot = groups["quotes.observed"]
         assert classified["reentry"] == {"blocked": gated, "sameEntryLedger": snapshot}
         assert classified["signatures"] == gated + snapshot
-        assert len(set(classified["signatures"])) == 33
+        assert len(set(classified["signatures"])) == 35
         assert classified["requires"] == ["matchingSelectorOrEmpty", "separateKeys"]
         assert classified["locked"] == "gateRefusal"
         assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
@@ -175,6 +175,9 @@ def main():
         audit.classified[0][0], audit.classified[1][0] = snapshot[0], gated[0]
         reject(lambda: audit.coverage(abi), "REVERT classifier differs")
         audit.classified[0][0], audit.classified[1][0] = groups["swap"][0], snapshot[0]
+        reject(lambda: audit.coverage(abi), "REVERT classifier differs")
+        audit.classified = [gated.copy(), snapshot.copy()]
+        audit.classified[0].remove(groups["liquidityRun.success"][0])
         reject(lambda: audit.coverage(abi), "REVERT classifier differs")
         audit.classified = [gated.copy(), snapshot.copy()]
         # A new role must not silently inherit program admission.

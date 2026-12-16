@@ -87,6 +87,7 @@ theorem Checked.liquidityReturned {m : Method}
     · rw [ite_eq_right branch] at bill
       obtain ⟨_,_,_,price,holds,fits,_,_,r⟩ := bill
       apply LPReceipt.returned r program env valid clean bytes key effect.issue
+      rw [effect.writable] at r ⊢
       exact fun _ reply => LiquidityTerms.add env clean valid f.sender.isLt (fit 4) (fit 36)
         (fit 68) guards (of_decide_eq_true reply) price
         (ServiceLimits.inScope.decoded (i := i) scope.1 rfl) holds fits

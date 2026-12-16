@@ -137,7 +137,7 @@ def quote_denials(rpc, m, tx):
 
 
 def interaction_denials(rpc, m, tx, plan):
-    """Check swaps, routes, nested observations, rollback and costs."""
+    """Check liquidity, swaps, routes, nested observations, rollback and costs."""
     routes = plan["routes"]
     pool, factory = v1.address(m.p[0]), v1.address(m.f)
     asset, peer = m.t[1], m.p[1]
@@ -148,7 +148,6 @@ def interaction_denials(rpc, m, tx, plan):
     assert rpc.query(tx(m.p[0], "factoryAddress", [])) == v1.result(m.f)
     view_call = (v1.push(int(view, 16)) + bytes.fromhex("5f52")  # memory[28:32] = selector
                  + bytes.fromhex("5f5f6004601c335afa50"))  # STATICCALL caller, no output
-    eth = v1.balance(rpc, m.p[0])
     word = v1.word(peer)
     checks = strict_quotes = entry_refusals = 0
 
@@ -233,6 +232,52 @@ def interaction_denials(rpc, m, tx, plan):
         finally:
             rpc.call("anvil_setCode", target, original)
 
+    # The first issue must read the registry before accepting payment.
+    # A different clean address and a dirty address take distinct exits.
+    target = v1.address(m.t[0])
+    sender = m.users[0]
+    eth = 5 * v1.ETH
+    method = "addLiquidity"
+    request = tx(m.p[0], method, [0, 2 * eth, v1.FUTURE], eth)
+    assert rpc.query(request) == v1.result(eth)
+    registry = v1.calldata(m.s, "getExchange", [m.t[0]])
+    check(factory, registry, [], failures + [(v1.word((1 << 160) | peer), 0xf3, 59),
+                                            (word, 0xf3, 89)])
+    charge_faults = [(payload, halt, 46) for payload, halt, _ in failures]
+    charge_faults += [(v1.word(n), 0xf3, 46) for n in (0, 2)]
+    previous = [("STATICCALL", pool, factory, registry, 0, None, v1.result(m.p[0])[1])]
+    take = v1.calldata(m.s, "transferFrom", [sender, m.p[0], 2 * eth])
+    check(target, take, previous, charge_faults, payment=True)
+    assert rpc.send(request)["status"] == "0x1"
+    assert v1.balance(rpc, m.p[0]) == eth
+    balance = v1.calldata(m.s, "balanceOf", [m.p[0]])
+    previous = [("STATICCALL", pool, target, balance, 0, None, v1.result(2 * eth)[1])]
+    request = tx(m.p[0], method, [1, 100, v1.FUTURE], 10)
+    assert rpc.query(request) == v1.result(10)
+    check(target, balance, [], failures)
+    take = v1.calldata(m.s, "transferFrom", [sender, m.p[0], 21])
+    check(target, take, previous, charge_faults, payment=True)
+
+    # Both products fit exactly. Adding one to the quotient is the only
+    # overflowing operation and must not produce a wrapped transfer.
+    try:
+        rpc.call("anvil_setBalance", pool, "0x1")
+        request = tx(m.p[0], method, [1, v1.MAX, v1.FUTURE], 1)
+        check(target, balance, [], [(v1.word(v1.MAX), 0xf3, 234)])
+    finally:
+        rpc.call("anvil_setBalance", pool, hex(eth))
+
+    method = "removeLiquidity"
+    request = tx(m.p[0], method, [10, 1, 1, v1.FUTURE])
+    assert rpc.query(request) == v1.result(10, 20)
+    check(target, balance, [], failures)
+    previous.append(("CALL", pool, v1.address(sender), "0x", 10, None, "0x"))
+    give = v1.calldata(m.s, "transfer", [sender, 20])
+    check(target, give, previous, charge_faults, payment=True)
+    assert checks == 33
+    print(f"Verified {checks} LP refusals including initial issue, overflow, payment rollback and blocked views")
+    checks = 0
+
     assert len(routes) == 8 and sum(row["lookup"] for row in routes) == 4
     for row in routes:
         method = row["name"]
@@ -312,8 +357,6 @@ def interaction_denials(rpc, m, tx, plan):
     # exact-output request obtains a valid quote before reading balanceOf.
     target, exchange = v1.address(m.t[0]), v1.address(peer)
     original = rpc.call("eth_getCode", exchange, "latest")
-    charge_faults = [(payload, halt, 46) for payload, halt, _ in failures]
-    charge_faults += [(v1.word(n), 0xf3, 46) for n in (0, 2)]
     try:
         rpc.call("anvil_setCode", exchange, "0x60015f5260205ff3")
         for row in routes:
@@ -400,13 +443,12 @@ def exercise(plan, strict):
             return {"from": v1.address(sender), "to": v1.address(target),
                     "data": v1.calldata(m.s, method, args), "value": hex(value), "gas": hex(1_000_000)}
 
-        for setup in (tx(m.f, "setup", [token]), tx(token, "approve", [pool, v1.MAX]),
-                      tx(pool, "addLiquidity", [0, reserve, v1.FUTURE], eth)):
+        for setup in (tx(m.f, "setup", [token]), tx(token, "approve", [pool, v1.MAX])):
             assert rpc.send(setup)["status"] == "0x1", setup
 
+        interaction_denials(rpc, m, tx, plan)
         local_denials(rpc, m, tx)
         quote_denials(rpc, m, tx)
-        interaction_denials(rpc, m, tx, plan)
         target = v1.address(token)
         normal = v1.result(reserve)[1]
 

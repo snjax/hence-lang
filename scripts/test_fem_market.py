@@ -188,10 +188,11 @@ def main():
             classified = report["coverage"]["storageHistory"]["classifiedReverts"]
             quotes = report["coverage"]["checkedFields"]["quotes.observed"]
             direct = report["coverage"]["checkedFields"]["swap"]
+            liquidity = report["coverage"]["checkedFields"]["liquidityRun.success"]
             assert "receive()" in direct
-            assert len(classified["signatures"]) == 33
-            assert set(classified["signatures"]) == {*getters, *updates, *direct, *signatures, *quotes}
-            assert set(classified["reentry"]["blocked"]) == {*getters, *updates, *direct, *signatures}
+            assert len(classified["signatures"]) == 35
+            assert set(classified["signatures"]) == {*getters, *updates, *direct, *liquidity, *signatures, *quotes}
+            assert set(classified["reentry"]["blocked"]) == {*getters, *updates, *direct, *liquidity, *signatures}
             assert classified["reentry"]["sameEntryLedger"] == quotes
             assert classified["requires"] == ["matchingSelectorOrEmpty", "separateKeys"]
             assert classified["locked"] == "gateRefusal"

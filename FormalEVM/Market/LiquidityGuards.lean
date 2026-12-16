@@ -24,7 +24,7 @@ theorem AdmittedLP.guards {actions w j f branch live s}
     (h : AdmittedLP actions w j f branch) (rep : Exchange.Represents live (project j f.owner) s) :
     LPGuards w.floor.minimum j f s branch := by
   obtain ⟨shape,p,_,_,g,mem,matched,before,header,tests⟩ := h
-  obtain ⟨common,funded,minimum,redeemed,nonpayable⟩ := of_decide_eq_true shape
+  obtain ⟨common,funded,minimum,redeemed,nonpayable,_⟩ := of_decide_eq_true shape
   have yes := of_decide_eq_true (Bool.and_eq_true_iff.mp header).1
   have issue (time : g.before = some w.lpLayout.deadline)
       (passed : passes (snapshot (start j f)) w.lpLayout.common) :

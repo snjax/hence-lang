@@ -85,7 +85,7 @@ theorem Checked.liquidityRefused
     | issue => exact absurd (by simp) pay
     | burn =>
       have gate := of_decide_eq_true (Bool.and_eq_true_iff.mp matched).1
-      have closed := (of_decide_eq_true h.lpGuards).2.2.2.2 g mem gate.1
+      have closed := (of_decide_eq_true h.lpGuards).2.2.2.2.1 g mem gate.1
       apply ServiceReplay.Rejected.atState (h.safety.abi src img native _)
       rw [ServiceReplay.denied,key]
       exact ⟨gate.2.2.2.symm.trans closed,fun zero => pay fun _ => zero⟩

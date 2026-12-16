@@ -70,7 +70,7 @@ private theorem beforeLookup (p : Process) (seed : Site) (token : Address) :
   simp only [registryCall,Market.Find.readyAt,finding,Gate.acquire,Gate.write,next,
     applyStorage,snapshot,Pure.input,patch,writeTransient,and_self,forall_const]
 
-private theorem witnessed (rw : p.env.readOnly = false)
+theorem witnessed (rw : p.env.readOnly = false)
     (ran : let r := registryCall p seed token
       run (StaticRead.entry r target) (StaticRead.child r target (Exchange.Factory.query token)) = some a)
     (dec : StaticRead.answer a.exit = some p.env.owner.val) :
