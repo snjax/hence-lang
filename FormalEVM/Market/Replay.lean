@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.ServiceTradeFrame
 import FormalEVM.IR.Auto.ServiceTradeTiming
-import FormalEVM.IR.Auto.ServiceLiquidityFrame
+import FormalEVM.IR.Auto.ServiceLiquidityFunding
 import FormalEVM.IR.Auto.ServiceRouteTiming
 import FormalEVM.IR.Auto.ServiceRouteFrame
 import FormalEVM.IR.Auto.ServiceRouteCosts
@@ -10,7 +10,6 @@ import FormalEVM.IR.Auto.ServiceEarly
 import FormalEVM.IR.Auto.ServiceBranchGuard
 import FormalEVM.DSL.Exchange.Liquidity.Add
 import FormalEVM.IR.Auto.ServiceLiquidityRefusal
-import FormalEVM.IR.Auto.ServiceLiquidityGas
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceQuoteGas
 import FormalEVM.IR.Auto.ServiceLPResult
@@ -499,6 +498,68 @@ theorem Stages.routedResult {actions boot body base total w}
 def Witness.seedSite (w : Witness) : ServiceSeed.Site :=
   ⟨w.acquireFirst,w.find,w.factoryGas,w.registry,w.collect,w.issued⟩
 
+section
+open ServiceLiquidityEntry ServiceLiquidityGas ServiceSwapGas
+open ServiceQuotes (ChildBudget)
+
+def Witness.firstCost (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (c : Limits) (factory : ChildBudget) :=
+  seedBudget actions imports body w.issued c factory
+
+def Witness.addCost (w : Witness) (actions : List Nat) (body : EVM.Bytes) (c : Limits) :=
+  readBudget c (addBudget actions body w.issued w.lpCosts.addGuard w.lpCosts.overflow w.lpCosts.addWrite c)
+
+def Witness.removeCost (w : Witness) (actions : List Nat) (body : EVM.Bytes) (c : Limits) :=
+  readBudget c (removeBudget actions body w.removed w.lpCosts.removeGuard w.lpCosts.owner
+    w.lpCosts.funds w.lpCosts.removeWrite c)
+
+def Witness.liquidityBudget (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (m : Method) (c : Limits) (factory : ChildBudget) :=
+  ServiceLiquidityEntry.frameBudget w.plan w.gates w.issueName w.burnName w.lpLayout m
+    (m.ceiling (w.firstCost actions body c factory) (w.addCost actions body c) (w.removeCost actions body c))
+
+def Witness.liquidityFunding (w : Witness) (actions : List Nat) (body : EVM.Bytes) : Prop :=
+  ∀ {prog : DSL.Service.Program} {m : Method} {j : State} {f : World.Frame}
+      {live : LP.Scope} {st : DSL.State},
+    DSL.Service.Translation actions imports prog →
+    Region.sig (World.Pure.input f) = ServiceRoute.tag (m.endpoint w.issueName w.burnName) →
+    j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
+    Exchange.Represents live (project j f.owner) st → ∀ v : DSL.Exchange.Valid st,
+    j.ledger.balance f.owner < EVM.modulus → f.value ≤ j.ledger.balance f.owner →
+    ∀ (c : Limits) (b : ChildBudget),
+    let branch := m.branch (project j f.owner)
+    (branch = .seed → ServiceStaticGas.Metered b ⟨DSL.Exchange.factory st,v.metadata.factory⟩ (World.Execution.run j f)) →
+    Funded (branch.policy c b) ⟨DSL.Exchange.token st,v.metadata.token⟩ (start j f)
+      (w.liquidityBudget actions body m c b) (World.Execution.run j f)
+
+set_option maxRecDepth 18000 in
+attribute [local irreducible] ServiceRedemption.quote ServiceMoreIssue.quote ServiceRedemption.Result ServiceMoreIssue.Result in
+set_option maxHeartbeats 750000 in
+theorem Stages.liquidityFunding {actions boot body base total w} (h : Stages actions boot body base total w) :
+    w.liquidityFunding actions body := by
+  intro prog m j f live st src hit img native rep v bound paid c b
+  dsimp only
+  intro meter
+  refine h.lpPaths.frameFunded h.views.decoding h.lpSource src img native hit
+    (P:=fun out => m.branch (project j f.owner) = .seed →
+      ServiceStaticGas.Metered b ⟨DSL.Exchange.factory st,v.metadata.factory⟩ out) ?_ meter
+  intro header p r observed
+  refine Funded.weaken ?_ (m.covers (project j f.owner) _ _ _)
+  have stack := r.stack rep
+  have state := r.represented rep
+  have width : (snapshot p).balance < EVM.modulus := by rw [r.snap]; exact bound
+  have cash : (snapshot p).input.value ≤ (snapshot p).balance := by rw [r.snap]; exact paid
+  let token : World.Address := ⟨DSL.Exchange.token st,v.metadata.token⟩
+  cases branch : m.branch (project j f.owner) <;> rw [branch] at stack
+  · exact seedEval (token:=token) (factory:=⟨DSL.Exchange.factory st,v.metadata.factory⟩) h.seed h.settlement.ether.charge h.lpPay.logs
+      r.img stack state.token state.factory j c (observed branch)
+  · obtain ⟨read,post⟩ := h.moreIssueAt p token live st r.img stack state.token state v width cash
+    exact fundRead (c:=c) (read j) fun _ _ ans => addResult (post _ _ ans)
+  · obtain ⟨read,post⟩ := h.redemptionAt p token live st r.img stack state.token state v width
+    exact fundRead (c:=c) (read j) fun _ _ ans => removeResult (post _ _ ans)
+
+end
+
 /-- These conclusions are part of the requested proposition. Certificates
     for disconnected segments alone do not satisfy it. -/
 structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness) : Prop
@@ -511,6 +572,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   quoteFunding : w.quoteFunding body
   swapFunding : w.swapFunding actions body
   routeFunding : w.routeFunding actions body
+  liquidityFunding : w.liquidityFunding actions body
   reserve : ServiceReserve.History body w.query w.reject w.locks
   lpResult : ServiceLPResult.Settlements actions imports body w.perform w.transferGas w.issued w.removed
   swap : ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
@@ -557,7 +619,8 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     h.settlement.ether.charge h.lpPay.logs h.moreIssueAt.forget h.redemptionAt.forget
   have routes := (h.routed.resolve h.factory).source
   refine ⟨h,h.views.decoding.safety,h.early,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
-    h.prices.funded,frameFunded h.direct h.guardTiming h.settlement,h.routeFunding,h.direct.reserves.history,payments,
+    h.prices.funded,frameFunded h.direct h.guardTiming h.settlement,h.routeFunding,h.liquidityFunding,
+    h.direct.reserves.history,payments,
     ?_,h.route,h.routedResult,(routes.pricing h.routedBounds).history,
     fun {_} src => ServiceRouteRefusal.certify routes
       ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.routedBounds src (h.program src),
