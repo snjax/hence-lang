@@ -17,7 +17,28 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
 
 
 def dependencies(rules):
-    return MODULES + (("IR.Auto.Batch.PairFlow",) if rules else ())
+    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairAsset") if rules else ())
+
+
+def asset(i, ns, abi):
+    methods = [row["name"] for row in abi if row["type"] == "function"]
+    keys = ("balanceOf", "transfer", "transferFrom")
+    for name in keys:
+        if methods.count(name) != 1:
+            raise ValueError(f"could not verify token balances for {ns}, expected one {name} method")
+    ids = ", ".join(str(methods.index(name)) for name in keys)
+    v, table = f"Provider{i}", f"_root_.{ns}.methods"
+    inputs = f"{v}.accountBase {table}"
+    # Only the witness depends on the proposed indices. Lean compares the
+    # full header and proves the laws over the actual storage projection.
+    method = f"Batch.Asset.Standard {inputs}"
+    effect = f"Batch.Asset.Settles {inputs} {v}.slots {v}.pairBase {v}.events"
+    return [method, effect], [f"asset{i}", f"asset{i}.settles {v}.certified.routed"], f"""
+theorem asset{i} : {method} := by
+  first
+  | verify_asset {table} at {ids}
+  | fail "could not verify token balances for {ns}"
+"""
 
 
 def read_rules(path, fields):
@@ -171,6 +192,11 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
   {closed}""")
             evidence.append(f"scope{i}")
     if rules:
+        for i in laws:
+            claims, terms, proof = asset(i, names[i], abi[i])
+            clauses.extend(claims)
+            evidence.extend(terms)
+            proofs.append(proof)
         proofs.append(f"""theorem ordered : ∀ d ∈ {client}.methods, Dialogue.Ordered d := by
   verify_dialogues {client}.methods""")
         for rows, engine in ((rules.products, fixed_product), (rules.liquidity, fixed_liquidity_rule)):
@@ -240,7 +266,8 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         distinct = (*distinct, *rules.distinct)
         print("Verified rules on actual requests, replies and client storage for",
               ", ".join([r[0] for r in rules.products] + [r[1] for r in rules.liquidity]))
-        print("Observed balances and payment acknowledgments alone do not establish token balance deltas.")
+        print("Verified balanceOf and exact per-account deltas for successful transfer and transferFrom "
+              "on each provider. Pool rules use observed replies.")
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
     if requests is not None:

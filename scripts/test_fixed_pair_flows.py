@@ -1,6 +1,7 @@
 """Check link-roles rule generation and replay the five DSL tactics without rebuilding packages."""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -60,8 +61,10 @@ class PairFlows(unittest.TestCase):
                    "DSL.Fixed.Balances")
         lake_build.build(*(f"FormalEVM.{name}" for name in dict.fromkeys(modules)))
         # Get method order, argument widths and outputs from the trusted DSL.
-        src = link.views.prelude(POOL) + "\n#eval IO.println FormalEVM.FixedRequest.abi.json.compress\n"
-        cls.abi = link.views.fixed._lake(*LEAN, source=src).splitlines()[-1]
+        def abi(path):
+            src = link.views.prelude(path) + "\n#eval IO.println FormalEVM.FixedRequest.abi.json.compress\n"
+            return link.views.fixed._lake(*LEAN, source=src).splitlines()[-1]
+        cls.abi, cls.token = abi(POOL), abi(TOKEN)
 
     def generate(self, rules):
         # Replace only package loading and whole-image replay. The CLI, rule
@@ -72,7 +75,7 @@ class PairFlows(unittest.TestCase):
             files = {"creation.hex": "00", "runtime.hex": "00", "Certificate.lean": "import Expected\n"}
             client = files | {"abi.json": self.abi, "assumptions.json": '{"calls":[{}]}'}
             replay([(POOL.read_text(), "SharePool", client),
-                    (TOKEN.read_text(), "Token", files | {"abi.json": "[]"})], trust)
+                    (TOKEN.read_text(), "Token", files | {"abi.json": self.token})], trust)
 
         with patch.object(link.views, "join", join), patch.object(link.auto_trust, "check") as check, \
                 redirect_stdout(StringIO()):
@@ -95,6 +98,23 @@ class PairFlows(unittest.TestCase):
         for error in errors:
             self.assertIn(error, log)
 
+    def test_provider_effects(self):
+        expected, proof = self.generate(RULES)
+        source = expected.split("namespace FormalEVM.Request\n", 1)[0]
+        source += "\nnamespace FormalEVM.PairLink\nopen EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed\n"
+        source += "set_option maxHeartbeats 2000000\n"
+        source += proof[proof.index("theorem asset1 :"):proof.index("theorem ordered :")]
+        source += "end FormalEVM.PairLink\n"
+        for value in ("s.balances owner", "s.supply"):
+            program = source.replace("=> s.balances owner", "=> " + value)
+            proc = lake_build.run(lake_build.ROOT, *LEAN, input=program, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, int(value == "s.supply"), proc.stdout + proc.stderr)
+            if proc.returncode:
+                self.assertIn("could not verify token balances", proc.stdout + proc.stderr)
+        missing = [r for r in json.loads(self.token) if r.get("name") != "transferFrom"]
+        with self.assertRaisesRegex(ValueError, "expected one transferFrom"):
+            link.asset(1, "Token", missing)
+
     def test_delivery_and_tactics(self):
         expected, proof = self.generate(RULES)
         statement = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
@@ -103,6 +123,7 @@ class PairFlows(unittest.TestCase):
         self.assertIn(f"Timed.DeployedApart init0 image0 p0 {CLIENT}.init {CLIENT}.State.coinX {CLIENT}.State.coinY",
                       statement)
         self.assertEqual(statement.count("Batch.PairHistory.Flow "), 5)
+        self.assertIn("Batch.Asset.Settles Provider1.accountBase _root_.Provider1DSL.Token.methods", statement)
         state = CLIENT + ".State"
         xy = f"{state}.coinX {state}.coinY"
         shares = f"{xy} {state}.shares {state}.supply"
