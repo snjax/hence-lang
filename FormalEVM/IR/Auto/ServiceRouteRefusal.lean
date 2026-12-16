@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceFirstRead
+import FormalEVM.IR.Auto.ServiceQuotedRead
 import FormalEVM.IR.Auto.ServiceRouteHistory
 import FormalEVM.IR.Auto.ServiceTradeRefusal
 import FormalEVM.IR.Auto.ServiceRefusal
@@ -90,19 +90,19 @@ private theorem receipt (src : Source prog r (snapshot (start j f))) {fee : Nat}
   rw [record]
   simpa only [List.append_nil] using reads (.nil (pool := f.owner))
 
-open ServiceFirstRead (site request Failed)
+open ServiceFirstRead (Attempt Prior events)
 open ServiceRouteSource (replies)
 variable {p : Process} {token peer to : Address} {ex : Exit} {launched : Bool}
 
-theorem Source.failedRead (src : Source prog r (snapshot p))
+theorem Source.failedRead {prior : Option Nat} (src : Source prog r (snapshot p))
     (direct : r.lookup = false → peer.val = r.target (snapshot p))
     (passed : passesAt (snapshot p) peer.val r.shared)
-    (bad : PeerCall.result ex = none) {s : DSL.State}
+    (prefixOk : Prior r.exact prior) (bad : PeerCall.result ex = none) {s : DSL.State}
     (factory : r.lookup = true → s (.scalar "factory") < 2^160)
     (coin : DSL.Exchange.token s = token.val)
     (clean : DSL.Ambient.Clean s) (valid : DSL.Exchange.Valid s) :
-    Stopped prog (snapshot p) (fun rs => answers r peer.val (ServiceReserveHistory.answer ex :: rs))
-      (history r (snapshot p) s peer.val ++ [.call (request p token peer r.exact) (ServiceReserveHistory.answer ex)]) s := by
+    Stopped prog (snapshot p) (fun rs => answers r peer.val (ServiceFirstRead.replies ex prior ++ rs))
+      (history r (snapshot p) s peer.val ++ events p token peer r.exact ex prior) s := by
   obtain ⟨_,_,shape⟩ := src.shape
   refine src.stopped clean valid ?_
   intro rs
@@ -111,21 +111,29 @@ theorem Source.failedRead (src : Source prog r (snapshot p))
   let c := ServiceRouteSource.entry r d s false
   let vs := replies r peer.val
   rw [Hop.suffix]
-  cases r.exact
-  · have asset : Liquidity.Term.asset.output .address {c with responses := vs} = some token.val := by
-      rw [← coin]
-      exact Trade.tokenAddress (a := ambient d) (caller := d.caller)
-        (args := (ServiceRouteSource.order r d).args) (static := false) (vs := vs) valid
-    have ready : DSL.wireArgs {c with responses := vs}
-        Liquidity.balanceOf.inputs [Liquidity.Term.who] = some [p.env.owner.val] := by
-      have fit : p.env.owner.val < 2^160 := p.env.owner.isLt
-      simp [c,ServiceRouteSource.entry,d,Liquidity.balanceOf,Liquidity.Term.who,DSL.wireArgs,DSL.Expr.output,DSL.Expr.eval,
-        ServiceRouteSource.context,DSL.Ambient.inject,ambient,DSL.Ty.fits,snapshot,fit]
-    simp only [ServiceRoutes.resolvedSteps,ServiceRoutes.pricedSteps,Liquidity.Term.readReserve]
-    rw [ServiceSourceSteps.readFailed (sig:=Liquidity.balanceOf) asset ready bad]
-    rfl
-  · have target : Trade.Eval c vs (ServiceRouteSource.peer r) peer.val :=
+  have asset (more : List Nat) :
+      Liquidity.Term.asset.output .address {c with responses := more} = some token.val := by
+    rw [← coin]
+    exact Trade.tokenAddress (a := ambient d) (caller := d.caller)
+      (args := (ServiceRouteSource.order r d).args) (static := false) (vs := more) valid
+  have args (more : List Nat) : DSL.wireArgs {c with responses := more}
+      Liquidity.balanceOf.inputs [Liquidity.Term.who] = some [p.env.owner.val] := by
+    have fit : p.env.owner.val < 2^160 := p.env.owner.isLt
+    simp [c,ServiceRouteSource.entry,d,Liquidity.balanceOf,Liquidity.Term.who,DSL.wireArgs,DSL.Expr.output,DSL.Expr.eval,
+      ServiceRouteSource.context,DSL.Ambient.inject,ambient,DSL.Ty.fits,snapshot,fit]
+  cases side : r.exact with
+  | input =>
+    cases prior with
+    | some n => simp [Prior,side] at prefixOk
+    | none =>
+      simp only [ServiceRoutes.resolvedSteps,ServiceRoutes.pricedSteps,Liquidity.Term.readReserve,
+        ServiceFirstRead.replies,List.singleton_append]
+      rw [ServiceSourceSteps.readFailed (sig:=Liquidity.balanceOf) (asset vs) (args vs) bad]
+      rfl
+  | output =>
+    have target : Trade.Eval c vs (ServiceRouteSource.peer r) peer.val :=
       fun later => (src.args.operands s false _ direct later).2.2.1
+    have addr := target.output (t:=.address) (decide_eq_true peer.isLt) (by decide)
     have ready : DSL.wireArgs {c with responses := vs} Route.peerPrice.inputs
         [.arg 0] = some [(ServiceRouteSource.order r d).amount] := by
       let n := (ServiceRouteSource.order r d).amount
@@ -134,29 +142,39 @@ theorem Source.failedRead (src : Source prog r (snapshot p))
       change (do let a ← DSL.Expr.output (.arg 0) .uint {c with responses := vs}; some [a]) = _
       rw [qty.output amt (by decide)]
       rfl
-    simp only [ServiceRoutes.resolvedSteps]
-    rw [ServiceSourceSteps.readFailed (sig:=Route.peerPrice)
-      (target.output (t:=.address) (decide_eq_true peer.isLt) (by decide)) ready bad]
-    rfl
+    cases prior with
+    | none =>
+      simp only [ServiceRoutes.resolvedSteps,ServiceFirstRead.replies,List.singleton_append]
+      rw [ServiceSourceSteps.readFailed (sig:=Route.peerPrice) addr ready bad]
+      rfl
+    | some n =>
+      have fit : Route.peerPrice.output.fits n = true := by
+        simp only [Prior,side,true_and] at prefixOk
+        exact decide_eq_true prefixOk
+      simp only [ServiceRoutes.resolvedSteps,ServiceFirstRead.replies,List.cons_append,List.nil_append,
+        ServiceRoutes.pricedSteps,Liquidity.Term.readReserve]
+      rw [ServiceSourceSteps.read (sig:=Route.peerPrice) addr ready fit,
+        ServiceSourceSteps.readFailed (sig:=Liquidity.balanceOf) (asset (vs ++ [n])) (args (vs ++ [n])) bad,
+        List.append_assoc]
+      rfl
 
 /-- A failed depth check contributes no child to the existing history.
     The attempted read is still visible in the model's trace. -/
 def ReadReceipt (j : State) (f : World.Frame) (prog : Program) (r : Hop) (p b : Process)
-    (token peer : Address) (ex : Exit) (launched : Bool) : Prop :=
+    (token peer : Address) (prior : Option Nat) (ex : Exit) (launched : Bool) : Prop :=
   ∃ o, run j f = some o ∧ Gate.rejected j b 32 = some o ∧ o.pending = j ∧ o.exit.success = false ∧
     ∀ s, sameFactory j f r s →
       let tr := history r (snapshot p) s peer.val
-      let attempted := tr ++ [.call (request p token peer r.exact) (ServiceReserveHistory.answer ex)]
-      (if launched then Reads f.owner (answers r peer.val [ServiceReserveHistory.answer ex]) attempted o.observed
+      let attempted := tr ++ events p token peer r.exact ex prior
+      (if launched then Reads f.owner (answers r peer.val (ServiceFirstRead.replies ex prior)) attempted o.observed
        else o.observed = p.observations ∧ Reads f.owner (answers r peer.val []) tr o.observed) ∧
       (DSL.Exchange.token s = token.val → DSL.Ambient.Clean s → DSL.Exchange.Valid s →
-        Stopped prog (snapshot p) (fun rs => answers r peer.val (ServiceReserveHistory.answer ex :: rs)) attempted s)
+        Stopped prog (snapshot p) (fun rs => answers r peer.val (ServiceFirstRead.replies ex prior ++ rs)) attempted s)
 
 def ReadFailures (j : State) (f : World.Frame) (prog : Program) (r : Hop)
     (l : ServiceFirstRead.Layout) (token : Address) (p : Process) (peer to : Address) : Prop :=
-  let s := site l p token peer to r.exact
-  s.afford → ∀ {ex b launched}, Failed s ex b launched →
-    ReadReceipt j f prog r p b token peer ex launched
+  ∀ {prior ex b launched}, Attempt l p token peer to r.exact prior ex b launched →
+    ReadReceipt j f prog r p b token peer prior ex launched
 
 structure Reached (j : State) (f : World.Frame) (r : Hop) (p : Process) (peer : Address) : Prop where
   book : p.journal.ledger = (writeTransient j f.owner 0 1).ledger
@@ -175,13 +193,13 @@ theorem Reached.readFailures {l : ServiceFirstRead.Layout} (h : Reached j f r p 
     (gate : Gate.Installed (j.ledger.code f.owner) reject)
     (parent : run j f = resumePrice j l reject token r p peer to) :
     ReadFailures j f prog r l token p peer to := by
-  intro paid ex fin launched failed
+  intro prior ex fin launched failed
   have snap : snapshot p = snapshot (start j f) := by rw [snapshot,h.book,h.frame]; rfl
   have own : p.env.owner = f.owner := by rw [h.frame]
   obtain ⟨o,eq,restore,denied,record⟩ := rollback j fin 32
-  have rejected := failed.replay (reject:=reject) paid j (fun b _ _ => eval j b)
+  have rejected := failed.replay (reject:=reject) j (fun b _ _ => eval j b)
   refine ⟨o,parent.trans (rejected.trans eq),eq,restore,denied,?_⟩
-  obtain ⟨bad,reads⟩ := failed.reads (reject:=reject) (by rw [own,h.book]; exact gate)
+  obtain ⟨prefixOk,bad,reads⟩ := failed.reads (reject:=reject) (by rw [own,h.book]; exact gate)
     (by rw [Gate.locked,h.book,own]; exact Gate.acquired (start j f))
   intro st slot
   obtain ⟨factory,extend⟩ := ServiceRouteSource.observedReads h.obs slot
@@ -196,7 +214,7 @@ theorem Reached.readFailures {l : ServiceFirstRead.Layout} (h : Reached j f r p 
       rw [seen]
       exact extend tail
   · rw [←snap] at src
-    exact src.failedRead (by rw [snap]; exact h.direct) pass bad factory
+    exact src.failedRead (by rw [snap]; exact h.direct) pass prefixOk bad factory
 
 /-- The exact charge of the generated check sequence, including the jump to
     REVERT. Running out of gas here still restores the outer journal. -/

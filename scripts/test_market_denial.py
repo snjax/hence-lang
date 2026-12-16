@@ -106,11 +106,20 @@ def routed_denials(rpc, m, tx, routes):
                     "disableStorage": True, "disableMemory": True})["structLogs"]
                 parent = [step for step in steps if step["depth"] == 1]
                 resumes = [i + 1 for i, step in enumerate(parent) if step["op"] == "STATICCALL"]
-                assert len(resumes) == len(previous) + 1
+                assert len(resumes) == sum(call[1] == pool for call in previous) + 1
                 resume = resumes[-1]
-                locked = [step for step in steps if step["depth"] == 3]
-                assert locked[-1]["op"] == "REVERT" and not any(x["op"] == "SLOAD" for x in locked)
-                assert int(str(locked[0]["gas"]), 0) - int(str(locked[-1]["gas"]), 0) == 120
+                # Check each nested view independently, including the one inside a
+                # successful quote before the final failed balanceOf.
+                views = []
+                for step in steps:
+                    if step["depth"] == 2 and step["op"] == "STATICCALL":
+                        views.append([])
+                    if step["depth"] == 3:
+                        views[-1].append(step)
+                assert len(views) == sum(call[2] == pool for call in previous) + 1
+                for locked in views:
+                    assert locked[-1]["op"] == "REVERT" and not any(x["op"] == "SLOAD" for x in locked)
+                    assert int(str(locked[0]["gas"]), 0) - int(str(locked[-1]["gas"]), 0) == 120
                 assert parent[-1]["op"] == "REVERT"
                 actual = int(str(parent[resume]["gas"]), 0) - int(str(parent[-1]["gas"]), 0)
                 assert actual == cost, (method, halt, cost, actual)
@@ -137,6 +146,20 @@ def routed_denials(rpc, m, tx, routes):
             dirty = v1.word((1 << 160) | peer)
             check(factory, query, [], failures + [(dirty, 0xf3, 59)])
         check(target, data, previous, failures)
+        if row["path"] != "Input":
+            # A successful quote may itself contain calls. Keep its complete
+            # subtree when the next STATICCALL to balanceOf fails. A zero
+            # quote is still a valid ABI word, even for an untrusted peer.
+            original = rpc.call("eth_getCode", target, "latest")
+            try:
+                code = view_call + bytes.fromhex("5f5f5260205ff3")
+                rpc.call("anvil_setCode", target, "0x" + code.hex())
+                prefix = previous + [("STATICCALL", pool, target, data, 0, None, v1.result(0)[1]),
+                                     ("STATICCALL", target, pool, view, 0, "execution reverted", "0x")]
+                check(v1.address(m.t[0]), v1.calldata(m.s, "balanceOf", [m.p[0]]), prefix, failures)
+            finally:
+                rpc.call("anvil_setCode", target, original)
+    assert checks == 4 * 5 + 8 * 4 + 4 * 4
     print(f"Verified {checks} failed registry and pricing reads with blocked views, gas and rollback")
 
 

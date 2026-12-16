@@ -1,0 +1,135 @@
+import FormalEVM.IR.Auto.ServiceFirstRead
+
+/-! A decoded word advances the checked STATICCALL continuation without
+    assuming a successful outer frame. The next read uses that exact child
+    result, including prior observations, remaining gas and warm addresses. -/
+namespace FormalEVM.IR.Auto.ServiceFirstRead
+open World World.Execution Market
+open DSL.Exchange (Exact)
+open ServiceReserveHistory (Failure answer event subtree)
+open ServiceRouteSource (Reads)
+open ServiceRoutePrice (peerEffect)
+set_option maxRecDepth 16000
+set_option maxHeartbeats 450000
+
+def Site.finish (s : Site) (a : Outcome) :=
+  StaticRead.finish s.q s.target s.args s.stack a
+
+structure Returned (s : Site) (a : Outcome) (n : Nat) : Prop where
+  paid : s.afford
+  depth : s.q.journal.depth + 1 ≤ 1024
+  ran : run (StaticRead.entry s.q s.target) (StaticRead.child s.q s.target s.args) = some a
+  word : PeerCall.result a.exit = some n
+
+variable {l : Layout} {p : Process} {token peer to : Address}
+  {s : Site} {a b : Outcome} {n reject : Nat}
+
+theorem Returned.resume (h : Returned s a n) (j : State) (k : StaticWord.Continuation)
+    (paid : 27 ≤ (s.finish a).env.gas) :
+    StaticWord.invoke j s.q s.target s.args s.stack k =
+      k (PeerCall.proceed (s.finish a) s.stack) n := by
+  unfold Site.finish at paid
+  simp only [StaticWord.invoke,ite_eq_right (Nat.not_lt.mpr h.paid),
+    ite_eq_right (Nat.not_lt.mpr h.depth),h.ran,Option.bind,StaticWord.settle,h.word,
+    ite_eq_right (Nat.not_lt.mpr paid)]
+  rfl
+
+def afterQuote (l : Layout) (p : Process) (peer to : Address) (a : Outcome) (n : Nat) :=
+  let q := ServicePeerQuote.ready p l.gas peer to
+  let xs := [peer.val,to.val]
+  let f := StaticRead.finish q peer (Peer.quoteData (Pure.input p.env)) xs a
+  ServicePeerQuote.atQuery (PeerCall.proceed f xs) l.query (l.ends .output).reserve n xs
+
+/-- The access charge at the second call implies enough gas for both
+    the successful first decoder and the jump to the shared read routine. -/
+theorem Returned.reserveFailure (h : Returned (site l p token peer to .output) a n)
+    (fail : Failure (afterQuote l p peer to a n) token b)
+    (j : State) (k : ServiceRoutePrice.Continue) :
+    ServiceRoutePrice.output j p l.query reject l.exit l.gas l.ends token peer to k =
+      Gate.rejected j (Query.finish (afterQuote l p peer to a n) token n
+        (l.ends .output).reserve [peer.val,to.val] b) 32 := by
+  let s := site l p token peer to .output
+  let q := afterQuote l p peer to a n
+  have start : 2 ≤ p.env.gas - Peer.Quote.cost p.cpu.memory :=
+    Nat.le_trans (Nat.le_add_right 2 _) h.paid
+  have fuel : 2 ≤ (s.finish a).env.gas - 27 - 22 - Query.fee q :=
+    Nat.le_trans (Nat.le_add_right 2 _) fail.access
+  have prepare : Peer.Quote.cost p.cpu.memory ≤ p.env.gas := by omega
+  have decode : 27 ≤ (s.finish a).env.gas := by omega
+  have jump : 22 ≤ (s.finish a).env.gas - 27 := by omega
+  have fee : Query.fee q ≤ q.env.gas := by change _ ≤ (s.finish a).env.gas - 27 - 22; omega
+  unfold ServiceRoutePrice.output
+  exact (ite_eq_right (Nat.not_lt.mpr prepare)).trans <|
+    (h.resume j (ServiceRoutePrice.fromPeer j l.query reject l.exit l.ends token peer to k) decode).trans <|
+    (ite_eq_right (Nat.not_lt.mpr jump)).trans <|
+    (ite_eq_right (Nat.not_lt.mpr fee)).trans (fail.query j _ _ _ _)
+
+theorem Returned.reads (h : Returned (site l p token peer to .output) a n)
+    (fail : Failure (afterQuote l p peer to a n) token b)
+    (gate : Gate.Installed (p.journal.ledger.code p.env.owner) reject)
+    (busy : Gate.locked p.journal p.env.owner) :
+    let q := afterQuote l p peer to a n
+    ∃ logs, q.observations ++ subtree q token b = p.observations ++ logs ∧
+      Reads p.env.owner [.abi (.returned n),answer b.exit]
+        [peerEffect p peer n,event p.env.owner token b.exit] logs := by
+  let q := afterQuote l p peer to a n
+  let pre := ServicePeerQuote.ready p l.gas peer to
+  have led : q.journal.ledger = p.journal.ledger :=
+    StaticRead.ledger h.ran [peer.val,to.val]
+  have rest := fail.reads (reject:=reject) (by rw [led]; exact gate)
+    (by rw [Gate.locked,led]; exact busy) .nil
+  rw [List.append_nil] at rest
+  refine ⟨_,?_,Reads.cons h.ran (StaticWord.blocked (q:=pre) (reject:=reject) gate busy h.ran).1
+    (ServiceRoutePrice.peer_match p l.gas peer to a h.word) rest⟩
+  exact List.append_assoc ..
+
+/-- Only the exact-output path can consume a word before the failed read.
+    The program does not get to choose this word independently of the EVM. -/
+inductive Attempt (l : Layout) (p : Process) (token peer to : Address) (e : Exact) :
+    Option Nat → Exit → Process → Bool → Prop where
+  | first {ex fin launched} (paid : (site l p token peer to e).afford)
+      (fail : Failed (site l p token peer to e) ex fin launched) :
+      Attempt l p token peer to e none ex fin launched
+  | next {a b : Outcome} {n : Nat} (side : e = .output)
+      (prior : Returned (site l p token peer to .output) a n)
+      (fail : Failure (afterQuote l p peer to a n) token b) :
+      Attempt l p token peer to e (some n) b.exit
+        (Query.finish (afterQuote l p peer to a n) token n (l.ends .output).reserve [peer.val,to.val] b) true
+
+def replies (ex : Exit) : Option Nat → List DSL.Service.Answer
+  | none => [answer ex]
+  | some n => [.abi (.returned n),answer ex]
+
+def events (p : Process) (token peer : Address) (e : Exact) (ex : Exit) :
+    Option Nat → DSL.Exchange.Full.Liquidity.Trace
+  | none => [.call (request p token peer e) (answer ex)]
+  | some n => [ServiceRoutePrice.peerEffect p peer n,event p.env.owner token ex]
+
+variable {fin : Process} {e : Exact} {ex : Exit} {launched : Bool} {prior : Option Nat}
+
+theorem Attempt.replay (h : Attempt l p token peer to e prior ex fin launched)
+    (j : State) (k : ServiceRoutePrice.Continue) :
+    ServiceRoutePrice.replay j p l.query reject l.exit l.gas l.ends token peer to e k =
+      Gate.rejected j fin 32 := by
+  cases h with
+  | first paid fail => exact fail.replay paid j k
+  | next side ret fail => rw [side]; exact ret.reserveFailure fail j k
+
+def Prior (e : Exact) : Option Nat → Prop
+  | none => True
+  | some n => e = .output ∧ n < EVM.modulus
+
+theorem Attempt.reads (h : Attempt l p token peer to e prior ex fin launched)
+    (gate : Gate.Installed (p.journal.ledger.code p.env.owner) reject)
+    (busy : Gate.locked p.journal p.env.owner) :
+    Prior e prior ∧ PeerCall.result ex = none ∧
+      if launched then ∃ logs, fin.observations = p.observations ++ logs ∧
+        Reads p.env.owner (replies ex prior) (events p token peer e ex prior) logs
+      else fin.observations = p.observations := by
+  cases h with
+  | first _ fail => exact ⟨trivial,fail.reads gate busy⟩
+  | next side ret fail =>
+    exact ⟨⟨side,of_decide_eq_true (Wire.reply_fits (PeerCall.reply.mp ret.word))⟩,fail.bad,
+      ret.reads fail gate busy⟩
+
+end FormalEVM.IR.Auto.ServiceFirstRead

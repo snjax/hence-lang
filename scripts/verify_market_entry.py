@@ -214,15 +214,20 @@ class MarketAudit(auto_trust.Audit):
                   for name, (lookup, (_, checks)) in self.routes}
         first_read = {name: "balanceOf" if exact_input else "getEthToTokenOutputPrice"
                       for name, (_, (exact_input, _)) in self.routes}
+        second_read = {name: "balanceOf" for name, (_, (exact_input, _)) in self.routes if not exact_input}
         lookup = [name for name, (find, _) in self.routes if find]
         read_requires = ["gasToStaticCall", "completedChildIfLaunched"]
-        read_reasons = ["depthLimit", "revert", "exception", "empty", "short"]
+        child_failures = ["revert", "exception", "empty", "short"]
+        read_reasons = ["depthLimit", *child_failures]
         routed = dict(bySignature=stages, rollback="meteredParentFrame",
                       requires=["admittedUnlockedWritableFrame", "gasToReachChecks"],
                       factoryRefusals=dict(signatures=lookup, requires=read_requires,
                                            reasons=read_reasons + ["dirtyAddress"]),
                       firstPriceReadRefusals=dict(bySignature=first_read, requires=read_requires,
-                                                  reasons=read_reasons))
+                                                  reasons=read_reasons),
+                      secondPriceReadRefusals=dict(bySignature=second_read,
+                                                   requires=["decodedPeerQuote", "gasToStaticCall",
+                                                             "completedChild"], reasons=child_failures))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        successfulCalls=successes, liquidityTransitions=liquidity,

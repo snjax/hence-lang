@@ -127,6 +127,11 @@ def main():
         reads = coverage["routedGuardFailures"]["firstPriceReadRefusals"]["bySignature"]
         assert reads[renamed] == "balanceOf"
         assert reads["remainingToken(uint256,uint256,uint256,uint256,address)"] == "getEthToTokenOutputPrice"
+        second = coverage["routedGuardFailures"]["secondPriceReadRefusals"]
+        assert len(second["bySignature"]) == 4
+        assert second["bySignature"] == {
+            name: "balanceOf" for name, first in reads.items() if first == "getEthToTokenOutputPrice"}
+        assert "remainingToken(uint256,uint256,uint256,uint256,address)" in second["bySignature"]
         audit.routes = [(name, (row["stage"] == "afterFactory", (reads[name] == "balanceOf", row["conditions"])))
                         for name, row in routes.items()]
         audit.routes.append(audit.routes[0])
