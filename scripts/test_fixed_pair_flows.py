@@ -215,6 +215,13 @@ class PairFlows(unittest.TestCase):
         self.assertEqual(statement.count("Batch.Asset.History "), 2)
         self.assertEqual(statement.count("Batch.Asset.TripleHistory "), 3)
         self.assertEqual(statement.count("Asset.InventoryResult "), 1)
+        self.assertEqual(statement.count("Batch.Asset.SupplyReceipt "), 1)
+        self.assertIn("Batch.Asset.SupplyReceipt Provider1.accountBase Provider1.condition", statement)
+        self.assertIn("supply1.settles Provider1.certified.routed", proof)
+        self.assertNotIn("theorem supply3", proof)
+        missing = [r for r in json.loads(self.token) if r.get("name") != "totalSupply"]
+        with self.assertRaisesRegex(ValueError, "expected one totalSupply"):
+            link.supply(1, "Token", missing)
         self.assertEqual(statement.count("Asset.LiquidityResult "), 2)
         self.assertEqual(statement.count("(provider3 rd3 wr3) (provider2 rd2 wr2) (provider1 rd1 wr1)"), 3)
         self.assertEqual(proof.count("audit3 audit2 audit1"), 3)

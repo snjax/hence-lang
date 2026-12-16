@@ -18,7 +18,7 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.
 
 def dependencies(rules):
     return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
-                       "IR.Auto.Batch.PairTriple") if rules else ())
+                       "IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairSupply") if rules else ())
 
 
 def selection(fields, field):
@@ -67,6 +67,28 @@ theorem asset{i} : {method} := by
   | verify_asset {table} at {ids}
   | fail "could not verify token balances for {ns}"
 """
+
+
+def supply(i, ns, abi):
+    methods = [row["name"] for row in abi if row["type"] == "function"]
+    if methods.count("totalSupply") != 1:
+        raise ValueError(f"could not verify LP inventory for {ns}, expected one totalSupply method")
+    v, table = f"Provider{i}", f"_root_.{ns}.methods"
+    inputs = f"{v}.accountBase {v}.condition {table}"
+    return [f"Batch.Asset.Supply {inputs}",
+            f"Batch.Asset.SupplyReceipt {inputs} {v}.slots {v}.pairBase {v}.events"], [
+                f"supply{i}", f"supply{i}.settles {v}.certified.routed"], f"""
+theorem supply{i} : Batch.Asset.Supply {v}.accountBase {v}.Safe {table} := by
+  rw [{v}.safe_eq]
+  first
+  | verify_supply {table} at {methods.index("totalSupply")} using {v}.condition
+  | fail "could not verify LP inventory for {ns}"
+"""
+
+
+def inventory_roles(rules):
+    return sorted({lp for side, _, _, _, lp, _ in rules.liquidity
+                   if side == "seed" and not lp.endswith(fixed_liquidity_rule.CALLER)})
 
 
 def read_rules(path, fields):
@@ -288,6 +310,11 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             clauses.extend(claims)
             evidence.extend(terms)
             proofs.append(proof)
+        for i in sorted({indices[fields.index(f)] for f in inventory_roles(rules)}):
+            claims, terms, proof = supply(i, names[i], abi[i])
+            clauses.extend(claims)
+            evidence.extend(terms)
+            proofs.append(proof)
         proofs.append(f"""theorem ordered : ∀ d ∈ {client}.methods, Dialogue.Ordered d := by
   verify_dialogues {client}.methods""")
         for rows, engine in ((rules.products, fixed_product), (rules.liquidity, fixed_liquidity_rule)):
@@ -373,6 +400,9 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         if external:
             print("Verified payments against both reserve ledgers and the external share ledger for",
                   ", ".join(external))
+        if inventory_roles(rules):
+            print("Verified successful totalSupply replies equal the sum of account balances for",
+                  ", ".join(inventory_roles(rules)))
         print("Requires distinct token addresses and provider histories from deployment. "
               "Liquidity payment bounds apply when sender differs from the pool.")
     if distinct:
