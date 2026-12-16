@@ -1,0 +1,63 @@
+{
+  "assumptions_sha256": "534882faf41a57a0a77a62fd0002dcd3f0bd98fe8fdb671ccc9a5d0f94970f83",
+  "counts": {
+    "addLiquidity": 7,
+    "allowance": 3,
+    "approve": 5,
+    "balanceOf": 2,
+    "quoteX": 2,
+    "quoteY": 1,
+    "removeLiquidity": 13,
+    "seed": 6,
+    "sellX": 2,
+    "sellY": 2,
+    "totalShares": 2,
+    "transfer": 3,
+    "transferFrom": 9
+  },
+  "hardfork": "Cancun",
+  "history_sha256": "8bf2567332cb32a03aeaeee53f8a7bd2a4e8e3d7c0164d9248c4cf51ef7fcf6d",
+  "images": {
+    "observed100": {
+      "creation_sha256": "b1270ea2002350116001a87da5aabda479d3e851ddbc6fe5728752cebd0083c1",
+      "runtime_sha256": "ddcb106d96925d39c2378312efc1d680aa4a4336da8a016449b49710ddba83ac",
+      "scope_native_obligations": 8,
+      "scope_sha256": "786918e8ef5e77dd5e680d9887307de5307b76174cfdf950154b3cd6add5378c",
+      "trust_sha256": "14e3ed2d2f17f14ebf023d57bd9bb7a483601f31016db8a39e1ff366db4cb0f4"
+    },
+    "observed100000": {
+      "creation_sha256": "9e7dcd506fd1c7da8bdf5d5e0775e687bf7772a9b3f8421ec298276c7216ec05",
+      "runtime_sha256": "095c60ce5d7d8873b57e5d408f72b32ec2012db6f0439b241677dfb3b8de7609",
+      "scope_native_obligations": 8,
+      "scope_sha256": "4ece41a71ca703be77ce9c26a0214fde1eea0da5ca1d188b8f33de870dca30ac",
+      "trust_sha256": "cc79e57736bafb8fefbd63cd0d268eef5d17f5f5d4e467584043bf3389650290"
+    },
+    "uniform100": {
+      "creation_sha256": "95d866316162e8e1615847f13f4085e856b9735526d76f049b066f38dd25e84b",
+      "runtime_sha256": "44fd25b98a2ba65e3b0b5984a5817452326457aa8f6b912c2722962dadd36ea3",
+      "scope_native_obligations": 8,
+      "scope_sha256": "fc1fd57ef99749671da6a43485fa96a0d8cda265b239c0cd887c1c93c69180fd",
+      "trust_sha256": "0a9f39e32c9594fa364db9fc62c4f3337c7be65e2f2f35acd3193a57c6d5570d"
+    },
+    "uniform100000": {
+      "creation_sha256": "9e7dcd506fd1c7da8bdf5d5e0775e687bf7772a9b3f8421ec298276c7216ec05",
+      "runtime_sha256": "095c60ce5d7d8873b57e5d408f72b32ec2012db6f0439b241677dfb3b8de7609",
+      "scope_native_obligations": 8,
+      "scope_sha256": "4ece41a71ca703be77ce9c26a0214fde1eea0da5ca1d188b8f33de870dca30ac",
+      "trust_sha256": "cc79e57736bafb8fefbd63cd0d268eef5d17f5f5d4e467584043bf3389650290"
+    }
+  },
+  "native_obligations": 7,
+  "requests_sha256": "9a89332b3e774284d54f2303b4aa364a30a2f05f8231537aac2cc2b1fc8d2746",
+  "source_sha256": "dbdb12f69f5966c86ba1a50a32b740f13e88e794526ca48dd05edef1edf1f4d8",
+  "token": {
+    "creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+  },
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}

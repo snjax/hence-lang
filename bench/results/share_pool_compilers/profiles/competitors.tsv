@@ -1,0 +1,13 @@
+series	compiler	objective	image	setting	deploy	calls	total
+strict	solc	calls	v92	solc/viaIR/1000000/slots-tag	696769	2425924	3122693
+strict	solc	total	v83	solc/viaIR/1/slots-tag	546958	2427684	2974642
+strict	solar	calls	v91	solar/gas/10000/slots-tag	426916	2415626	2842542
+strict	solar	total	v86	solar/size/1/slots-tag	404665	2418744	2823409
+strict	lithe	calls	v22	lithe/prague/lazy	574671	2428423	3003094
+strict	lithe	total	v11	lithe/prague/eager	572511	2430341	3002852
+call	solc	calls	v92	solc/viaIR/1000000/slots-tag	694849	2424139	3118988
+call	solc	total	v83	solc/viaIR/1/slots-tag	545014	2425899	2970913
+call	solar	calls	v91	solar/gas/10000/slots-tag	424982	2413858	2838840
+call	solar	total	v86	solar/size/1/slots-tag	402715	2416976	2819691
+call	lithe	calls	v22	lithe/prague/lazy	570781	2426520	2997301
+call	lithe	total	v11	lithe/prague/eager	568578	2428438	2997016
