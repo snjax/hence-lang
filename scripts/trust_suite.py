@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from release import (ROLES_SOURCE, ROLES_CLIENT, ROLES_PROOF, fixed_roles_record,
-                     MARKET, MARKET_PRODUCTS, Market, measured_market_record,
+                     MARKET, MARKET_PRODUCTS, Market, measured_market_record, liquidity_pools,
                      PRODUCT_SOURCE, PRODUCT_RULES, product_record,
                      FIXED_ASSUMED, FIXED_LINK, ROOT, TOKEN_CLIENT, TOKEN_IMAGES,
                      TOKEN_LINK, TOKEN_SOURCE, TRUSTED_FORMAT, dump,
@@ -187,16 +187,15 @@ def product(root):
     return product_record(root, ROOT, TRUSTED_FORMAT)
 
 
-def liquidity_market(root):
+def liquidity_market(root, name):
     import liquidity_bundle
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "certify",
-                    "examples/fixed/LiquidityMarket.lean", root / "LiquidityMarket",
+                    f"examples/fixed/{name}.lean", root / name,
                     "--engine", "fixed", "--trust", "native", "--rules",
-                    "examples/fixed/LiquidityMarket.rules", "--expected-calls", "100"],
+                    f"examples/fixed/{name}.rules", "--expected-calls", "100"],
                    cwd=ROOT, check=True)
-    subprocess.run([sys.executable, "-B", "scripts/test_liquidity_bundle.py",
-                    root / "LiquidityMarket"], cwd=ROOT, check=True)
-    return liquidity_bundle.record(root, ROOT)
+    subprocess.run([sys.executable, "-B", "scripts/test_liquidity_bundle.py", root / name], cwd=ROOT, check=True)
+    return liquidity_bundle.record(root, ROOT, name)
 
 
 def composition(root):
@@ -224,7 +223,8 @@ def composition(root):
     cases["Product"] = product(root)
     cases["FixedRoles"] = mixed_roles(root)
     cases[MARKET.name] = measured_market(root)
-    cases["LiquidityMarket"] = liquidity_market(root)
+    for name in liquidity_pools(TRUSTED_FORMAT):
+        cases[name] = liquidity_market(root, name)
     return cases
 
 

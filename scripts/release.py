@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
-TRUSTED_FORMAT = 21  # include the three-token liquidity and swap certificate
+TRUSTED_FORMAT = 22  # add the two-token pool with internal shares
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -85,6 +85,7 @@ COMPILER_SCOPES = {
     20: "Compiler certificates including both funded measured swaps, ERC20 histories and product bounds",
     19: "Compiler certificates including distinct deployed tokens, product bounds and sender separation on success",
     21: "Compiler certificates including measured swaps and proportional liquidity with three linked tokens",
+    22: "Compiler certificates including measured swaps and proportional liquidity with external and internal shares",
 }
 PRODUCT_SOURCE = "examples/fixed/Product.lean"
 PRODUCT_RULES = "examples/fixed/Product.rules"
@@ -1244,16 +1245,21 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                 availability="Success of external calls and cumulative user outcomes are not guaranteed.")
 
 
-def check_liquidity(root, source, cases, indexed=None):
+def liquidity_pools(version):
+    """The pinned profile determines which pool certificates are mandatory."""
+    return tuple(name for first, name in ((21, "LiquidityMarket"), (22, "PoolShares")) if version >= first)
+
+
+def check_liquidity(root, source, cases, name, indexed=None):
     import liquidity_bundle
-    market = cases.get("LiquidityMarket")
+    market = cases.get(name)
     if not isinstance(market, dict):
-        raise ValueError("missing LiquidityMarket certificate")
+        raise ValueError(f"missing {name} certificate")
     if indexed is not None and market.get("files") != indexed:
-        raise ValueError("invalid LiquidityMarket inventory")
-    expected = liquidity_bundle.record(root, source)
+        raise ValueError(f"invalid {name} inventory")
+    expected = liquidity_bundle.record(root, source, name)
     if json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True):
-        raise ValueError("mismatched LiquidityMarket claims, dependencies or bytecode")
+        raise ValueError(f"mismatched {name} claims, dependencies or bytecode")
 
 
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
@@ -1319,8 +1325,8 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                     if (market.get("funding") != FRAME_FUNDING or not isinstance(costs, dict)
                             or set(costs) != set(SWAPS) or any(type(n) is not int or n <= 0 for n in costs.values())):
                         raise ValueError(f"missing or mismatched {cfg.name} frame schedule")
-            if version >= 21:
-                check_liquidity(target / "Trusted", source, payload["composition"])
+            for name in liquidity_pools(version):
+                check_liquidity(target / "Trusted", source, payload["composition"], name)
             if compiler_only:
                 manifest["scope"] = COMPILER_SCOPES[version]
         dump(target / "manifest.json", manifest)

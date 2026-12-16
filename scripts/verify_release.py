@@ -201,11 +201,13 @@ def trusted_profile(bundle, files, pinned):
                 if (json.dumps(client.get("facts"), sort_keys=True) != json.dumps(expected["clientFacts"], sort_keys=True)
                         or json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True)):
                     raise ValueError(f"Mismatched {cfg.name} history, dependencies or images")
-                if version >= 21:
-                    indexed = {k[len(base):]: v for k, v in files.items()
-                               if k.startswith(base + "LiquidityMarket/")}
-                    release.check_liquidity(bundle / base, bundle, cases, indexed)
-                    return (f"trusted v{version} including {cfg.name} and LiquidityMarket, "
+                pools = release.liquidity_pools(version)
+                if pools:
+                    for name in pools:
+                        indexed = {k[len(base):]: v for k, v in files.items() if k.startswith(base + name + "/")}
+                        release.check_liquidity(bundle / base, bundle, cases, name, indexed)
+                    markets = ", ".join((cfg.name, *pools[:-1])) + " and " + pools[-1]
+                    return (f"trusted v{version} including {markets}, "
                             "token and dialogue histories, funded swaps and liquidity rounding")
                 if cfg.distinct:
                     extra = ", sender separation on success" if cfg.sender_on_success else ""
@@ -327,13 +329,15 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 if checks["format"] >= 20:
                     print(name, market["frameGas"], market["funding"])
                 print("Assumptions", *market["assumptions"], sep="\n  ")
-            if checks["format"] >= 21:
-                pool = checks["composition"]["LiquidityMarket"]
-                print("LiquidityMarket", pool["roles"], pool["frameGas"], pool["funding"])
-                print("LiquidityMarket", pool["facts"], pool["availability"])
-                print("LiquidityMarket successful swaps imply", pool["senderOnSuccess"])
+            for name in release.liquidity_pools(checks["format"]):
+                pool = checks["composition"][name]
+                print(name, pool["roles"], pool["frameGas"], pool["funding"])
+                print(name, pool["facts"], pool["availability"])
+                print(name, "successful swaps imply", pool["senderOnSuccess"])
+                if "seed" in pool:
+                    print(name, pool["seed"])
                 for rule in pool["products"] + pool["liquidity"]:
-                    print("LiquidityMarket", rule)
+                    print(name, rule)
                 print("Assumptions", *pool["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):

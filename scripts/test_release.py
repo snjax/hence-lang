@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from threading import Barrier
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import check
 import check_linked
@@ -683,6 +683,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including distinct deployed tokens, product bounds and sender separation on success",
                 "Compiler certificates including both funded measured swaps, ERC20 histories and product bounds",
                 "Compiler certificates including measured swaps and proportional liquidity with three linked tokens",
+                "Compiler certificates including measured swaps and proportional liquidity with external and internal shares",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -720,8 +721,12 @@ class Bundle(unittest.TestCase):
                 market.update(senderOnSuccess="f.sender ≠ f.owner", assumptions=release.Market(version).assumptions)
             if version >= 20:
                 market.update(frameGas=MARKET_GAS, funding=release.FRAME_FUNDING)
+            pools = {}
             if version >= 21:
-                payload["composition"]["LiquidityMarket"] = {"files": {}, "liquidity": [1, 2]}
+                pools["LiquidityMarket"] = {"files": {}, "liquidity": [1, 2]}
+            if version >= 22:
+                pools["PoolShares"] = {"files": {}, "liquidity": [1, 2], "seed": {"method": "seed"}}
+            payload["composition"].update(pools)
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -731,7 +736,7 @@ class Bundle(unittest.TestCase):
                 release.dump(cmd[-1] / "manifest.json", payload)
 
             with patch.object(release.subprocess, "run", side_effect=suite), \
-                    patch("liquidity_bundle.record", return_value={"files": {}, "liquidity": [1, 2]}) as record:
+                    patch("liquidity_bundle.record", side_effect=lambda root, src, key: pools[key]) as record:
                 if version >= 17:
                     required = [("dialogue", "dialogue history"), ("products", "product histories")]
                     if version >= 18:
@@ -754,15 +759,28 @@ class Bundle(unittest.TestCase):
                         source.mkdir()
                         (source / "lean-toolchain").write_text("toolchain")
                 release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
-                if version >= 21:
-                    record.assert_called_once_with(source / "artifacts/Trusted", source)
-                else:
-                    record.assert_not_called()
+                self.assertEqual(record.call_args_list,
+                                 [call(source / "artifacts/Trusted", source, pool) for pool in pools])
             manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
             self.assertEqual(manifest["scope"], scope)
             self.assertEqual(manifest["trusted"].get("format"), None if version == 1 else version)
             self.assertEqual(manifest["trusted"]["sha256"],
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
+
+    def test_pool_certification_and_mutation_checks(self):
+        root = self.root / "artifacts/Trusted"
+        for name in ("LiquidityMarket", "PoolShares"):
+            with self.subTest(name=name), patch.object(trust_suite.subprocess, "run") as run, \
+                    patch("liquidity_bundle.record") as record:
+                self.assertIs(trust_suite.liquidity_market(root, name), record.return_value)
+                self.assertEqual(run.call_args_list, [
+                    call([release.sys.executable, "-B", "scripts/fem.py", "certify",
+                          f"examples/fixed/{name}.lean", root / name, "--engine", "fixed", "--trust", "native",
+                          "--rules", f"examples/fixed/{name}.rules", "--expected-calls", "100"],
+                         cwd=trust_suite.ROOT, check=True),
+                    call([release.sys.executable, "-B", "scripts/test_liquidity_bundle.py", root / name],
+                         cwd=trust_suite.ROOT, check=True)])
+                record.assert_called_once_with(root, trust_suite.ROOT, name)
 
     def test_compiler_only_runs_short_controls_from_pinned_source(self):
         source = self.root / "current"
@@ -1333,6 +1351,42 @@ theorem delivered : {delivery} := TokenLink.verified
     def test_v20_requires_frame_gas_for_both_measured_swaps(self):
         self.check_market(20, "DistinctMarket", (("coinX", "coinY"),))
 
+    def check_pool_profiles(self, root, profile, verify):
+        pools = {}
+        cases = profile["composition"]
+        for version, name in ((21, "LiquidityMarket"), (22, "PoolShares")):
+            proof_file = root / name / "RoleLink.lean"
+            proof_file.parent.mkdir()
+            proof_file.write_text(name)
+            files = {f"{name}/RoleLink.lean": verifier.digest(proof_file)}
+            pools[name] = {"files": files, "liquidity": [1, 2]}
+            if name == "PoolShares":
+                pools[name]["seed"] = {"method": "seed"}
+            with patch.dict(profile, format=version), patch.dict(cases, pools), \
+                    patch("liquidity_bundle.record", side_effect=lambda root, src, key: pools[key]) as record:
+                description = verify(version)
+                self.assertIn(f"v{version}", description)
+                self.assertEqual(record.call_args_list, [call(root, self.root, key) for key in pools])
+                for key, pool in pools.items():
+                    self.assertIn(key, description)
+                    with patch.dict(cases), self.assertRaisesRegex(ValueError, f"missing {key}"):
+                        del cases[key]
+                        verify(version)
+                    for change, message in [({"files": {}}, "inventory"), ({"liquidity": [True, 2]}, "claims"),
+                                            ({"liquidity": [1]}, "claims")]:
+                        with self.subTest(version=version, key=key, change=change), \
+                                patch.dict(cases, {key: pool | change}), self.assertRaisesRegex(
+                                    ValueError, f"{key} {message}"):
+                            verify(version)
+                if version == 22:
+                    with patch.dict(cases, PoolShares=pools["LiquidityMarket"]), self.assertRaisesRegex(
+                            ValueError, "PoolShares inventory"):
+                        verify(version)
+                    with patch.dict(cases, PoolShares=dict(pools["PoolShares"])), self.assertRaisesRegex(
+                            ValueError, "PoolShares claims"):
+                        del cases["PoolShares"]["seed"]
+                        verify(version)
+
     def check_market(self, current, contract, distinct):
         import fixed_roles
         profile = self.fixed_v15()
@@ -1404,21 +1458,7 @@ theorem delivered : {delivery} := TokenLink.verified
                 proposal.assert_not_called()
         self.assertIn(f"v{current}", verify())
         if current == 20:
-            proof_file = root / "LiquidityMarket/RoleLink.lean"
-            proof_file.parent.mkdir()
-            proof_file.write_text("fixture")
-            pool = {"files": {"LiquidityMarket/RoleLink.lean": verifier.digest(proof_file)},
-                    "liquidity": [1, 2]}
-            with patch.dict(profile, format=21), patch("liquidity_bundle.record", return_value=pool) as record:
-                with self.assertRaisesRegex(ValueError, "missing LiquidityMarket"):
-                    verify(21)
-                with patch.dict(cases, LiquidityMarket=pool):
-                    self.assertIn("v21", verify(21))
-                    record.assert_called_once_with(root, self.root)
-                for change, message in [({"files": {}}, "inventory"), ({"liquidity": [True, 2]}, "claims"),
-                                        ({"liquidity": [1]}, "claims")]:
-                    with patch.dict(cases, LiquidityMarket=pool | change), self.assertRaisesRegex(ValueError, message):
-                        verify(21)
+            self.check_pool_profiles(root, profile, verify)
         self.assertEqual(market["history"], "Timed.TokenHistory")
         self.assertEqual(market["dialogue"], "Timed.DialogueHistory")
         if current == 19:
