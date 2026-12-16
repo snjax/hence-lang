@@ -27,17 +27,29 @@ def Classified (ds : List (Endpoint σ)) (groups : List (Group σ)) (d : Endpoin
   NoSends d ∨ (Calls.covered ds groups d.header.name = true ∧
     ds.filter (fun e => e.header.name == d.header.name) = [d] ∧ Sends.Ordered d)
 
-theorem Certified.allTokenEffects
+/-- Inferred requests depend on the entry state, context and arguments.
+Unstored post-state values cannot affect the predicted transcript. -/
+theorem Certified.inferredTokenEffects
     (certified : Certified init rt plan ctor encode inv router events ds groups ready)
     (effects : TokenPeer.Effects hs Token.code)
-    (inj : ∀ x y, encode x = encode y → x = y)
     (checked : ∀ d ∈ ds, Classified ds groups d) :
     AllTokenEffects rt router ds groups encode ready hs := by
   intro d mem
   rcases checked d mem with silent | ⟨selected,unique,ordered⟩
   · exact .inl silent
   · have claim := ordered.claim unique
-    exact .inr ⟨ordered,claim, (certified.outgoing claim (fun _ _ _ => trivial) selected inj).tokens effects⟩
+    have sends := certified.outgoingCongr claim (fun _ _ _ => trivial) selected
+      (fun _ _ _ _ _ _ => rfl)
+    exact .inr ⟨ordered,claim,sends.tokens effects⟩
+
+theorem Certified.allTokenEffects
+    (certified : Certified init rt plan ctor encode inv router events ds groups ready)
+    (effects : TokenPeer.Effects hs Token.code)
+    (inj : ∀ x y, encode x = encode y → x = y)
+    (checked : ∀ d ∈ ds, Classified ds groups d) :
+    AllTokenEffects rt router ds groups encode ready hs := by
+  let _ := inj
+  exact certified.inferredTokenEffects effects checked
 
 private def Each {α : Type} (P : α → Prop) (xs : List α) : Prop := ∀ y ∈ xs, P y
 

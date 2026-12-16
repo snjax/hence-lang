@@ -55,16 +55,21 @@ theorem selected {σ : Type} {ds : List (Endpoint σ)} {gs : List (Group σ)}
   | sequence inv => exact ⟨inv,rfl⟩
   | _ => simpa [method] using List.all_eq_true.mp h d row
 
-theorem same {σ : Type} {encode : σ → List Nat} {a b : σ} {s t : Storage.State}
-    (inj : ∀ x y, encode x = encode y → x = y) (width : ∀ x y, (encode x).length = (encode y).length)
+theorem sameEncoding {σ : Type} {encode : σ → List Nat} {a b : σ} {s t : Storage.State}
+    (width : ∀ x y, (encode x).length = (encode y).length)
     (change : Applied encode s a t)
-    (post : t.current = overlay (encode b) s.current) : a = b := by
-  apply inj
+    (post : t.current = overlay (encode b) s.current) : encode a = encode b := by
   apply List.ext_getElem (width _ _)
   intro i left right
   have eq := congrFun (change.symm.trans post) i
   simpa only [overlay, List.getElem?_eq_getElem left, List.getElem?_eq_getElem right,
     Option.getD_some] using eq
+
+theorem same {σ : Type} {encode : σ → List Nat} {a b : σ} {s t : Storage.State}
+    (inj : ∀ x y, encode x = encode y → x = y) (width : ∀ x y, (encode x).length = (encode y).length)
+    (change : Applied encode s a t)
+    (post : t.current = overlay (encode b) s.current) : a = b :=
+  inj a b (sameEncoding width change post)
 
 end Calls
 
@@ -83,10 +88,13 @@ def Outgoing (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)) (grou
       ∃ anchor t, Calls.Path f anchor j [] (calls.map Sends.ack) ∧
         o.pending.ledger = (patch anchor f.owner t).ledger
 
-theorem Certified.outgoing
+/-- A receipt fixes the encoded post-state. A claim may inspect it only
+through properties preserved by equality of those words. -/
+theorem Certified.outgoingCongr
     (certified : Certified init rt plan ctor encode inv router events ds groups ready)
     (methods : Sends.Claim P ds name spec) (pre : ∀ a s, ready a s → P a)
-    (covered : Calls.covered ds groups name = true) (inj : ∀ x y, encode x = encode y → x = y) :
+    (covered : Calls.covered ds groups name = true)
+    (respects : ∀ a c xs x y, encode x = encode y → spec a c xs x = spec a c xs y) :
     Outgoing rt router ds groups encode ready name spec := by
   intro j a f o b image direct start step d mem method hit success
   have actual := step.actual
@@ -111,11 +119,19 @@ theorem Certified.outgoing
     obtain ⟨tr,path,replay⟩ := Calls.transcript done
     obtain ⟨calls,trace,sends⟩ := methods.atMethod mem method a (Surface.message j f)
       (Surface.params d.header (World.Pure.input f)) (pre _ _ start) (canonical j f) replay
-    have same := Calls.same (b := r.state) inj certified.width change (by
+    have same := Calls.sameEncoding (b := r.state) certified.width change (by
       change o.pending.ledger.state.current f.owner = _
       rw [patching]
       simpa only [patch,ite_true] using post.2.2.2)
-    rw [trace,sends,← same] at path
+    rw [trace,sends,← respects _ _ _ _ _ same] at path
     exact ⟨anchor,t,path,patching⟩
+
+theorem Certified.outgoing
+    (certified : Certified init rt plan ctor encode inv router events ds groups ready)
+    (methods : Sends.Claim P ds name spec) (pre : ∀ a s, ready a s → P a)
+    (covered : Calls.covered ds groups name = true) (inj : ∀ x y, encode x = encode y → x = y) :
+    Outgoing rt router ds groups encode ready name spec :=
+  certified.outgoingCongr methods pre covered fun a c xs x y h =>
+    congrArg (spec a c xs) (inj x y h)
 
 end FormalEVM.IR.Auto.Batch.Timed
