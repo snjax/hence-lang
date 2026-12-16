@@ -41,13 +41,17 @@ def fingerprints(image):
 def project(name, path):
     source = EXAMPLES / (name+".json")
     plan = fixed_project.read(source)
+    assert plan.roles == dict.fromkeys(ROLES[:3], "provider1") and plan.requests is None
+    assert plan.peer_requests == fixed_pair_scope.read(EXAMPLES / "LiquidityInterleave.scope.json")
+    return checked_images(path, plan, liq.MARKET)
+
+
+def checked_images(path, plan, profile):
     info = json.loads((path / "project.json").read_bytes())
-    assert info["trust"] == "native" and info["roles"] == plan.roles == dict.fromkeys(ROLES[:3], "provider1")
-    assert info.get("compilerOptions", {}) == plan.profiles, f"{path} does not match {source.name}"
-    assert info["peerScopeRequests"] == len(plan.peer_requests) and info["clientScopeRequests"] == 0
-    for key, fields in (("distinct", plan.rules.distinct), ("product", plan.rules.products),
-                        ("liquidity", plan.rules.liquidity)):
-        assert tuple(map(tuple, info[key])) == fields
+    assert info["trust"] == "native" and info["roles"] == plan.roles
+    assert info.get("compilerOptions", {}) == plan.profiles, f"{path} does not match compiler options"
+    expected = fixed_project.obligations(plan.rules, plan.requests, plan.peer_requests)
+    assert {key: info[key] for key in expected} == json.loads(json.dumps(expected))
     report = json.loads((path / "Linked.lean.trust.json").read_bytes())
     assert report["policy"] == "native" and report["theorem"] == "FormalEVM.Request.delivered"
     assert all(row["provider"] == "native_decide" for row in report["additional"])
@@ -57,9 +61,8 @@ def project(name, path):
         assert info["images"][part] == dict(contract=src.stem, sourceSHA256=digest(src.read_bytes()),
                                           **fingerprints(code(folder)))
     abi = tuple(json.loads((folder / "abi.json").read_bytes()) for folder in paths)
-    liq.surface(abi[0], liq.MARKET)
+    liq.surface(abi[0], profile)
     tok.check_abi(abi[1])
-    assert plan.peer_requests == fixed_pair_scope.read(EXAMPLES / "LiquidityInterleave.scope.json")
     return paths, abi, info
 
 
@@ -107,8 +110,10 @@ def frame(call):
 
 class History:
     """Bill only top-level receipts. Child traces and state reads are comparison data."""
-    def __init__(self, rpc, paths, abis):
+    def __init__(self, rpc, paths, abis, *, roles=ROLES):
         self.rpc = rpc
+        self.deployment_roles = roles
+        self.client = roles[-1]
         self.market, self.token = map(code, paths)
         self.methods = {rpc.keccak(signature(e).encode())[:10]: e["name"]
                         for abi in abis for e in abi if e["type"] == "function"}
@@ -129,19 +134,19 @@ class History:
         row = frame(trace)
         assert row["from"] == tx["from"] and row["input"] == tx["data"]
         if "to" not in tx:
-            role = ROLES[len(self.roles)]
-            init, runtime = self.market if role == "market" else self.token
+            role = self.deployment_roles[len(self.roles)]
+            init, runtime = self.market if role == self.client else self.token
             assert row["type"] == "CREATE" and row["to"] == receipt["contractAddress"]
             assert row["output"] == "0x"+runtime.hex() and row["input"].startswith("0x"+init.hex())
             self.roles[row["to"]] = role
             # Init and runtime differ by design. Retain the actual ABI arguments.
             row.update(input="0x"+row["input"][2+2*len(init):], output="runtime")
-            group = "deployMarket" if role == "market" else "deployToken"
+            group = "deployMarket" if role == self.client else "deployToken"
             method = "constructor"
         else:
             assert row["type"] == "CALL" and row["to"] == tx["to"]
             role = self.roles[tx["to"]]
-            group = "market" if role == "market" else "direct"
+            group = "market" if role == self.client else "direct"
             method = self.methods[row["input"][:10]]
         ok = receipt["status"] == "0x1"
         assert ok == (row["error"] is None)

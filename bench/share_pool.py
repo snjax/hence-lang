@@ -60,6 +60,11 @@ def exercise(rpc, package, *, history_only):
     market = rpc.market
     _, _, creation, *_ = next(row for row in rpc.history if row[0] == "create")
     assets = ["0x"+creation["data"][i+24:i+64] for i in (2, 66)]
+    transfers(rpc, market, assets)
+
+
+def transfers(rpc, market, assets):
+    """Continue the existing deployment after Alice's second seed."""
     actors = owner, alice, spender = rpc.call("eth_accounts")[:3]
     f = TokenChain(rpc)
     shares = {owner: 0, alice: 37, spender: 0}

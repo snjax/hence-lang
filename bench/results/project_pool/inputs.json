@@ -1,0 +1,129 @@
+{
+  "hardfork": "Cancun",
+  "history": {
+    "addresses": {
+      "coinX": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "coinY": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "pool": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+    },
+    "callsByRole": {
+      "coinX": 37,
+      "coinY": 36,
+      "pool": 57
+    },
+    "nested": 67,
+    "sha256": "576992e2a969e04f304f8f3902884ba53dc538be52eb5ee0f6e6a4a1fea274ad",
+    "transactions": 66
+  },
+  "keys": {
+    "SharePool": {
+      "declared": 9,
+      "observed": 9
+    },
+    "Token": {
+      "declared": 5,
+      "observed": 2
+    }
+  },
+  "project": {
+    "clientScopeRequests": 12,
+    "distinct": [
+      [
+        "coinX",
+        "coinY"
+      ]
+    ],
+    "images": {
+      "client": {
+        "contract": "SharePool",
+        "creation": {
+          "bytes": 1560,
+          "sha256": "0aa707d3779924300c0c9e9dffe3be8b3c35aaf5035e19a1fdf2e24d89ae7407"
+        },
+        "runtime": {
+          "bytes": 1486,
+          "sha256": "ed28c9c1e6adcf68acb5a4e554282d06c14ef8ce3a120ef951d60051a8c600be"
+        },
+        "sourceSHA256": "dbdb12f69f5966c86ba1a50a32b740f13e88e794526ca48dd05edef1edf1f4d8"
+      },
+      "provider1": {
+        "contract": "Token",
+        "creation": {
+          "bytes": 590,
+          "sha256": "4ffba99ffdd3ed6e9163ecc7c449468a8c812519337fb3169da605b277daece5"
+        },
+        "runtime": {
+          "bytes": 546,
+          "sha256": "dd1d05c4d83feb3bf7ebdcf36135ffeed49d97a517a9ab372f730c7b2b37574a"
+        },
+        "sourceSHA256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742"
+      }
+    },
+    "liquidity": [
+      [
+        "seed",
+        "seed",
+        "coinX",
+        "coinY",
+        "shares[msg.sender]",
+        "supply"
+      ],
+      [
+        "add",
+        "addLiquidity",
+        "coinX",
+        "coinY",
+        "shares[msg.sender]",
+        "supply"
+      ],
+      [
+        "remove",
+        "removeLiquidity",
+        "coinX",
+        "coinY",
+        "shares[msg.sender]",
+        "supply"
+      ]
+    ],
+    "peerScopeRequests": 8,
+    "product": [
+      [
+        "sellX",
+        "coinX",
+        "coinY",
+        "997",
+        "1000"
+      ],
+      [
+        "sellY",
+        "coinY",
+        "coinX",
+        "997",
+        "1000"
+      ]
+    ],
+    "roles": {
+      "coinX": "provider1",
+      "coinY": "provider1"
+    },
+    "trust": "native"
+  },
+  "sources": {
+    "Pool.json": "7ff709d574f38eb04cba569cd67cace4b0c3094fbee014fff660231707dc6b73",
+    "SharePool.lean": "dbdb12f69f5966c86ba1a50a32b740f13e88e794526ca48dd05edef1edf1f4d8",
+    "SharePool.rules": "e6ace02192ec752abc10e58b5c7de8aca0e5eb5daba3477d5e01a856f989b291",
+    "SharePool.scope.json": "7620cdfb656fc91d523fbad82db4be2487d7160e1bde30293babb8383dffe1e6",
+    "Token.lean": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742",
+    "Token.scope.json": "e54ea90254f0af1c8f5399f965b6db79f481a93a5259080a7498d07194e087ec"
+  },
+  "stateChecks": {
+    "count": 866,
+    "sha256": "3453377427e26907a6fc3f9ab4889b8d2c6dcaa2d095de974c1c0fbcc95cc432"
+  },
+  "versions": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}
