@@ -27,7 +27,7 @@ def quote (d : Snapshot) (shares reserve : Nat) :=
 /-- Burning shares is provisional until both sends and the log/return path complete. -/
 def Payment (raw : List Nat) (code : Bytes) (refund perform gas removed : Nat)
     (token : Address) (live : LP.Scope) (st : DSL.State) (q : Process)
-    (x y : Nat) (reply : ServiceLPSettlement.Replies := eval) : Prop :=
+    (x y : Nat) (reply : ServiceLPSettlement.Replies := eval) (cap : Option Nat := none) : Prop :=
   let e := World.Execution.context q.journal q.env
   let s := (project q.journal q.env.owner).touch (LP.units e.caller)
   let amount := arg (Pure.input q.env) 4
@@ -37,10 +37,16 @@ def Payment (raw : List Nat) (code : Bytes) (refund perform gas removed : Nat)
   ServiceLPSettlement.Provisional code q frame t live post (fun j ready =>
     ServicePayEth.sendThen j ready ready.env.sender x [x,y,supply st]
       (ServiceLiquidityPay.payToken raw DSL.Exchange.Full.imports code perform gas removed
-        x y [supply st] j token)) reply
+        x y [supply st] j token)) reply cap
 
-private theorem pay
-    (settle : Removal code gs priced refund bad)
+theorem Payment.forget {q replies cap}
+    (h : Payment raw code refund perform gas removed token live st q x y replies cap) :
+    Payment raw code refund perform gas removed token live st q x y replies := by
+  dsimp only [Payment] at h ⊢
+  exact ServiceLPSettlement.Provisional.forget h
+
+private theorem pay {cap : Option Nat}
+    (settle : Removal code gs priced refund bad cap)
     (receipts : ServiceLiquidityPay.Certificate raw DSL.Exchange.Full.imports code bad
       perform gas refund payout issued removed done reply)
     (img : image p = code) (cpu : p.cpu = ⟨priced,[x,y,supply st],p.cpu.memory⟩)
@@ -50,7 +56,7 @@ private theorem pay
     (valid : DSL.Exchange.Valid st) (wy : y < modulus)
     (ok : gs.all (·.holds (Pure.input p.env) x y) = true ∧
       arg (Pure.input p.env) 4 ≤ balance st p.env.sender.val) :
-    Payment raw code refund perform gas removed token live st p x y := by
+    Payment raw code refund perform gas removed token live st p x y (cap:=cap) := by
   let e := World.Execution.context p.journal p.env
   let s := project p.journal p.env.owner
   let amount := arg (Pure.input p.env) 4
@@ -127,13 +133,27 @@ private theorem deny
 def Result (raw : List Nat) (code : Bytes) (gs : List Bound)
     (bad priced refund perform gas removed guardCost ownerCost fundsCost : Nat)
     (token : Address) (live : LP.Scope) (st : DSL.State) (p b : Process) (n : Nat)
-    (reply : ServiceLPSettlement.Replies := eval) : Prop :=
+    (reply : ServiceLPSettlement.Replies := eval) (cap : Option Nat := none) : Prop :=
   ServiceLPSettlement.Priced b 36 bad priced (supply st) (quote (snapshot p) (supply st) n) (fun q x y =>
     let pass := gs.all (·.holds (Pure.input p.env) x y)
     if pass = true ∧ arg (Pure.input p.env) 4 ≤ balance st p.env.sender.val then
-      Payment raw code refund perform gas removed token live st q x y reply
+      Payment raw code refund perform gas removed token live st q x y reply cap
     else ∀ j, reply j q = Gate.rejected j q
       ((if pass then guardCost+testCost q ownerCost fundsCost else guardCost)+5)) reply
+
+attribute [local irreducible] quote in
+theorem Result.forget {b n replies cap}
+    (h : Result raw code gs bad priced refund perform gas removed guardCost ownerCost fundsCost
+      token live st p b n replies cap) :
+    Result raw code gs bad priced refund perform gas removed guardCost ownerCost fundsCost
+      token live st p b n replies := by
+  unfold Result at h ⊢
+  refine ServiceLPSettlement.Priced.map h ?_
+  intro q x y paid
+  dsimp only at paid ⊢
+  split at paid
+  next ok => rw [ite_eq_left ok]; exact Payment.forget paid
+  next bad => rw [ite_eq_right bad]; exact paid
 
 /-- Start with the decoded supply. Every decoded answer is handled, without assuming
     that a child call succeeds or is even supported by the model. -/

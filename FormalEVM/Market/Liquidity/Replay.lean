@@ -5,6 +5,7 @@ import FormalEVM.IR.Region
 import FormalEVM.IR.Region.Steps
 import FormalEVM.Proof.Arithmetic
 import FormalEVM.Proof.Blocks
+import FormalEVM.Proof.Fees
 import FormalEVM.World.Gate
 import FormalEVM.DSL.Exchange.Liquidity.Model
 import FormalEVM.DSL.Exchange.Actions
@@ -107,25 +108,58 @@ macro "verify_limits " proof:ident : tactic =>
        gt_iff_lt,Nat.not_lt,Nat.not_le,and_comm,and_left_comm,and_assoc] <;>
        ((try split) <;> (try split) <;> first | rfl | omega)))
 
+/-- A numerical certificate keeps the actual path and its high-water mark
+    together. The untimed form reduces to the original Path proposition. -/
+def Capped (cap : Option Nat) (need : Nat) (path : Prop) : Prop :=
+  match cap with
+  | none => path
+  | some n => path ∧ need ≤ n
+
+theorem Capped.forget {cap : Option Nat} {need : Nat} {p : Prop} (h : Capped cap need p) : p := by
+  cases cap
+  · exact h
+  · exact h.1
+
+/-- Compose two checked writes with arbitrary plain code between and
+    around them. Meter.seq retains the SSTORE stipend requirement even
+    on dirty writes. The caller supplies the sum of the plain costs. -/
+theorem settleWrites {code : Bytes} {i : Input} {e : Env}
+    {a b c d f g : Frame} {s t u v w z : State} {before between after : Nat}
+    {k₁ v₁ k₂ v₂ : Nat} {cap : Option Nat}
+    (pre : Plain code i e a s before b t)
+    (first : Storage.Path code i e b t (price t e k₁ v₁) (max 2301 (price t e k₁ v₁)) c u)
+    (mid : Plain code i e c u between d v)
+    (second : Storage.Path code i e d v (price v e k₂ v₂) (max 2301 (price v e k₂ v₂)) f w)
+    (post : Plain code i e f w after g z)
+    (limit : ∀ n, cap = some n → before + 22100 + between + 22100 + after ≤ n) :
+    ∃ spent need, Capped cap need (Storage.Path code i e a s spent need g z) := by
+  have path := (((pre.trans first).trans mid).trans second).trans post
+  cases cap with
+  | none => exact ⟨_,_,path⟩
+  | some n =>
+    have bounds := ((((Meter.fixedWithin before).seq (Meter.putWithin t e k₁ v₁)).seq
+      (Meter.fixedWithin between)).seq (Meter.putWithin v e k₂ v₂)).seq (Meter.fixedWithin after)
+    exact ⟨_,_,path,Nat.le_trans bounds.2 (limit n rfl)⟩
+
 /-- Observable exit of the local path, including exact frame, ledger and preserved
     global invariant. In a rejected branch there must be no storage writes. -/
 def Settlement (code : Bytes) (i : Input) (e : Env) (start : Frame) (s : State)
     (reject : Nat) (ok : Prop) (stop : Frame) (t : State) (live : LP.Scope)
-    (post : DSL.State) : Prop :=
-  (ok → (∃ gas need, Storage.Path code i e start s gas need stop t) ∧
+    (post : DSL.State) (cap : Option Nat := none) : Prop :=
+  (ok → (∃ gas need, Capped cap need (Storage.Path code i e start s gas need stop t)) ∧
     Exchange.Represents live t post ∧ DSL.Exchange.Valid post ∧ DSL.Exchange.contract.invariant post) ∧
   (¬ok → ∃ gas stack u, Plain code i e start s gas ⟨reject,stack,start.memory⟩ u ∧ u.current = s.current)
 
-def Addition (code : Bytes) (gs : List Bound) (pc collect issuedPc reject : Nat) : Prop :=
+def Addition (code : Bytes) (gs : List Bound) (pc collect issuedPc reject : Nat) (cap : Option Nat := none) : Prop :=
   ∀ (i : Input) (e : Env) (s : State) (x y : Nat) (m : Bytes) (live : LP.Scope) (state : DSL.State),
     e.static = false → e.caller < 2^160 → Exchange.Represents live s state →
     DSL.Exchange.Valid state → y < modulus →
     Settlement code i e ⟨pc,[x,y,supply state],m⟩ s reject
       (gs.all (·.holds i x y) = true ∧ supply state + y < modulus)
       ⟨collect,[x,issuedPc,x,y,supply state],m⟩
-      (credit s e (supply state+y) (balance state e.caller+y)) live (mint state e.caller y)
+      (credit s e (supply state+y) (balance state e.caller+y)) live (mint state e.caller y) cap
 
-def Removal (code : Bytes) (gs : List Bound) (pc refund reject : Nat) : Prop :=
+def Removal (code : Bytes) (gs : List Bound) (pc refund reject : Nat) (cap : Option Nat := none) : Prop :=
   ∀ (i : Input) (e : Env) (s : State) (x y : Nat) (m : Bytes) (live : LP.Scope) (state : DSL.State),
     e.static = false → e.caller < 2^160 → Exchange.Represents live s state →
     DSL.Exchange.Valid state →
@@ -133,7 +167,24 @@ def Removal (code : Bytes) (gs : List Bound) (pc refund reject : Nat) : Prop :=
       (gs.all (·.holds i x y) = true ∧ arg i 4 ≤ balance state e.caller)
       ⟨refund,[0,e.caller,x,0,0,0,0,x,y,supply state],m⟩
       (debit (s.touch (units e.caller)) e (supply state-arg i 4) (balance state e.caller-arg i 4))
-      live (burn state e.caller (arg i 4))
+      live (burn state e.caller (arg i 4)) cap
+
+theorem Settlement.forget {code i e start s reject ok stop t live post cap}
+    (h : Settlement code i e start s reject ok stop t live post cap) :
+    Settlement code i e start s reject ok stop t live post := by
+  refine ⟨fun pass => ?_, h.2⟩
+  obtain ⟨⟨gas,need,path⟩,rest⟩ := h.1 pass
+  exact ⟨⟨gas,need,path.forget⟩,rest⟩
+
+theorem Addition.forget {code gs pc collect issuedPc reject cap}
+    (h : Addition code gs pc collect issuedPc reject cap) : Addition code gs pc collect issuedPc reject :=
+  fun i e s x y m live state rw caller rep valid fit =>
+    (h i e s x y m live state rw caller rep valid fit).forget
+
+theorem Removal.forget {code gs pc refund reject cap}
+    (h : Removal code gs pc refund reject cap) : Removal code gs pc refund reject :=
+  fun i e s x y m live state rw caller rep valid =>
+    (h i e s x y m live state rw caller rep valid).forget
 
 /-- No assertion about the caller before entry, the pricing subroutine, or
     the external interactions at collect and refund. -/
@@ -184,10 +235,11 @@ macro "replay_add " limits:ident fits:ident makeTotal:ident owner:ident creditin
        rw [read,Nat.add_comm y,Nat.mod_eq_of_lt (by omega)] at mid
        let u := credit s e total (balance state e.caller+y)
        have pre := join (join start check) ($makeTotal i e s total x y (supply state) m)
-       have minted := pre.trans (store (pc:=$writeTotal) rfl rw (by simp))
-       have funds := (minted.trans mid).trans (store (pc:=$writeKey) rfl rw (by simp))
-       exact ⟨⟨_,_,funds.trans ($collect i e u x y (supply state) m)⟩,
+       refine ⟨settleWrites pre (store (pc:=$writeTotal) rfl rw (by simp)) mid
+         (store (pc:=$writeKey) rfl rw (by simp)) ($collect i e u x y (supply state) m) ?_,
          credit_rep rep addr y,valid.mint _ fit,(valid.mint _ fit).pre⟩
+       intro n eq
+       cases eq <;> (have cold := readBound (t.warm (units e.caller)); omega)
      · intro fail
        split at start
        · rename_i ok
@@ -224,11 +276,12 @@ macro "replay_remove " limits:ident owner:ident allowed:ident debiting:ident red
        rw [subExact (x:=funds) (Nat.lt_of_le_of_lt bound valid.lp.fits) paid] at first
        rw [subExact (x:=shares) valid.lp.fits (Nat.le_trans paid bound)] at second
        have pre := join (join start check) first
-       have debited := pre.trans (store (pc:=$writeKey) rfl rw (by simp))
-       have burnt := (debited.trans second).trans (store (pc:=$writeTotal) rfl rw (by simp))
        have liveRep : Exchange.Represents live loaded state := rep.same rfl
-       exact ⟨⟨_,_,burnt.trans ($refund i e u x y shares m)⟩,
+       refine ⟨settleWrites pre (store (pc:=$writeKey) rfl rw (by simp)) second
+         (store (pc:=$writeTotal) rfl rw (by simp)) ($refund i e u x y shares m) ?_,
          debit_rep liveRep addr (arg i 4),valid.burn paid,(valid.burn paid).pre⟩
+       intro n eq
+       cases eq <;> (have cold := readBound (s.warm (units e.caller)); omega)
      · intro fail
        split at start
        · rename_i ok

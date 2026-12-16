@@ -42,6 +42,17 @@ def Priced (b : Process) (cost bad priced shares : Nat) (result : Option (Nat ×
     let q := next b charge ⟨priced,[a,d,shares],b.cpu.memory⟩ b.journal
     (∀ j, reply j b = Market.Exact.low j b charge (reply j q)) ∧ k q a d
 
+theorem Priced.map {shares : Nat} {result : Option (Nat × Nat)} {reply : Replies}
+    {k l : Process → Nat → Nat → Prop}
+    (h : Priced b cost bad priced shares result k reply)
+    (step : ∀ q x y, k q x y → l q x y) :
+    Priced b cost bad priced shares result l reply := by
+  cases result with
+  | none => exact h
+  | some pair =>
+    obtain ⟨x,y⟩ := pair
+    exact ⟨h.1,step _ x y h.2⟩
+
 theorem proceed {reserve : Nat} {k : Process → Nat → Nat → Prop}
     (ans : Answer code p token queryAt site (supply st) [] b reserve)
     (reject : Gate.Deny code bad)
@@ -78,23 +89,30 @@ theorem proceed {reserve : Nat} {k : Process → Nat → Nat → Prop}
 /-- The state is provisional. The continuation determines commit or rollback. -/
 def Provisional (code : Bytes) (p : Process) (frame : EVM.Frame) (t : Storage.State)
     (live : LP.Scope) (post : DSL.State) (k : State → Process → Option Outcome)
-    (reply : Replies := eval) : Prop :=
+    (reply : Replies := eval) (cap : Option Nat := none) : Prop :=
   Exchange.Represents live t post ∧ DSL.Exchange.Valid post ∧ DSL.Exchange.contract.invariant post ∧
-    ∃ spent need, Storage.Path code (Pure.input p.env) (World.Execution.context p.journal p.env)
-      p.cpu (project p.journal p.env.owner) spent need frame t ∧
+    ∃ spent need, Liquidity.Replay.Capped cap need (Storage.Path code (Pure.input p.env) (World.Execution.context p.journal p.env)
+      p.cpu (project p.journal p.env.owner) spent need frame t) ∧
       ∀ j, reply j p = Market.Exact.low j p need (k j (applyStorage p spent frame t))
 
-theorem commit {start frame : EVM.Frame} {t : Storage.State} {post : DSL.State}
+theorem Provisional.forget {frame t live post k reply cap}
+    (h : Provisional code p frame t live post k reply cap) :
+    Provisional code p frame t live post k reply := by
+  obtain ⟨rep,v,inv,spent,need,path,exec⟩ := h
+  exact ⟨rep,v,inv,spent,need,path.forget,exec⟩
+
+theorem commit {cap : Option Nat} {start frame : EVM.Frame} {t : Storage.State} {post : DSL.State}
     {k : State → Process → Option Outcome} {ok : Prop}
     (settle : Liquidity.Replay.Settlement code (Pure.input p.env)
       (World.Execution.context p.journal p.env) start (project p.journal p.env.owner)
-      bad ok frame t live post)
+      bad ok frame t live post cap)
     (img : image p = code) (cpu : p.cpu = start) (pass : ok)
     (resume : ∀ spent j, eval j (applyStorage p spent frame t) = k j (applyStorage p spent frame t)) :
-    Provisional code p frame t live post k := by
+    Provisional code p frame t live post k (cap:=cap) := by
   obtain ⟨⟨spent,need,path⟩,rep,v,inv⟩ := settle.1 pass
   rw [←cpu] at path
   refine ⟨rep,v,inv,spent,need,path,?_⟩
+  have path := path.forget
   rw [←img] at path
   intro j
   unfold Market.Exact.low
