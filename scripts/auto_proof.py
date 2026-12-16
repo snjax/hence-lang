@@ -379,6 +379,17 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
             base = dict(m, body=[])
             hints = scoped(base)
             hints.events = []
+            hints.cases = []
+            hints.errors = bool(contract["errors"])
+            if not any(r["guards"] for r in m["body"]):
+                # Before the first alias comparison a debit can fail no
+                # matter which credits coincide with the paying owner.
+                owners = scoped(m).owners
+                for op, key, _ in rules(m["body"]):
+                    if op == "debit" and isinstance(key, tuple):
+                        payer = "e.caller" if key[2][0] == "sender" else argument(key[2][1])
+                        hints.cases = [f"{owner} = {payer}" for owner in owners if owner != payer]
+                        break
             def descend(taken, *args):
                 return segment(node.on if taken else node.off, *args)
             yield from walk(j, base, image, proofs, hints, facts, pc, stack, st, path,
@@ -710,7 +721,12 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             yield f"  rcases branch {path} (by rfl) {destination} (by simp) with ⟨g{pc},{hyp}⟩ | ⟨g{pc},q⟩"
             yield "  case inr =>"
             facts.append((f"g{pc}", condition + " ≠ 0"))
-            if split is not None:
+            # An implicit debit may precede all address comparisons. The
+            # rollback block can sit before or after the method depending
+            # on dispatch. Its instructions are replayed below in either case.
+            barrier = (dest.isdigit() and
+                       code[int(dest):int(dest)+8] == bytes.fromhex("5b5f5fa05b5f5ffd"))
+            if split is not None and not barrier:
                 if not dest.isdigit() or not nxt < int(dest) < len(code) or code[int(dest)] != 0x5b:
                     raise ValueError("expected a forward conditional jump to JUMPDEST")
                 at = int(dest) + 1
@@ -724,7 +740,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 return
             # Empty branches, including inferred checks before a require,
             # have no error payload. Only a relocated handler consumes one.
-            why = next(reasons, None) if dest != str(image.reject) else None
+            why = next(reasons, None) if reasons is not None and dest != str(image.reject) else None
             if why is not None:
                 at = int(dest)+1
                 yield f"    have d0 := tick q 1 {at} {seq(stack)} (by rfl) (by simp)"
@@ -1057,6 +1073,11 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             yield indent + "all_goals try simp (disch := omega) [ite_eq_left, ite_eq_right]"
         for n, pred in enumerate(hints.cases):
             yield indent + f"all_goals by_cases gcase{n} : {pred} <;> try simp [gcase{n}]"
+            if hints.image.banks and " = " in pred:
+                yield indent + f"all_goals try have revCase{n} := Ne.symm gcase{n}"
+        if hints.cases and hints.image.banks:
+            yield indent + "all_goals try simp (disch := omega) [ltYes, ltNo, *]"
+            yield indent + "all_goals try (intros; exfalso; omega)"
     if hints.errors or hints.events:
         yield indent + "all_goals try simp [equation, Update.target, List.lookup, wireArgs, Ty.fits, Expr.output, Expr.eval, state, bind, Option.bind, pure, *]"
         yield indent + f"all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, {keep_div}leYes, leNo, ltYes, ltNo]"

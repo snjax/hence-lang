@@ -130,6 +130,13 @@ def main(anvil=False):
         assert rt.count(guard) == 1
         image.runtime = rt.replace(guard, bytes.fromhex("6024358010"))
 
+    def reverse_shared_guard(image):
+        # Check fee against the first debit remainder with LT instead of
+        # GT. This mutates both success and denial paths at the same PC.
+        fee = bytes.fromhex("6064351160")
+        assert image.runtime.count(fee) == 1
+        image.runtime = image.runtime.replace(fee, bytes.fromhex("6064351060"))
+
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
@@ -149,16 +156,22 @@ def main(anvil=False):
         detected = trial(base / "split", "Three owners and two debits", split)
         direct = split.replace(b"to.balance = ?", b"to.balance += amount")
         assert detected.runtime == compile_ast(parse(direct)).runtime
+        trial(base / "fault", "Reversed shared debit comparison", split,
+              reject=True, fault=reverse_shared_guard)
+        # A shorter method puts the shared rollback block after the body.
+        single = (direct.replace(b"referrer: Wallet, ", b"")
+                  .replace(b"referrer.balance", b"to.balance"))
+        trial(base / "single", "Two debits with one recipient", single)
+        plain = base / "baseline"
+        plain.mkdir()
+        auto.prepare(plain, split, parse(split), fast_guards=False)
+        baseline = literal(plain, "creation.hex", 49152), literal(plain, "runtime.hex", 24576)
+        candidate = literal(base / "split", "creation.hex", 49152), detected.runtime
+        assert all(len(new) < len(old) for old, new in zip(baseline, candidate))
         if anvil:
-            plain = base / "baseline"
-            plain.mkdir()
-            auto.prepare(plain, split, parse(split), fast_guards=False)
-            baseline = literal(plain, "creation.hex", 49152), literal(plain, "runtime.hex", 24576)
-            candidate = literal(base / "split", "creation.hex", 49152), detected.runtime
             before, after = check_split(baseline, candidate)
             assert all(after[name] <= gas for name, gas in before.items())
-            if baseline == candidate:
-                assert before == after
+            assert after["deploy"] < before["deploy"]
 
 
 if __name__ == "__main__":

@@ -417,7 +417,56 @@ def continuation_terms(tree):
             yield from reason.args
 
 
-def decision(tree, inputs, slots, derived, fast_guards, entry):
+def shared_debits(method, tree, slots):
+    """Factor consecutive checks on one entry balance before alias decisions.
+
+    Only unconditional paths qualify. Their implicit reverts have the same
+    static barrier in every arm. Match all leaf comparisons including their
+    order. Equal owners may otherwise merge two debits.
+    """
+    if not isinstance(tree, Split) or any(r["guards"] for r in method["body"]):
+        return None
+
+    def leaves(t):
+        if isinstance(t, Split):
+            yield from leaves(t.off)
+            yield from leaves(t.on)
+        else:
+            yield t[1]
+
+    arms = iter(leaves(tree))
+    explicit, tests, _ = next(arms)
+    if explicit or not 2 <= len(tests) <= 4:
+        return None
+    if any(early or implicit != tests for early, implicit, _ in arms):
+        return None
+    base = remaining = tests[0][2]
+    if base[0] != "scalar" or not isinstance(slots.get(base[1]), auto_stack.FieldSlot):
+        return None
+    for op, amount, balance in tests:
+        if op != "le" or amount[0] != "arg" or balance != remaining:
+            return None
+        remaining = ("sub", remaining, amount)
+    # Only the entry balance is needed on every arm. A canceled debit
+    # leaves one or more of the intermediate differences unused.
+    live = (base,)
+
+    def prefix(denied):
+        return auto_stack.plan(slots, [], tests, {}, list(live), denied, 0, set())
+
+    if prefix(1) is None:
+        return None
+
+    def strip(t):
+        if isinstance(t, Split):
+            return Split(t.test, strip(t.off), strip(t.on))
+        arm, (normal, _, writes) = t
+        return arm, (normal, [], writes)
+
+    return prefix, strip(tree), live
+
+
+def decision(tree, inputs, slots, derived, fast_guards, entry, *, reuse=True):
     """Retain shared operands below the JUMPI flag, in both continuations.
 
     Never hoist reads into paths that would skip them. Only values used by
@@ -433,8 +482,9 @@ def decision(tree, inputs, slots, derived, fast_guards, entry):
     # storage on top for operations that subtract an argument from it.
     keep = sorted(words, key=lambda x: x[0] != "scalar")[:auto_stack.LIMIT - 2 - len(entry)]
     buf, stack, emit, compute = expressions(slots, derived, entry)
-    for word in reversed(keep):
-        compute(word)
+    if reuse:
+        for word in reversed(keep):
+            compute(word)
     compute(predicate)
     if unary and not unary[1]:
         emit("ISZERO")
@@ -853,10 +903,11 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     # stack. Otherwise emit a zero-length LOG0. Neither change can survive
     # the following REVERT. The replay proves warmth and equality on each edge.
     heads = set()
-    def plan(tree, inputs, slots, entry=()):
+    def plan(tree, inputs, slots, entry=(), *, reuse=True):
         if isinstance(tree, Split):
-            prefix, live = decision(tree, inputs, slots, derived, fast_guards, entry)
-            return Branch(prefix, plan(tree.off, inputs, slots, live), plan(tree.on, inputs, slots, live))
+            prefix, live = decision(tree, inputs, slots, derived, fast_guards, entry, reuse=reuse)
+            return Branch(prefix, plan(tree.off, inputs, slots, live, reuse=reuse),
+                          plan(tree.on, inputs, slots, live, reuse=reuse))
         m, needed = tree
         if needed[1]:
             schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
@@ -866,7 +917,17 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     def leaf(m):
         return m, conditions(m, invariants, skip, totals=totals if fast_guards else ())
 
-    tests = [plan(paths(m, leaf), m["inputs"], layout) for m, layout in zip(methods, layouts)]
+    tests, shared = [], []
+    for m, layout in zip(methods, layouts):
+        tree = paths(m, leaf)
+        common = shared_debits(m, tree, layout) if fast_guards else None
+        prefix_code, tree, entry = common or (None, tree, ())
+        if common:
+            heads.add(None)
+        shared.append(prefix_code)
+        # Preserve the shared, expensive SLOAD at the head of the stack.
+        # A cheap argument in front of it forces extra shuffles on alias arms.
+        tests.append(plan(tree, m["inputs"], layout, entry, reuse=not common))
     denial = b""
     if len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
@@ -905,6 +966,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             edges.extend((len(code) + pc, edge, why) for pc, edge, why in failures)
             code.extend(block)
 
+        if shared[k]:
+            code.extend(shared[k](denied))
         assemble(tests[k])
         handlers[k] = edges
         return bytes(code)
