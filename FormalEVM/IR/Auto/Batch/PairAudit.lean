@@ -83,33 +83,51 @@ private theorem archive {scope : World.Address → LP.Scope} {peers : Peers} {b 
       · rintro x ⟨ws,member,found⟩
         exact cover x ⟨ws,List.mem_cons_of_mem _ member,found⟩
 
-def Provenance (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat)
+def ProvenanceWith (extra : World.Address → List PairScope.Key)
+    (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat)
     (caller : World.Address) (j : State) (chunks : List (List Calls.Visit)) :=
-  let keys := fun x => PairScope.scope (visitedKeys ds r w chunks (fun _ => []) x)
+  let keys := fun x => PairScope.scope (visitedKeys ds r w chunks extra x)
   (∀ x, j.ledger.code x = code → LP.Separate (keys x)) ∧
   (∀ x, reached chunks x → j.ledger.code x = code → Origin boot ds r w caller j x (keys x))
 
-def Audited (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat)
+def Provenance (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat)
+    (caller : World.Address) (j : State) (chunks : List (List Calls.Visit)) :=
+  ProvenanceWith (fun _ => []) boot code ds r w caller j chunks
+
+def AuditedWith (extra : World.Address → List PairScope.Key)
+    (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat)
     (P : Remote.EffectLaw) (base : Nat) :=
   ∀ ⦃caller calls receipts final chunks⦄ (runtime : Bytes) (s : Storage.State)
       (peers : World.Calls.Ledger Accounts) (op : Opening),
     let j := Creation.activate caller runtime s peers op
     Timeline P caller calls j receipts final chunks →
-    Provenance boot code ds r w caller j chunks →
+    ProvenanceWith extra boot code ds r w caller j chunks →
     Archive caller j.ledger.code code base j receipts chunks
 
-theorem audit (layout : Physical book slots base)
+def Audited (boot code : Bytes) (ds : List (Endpoint σ)) (r w : List Nat)
+    (P : Remote.EffectLaw) (base : Nat) :=
+  AuditedWith (fun _ => []) boot code ds r w P base
+
+theorem auditWith (extra : World.Address → List PairScope.Key)
+    (layout : Physical book slots base)
     (netted : Matches book guarded code slots pairs p events ds gs r w P)
     (history : if guarded then FromHistory boot code plan ctor slots pairs safe p events ds gs r w P
         else FromActivation boot code plan ctor slots pairs safe p events ds gs r w P) :
-    Audited boot code ds r w P base := by
+    AuditedWith extra boot code ds r w P base := by
   intro caller calls receipts final chunks runtime s peers op j path setup
   have data : AccountsFor guarded boot code plan ctor slots pairs safe p events ds gs r w
       caller j receipts final chunks := by
     cases guarded
     · exact history runtime s peers op path
     · exact history path
-  obtain ⟨_,_,start,_,steps,_⟩ := data (fun _ => []) setup.1 setup.2
+  obtain ⟨_,_,start,_,steps,_⟩ := data extra setup.1 setup.2
   exact archive layout netted path steps start rfl (fun _ h => h)
+
+theorem audit (layout : Physical book slots base)
+    (netted : Matches book guarded code slots pairs p events ds gs r w P)
+    (history : if guarded then FromHistory boot code plan ctor slots pairs safe p events ds gs r w P
+        else FromActivation boot code plan ctor slots pairs safe p events ds gs r w P) :
+    Audited boot code ds r w P base :=
+  auditWith (fun _ => []) layout netted history
 
 end FormalEVM.IR.Auto.Batch.Asset
