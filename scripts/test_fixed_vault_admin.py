@@ -10,12 +10,13 @@ from test_fixed_views import priced
 
 ABI = {"mint(uint256)": ("nonpayable", []), "handoff(address)": ("nonpayable", []),
        "balanceOf(address)": ("view", ["uint256"]), "admin()": ("view", ["address"])}
+GIVE = "give(address,uint256)"
 
 
-def exercise(folder, gas):
+def exercise(folder, gas, abi=ABI):
     frames = {m["signature"]: m["frame"] for m in gas["methods"]}
     with chain.anvil() as rpc:
-        f = TokenFixture(rpc, folder, ABI)
+        f = TokenFixture(rpc, folder, abi)
         vault = f.install(f.deployer, f.token)
         owner, successor = rpc.call("eth_accounts")[1:3]
         f.fund(owner, 100)
@@ -27,7 +28,7 @@ def exercise(folder, gas):
             assert rpc.query(tx) == (ok, "0x" if output is None else "0x" + word(output))
             if ok:
                 check_trace(rpc, method, tx, frames[method], int(method == "mint(uint256)"))
-            if output is None:
+            if abi[method][0] == "nonpayable":
                 assert rpc.send(tx)["status"] == hex(int(ok))
 
         call(owner, "mint(uint256)", [73])
@@ -42,6 +43,12 @@ def exercise(folder, gas):
         call(owner, "admin()", [], output=successor)
         call(successor, "handoff(address)", [owner])
         call(owner, "admin()", [], output=owner)
+        if GIVE in abi:
+            call(owner, GIVE, [owner, 100], output=1)
+            call(owner, GIVE, [successor, 101], ok=False)
+            call(owner, GIVE, [successor, 100], output=1)
+            call(owner, "balanceOf(address)", [owner], output=0)
+            call(owner, "balanceOf(address)", [successor], output=100)
 
 
 if __name__ == "__main__":
@@ -56,3 +63,18 @@ if __name__ == "__main__":
         gas = priced("build", source, package, set(ABI), "native")
         if args.anvil:
             exercise(package, gas)
+        # Two different reply shapes in the same local group. Only the
+        # indexed transfer emits a return word and pays the memory charge.
+        mixed = Path(tmp) / "MixedVault.lean"
+        anchor = "  external handoff("
+        program = source.read_text().replace("contract FixedVaultAdmin", "contract MixedVault")
+        assert program.count(anchor) == 1
+        mixed.write_text(program.replace(anchor, """  external give(to : address, n : uint256) : bool =>
+    update s { balances[to] += n, balances[msg.sender] -= n }
+
+""" + anchor))
+        abi = ABI | {GIVE: ("nonpayable", ["bool"])}
+        package = Path(tmp) / "Mixed"
+        costs = priced("build", mixed, package, set(abi), "native")
+        if args.anvil:
+            exercise(package, costs, abi)
