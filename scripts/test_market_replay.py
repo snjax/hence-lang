@@ -99,9 +99,10 @@ def main():
         intrinsic, deployment = pricing(init, runtime)
         text += f"""
 namespace FormalEVM.Candidate
-example : ∃ w, Market.Replay.Checked raw init code {intrinsic} {deployment} w ∧
+example : ∃ standalone w, DSL.Exchange.Full.Sources DSL.LP.raw DSL.Exchange.raw raw standalone ∧
+    Market.Replay.Checked standalone init code {intrinsic} {deployment} w ∧
     IR.Auto.ServiceReplay.Early.Failures raw DSL.Exchange.Full.imports code w.early ∧
-    Market.Replay.StateHistory raw init code {intrinsic} {deployment} w :=
+    Market.Replay.StateHistory standalone init code {intrinsic} {deployment} w DSL.Exchange.Full.imports raw :=
   Request.delivered.checked
 end FormalEVM.Candidate
 """

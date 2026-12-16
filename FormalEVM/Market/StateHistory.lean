@@ -51,8 +51,8 @@ def Applied (actions : List Nat) (w : Witness) (p : DSL.Service.Program) (live :
         LiquidityResult actions w p live j f s o t m words
 
 def StateHistory (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (w : Witness)
-    (deps : DSL.Service.Imports := imports) :=
-  ∀ {p}, DSL.Service.Translation actions deps p → ∀ {live}, LP.Separate live →
+    (deps : DSL.Service.Imports := imports) (source : List Nat := actions) :=
+  ∀ {p}, DSL.Service.Translation source deps p → ∀ {live}, LP.Separate live →
     FromCreation boot body base total p (Inputs live) (StateAt p live) (Applied actions w p live) DSL.empty
 
 variable {actions : List Nat} {boot body : EVM.Bytes} {base total : Nat} {w : Witness}
@@ -146,19 +146,18 @@ theorem Checked.stateHistory (h : Checked actions boot body base total w) :
 /-- Bind the compiled stages to all three actual source files. In particular
     neither equality of two failed parses nor a vacuous history suffices. -/
 structure Required (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop where
-  sources : Sources lp exchange actions
   parsed : ∃ p, DSL.Service.Translation actions (dependencies lp exchange) p ∧ p.valid = true
   safety : ServiceReplay.Safety actions (dependencies lp exchange) body
-  checked : ∃ w, Checked actions boot body base total w ∧
+  checked : ∃ standalone w, Sources lp exchange actions standalone ∧ Checked standalone boot body base total w ∧
     ServiceReplay.Early.Failures actions (dependencies lp exchange) body w.early ∧
-    StateHistory actions boot body base total w (dependencies lp exchange)
+    StateHistory standalone boot body base total w (dependencies lp exchange) actions
 
-theorem Checked.deliver {lp exchange} (h : Checked actions boot body base total w)
-    (src : Sources lp exchange actions) : Required lp exchange actions boot body base total := by
+theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base total w)
+    (src : Sources lp exchange source actions) : Required lp exchange source boot body base total := by
   obtain ⟨p,tr,valid,_⟩ := h.entry.source
-  exact ⟨src, ⟨p,src.translation.mpr tr,valid⟩,
+  exact ⟨⟨p,src.translation.mpr tr,valid⟩,
     ⟨h.safety.rollback,h.safety.locked,fun {_} parsed => h.safety.abi (src.translation.mp parsed)⟩,
-    w,h,fun {_} parsed => h.earlyFailures (src.translation.mp parsed),
+    actions,w,src,h,fun {_} parsed => h.earlyFailures (src.translation.mp parsed),
     fun {_} parsed => h.stateHistory (src.translation.mp parsed)⟩
 
 end FormalEVM.Market.Replay

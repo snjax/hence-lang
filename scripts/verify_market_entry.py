@@ -18,7 +18,7 @@ ABI = "FormalEVM.DSL.Service.Json"
 
 SOURCE_BINDING = """
 namespace FormalEVM.Candidate
-theorem sources : DSL.Exchange.Full.Sources Request.shares Request.base raw where
+theorem sources : DSL.Exchange.Full.Sources Request.shares Request.base Request.actions raw where
   token := ⟨by native_decide⟩
   market := ⟨by native_decide⟩
   linked := by native_decide
@@ -34,7 +34,7 @@ example : IR.Auto.ServiceReplay.Safety actions (DSL.Exchange.Full.dependencies s
 
 example : IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body
     Candidate.witness.early :=
-  fun {_} src => Candidate.stages.verify.earlyFailures (delivered.sources.translation.mp src)
+  fun {_} src => Candidate.stages.verify.earlyFailures (Candidate.sources.translation.mp src)
 
 example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
     {j : World.Execution.State} {f : World.Frame} {token : World.Address}
@@ -43,8 +43,8 @@ example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
     (img : j.ledger.code f.codeAt = body) (native : World.Calls.precompile f.codeAt = false)
     (asset : (World.Execution.project j f.owner).current 0 = token.val) (owner : f.codeAt = f.owner)
     (bound : j.ledger.balance f.owner < EVM.modulus) (paid : f.value ≤ j.ledger.balance f.owner) :
-    Candidate.witness.directRefusals actions p body j f token call :=
-  (Candidate.stages.verify.swap (delivered.sources.translation.mp src) sel img native asset owner bound paid).2.2.1
+    Candidate.witness.directRefusals Candidate.raw p body j f token call :=
+  (Candidate.stages.verify.swap (Candidate.sources.translation.mp src) sel img native asset owner bound paid).2.2.1
 
 -- Failed LP checks use the actual storage image, including the supply
 -- that selected the branch. No completed external call is required.
@@ -58,7 +58,7 @@ example {p : DSL.Service.Program} {live : LP.Scope} {j : World.Execution.State}
     (bad : ¬ Market.Replay.LPGuards Candidate.witness.floor.minimum j f s
       (m.branch (World.Execution.project j f.owner))) :
     IR.Auto.ServiceReplay.RejectedAt p j f s :=
-  Candidate.stages.verify.liquidityRefused (delivered.sources.translation.mp src) selected img native rep bad
+  Candidate.stages.verify.liquidityRefused (Candidate.sources.translation.mp src) selected img native rep bad
 
 -- The success report is a projection of the same history relation as
 -- Request.delivered, for every accepted deployment and generated witness.

@@ -27,6 +27,19 @@ def edits(original):
     }
 
 
+def move_transitions(files):
+    """Move a shared recipient check to the base and rename both price helpers."""
+    _, base, extension = market.SOURCES
+    actions = files[extension]
+    start = actions.index(b"  transition checkRecipient(")
+    end = actions.index(b"  transition ethInput(")
+    exchange = files[base].rstrip().removesuffix(b"}") + actions[start:end] + b"}\n"
+    actions = actions[:start] + actions[end:]
+    def rename(text):
+        return text.replace(b"inputPrice(", b"quoteIn(").replace(b"outputPrice(", b"quoteOut(")
+    return {**files, base: rename(exchange), extension: rename(actions)}
+
+
 def divergent_transition(exchange):
     # Keep all public quotes identical. Only ExchangeActions will call the
     # second definition of the formula. The two standalone ASTs still match.
@@ -37,7 +50,7 @@ def divergent_transition(exchange):
         b"  transition outputPrice(", altered + b"  transition outputPrice(")
 
 
-def reject_unlinked_sources(files):
+def reject_unlinked_sources(files, witness=None):
     # Bypass the planner. The exact generated certificate should pass both
     # independent module checks and fail only at the combined service.
     proof = f"""import FormalEVM.DSL.Exchange.Sources
@@ -47,7 +60,7 @@ namespace FormalEVM.Request
 {market.source_literals(files)}
 end FormalEVM.Request
 namespace FormalEVM.Candidate
-def raw := Request.actions
+{market.literal("raw", "List Nat", witness) if witness else "def raw := Request.actions"}
 end FormalEVM.Candidate
 {SOURCE_BINDING}"""
     result = lake_build.run(market.ROOT, "env", "lean", "--trust=0", "--stdin",
@@ -105,8 +118,17 @@ def main():
         error = fem(cwd, "explain", source, *flags, reject=True)
         assert "unsupported change to transitions used in ExchangeActions.fem" in error, error
         reject_unlinked_sources(market.read(source, market.SOURCES))
-        exchange.write_bytes(changed[exchange.name])
-        print("Checked reference sources, renamed imports, edited floor and six source rejections", flush=True)
+        original_actions = changed["ExchangeActions.fem"]
+        changed = move_transitions(changed)
+        for name, data in changed.items():
+            (source / name).write_bytes(data)
+        assert fem(cwd, "explain", source, *flags).split("Methods  ")[1].strip() == reference
+        # A stale, valid standalone extension cannot discharge the combined
+        # source check if a newly imported predicate changed.
+        mismatch = changed[exchange.name].replace(b"recipient != self && ", b"")
+        assert mismatch != changed[exchange.name]
+        reject_unlinked_sources({**changed, exchange.name: mismatch}, original_actions)
+        print("Checked reference sources, moved predicates, renamed prices, edited floor and seven source rejections", flush=True)
         if options.explain_only:
             return
 

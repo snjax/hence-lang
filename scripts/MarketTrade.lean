@@ -251,14 +251,14 @@ private def selector (s : Signature) : Export Json := do
 
 private def bytes (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 
-private def program : Json → Except String Service.Program
-  | .str actions => Service.parse (bytes actions) imports
+private def program : Json → Except String (Service.Program × Option String)
+  | .str actions => do return (← Service.parse (bytes actions) imports, none)
   | .arr #[.str lp, .str exchange, .str actions] =>
-    elaborateSources (bytes lp) (bytes exchange) (bytes actions)
+    planSources (bytes lp) (bytes exchange) (bytes actions)
   | _ => .error "expected an action source or three market sources"
 
 private def plan (source : Json) : Export Json := do
-  let p ← program source
+  let (p, replaySource) ← program source
   let receiveStrict := Service.Conjunction.agrees p.receive (Trade.Build.entry .receive true).body
   unless receiveStrict || Service.Conjunction.agrees p.receive (Trade.Build.entry .receive).body do
     throw "unsupported receive path"
@@ -283,10 +283,11 @@ private def plan (source : Json) : Export Json := do
     unless e.inputs == [.address, .uint, .uint] do throw s!"unsupported event shape {name}"
     let tag ← digest (Signature.mk e.name e.inputs .unit .pure).canonical
     return (name, Json.mkObj [("tag", toJson tag), ("indexed", toJson e.indexed)])
-  return Json.mkObj [("surface", ← serviceM p),
+  let extra := replaySource.toList.map fun raw => ("replaySource", toJson raw)
+  return Json.mkObj (extra ++ [("surface", ← serviceM p),
     ("direct", toJson paths), ("receiveStrict", toJson receiveStrict), ("events", Json.mkObj events),
     ("routes", toJson routes), ("selectors", selectors), ("liquidity", ← LPPlan.extract p),
-    ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))]
+    ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))])
 
 -- Load Lean once for a batch. Every source is parsed and checked independently.
 def main : IO Unit := do

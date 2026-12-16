@@ -75,6 +75,8 @@ python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Linked --engine thre
 
 Lean проверяет оба импортированных модуля и все действия после подстановки переходов. Это важно, когда одна формула используется и для публичных котировок, и для обменов. [Регрессионный тест](test_fem_market.py) оставляет котировки прежними и меняет коэффициент только для обменов. Сертификат отклоняется, даже если пропустить предварительную проверку компилятора.
 
+Внутренний переход можно переименовать вместе со всеми местами вызова или перенести из расширения в базовый модуль, если в нём доступны все нужные сущности. [Компилятор](../FormalEVM/DSL/Service/Rebase.lean) предлагает автономную версию расширения. Lean заново разбирает исходную тройку файлов и сравнивает полные программы после раскрытия переходов. Расширение с дополнительными определениями должно укладываться в лимит 16 384 байта.
+
 Для эксперимента с тремя изменёнными файлами скопируй их в отдельный каталог.
 
 ```sh
@@ -82,6 +84,7 @@ mkdir -p .work/Edited
 cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.fem .work/Edited/
 sed -i 's/move(/reallocate(/g' .work/Edited/LiquidityToken.fem
 sed -i 's/numerator/dividend/g' .work/Edited/Exchange.fem
+sed -i 's/inputPrice(/quoteIn(/g' .work/Edited/{Exchange,ExchangeActions}.fem
 sed -i 's/addLiquidity/issueUnits/g' .work/Edited/ExchangeActions.fem
 python3 scripts/fem.py explain .work/Edited --engine market-slices
 python3 scripts/fem.py build .work/Edited .work/Issued --engine market-slices --trust native
