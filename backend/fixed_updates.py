@@ -4,7 +4,7 @@ The plan is an untrusted hint. The bytecode lifter and FrameProof replay
 consume the original endpoint and the linked image independently.
 """
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 if __package__:
     from . import checked, fixed
@@ -432,14 +432,18 @@ def _debit(reject, compact):
     return f"{checked.GUARDS['SUB!']} {reject}"
 
 
-def _spend(row, emit, reject, owner, *, compact=False, framed=False):
+def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=False):
     # Keep the original amount below the key and the checked operands.
     # The indexed LOG frame already has both constants at depth 3
     # when needed to store the spender and hash the two address words.
-    emit(fixed.pair_key(owner, "CALLER", window=compact and framed))
+    emit(fixed.pair_key(owner, "CALLER", window_depth=3 if compact and framed else 0))
     if row["tests"][0][0] == "subFinite":
-        # Shift the allowance debit by 256 iff the stored word is max.
-        emit("DUP1 SLOAD DUP3 DUP2 1 ADD ISZERO 8 SHL SHR SWAP1")
+        if quotient:
+            # DIV by zero in the EVM returns zero. The divisor is one
+            # for every finite allowance and zero just for unlimited.
+            emit("DUP1 SLOAD DUP1 1 ADD 0 LT DUP4 DIV SWAP1")
+        else:
+            emit("DUP1 SLOAD DUP3 DUP2 1 ADD ISZERO 8 SHL SHR SWAP1")
     else:
         emit("DUP2 DUP2 SLOAD")
     emit(f"{_debit(reject, compact)} SWAP1 SSTORE")
@@ -472,6 +476,7 @@ def indexed_log(row):
 class MoveLayout:
     joint: tuple[str, bool] | None = None
     zero: str | None = None
+    reply: tuple[str, bool] | None = None
 
 
 def joint_moves(rows):
@@ -520,27 +525,59 @@ def zero_moves(rows, joins, percent):
     return moves, savings
 
 
-def _indexed_log(row, emit, reject, done, event, layout, compact):
+def joint_replies(rows, joins):
+    """A grant and a joint move can use one LOG3 and boolean return.
+
+    Each path still prepares its own topics, data offset and length.
+    Never break an existing shared event exit with other callers.
+    """
+    owner = next((name for name, plan in joins.items()
+                  if plan.joint and plan.joint[1] and rows[name].get("ack")), None)
+    if owner is None:
+        return None
+    counts = Counter((event_tail(log, row.get("log_offset", 0)), row.get("ack", False))
+                     for row in rows.values() for log in row["logs"])
+    grants = [name for name, row in rows.items()
+              if "pairBase" in row and not row["tests"] and row.get("ack")
+              and indexed_log(row) and counts[event_tail(row["logs"][0], 64), True] == 1]
+    if not grants:
+        return None
+    label = "logReply"
+    shared = dict(joins)
+    shared[owner] = replace(joins[owner], reply=(label, True))
+    shared.update({name: MoveLayout(reply=(label, False)) for name in grants})
+    # One JUMPDEST for each caller of the shared move, and an extra
+    # SWAP2 plus PUSH + JUMP + JUMPDEST on the grant path.
+    gains = {name: -1 for name, plan in joins.items()
+             if plan.joint and plan.joint[0] == joins[owner].joint[0]}
+    return shared, gains | dict.fromkeys(grants, -15)
+
+
+def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
     # Keep [dst, src, (offset, size), amount] bottom first. A zero
     # delegated move did not populate the hash scratch space, so its
     # event starts at 0. Each branch reaches the LOG with its own offset.
     offset = row.get("log_offset", 0)
     join = layout.joint if layout else None
     zero = layout.zero if layout else None
-    framed = join or (zero and row["tests"])
+    reply = layout.reply if layout else None
+    framed = join or reply or (zero and row["tests"])
     window = f"{0 if zero else offset} 32" if framed else ""
     src = 4 if framed else 2
     if row["tests"]:
         emit(f"36 LOAD 4 LOAD {window} 68 LOAD")
         if zero:
             emit(f"DUP1 ISZERO @{zero} JUMPI SWAP2 POP {offset} SWAP2")
-        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed)
+        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed, quotient=quotient)
     else:
         emit(f"4 LOAD CALLER {window} 36 LOAD")
         if zero:
             emit(f"DUP1 ISZERO @{zero} JUMPI")
     if "pairBase" in row and not row["tests"]:
-        emit(f"DUP1 {fixed.pair_key('CALLER', 'DUP4')} SSTORE")
+        # The intervening log offset and length increase the spender's
+        # depth by two. After DUP1, both constants are at depth four.
+        key = fixed.pair_key("CALLER", "DUP6" if framed else "DUP4", window_depth=4 if framed else 0)
+        emit(f"DUP1 {key} SSTORE")
     else:
         if join:
             label, first = join
@@ -557,8 +594,14 @@ def _indexed_log(row, emit, reject, done, event, layout, compact):
     if zero:
         emit(f"{zero}: DEST")
     if framed:
-        emit(f"DUP3 STORE {log['tag']} SWAP2 LOG3")
-        emit(done)
+        emit(f"DUP3 STORE {log['tag']}")
+        if reply:
+            label, first = reply
+            if not first:
+                emit(f"@{label} JUMP")
+                return
+            emit(f"{label}: DEST")
+        emit(f"SWAP2 LOG3 {done}")
     else:
         emit_effects(row, emit, reject, done, event, planned=[f"{offset} STORE", event_tail(log, offset)])
 
@@ -581,12 +624,12 @@ class Updates:
         return [name for name, row in self.rows.items() if row["replay"] == mode]
 
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
-             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False):
+             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=False):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
         if retain_indexed and indexed_log(row):
-            _indexed_log(row, emit, reject, done, event, join, compact_debits)
+            _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient)
             return
         if "pairBase" in row:
             _pair_effects(row, emit, reject)

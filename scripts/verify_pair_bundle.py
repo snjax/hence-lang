@@ -72,7 +72,8 @@ def role_claims(path, tokens, distinct, products=(), funded=False):
 
 def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), funded=False, pair_scope=None, rules=None,
            expected_calls=None, call_weights=None, allow_constructor_suffix=False,
-           guarded=True, zero_transfer_percent=0, mixed_jumps=False, compact_debits=False, fuse_widths=False):
+           guarded=True, zero_transfer_percent=0, mixed_jumps=False, compact_debits=False,
+           fuse_widths=False, compact_indexed=False):
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("expected the certify output directory, without symlinks")
     candidate = bundle.resolve()
@@ -97,7 +98,8 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
                                   products=products, liquidity=liquidity, funded=funded,
                                   pair_scope=pair_scope, expected_calls=expected_calls, call_weights=call_weights,
                                   guarded=guarded, zero_transfer_percent=zero_transfer_percent,
-                                  mixed_jumps=mixed_jumps, compact_debits=compact_debits, fuse_widths=fuse_widths,
+                                  mixed_jumps=mixed_jumps, compact_debits=compact_debits,
+                                  fuse_widths=fuse_widths, compact_indexed=compact_indexed,
                                   allow_constructor_suffix=allow_constructor_suffix)
         compare(reference, bundle)
         proof = "RoleLink" if tokens else "PairScope"
@@ -137,6 +139,7 @@ def main():
     parser.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json", help="trusted list of direct calls")
     parser.add_argument("--expected-calls", type=int, metavar="N")
     parser.add_argument("--call-weight", action="append", metavar="METHOD=N")
+    parser.add_argument("--compact-indexed", action="store_true", help="price shared log and getter tails")
     parser.add_argument("--fuse-widths", action="store_true", help="share width checks for local addresses")
     parser.add_argument("--compact-debits", action="store_true", help="check balances before subtraction")
     parser.add_argument("--mixed-jumps", action="store_true", help="price compact linear dispatch")
@@ -151,7 +154,8 @@ def main():
                products=args.product, funded=args.funded, rules=args.rules[0] if args.rules else None,
                pair_scope=args.pair_scope, expected_calls=args.expected_calls, call_weights=method_weights(args.call_weight),
                guarded=not args.direct_entry, zero_transfer_percent=args.zero_transfer_percent,
-               mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits, fuse_widths=args.fuse_widths,
+               mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits,
+               fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                allow_constructor_suffix=args.allow_constructor_suffix)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"verify_pair_bundle: {exc}\n")

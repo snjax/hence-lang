@@ -254,9 +254,11 @@ def address_checks(types, reject, *, retained=(), fuse=False):
     return " ".join(f"{check} 160 SHR {reject}" for check in checks)
 
 
-def pair_key(owner, spender, *, window=False):
+def pair_key(owner, spender, *, window_depth=0):
     """LP.limit hashes two ABI words, with the balance range excluded by bit 161."""
-    second, length = ("DUP3", "DUP3") if window else ("32", "64")
+    # A retained LOG frame contains both the hash length and the
+    # second word's offset. Each is at the same depth when consumed.
+    second, length = (f"DUP{window_depth}",) * 2 if window_depth else ("32", "64")
     return f"{owner} 0 STORE {spender} {second} STORE {length} 0 KECCAK 1 161 SHL OR"
 
 
@@ -373,8 +375,11 @@ class PairGetters(Getters):
     def arity(self, row):
         return 2 if isinstance(row, PairGetter) else super().arity(row)
 
-    def emit(self, arm, emit, *, arg, reject, reply, fuse_widths=False):
-        self.ordinary.emit(arm, emit, arg=arg, reject=reject, reply=reply)
+    def emit(self, arm, emit, *, arg, reject, reply, fuse_widths=False, share_load=False):
+        self.ordinary.emit(arm, emit, arg=arg, reject=reject, reply=reply, share_load=share_load)
+        self.emit_pairs(arm, emit, arg=arg, reject=reject, fuse_widths=fuse_widths)
+
+    def emit_pairs(self, arm, emit, *, arg, reject, fuse_widths):
         for name in self.pairs:
             arm(name, address_checks(["address", "address"], reject, fuse=fuse_widths))
             # MSIZE would return the second hash operand as a second ABI word.

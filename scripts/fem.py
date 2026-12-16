@@ -217,11 +217,12 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths "
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed "
                              "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
                                guarded=not getattr(args, "direct_entry", False),
+                               compact_indexed=getattr(args, "compact_indexed", False),
                                fuse_widths=getattr(args, "fuse_widths", False),
                                compact_debits=getattr(args, "compact_debits", False),
                                mixed_jumps=getattr(args, "mixed_jumps", False),
@@ -343,6 +344,8 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
 
     def build_options(cmd):
+        cmd.add_argument("--compact-indexed", action="store_true",
+                         help="Fixed: compact unlimited allowances and price shared LOG3 and getter exits.")
         cmd.add_argument("--fuse-widths", action="store_true",
                          help="Fixed: share one SHR/JUMPI between two local address arguments.")
         cmd.add_argument("--compact-debits", action="store_true",
@@ -511,6 +514,8 @@ def main():
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
+    if getattr(args, "compact_indexed", False) and args.engine != "fixed":
+        parser.error("--compact-indexed requires --engine fixed")
     if getattr(args, "fuse_widths", False) and args.engine != "fixed":
         parser.error("--fuse-widths requires --engine fixed")
     if getattr(args, "compact_debits", False) and args.engine != "fixed":
@@ -559,7 +564,8 @@ def main():
                                          tokens=args.token, products=args.product, distinct=args.distinct,
                                          liquidity=liquidity, creation=args.creation, runtime=args.runtime,
                                          pair_scope=args.pair_scope, guarded=not args.direct_entry,
-                                         mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits, fuse_widths=args.fuse_widths,
+                                         mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits,
+                                         fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=args.zero_transfer_percent,

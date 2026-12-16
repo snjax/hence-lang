@@ -120,6 +120,18 @@ theorem below (base a x y : Nat) (short : base ≤ 2^160) (width : a < 2^160) :
   have := LP.limit_ge x y
   omega
 
+/-- DIV removes the debit only when the allowance wraps. The EVM and
+    Nat both define unsigned division by zero to return zero. -/
+theorem finiteQuotient {x n : Nat} (fits : x < EVM.modulus) :
+    n / EVM.flag ((1+x) % EVM.modulus ≠ 0) = finiteDebit x n := by
+  unfold finiteDebit
+  split
+  · subst x
+    change n / 0 = 0
+    exact Nat.div_zero n
+  · rw [Nat.mod_eq_of_lt (show 1 + x < EVM.modulus by unfold EVM.modulus at *; omega)]
+    rw [EVM.flag, ite_eq_left (by omega), Nat.div_one]
+
 theorem finiteBound {x n : Nat} (h : n < EVM.modulus) : finiteDebit x n < EVM.modulus := by
   unfold finiteDebit
   split
@@ -175,6 +187,7 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
           obtain ⟨allowed,limitFits⟩ := atPair (by rfl)
           simp only [$[$rules:ident],*,Surface.message] at allowed limitFits
           have masked := Accounts.finiteWord limitFits (bound 68)
+          have quotient := finiteQuotient (n:=w 68) limitFits
           have amount68 : w 68 < EVM.modulus := bound 68
           have first := bounds.2 _ src
           have last := bounds.2 _ dst

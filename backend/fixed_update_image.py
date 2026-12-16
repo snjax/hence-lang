@@ -241,7 +241,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
           join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
-          retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False):
+          retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False,
+          defer_pairs=False, quotient=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -292,9 +293,10 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                  direct=name in direct)
 
     load = {"share_load": True} if getter_layout == "shared_load" else {}
-    if fuse_widths and isinstance(getters, fixed.PairGetters):
+    initial = ordinary if defer_pairs else getters
+    if fuse_widths and isinstance(initial, fixed.PairGetters):
         load["fuse_widths"] = True
-    getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply, **load)
+    initial.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply, **load)
     local_done = release if lock_local else "STOP"
     # A preceding LOG may have expanded memory past a single ABI word.
     ack_done = ("0 0 TSTORE " if lock_local else "") + "1 0 STORE 32 0 RETURN"
@@ -305,9 +307,11 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         done = ack_done if updates.rows[name].get("ack") else local_done
         if retain_indexed:
             schedule.update(retain_indexed=True, join=joins.get(name) if joins else None,
-                            compact_debits=compact_debits)
+                            compact_debits=compact_debits, quotient=quotient)
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
                      **schedule)
+    if defer_pairs:
+        getters.emit_pairs(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", fuse_widths=fuse_widths)
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact,
                       join=join_reads, reuse_args=reuse_args, prefixes=prefixes)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
@@ -331,7 +335,8 @@ def _math_replay(calls):
 
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
-                    zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False, fuse_widths=False):
+                    zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
+                    fuse_widths=False, compact_indexed=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -350,8 +355,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     compact_debits tests available funds before subtraction on indexed
     local moves and reuses the known LOG window for pair key constants.
     fuse_widths shares SHR and JUMPI between two address words in
-    local ABI gates. Replay only needs match_code.
+    local ABI gates. compact_indexed emits a short unlimited mask and
+    compares LOG3 and ordinary getter sharing, including jump costs.
+    Replay only needs match_code.
     """
+    if type(compact_indexed) is not bool:
+        raise ValueError("expected a boolean compact indexed option")
     if type(fuse_widths) is not bool:
         raise ValueError("expected a boolean fuse widths option")
     if type(compact_debits) is not bool:
@@ -389,21 +398,22 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     for batch, fuse in product(batches, modes):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
-                      guarded, mixed_jumps, compact_debits, fuse)
+                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
 
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
-            creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps, compact_debits, fuse_widths):
+            creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
+            compact_debits, fuse_widths, compact_indexed):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
                   reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False,
-                  retain_indexed=False, joins=None, direct=(), compact_debits=False):
+                  retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -414,7 +424,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              read_helpers=read_helpers, reuse_checks=reuse_checks,
                              cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args,
                              retain_indexed=retain_indexed, joins=joins, direct=direct, compact_debits=compact_debits,
-                             fuse_widths=fuse_widths)
+                             fuse_widths=fuse_widths, defer_pairs=defer_pairs, quotient=quotient)
 
         def link(body):
             return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded,
@@ -463,23 +473,25 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         layouts += [(opts | dict(join_reads=True), gains | savings) for opts, gains in layouts]
     # Multi-key reads hash through scratch memory and use a different
     # return convention. Only the ordinary scalar/indexed emitter is safe.
-    if not reads and not calls and type(getters) is fixed.Getters and len(getters.names) >= 2:
+    ordinary = getters.ordinary
+    pair_load = isinstance(getters, fixed.PairGetters) and (compact_indexed or match_code is not None)
+    if not reads and not calls and (type(getters) is fixed.Getters or pair_load) and len(ordinary.names) >= 2:
         # A shared SLOAD replaces each private SLOAD and folds the return
         # helper into the first physical arm. Compared with a shared reply
         # this saves PUSH + JUMP (11) there. Compared with private returns
         # it costs DEST (1) there and PUSH + JUMP + DEST (12) elsewhere.
-        shared = len(getters.names) > 3
+        shared = len(ordinary.names) > 3
         compare_exits = profiled and fixed_dispatch.supported(len(methods))
         if shared or compare_exits:
-            savings = dict.fromkeys(getters.names, 0 if shared else -12)
-            savings[getters.first] += 11
+            savings = dict.fromkeys(ordinary.names, 0 if shared else -12)
+            savings[ordinary.first] += 11
             layout = (dict(getter_layout="shared_load"), savings)
             if shared and match_code is not None:
                 layouts.insert(0, layout)
             else:
                 layouts.append(layout)
             if shared and compare_exits:
-                layouts.append((dict(getter_layout="inline"), dict.fromkeys(getters.names, 12)))
+                layouts.append((dict(getter_layout="inline"), dict.fromkeys(ordinary.names, 12)))
     if calls and fixed_dispatch.supported(len(methods)):
         if any(c.reads for c in calls):
             # Compare strict reads and payments independently.
@@ -576,8 +588,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         if match_code is not None and any(fixed_updates.indexed_log(row) and
                                           (row["tests"] or "senderBase" in row) for row in updates.rows.values()):
             debit_modes = (True, False)
-        kept = [(dict(opts, retain_indexed=True, compact_debits=flag), gains)
-                for flag in debit_modes for opts, gains in latest]
+        quotient = compact_indexed if match_code is None else b"\x80\x60\x01\x01\x5f\x10\x83\x04" in match_code
+        modes = (True, False) if quotient and match_code is not None else (quotient,)
+        kept = [(dict(opts, retain_indexed=True, compact_debits=flag, quotient=mask), gains)
+                for flag, mask in product(debit_modes, modes) for opts, gains in latest]
         joins, penalties = fixed_updates.joint_moves(updates.rows)
         joint = [(dict(opts, joins=joins), gains | penalties) for opts, gains in kept] if joins else []
         latest = joint + kept
@@ -590,6 +604,15 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 if moves:
                     costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
                     latest.append((dict(opts, joins=moves), costs))
+        if compact_indexed or (match_code is not None and b"\x5b\x91\xa3" in match_code):
+            for opts, gains in tuple(latest):
+                joint_exit = fixed_updates.joint_replies(updates.rows, opts.get("joins", {}))
+                if joint_exit:
+                    moves, delta = joint_exit
+                    costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
+                    latest.append((dict(opts, joins=moves), costs))
+                    if pair_load:
+                        latest.append((dict(opts, joins=moves, defer_pairs=True), costs))
         layouts = latest + (layouts if match_code is not None else [])
 
     if type(updates) is fixed_updates.Updates:

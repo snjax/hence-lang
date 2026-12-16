@@ -47,6 +47,29 @@ class MoveLayout(unittest.TestCase):
                 self.assertIn(".log 3", direct)
                 self.assertEqual(".go " in spend, image is joint)
 
+    def test_shared_indexed(self):
+        build = fixed_update_image.compile_runtime
+        for base, unlimited in ((3, False), (2**160, True)):
+            opts = catalogue(base, unlimited=unlimited)
+            for n in (100, 100_000):
+                args = dict(expected_calls=n, zero_transfer_percent=20, compact_debits=True, fuse_widths=True)
+                prior = build(**opts, **args)
+                selected = build(**opts, **args, compact_indexed=True)
+                self.assertEqual(selected, build(**opts, match_code=selected.code))
+                grant, spend, direct = paths(selected)
+                self.assertIn(".logFrom 3 2", grant)
+                self.assertEqual(".go " in grant, n == 100)
+                self.assertEqual(".binary .div" in spend, unlimited)
+                self.assertNotIn(".binary .div", grant + direct)
+                if n == 100:
+                    self.assertLess(len(selected.code), len(prior.code))
+                else:
+                    self.assertEqual(len(selected.code), len(prior.code) - (2 if unlimited else 0))
+            opts["updates"].rows["approve"]["ack"] = False
+            self.assertNotIn(".go ", paths(build(**opts, expected_calls=100, compact_indexed=True))[0])
+        with self.assertRaisesRegex(ValueError, "compact indexed"):
+            build(**opts, compact_indexed=1)
+
     def test_shared_width_guard(self):
         build = fixed_update_image.compile_runtime
         for base, unlimited in ((3, False), (2**160, True)):
@@ -181,8 +204,13 @@ class MoveLayout(unittest.TestCase):
                 self.assertLess(sum(gas), sum(forecast))
                 fused = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
                                                           compact_debits=True, fuse_widths=True)
-                savings = [a - b for a, b in zip(gas, exercise(fused.code), strict=True)]
+                baseline = exercise(fused.code)
+                savings = [a - b for a, b in zip(gas, baseline, strict=True)]
                 self.assertEqual(savings, [0, 0, 16, 0, 16, 16])
+                joined = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
+                                                           compact_debits=True, fuse_widths=True, compact_indexed=True)
+                deltas = [a - b for a, b in zip(exercise(joined.code), baseline, strict=True)]
+                self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, 0, 0, -2, -2])
 
 
 if __name__ == "__main__":
