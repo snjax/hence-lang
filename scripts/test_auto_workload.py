@@ -66,6 +66,29 @@ def scenarios():
             print(f"{report['winner']} {best['total']} gas")
             return report, best
 
+    # A report must account for both the extra deployment bytes and the
+    # guard on successful calls. Keep the identical trace for both profiles.
+    cap = (EXAMPLES / "affine/Batches.fem").read_bytes().replace(b"10000", b"4093")
+    cap_ast = parse(cap)
+    calls = [dict(name="accepted", method="deliver", args=[4093], expect="success"),
+             dict(name="over", method="deliver", args=[4094], expect="revert"),
+             dict(name="full", method="deliver", args=[1], expect="revert")]
+
+    def tune():
+        return profile(obj(dict(version=1, calls=calls)), cap, cap_ast)
+
+    rejected_often, guarded = tune()
+    ordinary = rejected_often["candidates"][rejected_often["winner"].removesuffix("-preflight")]
+    assert guarded["deploy"] > ordinary["deploy"] and guarded["total"] < ordinary["total"]
+    assert guarded["gas"]["over"] + 2000 < ordinary["gas"]["over"]
+    calls[0]["weight"] = 1000
+    accepted_often, direct = tune()
+    assert accepted_often["observed"] == rejected_often["observed"]
+    assert direct["gas"]["accepted"] < guarded["gas"]["accepted"]
+    calls[1]["weight"] = 0
+    silent, _ = tune()
+    assert not any(label.endswith("-preflight") for label in silent["candidates"])
+
     report, best = profile(recorded)
     assert report["sequence"] == list(archive["cases"])
     for name, record in archive["measurements"].items():
@@ -136,7 +159,14 @@ def replay():
         cli("build")
         cli("verify")
         score(json.loads(report.read_bytes()))
-        for file, reason in ((report, "report differs"), (target / "runtime.hex", "delivered runtime.hex"),
+        # The packing check parses the runtime before the fresh search.
+        # Exercise both malformed hex and a valid but different deployment.
+        runtime = target / "runtime.hex"
+        original = runtime.read_bytes()
+        runtime.write_bytes(original.rstrip() + b"00\n")
+        cli("verify", reject="selection does not match delivered runtime.hex")
+        runtime.write_bytes(original)
+        for file, reason in ((report, "report differs"), (runtime, "Invalid runtime.hex"),
                              (target / "AutoProof.lean", "proof")):
             original = file.read_bytes()
             file.write_bytes(original+b"\n")

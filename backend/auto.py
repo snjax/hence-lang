@@ -871,7 +871,7 @@ def field_layout(slots, fields, inputs):
 
 
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
-                weights=None, early_exits=False, pack=False, fixed=(), balance=True):
+                weights=None, early_exits=False, pack=False, fixed=(), balance=True, failures=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -914,12 +914,15 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                      fast_guards=fast_guards, early_exits=early_exits, entry=entry, packing=packing, totals=totals)
         return m, needed, entry
 
-    def leaf(m):
-        return m, conditions(m, invariants, skip, totals=totals if fast_guards else ())
+    def leaf(m, samples):
+        checks, sensitive, writes = conditions(m, invariants, skip, totals=totals if fast_guards else ())
+        if samples:
+            checks = auto_guards.preflight(checks, samples)
+        return m, (checks, sensitive, writes)
 
     tests, shared = [], []
-    for m, layout in zip(methods, layouts):
-        tree = paths(m, leaf)
+    for m, layout, tag in zip(methods, layouts, tags):
+        tree = paths(m, lambda arm: leaf(arm, failures.get(tag) if failures else None))
         common = shared_debits(m, tree, layout) if fast_guards else None
         prefix_code, tree, entry = common or (None, tree, ())
         if common:

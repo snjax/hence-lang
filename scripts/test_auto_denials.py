@@ -7,7 +7,7 @@ from test_auto import ROOT, WORK, parse, sample, trial
 
 sys.path.insert(0, str(ROOT))
 from backend.auto import compile_ast
-from backend.auto_guards import early_checks
+from backend.auto_guards import early_checks, preflight
 from scripts.auto_ast import Notice
 
 
@@ -78,6 +78,41 @@ def policy():
             checks = {sensitive: heavy, positive: error}
             assert early_checks(checks, slots) == list(checks)
 
+    cap = ("le", n, ("sub", ("lit", 71), y))
+    limit = ("le", n, ("lit", 71))
+    assert preflight({cap: None}, [(71,)]) == {cap: None}
+    assert list(preflight({cap: None}, [(72,)])) == [limit, cap]
+    strict = ("lt", *cap[1:])
+    assert list(preflight({strict: None}, [(71,)])) == [("le", n, ("lit", 70)), strict]
+    many = {("le", n, ("sub", ("lit", k), y)): None for k in range(4)}
+    assert preflight(many, [(72,)]) == many
+    divisor = ("lit", 3)
+    whole = ("eq", n, ("mul", divisor, ("div", n, divisor)))
+    assert list(preflight({cap: None, whole: None}, [(5,)])) == [whole, cap]
+    for checks in ({cap: error}, {("arg", 1): None, cap: None}, {second: error, cap: None}, {cap: None, limit: error},
+                   {second: error, whole: None}, {("lt", n, ("sub", ("lit", 0), y)): None}):
+        assert list(preflight(checks, [(77,)]).items()) == list(checks.items())
+
+
+def boundaries(folder):
+    raw = sample("affine/Batches").replace(b"10000", b"4093").replace(b"deliver(", b"submit(")
+    tag = parse(raw)["selectors"][0]
+    failures = {tag: [(4094,)]}
+    image = trial(folder/"early", "Early ceiling and original remainder bound", raw, failures=failures)
+    assert early(image)
+
+    def wrong_limit(edited):
+        # A valid first deposit of 4093 would be refused. Keep the
+        # original state-dependent check and all jump offsets intact.
+        start = edited.starts[0]
+        old = bytes.fromhex("610ffd")
+        assert edited.runtime.count(old, start) == 2
+        pc = edited.runtime.index(old, start)
+        edited.runtime = edited.runtime[:pc] + bytes.fromhex("610ffc") + edited.runtime[pc+3:]
+
+    trial(folder/"wrong-cap", "Invalid early ceiling", raw, fault=wrong_limit, failures=failures,
+          reject=True, reason="unsolved goals")
+
 
 def early(image):
     """The body's first conditional branch precedes any SLOAD."""
@@ -95,6 +130,7 @@ def main():
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         folder = Path(tmp)
+        boundaries(folder)
         original = trial(folder/"priority", "Identical selector but distinct payload", QUOTA)
         separator = b"\n    "
         swapped = QUOTA.replace(FIRST + separator + SECOND, SECOND + separator + FIRST)

@@ -278,12 +278,17 @@ class Arithmetic:
         return f"  have {names} := {call}"
 
 
-def guard_cases(guards, slots):
+def guard_cases(guards, image, code):
     """Prove early exits by splitting a still undecided source comparison.
 
     Derive candidate cases from the DSL alone. Never assume that runtime
     branches are ordered like the source, or that two reasons agree.
     """
+    slots = image.slots
+    # A check over several arguments can fail before reading the first
+    # accumulator. Split its source comparison against the actual layout.
+    early = next((op for op in code if op in (0x54, 0x57)), None) == 0x57
+
     def term(x):
         op, v, *_ = x
         if op == "arg":
@@ -302,6 +307,13 @@ def guard_cases(guards, slots):
     for test, (_, why) in reversed(guards.items()):
         if len(test) != 3:
             continue
+        op, a, b = test
+        if (early and op in ("le", "lt") and a[0] == "arg" and b[0] == "sub"
+                and b[1][0] == "lit" and b[2][0] == "scalar" and why in deferred):
+            field = b[2][1]
+            if field in slots or any(p.high == field for p in image.packing):
+                cmp = "≤" if op == "le" else "<"
+                cases.append(f"{term(a)} {cmp} {term(b[1])} - {auto_pack.decoded(image, field)}")
         if any(x[0] == "scalar" for x in test[1:]):
             if test[0] in ("lt", "le", "eq", "ne") and term(test[1]) and term(test[2]) and why in deferred:
                 sym = {"lt": "<", "le": "≤", "eq": "=", "ne": "="}[test[0]]
@@ -412,7 +424,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         hints.errors = bool(contract["errors"])
         tags = {d["name"]: tag for d, tag in zip(contract["errors"], error_tags, strict=True)}
         hints.typed = {tags[r.name]: r for _, r in guards.values() if r is not None}
-        hints.cases = guard_cases(guards, image.slots)
+        hints.cases = guard_cases(guards, image, opcodes(image.runtime, pc))
         decls = {d["name"]: d for d in contract["events"]}
         hints.events = [decls[e.name] for op, e, _ in rules(node["body"]) if op == "emit"]
         yield from walk(j, node, image, proofs, hints, facts, pc, stack, st, path, reasons)

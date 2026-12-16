@@ -16,6 +16,7 @@ from backend.generate import push
 BUDGET = 32768
 LIMIT = 5
 MAX_OUTPUTS = 8
+MAX_TESTS = 4
 ARITH = {"add": (1, 3), "sub": (3, 3), "mul": (2, 5), "div": (4, 5), "mod": (6, 5),
          "mask": (0x16, 3), "shl": (0x1b, 3), "shr": (0x1c, 3)}
 # [y, x] -> x * ((MAX / x) < y). A zero divisor annihilates the flag.
@@ -127,7 +128,7 @@ def score(data, gas):
 @lru_cache(maxsize=64)
 def search(layout, tests, writes, answer, typed, entry=()):
     """Return interleaved instruction bytes and guard markers, or fall back."""
-    if len(writes) > 3 or len(tests) > 4 or len(answer) > MAX_OUTPUTS:
+    if len(writes) > 3 or len(tests) > MAX_TESTS or len(answer) > MAX_OUTPUTS:
         return None
     split = _search(layout, tests, writes, answer, typed, False, entry)
     if not any(not a[1] and not b[1] and i not in typed and i+1 not in typed

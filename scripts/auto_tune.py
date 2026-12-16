@@ -110,6 +110,22 @@ def proposals(tags, calls):
                 yield label + "-hot", dict(router=router, weights=weights, early_exits=early)
 
 
+def rejected_arguments(parsed, profile, reference):
+    """Collect weighted, ABI-sized failures with empty revert data."""
+    inputs = dict(zip(parsed["selectors"], (m["inputs"] for m in parsed["ast"]["contract"]["methods"])))
+    samples = {}
+    for name, call in profile["calls"].items():
+        outcome = reference["calls"][name]
+        if not call["weight"] or call["value"] or outcome["result"] != "revert" or outcome["output"] != "0x":
+            continue
+        data = bytes.fromhex(call["input"][2:])
+        tag = int.from_bytes(data[:4], "big")
+        if tag in inputs and len(data) >= 4 + 32*len(inputs[tag]):
+            words = tuple(int.from_bytes(data[p:p+32], "big") for p in range(4, 4 + 32*len(inputs[tag]), 32))
+            samples.setdefault(tag, []).append(words)
+    return samples
+
+
 def digest(data):
     return sha256(data).hexdigest()
 
@@ -129,6 +145,11 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
         results, skipped, seen, layouts = {}, {}, {}, {}
         routers = list(proposals(parsed["selectors"], profile["calls"]))
 
+        settings = {}
+
+        def rank(label):
+            return results[label]["total"], results[label]["runtimeBytes"]
+
         def search():
             for label, options in routers:
                 yield "default", label, dict(options, pack=pack)
@@ -144,6 +165,13 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
                 for scheme, params in auto_layouts.proposals(parsed, base, profile["calls"]):
                     for label, options in routers:
                         yield scheme, scheme + "-" + label, dict(options, **params)
+
+            # One extra proposal on the best measured layout and router.
+            # Pay for its additional guard only when the full trace wins.
+            if not generated and (samples := rejected_arguments(parsed, profile, reference)):
+                best = min(results, key=rank)
+                scheme, options = settings[best]
+                yield scheme, best + "-preflight", dict(options, failures=samples)
 
         for scheme, label, options in search():
             path = tmp / label
@@ -167,9 +195,11 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
                 raise ValueError(f"{label} differs from the requested layout")
             key = scheme, creation, image.runtime
             if key in seen:
-                skipped[label] = "identical to "+seen[key]
+                if "failures" not in options:
+                    skipped[label] = "identical to "+seen[key]
                 continue
             seen[key] = label
+            settings[label] = scheme, options
             with isolated(rpc):
                 observed, price = measure(rpc, users, profile, creation, image)
             if auto_pack:
@@ -184,7 +214,7 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
                                   planSHA256=digest((path / "plan.json").read_bytes()))
             if auto_pack:
                 results[label]["layout"] = scheme
-    winner = min(results, key=lambda key: (results[key]["total"], results[key]["runtimeBytes"]))
+    winner = min(results, key=rank)
     report = dict(version=1, node=node, gasLimit=GAS, accounts=users,
                   sourceSHA256=digest(raw), workloadSHA256=digest(workload),
                   sequence=list(profile["calls"]), profile=profile, observed=reference,

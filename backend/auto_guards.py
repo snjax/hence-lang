@@ -5,6 +5,8 @@ has to derive each omitted inequality from the source and the path.
 """
 from functools import lru_cache
 
+from backend import auto_stack
+
 
 def solver(name):
     if name == "z3":
@@ -120,6 +122,41 @@ def early_checks(reasons, slots):
         pending.clear()
         tests.append(test)
     return tests + pending
+
+
+def preflight(reasons, failures):
+    """Propose total, argument-only rejections before the first cold read.
+
+    A fresh check must follow from an original guard even for calls outside
+    the profile. The samples only decide whether to try the extra code.
+    Restrict the prefix to empty failures before the static-write barrier.
+    Keep the original state-dependent inequalities and all later errors.
+    """
+    early = {}
+    for test, why in reasons.items():
+        if why is not None or len(test) != 3:
+            break
+        op, x, y = test
+        if (op in ("le", "lt") and x[0] == "arg" and y[0] == "sub"
+                and y[1][0] == "lit" and y[2][0] == "scalar"):
+            # x <= C - balance implies x <= C. The strict form needs C > 0.
+            bound = y[1][1] - (op == "lt")
+            guard = "le", x, ("lit", bound)
+            if (0 <= bound < 2**256-1 and guard not in reasons
+                    and any(args[x[1]] > bound for args in failures)):
+                early[guard] = None
+            continue
+        if op == "eq":
+            # The MOD lowering is total for a positive literal divisor.
+            rem = auto_stack.remainder(x, y) or auto_stack.remainder(y, x)
+            if rem and rem[1][0] == "arg":
+                if any(args[rem[1][1]] % rem[2][1] for args in failures):
+                    early[test] = None
+                continue
+        break
+    proposal = {**early, **reasons}
+    # Stay within the same bounded search used to share guard operands.
+    return proposal if len(proposal) <= auto_stack.MAX_TESTS else reasons
 
 
 def short_guard(test, inputs):
