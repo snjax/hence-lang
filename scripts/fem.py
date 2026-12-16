@@ -217,11 +217,12 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry "
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps "
                              "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
                                guarded=not getattr(args, "direct_entry", False),
+                               mixed_jumps=getattr(args, "mixed_jumps", False),
                                zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),
                                allow_constructor_suffix=getattr(args, "allow_constructor_suffix", False),
                                gas=getattr(args, "gas", False))
@@ -340,6 +341,9 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
 
     def build_options(cmd):
+        cmd.add_argument("--mixed-jumps", action="store_true",
+                         help="Fixed: price compact PUSH1/PUSH2 linear dispatch. "
+                              "The verifier recovers the final layout from the bytecode.")
         cmd.add_argument("--direct-entry", action="store_true",
                          help="Fixed local pair tables only: omit the entry lock check. "
                               "Requires a proof of local calls and a free lock throughout the history.")
@@ -498,6 +502,8 @@ def main():
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
+    if getattr(args, "mixed_jumps", False) and args.engine != "fixed":
+        parser.error("--mixed-jumps requires --engine fixed")
     if getattr(args, "direct_entry", False):
         if args.engine != "fixed":
             parser.error("--direct-entry requires --engine fixed")
@@ -540,6 +546,7 @@ def main():
                                          tokens=args.token, products=args.product, distinct=args.distinct,
                                          liquidity=liquidity, creation=args.creation, runtime=args.runtime,
                                          pair_scope=args.pair_scope, guarded=not args.direct_entry,
+                                         mixed_jumps=args.mixed_jumps,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=args.zero_transfer_percent,
