@@ -1171,10 +1171,11 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             # output word bound via the DIV operand's Nat.div_le_self.
             yield indent + normalize
             yield indent + "all_goals try simp (disch := omega) only [ltYes, ltNo]"
-        # Normalization may commute an addition inside a derived location
-        # (e.g. decoding a biased packed denominator). Infer that layout from
-        # the goal instead of requiring it to be definitionally unchanged.
-        layout = "" if kind == "view" and hints.quotients and hints.image.packing else " (l := layout)"
+        # Normalization may commute an addition inside a derived location,
+        # including an unpacked denominator. Infer the normalized read
+        # layout from the goal. The outer theorem still pins the original.
+        computed = hints.image.packing or hints.image.derived
+        layout = "" if kind == "view" and hints.quotients and computed else " (l := layout)"
         yield indent + "all_goals repeat' apply And.intro"
         yield indent + "all_goals"
         yield indent + "  first"
