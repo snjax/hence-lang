@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.Batch.PairDialogue
-import FormalEVM.IR.Auto.Batch.RoleSeed
+import FormalEVM.IR.Auto.Batch.PairFlow
 
 /-! Lift a source rule to a paired client's dialogue history. The transcript
 and the state written to the pool belong to the same accepted execution.
@@ -64,17 +63,8 @@ theorem PairCertificate.flowHistory {header : Header}
     (rule : ∀ s j f tr res, Dialogue.Shape (Remote.program d s j f) tr res → flow s f tr res.state) :
     PairHistory.FlowHistory boot code plan ctor slots pairs safe p events ds gs r w
       targets images d header flow := by
-  refine ⟨mem,abi,rule,cert,cert.dialogueSeries fixed routes serves ok,?_⟩
-  intro s j f o vs observed hit success
-  obtain ⟨e,member,selected,_,res,shape,_,change⟩ := Calls.Observed.shapePost observed ordered success
-  have same := uniqueSelector cert.routed member mem (Eq.trans (Eq.symm selected) hit)
-  subst e
-  refine ⟨res.state,?_,rule _ _ _ _ _ shape⟩
-  rcases change with regular | ⟨e,inDs,chosen,updated⟩
-  · exact .inl regular
-  have same := uniqueSelector cert.routed inDs mem (Eq.trans (Eq.symm chosen) hit)
-  subst e
-  exact .inr updated
+  have result := cert.flow (flow := flow) ordered mem abi rule
+  exact ⟨mem,abi,rule,cert,cert.dialogueSeries fixed routes serves ok,result.2.2.2⟩
 
 theorem PairCertificate.seedHistory
     (abi : d.header = ⟨name,[.scalar .uint,.scalar .uint],[],false⟩)

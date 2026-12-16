@@ -19,7 +19,7 @@ def validate(products, fields, token_only):
             raise ValueError("--product expects decimal integers 0 <= FEE <= SCALE and SCALE > 0")
 
 
-def obligations(products, abi, client, boot, code, *, base="Client", pair_inputs=None):
+def obligations(products, abi, client, boot, code, *, base="Client", pair_inputs=None, observed=False):
     # Interface.json preserves DSL order for every function, including views.
     # The witness also checks the index against the actual name and inputs in Lean.
     methods = [row for row in abi if row["type"] == "function"]
@@ -35,6 +35,17 @@ def obligations(products, abi, client, boot, code, *, base="Client", pair_inputs
         name = f"product{i}"
         endpoint = f"{client}.methods[{index}]"
         params = f"{client}.State.{src} {client}.State.{dst} {int(fee)} {int(scale)}"
+        if observed:
+            from fixed_liquidity_rule import flow
+            claim, witness = flow("exchange", name, client, endpoint, method, params, base)
+            lemma = f"""
+theorem {name} : Timed.ExchangeRule {endpoint} {params} := by
+  first
+  | verify_exchange {client}.methods
+  | fail "could not verify observed product {method} {src} {dst} {int(fee)} {int(scale)}"
+"""
+            yield claim, witness, lemma
+            continue
         history = (f"Batch.PairHistory.ProductHistory {pair_inputs} targets images" if pair_inputs else
                    f"Timed.ProductHistory {boot} {code} pc {client}.init targets images {client}.methods")
         claim = f'{history} {endpoint} "{method}" {params}'

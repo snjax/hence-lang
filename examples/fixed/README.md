@@ -479,7 +479,8 @@ python3 -B scripts/fem.py build examples/fixed/Token.lean .work/TokenLocal \
   --expected-calls 100 --zero-transfer-percent 20
 python3 -B scripts/fem.py link-roles examples/fixed/SharePool.lean .work/PoolLocal \
   --peer coinX examples/fixed/Token.lean .work/TokenLocal \
-  --peer coinY examples/fixed/Token.lean .work/TokenLocal --distinct coinX coinY \
+  --peer coinY examples/fixed/Token.lean .work/TokenLocal \
+  --flow-rules examples/fixed/SharePool.rules \
   --pair-scope examples/fixed/SharePool.scope.json --peer-scope examples/fixed/Token.scope.json \
   --trust native --out .work/PoolTokens.lean
 python3 -B scripts/test_share_pool_dsl_token.py .work/PoolLocal .work/TokenLocal \
@@ -490,7 +491,9 @@ python3 -B scripts/test_share_pool_dsl_token.py .work/PoolLocal .work/TokenLocal
 
 [Начальное состояние токена](../../FormalEVM/IR/Auto/Batch/PairOrigin.lean) можно получить из его развёртывания и серии прямых вызовов, например `approve`. Хранилище в конце этой серии должно совпадать с хранилищем в начале работы пула. Дальше теорема охватывает прямые вызовы пула и обращения пула к токенам. Независимые транзакции с токенами между вызовами пула в эту серию не входят.
 
-Из файлов [пула](SharePool.scope.json) и [токенов](Token.scope.json) Lean выводит два множества пар адресов и проверяет разделимость ячеек в каждом. Для `transferFrom` отправителем вложенного запроса служит пул. Суммы, порядок и число вызовов могут меняться. Условие применения доказательства — все затронутые пары, включая предварительные разрешения, входят в соответствующее множество. Без файлов разделимость остаётся предпосылкой. Последняя команда сверяет файлы с вызовами в Anvil Cancun. Это отдельный тест. Доказательства формулы обмена и достаточности газа выше пока относятся к встроенному образу ERC‑20.
+Из файлов [пула](SharePool.scope.json) и [токенов](Token.scope.json) Lean выводит два множества пар адресов и проверяет разделимость ячеек в каждом. Для `transferFrom` отправителем вложенного запроса служит пул. Суммы, порядок и число вызовов могут меняться. Условие применения доказательства — все затронутые пары, включая предварительные разрешения, входят в соответствующее множество. Без файлов разделимость остаётся предпосылкой. Последняя команда сверяет файлы с вызовами в Anvil Cancun. Это отдельный тест.
+
+Из [одного файла правил](SharePool.rules) команда выводит пять [условий](../../FormalEVM/IR/Auto/Batch/PairFlow.lean) на успешные вызовы. Для обмена Lean проверяет максимальную выплату по разнице двух ответов `balanceOf`, минимальную выплату пользователя и подтверждённые запросы на перевод. Для операций с ликвидностью проверяются также доли и выпуск в хранилище пула. Одного ответа `true` для доказательства изменения балансов недостаточно. Достаточность газа для вложенных вызовов в этой команде не проверяется. Если нужна только проверка разных адресов, замени `--flow-rules examples/fixed/SharePool.rules` на `--distinct coinX coinY`.
 
 ## Вызовы с изменением состояния токена
 

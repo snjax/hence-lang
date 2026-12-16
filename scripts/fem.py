@@ -460,6 +460,8 @@ def main():
                        help="prove key separation for the mixed-table client of --peer roles")
     roles.add_argument("--peer-scope", type=Path, metavar="PROVIDERS.json",
                        help="prove key separation for setup and child calls at each mixed-table --peer")
+    roles.add_argument("--flow-rules", type=Path, metavar="FILE", action="append",
+                       help="prove swap and liquidity rules over observed calls and client storage with --peer")
     roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
                        default=[], help="bind reads and bool-returning calls to a verified Accounts provider")
     for command in (roles, certify):
@@ -548,10 +550,12 @@ def main():
                         creation=args.creation, runtime=args.runtime)
         if args.command == "link-roles":
             from fixed_roles import link
+            if args.flow_rules and len(args.flow_rules) != 1:
+                raise ValueError("specify --flow-rules only once")
             return link(args.client, args.package, args.peer, args.token, args.out,
                         trust=args.trust, accounts=args.account, products=args.product,
                         distinct=args.distinct, funded=args.funded, pair_scope=args.pair_scope,
-                        peer_scope=args.peer_scope)
+                        peer_scope=args.peer_scope, flow_rules=args.flow_rules and args.flow_rules[0])
         if args.command == "link":
             if args.peer_engine == "accounts":
                 from fixed_accounts_link import link

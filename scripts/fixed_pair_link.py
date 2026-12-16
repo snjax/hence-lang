@@ -4,7 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
+import fixed_liquidity_rule
 import fixed_pair_scope
+import fixed_product
 import fixed_roles
 import fixed_upgrade
 import fixed_views as views
@@ -14,7 +16,25 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
            "IR.Auto.Batch.Apart")
 
 
-def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None):
+def dependencies(rules):
+    return MODULES + (("IR.Auto.Batch.PairFlow",) if rules else ())
+
+
+def read_rules(path, fields):
+    import fixed_rules
+    rules = fixed_rules.read(path)
+    if rules.query is not None or rules.posts or rules.sends or rules.funded:
+        raise ValueError("--flow-rules only accepts token, distinct, product and liquidity")
+    if set(fields) != set(rules.tokens):
+        raise ValueError("--flow-rules needs exactly one token declaration for each --peer field")
+    if not rules.products and not rules.liquidity:
+        raise ValueError("--flow-rules needs a product or liquidity rule")
+    return rules
+
+
+def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None):
+    if rules:
+        distinct = (*distinct, *rules.distinct)
     fixed_roles.validate(fields, distinct)
     if len(fields) != len(indices) or set(indices) != set(range(1, len(items))):
         raise ValueError("one local provider for each external role is required")
@@ -25,7 +45,7 @@ def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_req
         if bool(policy.get("calls") or policy.get("staticcalls")) != (i == 0):
             raise ValueError("expected an external client and local providers")
     versions = ["Client", *(f"Provider{i}" for i in range(1, len(items)))]
-    imports, parts, proofs, specs, names, abi = fixed_upgrade.scope(items, versions, MODULES)
+    imports, parts, proofs, specs, names, abi = fixed_upgrade.scope(items, versions, dependencies(rules))
     closed = auto_trust.Tactics(trust).closed
     client = "_root_." + names[0]
     actions = fixed_roles.ACTIONS
@@ -150,6 +170,14 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
   apply PairScope.{lemma}
   {closed}""")
             evidence.append(f"scope{i}")
+    if rules:
+        proofs.append(f"""theorem ordered : ∀ d ∈ {client}.methods, Dialogue.Ordered d := by
+  verify_dialogues {client}.methods""")
+        for rows, engine in ((rules.products, fixed_product), (rules.liquidity, fixed_liquidity_rule)):
+            for goal, term, lemma in engine.obligations(rows, abi[0], client, "init0", "image0", observed=True):
+                clauses.append(goal)
+                evidence.append(term)
+                proofs.append(lemma)
     claim = " ∧\n    ".join(clauses)
     parts.append(f"""def Delivery : Prop :=
   ∃ {" ".join(binders)},
@@ -181,7 +209,7 @@ end FormalEVM.Request
             (*versions, "PairLink"))
 
 
-def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None):
+def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None, flow_rules=None):
     requests = fixed_pair_scope.read(pair_scope) if pair_scope is not None else None
     peer_requests = fixed_pair_scope.read(peer_scope) if peer_scope is not None else None
     inputs, fields, indices = [(client, package)], [], []
@@ -192,9 +220,13 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         fields.append(field)
         indices.append(inputs.index(provider, 1))
 
+    rules = read_rules(flow_rules, fields) if flow_rules is not None else None
+    if rules:
+        fixed_roles.validate(fields, (*distinct, *rules.distinct))
+
     def replay(items, policy):
         abi, expected, proof, binding, namespaces = assemble(
-            items, fields, indices, policy, distinct, requests=requests, peer_requests=peer_requests)
+            items, fields, indices, policy, distinct, requests=requests, peer_requests=peer_requests, rules=rules)
         with TemporaryDirectory() as folder:
             files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
             report = auto_trust.check(files, Path(folder), expected,
@@ -202,8 +234,13 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
                                       policy, namespaces)
         return expected + proof + binding, report
 
-    views.join(inputs, trust, out, MODULES, replay)
+    views.join(inputs, trust, out, dependencies(rules), replay)
     print("Verified client history and Fixed provider receipts for", ", ".join(fields))
+    if rules:
+        distinct = (*distinct, *rules.distinct)
+        print("Verified rules on actual requests, replies and client storage for",
+              ", ".join([r[0] for r in rules.products] + [r[1] for r in rules.liquidity]))
+        print("Observed balances and payment acknowledgments alone do not establish token balance deltas.")
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
     if requests is not None:

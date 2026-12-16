@@ -43,7 +43,16 @@ def validate(rows, fields, token_only, products):
             raise ValueError("liquidity requires a separate supply field")
 
 
-def obligations(rows, abi, client, boot, code, *, base="Client", pair_inputs=None):
+def flow(rule, name, client, endpoint, method, params, base):
+    types = ", ".join([".scalar .uint"] * (2 if rule in ("seed", "exchange") else 3))
+    header = f'⟨"{method}",[{types}],[],false⟩'
+    prefix = f"{base}.slots {base}.pairBase"
+    law = f"Timed.{rule.title()}Flow {params}"
+    return (f"Batch.PairHistory.Flow {client}.methods {prefix} {endpoint} {header} ({law})",
+            f"{base}.certified.flow (flow := {law}) ordered (List.getElem_mem _) (by rfl) {name}")
+
+
+def obligations(rows, abi, client, boot, code, *, base="Client", pair_inputs=None, observed=False):
     methods = [row for row in abi if row["type"] == "function"]
     for i, (side, method, x, y, lp, supply) in enumerate(rows):
         matches = [j for j, row in enumerate(methods) if row["name"] == method]
@@ -73,4 +82,6 @@ theorem {name} : Timed.{rule.title()}Rule {endpoint} {params} := by
 """
         witness = (f"{base}.certified.{rule}History fixed routed providers catalog ordered "
                    f"(List.getElem_mem _) (by rfl) {name}")
+        if observed:
+            claim, witness = flow(rule, name, client, endpoint, method, params, base)
         yield claim, witness, lemma
