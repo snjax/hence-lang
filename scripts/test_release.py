@@ -296,6 +296,41 @@ class Bundle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, f"Unexpected {label}"):
             export()
 
+    def test_retention_policy_bound_to_pair(self):
+        self.assertEqual(engine_suite.RETENTION["AutoReserveExtension"], "behavior")
+        self.assertEqual(engine_suite.RETENTION["AutoReserveUpgrade"], "abi")
+        for label, policy in engine_suite.RETENTION.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first, second = engine_suite.MIGRATIONS[label]
+                target, work = root / "target", root / ".work"
+                for name in (first, second):
+                    for parent in (target, work):
+                        (parent / name).mkdir(parents=True)
+                        (parent / name / "manifest.json").write_text(name)
+                (root / "scripts").mkdir()
+                suite = root / "scripts/engine_suite.py"
+                table = {label: (first, second)}
+                def command(args, **kwargs):
+                    self.assertIn("--keep-" + policy, args)
+                    Path(args[args.index("--out") + 1]).write_text("-- checked")
+                evidence = io.StringIO()
+                with patch.object(engine_suite, "WORK", work), patch.object(
+                        engine_suite.subprocess, "run", side_effect=command), \
+                        redirect_stdout(evidence):
+                    engine_suite.migration(label, first, second)
+                def export(mode):
+                    suite.write_text(f"MIGRATIONS = {table!r}\nRETENTION = {{'{label}': '{mode}'}}\n")
+                    return release.export_engine_upgrades(root, target, evidence.getvalue().splitlines())[label]
+                info = export(policy)
+                self.assertEqual(info["retention"], policy)
+                self.assertEqual("runtimeRule" in info, policy == "behavior")
+                for file in (target / label).iterdir():
+                    file.unlink()
+                (target / label).rmdir()
+                with self.assertRaisesRegex(ValueError, "does not bind"):
+                    export("abi" if policy == "behavior" else "behavior")
+
     def test_layout_build_order(self):
         order = list(engine_suite.EXAMPLES)
         for first, second in engine_suite.MIGRATIONS.values():
@@ -309,7 +344,7 @@ class Bundle(unittest.TestCase):
         parents = {second: first for first, second in engine_suite.MIGRATIONS.values()}
         work = self.root / ".work"
         roots = examples.keys() - parents.keys()
-        self.assertEqual((len(roots), len(parents)), (23, 3))
+        self.assertEqual((len(roots), len(parents)), (23, 4))
         self.assertEqual(examples["Grant"], ("auto", "examples/auto/Grant.fem"))
         initial = [name for name in examples if name in roots][:2]
         rendezvous = Barrier(2, timeout=10)

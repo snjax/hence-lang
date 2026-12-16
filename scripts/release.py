@@ -269,6 +269,11 @@ def export_engine_upgrades(source, target, evidence):
     migrations = {}
     for label, (first, second) in suite.get("MIGRATIONS", {}).items():
         pair = {name: sha((target / name / "manifest.json").read_bytes()) for name in (first, second)}
+        retention = suite.get("RETENTION", {}).get(label)
+        if retention is not None:
+            if retention not in ("abi", "behavior"):
+                raise ValueError(f"{label} has unknown upgrade policy")
+            pair["retention"] = retention
         data = export_checked(source, target, evidence, label, {"Upgrade.lean", "pair.json"})
         if data["pair.json"] != (json.dumps(pair, sort_keys=True) + "\n").encode():
             raise ValueError(f"{label} does not bind the exported packages")
@@ -278,6 +283,13 @@ def export_engine_upgrades(source, target, evidence):
             "history": "FormalEVM.IR.Auto.Compatible.migrateVersion",
             "scope": "Storage compatibility at call boundaries. No authorization or proxy mechanism.",
         }
+        if retention is not None:
+            info = migrations[label]
+            info["retention"] = retention
+            info["scope"] += " Preserve runtime ABI, events and errors."
+            if retention == "behavior":
+                info["scope"] += " Retain old DSL plans on the same reads, inputs and replies."
+                info["runtimeRule"] = "FormalEVM.IR.Auto.Retention.KeepsBehavior.runtime"
     return migrations
 
 

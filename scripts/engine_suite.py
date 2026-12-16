@@ -13,6 +13,7 @@ WORK = ROOT / ".work"
 EXAMPLES = {
     "AutoReserve": ("auto", "examples/auto/Reserve.fem"),
     "AutoReserveV2": ("auto", "examples/auto/ReserveV2.fem"),
+    "AutoExtendedReserve": ("auto", "examples/auto/ExtendedReserve.fem"),
     "AutoDistribution": ("auto", "examples/auto/Distribution.fem"),
     "AutoBooking": ("auto", "examples/auto/Booking.fem"),
     "AutoGuardian": ("auto", "examples/auto/Guardian.fem"),
@@ -40,8 +41,14 @@ EXAMPLES = {
 }
 MIGRATIONS = {
     "AutoReserveUpgrade": ("AutoReserve", "AutoReserveV2"),
+    "AutoReserveExtension": ("AutoReserve", "AutoExtendedReserve"),
     "AutoGuardianUpgrade": ("AutoGuardian", "AutoGuardianV2"),
     "AutoTreasuryUpgrade": ("AutoTreasury", "AutoTreasuryV2"),
+}
+RETENTION = {
+    "AutoReserveUpgrade": "abi",
+    "AutoReserveExtension": "behavior",
+    "AutoGuardianUpgrade": "abi",
 }
 PROOFS = {
     "auto": ("AutoProof.lean", "FormalEVM.Generated.verified"),
@@ -116,6 +123,9 @@ def migration(label, first, second):
         else:
             args = ["scripts/fem.py", "upgrade", EXAMPLES[first][1], WORK / first,
                     EXAMPLES[second][1], WORK / second]
+            if label in RETENTION:
+                args.append("--keep-" + RETENTION[label])
+                inputs["retention"] = RETENTION[label]
         subprocess.run([sys.executable, "-B", *args, "--out", fresh / "Upgrade.lean"],
                        cwd=ROOT, check=True)
         (fresh / "pair.json").write_text(json.dumps(inputs, sort_keys=True) + "\n")
