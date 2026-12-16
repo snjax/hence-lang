@@ -119,7 +119,7 @@ private theorem widthFunded {d : Endpoint σ} {t : WidthGuard.Trace} {tag : Nat}
     (imp : WidthGuard.ImplementsFor req post d t) :
     LocalFundedFor c p req post d t.flow t.tests.length ack := by
   intro j f a b img native hit allow clean ready rep price
-  simp only [WidthGuard.checkAs,List.any_eq_true,Bool.and_eq_true,
+  simp only [WidthGuard.checkAs,WidthGuard.checkAsAt,List.any_eq_true,Bool.and_eq_true,
     decide_eq_true_eq] at checked
   obtain ⟨m,mem,⟨⟨eq,gate⟩,widths⟩,mode⟩ := checked
   have path := WidthGuard.route h img native ready.free mem gate (hit.trans (id.trans eq.symm))
