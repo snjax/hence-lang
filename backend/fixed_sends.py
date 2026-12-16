@@ -333,15 +333,22 @@ def _groups(calls, *, share_mixed=True):
     return list(groups.values())
 
 
-def _shared(group, i, arm, emit, *, retained=()):
-    """Each gate leaves its own constants on the stack. Each trace is re-lifted."""
+def varying_keys(group):
     varying = [j for j, column in enumerate(zip(*(row[1] for row in group))) if len(set(column)) > 1]
     if group[0][0].reads:
         varying.reverse()  # First target on top for an in-place SLOAD.
+    return varying
+
+
+def _shared(group, i, arm, emit, *, retained=(), common=None):
+    """Each gate leaves its own constants on the stack. Each trace is re-lifted."""
+    varying = varying_keys(group)
     for n, (call, keys) in enumerate(group):
         arm(call.name)
         if "address" in call.types:
             emit(fixed_updates.address_checks(call.types, "@reject JUMPI", retained=retained))
+        if common:
+            emit(f"@{common.action}")
         for j in varying:
             emit(str(keys[j]))
         if n + 1 < len(group):
@@ -400,7 +407,7 @@ def _cache(call, budget, reuse):
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
-         exit_owner=None, batch=False):
+         exit_owner=None, batch=False, prefixes=()):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -419,7 +426,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         terminal = exit_owner is not None and not call.writes and not call.effect
         finish = "release: DEST " + done if call.name == exit_owner else done
         retained = tuple(_batch_words(call)[0]) if batch else ()
-        keys = _shared(group, i, arm, emit, retained=retained)
+        common = next((p for p in prefixes if p.sequence == i), None)
+        keys = _shared(group, i, arm, emit, retained=retained, common=common)
         budget = 0
         # Do not displace the snapshot emitter for local logs or multiple
         # simultaneous writes. It has its own rules for reusing staged data.
@@ -542,7 +550,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             # the shared key in place and restore the previous stack order.
             if step.target in pending_targets:
                 n = len(keys) + len(saved) + depth - keys[step.target] - 1 if keys else None
-                if not keys or (budget and n):
+                if not keys or (budget and n and not common):
                     emit(f"{key(step.target, depth)} SLOAD")
                     saved[("target", step.target)] = depth + len(saved)
                     saved_at.append(depth)
@@ -597,6 +605,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             else:
                 _call(emit, step, i, j, *windows, target=target,
                       terminal=terminal and j == len(call.following), saved_target=batch)
+            if common and j + 1 == common.count:
+                emit(f"DUP{len(keys) + depth + 1} JUMP {common.action}: DEST")
         if terminal and call.name != exit_owner:
             continue
         if tail:

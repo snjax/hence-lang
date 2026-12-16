@@ -1,12 +1,28 @@
 """Check the linked bytecode of multiread views, including altered producer output."""
+from dataclasses import replace
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from fixed_fixture import fixed_builds
 from test_fixed_remote import BASE, reject_candidate
 from test_fixed_remote_math import certified_reads
-from backend import fixed_remote
+from backend import fixed_prefix, fixed_remote
+
+
+def swapped_targets(folder):
+    """A shared helper must still implement each entry's exact read order."""
+    discover = fixed_prefix.discover
+
+    def reversed_slots(*args):
+        prefixes, savings = discover(*args)
+        prefix, = prefixes
+        assert prefix.count == 2
+        return (replace(prefix, order=prefix.order[::-1]),), savings
+
+    with patch.object(fixed_prefix, "discover", reversed_slots):
+        reject_candidate(BASE / "QuotedMarket.lean", folder / "badTargets", index=0)
 
 
 def reserves(folder):
@@ -66,3 +82,4 @@ if __name__ == "__main__":
     with fixed_builds(), TemporaryDirectory() as tmp:
         reserves(Path(tmp))
         preview(Path(tmp))
+        swapped_targets(Path(tmp))

@@ -131,6 +131,8 @@ def token_roles(folder, client):
             "--token", "coinX", "--token", "coinY", "--distinct", "coinX", "coinY",
             "--product", "sellX", "coinX", "coinY", "997", "1000",
             "--product", "sellY", "coinY", "coinX", "997", "1000"]
+    if client.stem == "QuotedMarket":
+        args[:0] = ["--expected-calls", "100"]
     check(["certify", client, out, *args])
     assert {p.name for p in out.iterdir()} == {"package", "RoleLink.lean", "RoleLink.lean.trust.json"}
     proof = (out / "RoleLink.lean").read_bytes()
@@ -150,6 +152,11 @@ def token_roles(folder, client):
         state = f"_root_.{client.stem}.State"
         assert f'"sell{x}" {state}.coin{x} {state}.coin{y} 997 1000' in statement
     assert b"theorem delivered : RoleDelivery := RoleLink.verified" in proof
+    if client.stem == "QuotedMarket" and os.getenv("FIXED_ANVIL") == "1":
+        from allowance_fixture import chain
+        from test_quoted_market_evm import exercise
+        with chain.anvil() as rpc:
+            exercise(rpc, package)
     print("Both asset roles, distinct deployment, history, product rules and gas certified", flush=True)
     # The base and first product are valid. Rejection of the second product
     # must leave neither an incomplete package nor a partial trust report.

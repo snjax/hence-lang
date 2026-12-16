@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import fixed, fixed_dispatch, fixed_sends, fixed_update_image, fixed_updates, lift, lift_remote
+from backend import fixed, fixed_dispatch, fixed_prefix, fixed_remote, fixed_sends, fixed_update_image
+from backend import fixed_updates, lift, lift_remote
 from backend.fixed_update_image import compile_runtime
 
 
@@ -140,7 +141,68 @@ def deep_path(extra, **kwargs):
     return arithmetic_path(tests, [0, 2, 2+extra], **kwargs)
 
 
+def paired_requests(n, *, cached=2, widths=None):
+    reads, sends = [], []
+    widths = widths or [1] * n
+    for i in range(2):
+        steps = [dict(target=11 + 3 * ((j + i) % n), tag=0x12345678 + j, args=["self"] * widths[j],
+                      before=[] if not j else [["lt", ["lit", 0], ["temp", j - 1]]]) for j in range(n)]
+        after = [["add", ["temp", 0 if j == 1 else n + j - 2], ["temp", j]] for j in range(1, n)]
+        reads.append(dict(steps[0], name=f"view{i}", output=None, following=steps[1:], after=after,
+                          result=["temp", 2 * n - 2]))
+        targets = [s["target"] for s in steps[-cached:]] if cached else [99]
+        moves = [dict(target=k, tag=0xaabbccdd, args=["temp0"]) for k in targets]
+        sends.append(dict(steps[0], name=f"act{i}", types=[], writes=[], reads=list(range(n)),
+                          following=steps[1:] + moves))
+    methods = {r["name"]: (0x02040506 + j * 0x11111111, 0, j < 2)
+               for j, r in enumerate(reads + sends)}
+    return dict(remotes=reads, sends=sends, methods=methods)
+
+
 class RemoteImage(unittest.TestCase):
+    def test_shared_view_action_prefix(self):
+        for widths in ([1, 1], [0, 0], [0, 1, 1], [2, 0, 2]):
+            n = len(widths)
+            for cached in range(n + 1):
+                with self.subTest(widths=widths, cached=cached):
+                    plan = paired_requests(n, cached=cached, widths=widths)
+
+                    def build(**opts):
+                        return compile_runtime(fixed_updates.Updates([]), **plan, **opts)
+
+                    with patch.object(fixed_prefix, "discover", return_value=((), {})):
+                        separate = build(expected_calls=0)
+                    image = build(expected_calls=0)
+                    self.assertLess(len(image.code), len(separate.code))
+                    self.assertEqual(image.code.count(bytes.fromhex("5afa")), n)
+                    for out in (image, separate):
+                        self.assertEqual(build(match_code=out.code), out)
+                    for i, pc in enumerate(image.body_pc):
+                        hint = lift_remote.trace(image.code, pc, effects=i >= 2, mixed=i >= 2, arithmetic=True)
+                        self.assertEqual(hint.count("(.direct "), n)
+                        self.assertEqual(hint.count(".move "), max(1, cached) if i >= 2 else 0)
+
+    def test_separate_incompatible_prefixes(self):
+        for change in ("tag", "args", "guard", "unused", "call"):
+            with self.subTest(change=change):
+                plan = paired_requests(2)
+                for read in plan["remotes"]:
+                    step, = read["following"]
+                    if change == "tag":
+                        read["tag"] += 1
+                    elif change == "args":
+                        read["args"] = ["sender"]
+                    elif change == "guard":
+                        read["following"] = [step | dict(before=[])]
+                    elif change == "unused":
+                        read.update(after=[], result=["temp", 1])
+                if change == "call":
+                    for send in plan["sends"]:
+                        send["reads"] = [0, 2]
+                reads = [fixed_remote.Read.parse(r) for r in plan["remotes"]]
+                sends = [fixed_sends.Send.parse(r) for r in plan["sends"]]
+                self.assertEqual(fixed_prefix.discover(reads, sends), ((), {}))
+
     def test_last_use(self):
         for name, tests, outputs, saved, _ in arithmetic_cases():
             with self.subTest(case=name):

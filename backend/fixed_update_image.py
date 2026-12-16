@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_dispatch, fixed_remote, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_dispatch, fixed_prefix, fixed_remote, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -212,7 +212,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
-          join_reads=False, reuse_args=True):
+          join_reads=False, reuse_args=True, prefixes=()):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -271,11 +271,12 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
                      **schedule)
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact,
-                      join=join_reads, reuse_args=reuse_args)
+                      join=join_reads, reuse_args=reuse_args, prefixes=prefixes)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
                      scale=scale, simplify_div=simplify_div,
-                     live_targets=live_targets, last_use=last_use, exit_owner=exit_owner, batch=batch)
+                     live_targets=live_targets, last_use=last_use, exit_owner=exit_owner, batch=batch,
+                     prefixes=prefixes)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -308,13 +309,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
-                  join_reads=False, reuse_args=True):
+                  join_reads=False, reuse_args=True, prefixes=()):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
                              live_targets=live_targets, last_use=last_use, stage=stage, batch=batch, exit_owner=exit_owner,
-                             getter_layout=getter_layout, join_reads=join_reads, reuse_args=reuse_args)
+                             getter_layout=getter_layout, join_reads=join_reads, reuse_args=reuse_args,
+                             prefixes=prefixes)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -359,6 +361,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
             # Mixed paths already inline CALL. Compare sharing just the reads.
             savings = fixed_sends.inline_read_savings(calls)
             layouts += [(opts | dict(inline_mixed_reads=True), gains | savings) for opts, gains in layouts]
+            prefixes, delta = fixed_prefix.discover(reads, calls)
+            if prefixes:
+                common = []
+                for opts, gains in layouts:
+                    if opts.get("join_reads") and opts.get("inline_mixed_reads"):
+                        costs = {k: gains.get(k, 0) + delta.get(k, 0) for k in gains.keys() | delta.keys()}
+                        common.append((opts | dict(prefixes=prefixes), costs))
+                layouts = common + layouts
         elif profiled:
             savings = fixed_sends.inline_savings(calls)
             if savings:
@@ -409,6 +419,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         # Older computed views rewrote every argument after a STATICCALL.
         variants += [dict(v, reuse_args=False) for v in variants]
     for options, (layout, gains) in product(variants, layouts):
+        if layout.get("prefixes") and options != variants[0]:
+            continue
         try:
             choice = candidate(False, **layout, **options)
         except (fixed_dispatch.RuntimeTooLarge, fixed_sends.InlineTooDeep):

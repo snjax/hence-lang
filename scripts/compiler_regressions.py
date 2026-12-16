@@ -170,6 +170,8 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_sends.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
+        run(sys.executable, "-B", "scripts/test_fixed_certify.py", "--roles",
+            "examples/fixed/QuotedMarket.lean")
         run(sys.executable, "-B", "scripts/test_fixed_measured_product.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_writes.py")
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")

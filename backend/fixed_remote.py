@@ -192,7 +192,7 @@ def _argument_writes(read, reuse):
         yield writes
 
 
-def _layout(read, keys=(), *, reuse_args=True):
+def _layout(read, keys=(), *, reuse_args=True, continuation=False):
     """Schedule a computed view. Keep logical bindings separate from DUP offsets."""
     def logical(name):
         if name.startswith("arg"):
@@ -333,6 +333,10 @@ def _layout(read, keys=(), *, reuse_args=True):
         reply.append(f"{_inputs(step, '32', target(step, index))} {direct_word()}")
         positive = {v for v in positive if v[0] != "slot"}
         strict = {(a, b) for a, b in strict if a[0] != "slot" and b[0] != "slot"}
+    if continuation:
+        # The common action prefix has already returned the live replies.
+        # Preserve the computed stack map and facts, emit only the suffix.
+        reply = []
     reply.extend(tests(read.after, True))
     if read.result != answer:
         if not stack or stack[-1] != read.result:
@@ -380,7 +384,8 @@ def join_savings(reads):
             for rows, keys in groups(reads) if len(rows) > 1 for r in rows}
 
 
-def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False, reuse_args=True):
+def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False, reuse_args=True,
+         prefixes=()):
     """Inline individual strict reads or reuse the shared STATICCALL helper."""
     if not reads:
         return
@@ -391,13 +396,26 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False, reus
         call = "@read JUMP"
     schedule = groups(reads) if join else (([r], ()) for r in reads)
     for i, (rows, keys) in enumerate(schedule):
+        common = next((p for p in prefixes if p.query == i), None)
         for variant in rows:
             arm(variant.name)
             steps = (variant, *variant.following)
-            for j in keys:
+            if common:
+                if "address" in variant.types:
+                    emit(fixed_updates.address_checks(variant.types, "@reject JUMPI"))
+                emit(f"@{common.view}")
+            for j in common.order if common else keys:
                 emit(str(steps[j].target))
-            if variant is not rows[-1]:
+            if common:
+                emit(f"@{common.target} JUMP")
+            elif variant is not rows[-1]:
                 emit(f"@queries{i} JUMP")
+        if common:
+            emit(f"{common.view}: DEST")
+            for part in _layout(rows[0], keys, continuation=True)[-1]:
+                emit(part)
+            emit("32 0 RETURN")
+            continue
         if len(rows) > 1:
             emit(f"queries{i}: DEST")
         r = rows[0]
