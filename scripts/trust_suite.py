@@ -72,19 +72,20 @@ def packages(root):
 
 def fixed_packages(root):
     """Pin the deployment, ABI, history theorem and actual SMT inputs."""
-    from fixed_views import run as fixed
-    for name, policies in (("Settings", ("native",)), ("Bounds", ("z3", "cvc5")),
-                           ("Count", ("native",)), ("CountCache", ("native",)), ("Collection", ("native",)),
-                           ("Portfolio", ("native",)), (MARKET.name, ("native",))):
+    from trust_pipeline import fixed_packages as build
+    examples = (("Settings", ("native",)), ("Bounds", ("z3", "cvc5")),
+                ("Count", ("native",)), ("CountCache", ("native",)), ("Collection", ("native",)),
+                ("Portfolio", ("native",)), (MARKET.name, ("native",)))
+    # Link replays these packages from source. Keep standalone rechecks for the rest.
+    linked = {*FIXED_LINK, TOKEN_CLIENT, ROLES_CLIENT, MARKET.client}
+    build((ROOT / "examples/fixed" / (name + ".lean"), root / label, policy, label not in linked)
+          for name, policies in examples for policy in policies for label in [name + "-" + policy])
+    for name, policies in examples:
         source = ROOT / "examples/fixed" / (name + ".lean")
         first = None
         for policy in policies:
             label = name + "-" + policy
             bundle = root / label
-            fixed("build", source, bundle, policy)
-            # link and link-token independently verify these packages from source.
-            if label not in (*FIXED_LINK, TOKEN_CLIENT, ROLES_CLIENT, MARKET.client):
-                fixed("verify", source, bundle, policy)
             report = json.loads((bundle / "trust.json").read_bytes())
             facts = report["additional"]
             counts = Counter(fact["provider"] for fact in facts)
