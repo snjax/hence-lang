@@ -1,5 +1,7 @@
 """Compose mixed-table packages. Prove each role against its own DSL and actual image."""
 import json
+from contextlib import ExitStack
+from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -135,7 +137,25 @@ def read_rules(path, fields=None):
     return rules
 
 
+REQUEST_HEAD = """
+namespace FormalEVM.Request
+open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000"""
+PROOF_HEAD = """
+namespace FormalEVM.PairLink
+open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000"""
+
+
 def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None):
+    single, _, _ = _assemble(items, fields, indices, trust, distinct, requests=requests,
+                             peer_requests=peer_requests, rules=rules)
+    return single
+
+
+def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None):
     import fixed_pair_certificate
     if rules:
         distinct = (*distinct, *rules.distinct)
@@ -150,7 +170,7 @@ def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_req
         if bool(policy.get("calls") or policy.get("staticcalls")) != (i == 0):
             raise ValueError("expected an external client and local providers")
     versions = ["Client", *(f"Provider{i}" for i in range(1, len(items)))]
-    imports, parts, proofs, specs, names, abi = fixed_upgrade.scope(items, versions, dependencies(rules))
+    imports, parts, proofs, specs, names, abi = fixed_upgrade.scope(items, versions, MODULES)
     closed = auto_trust.Tactics(trust).closed
     client = "_root_." + names[0]
     actions = fixed_roles.ACTIONS
@@ -170,11 +190,7 @@ theorem paired : PairCertificate boot code creationPlan {client}.init slots pair
     ⟨queries, updates.2, remotes.2, calls.2, trivial⟩
 end FormalEVM.Client""")
     role_names = ", ".join(f"role{i}" for i in range(len(fields)))
-    parts.append(f"""
-namespace FormalEVM.Request
-open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
-set_option maxRecDepth 64000
-set_option maxHeartbeats 16000000
+    parts.append(f"""{REQUEST_HEAD}
 def targets (s : {client}.State) : List Nat := [{", ".join("s." + f for f in fields)}]
 def addresses (s : {client}.State) :=
   (infer_targets {client}.methods using {prefix} at s) ++
@@ -185,11 +201,7 @@ def requests :=
     for i, field in enumerate(fields):
         parts.append(f"def role{i} := infer_role {client}.State.{field} from addresses with requests")
     parts.append(f"def roles := [{role_names}]")
-    proofs.append(f"""
-namespace FormalEVM.PairLink
-open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
-set_option maxRecDepth 64000
-set_option maxHeartbeats 16000000
+    proofs.append(f"""{PROOF_HEAD}
 theorem fixed : FixedPeers targets {client}.methods := by
   first
   | verify_peers {client}.methods with targets {actions} {actions}
@@ -233,6 +245,37 @@ theorem routed : Routes roles targets {client}.methods := by
     parts.append("def images := [" + ", ".join(f"image{i}" for i in indices) + "]")
     clauses += [f"FixedPeers targets {client}.methods", f"Routes roles targets {client}.methods"]
     evidence += ["fixed", "routed"]
+
+    def finish(delivery, name):
+        claim = " ∧\n    ".join(clauses)
+        statement = f"""def {delivery} : Prop :=
+  ∃ {" ".join(binders)},
+    {claim}
+#eval IO.println ("ABI " ++ (Lean.toJson [{", ".join(v + ".abi.json" for v in versions)}]).compress)
+end FormalEVM.Request
+"""
+        witnesses = ",\n    ".join(evidence)
+        proof = f"""theorem {name} : {delivery} := by
+  refine ⟨{", ".join(args)}, ?_⟩
+  rw [{", ".join("← " + v + ".safe_eq" for v in versions[int(scalar):])}]
+  exact ⟨{witnesses}⟩
+end FormalEVM.PairLink
+"""
+        binding = f"""
+namespace FormalEVM.Request
+set_option maxRecDepth 64000
+theorem delivered : {delivery} := PairLink.{name}
+#print axioms delivered
+end FormalEVM.Request
+"""
+        return statement, proof, binding
+
+    # Only invariant facts and their proofs enter the shared modules.
+    common, verified, request = finish("BaseDelivery", "baseVerified")
+    spec_head, proof_head = "\n".join(parts), "\n".join(proofs)
+    base_parts = (json.dumps(abi), "\n".join([*imports, spec_head, common]),
+                  proof_head + "\n" + verified, request, (*versions, "PairLink"))
+    parts, proofs = [], []
     for k, (left, right) in enumerate(distinct):
         clauses.append(f"Timed.DeployedApart init0 image0 p0 {client}.init {client}.State.{left} {client}.State.{right}")
         proofs.append(f"""theorem apart{k} : Timed.Initially {client}.init (fun a => a.{left} ≠ a.{right}) := by
@@ -395,14 +438,8 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                                                  mixed=interleaved)
                     clauses.append(statement)
                     evidence.append(term)
-    claim = " ∧\n    ".join(clauses)
-    parts.append(f"""def Delivery : Prop :=
-  ∃ {" ".join(binders)},
-    {claim}
-#eval IO.println ("ABI " ++ (Lean.toJson [{", ".join(v + ".abi.json" for v in versions)}]).compress)
-end FormalEVM.Request
-""")
-    witnesses = ",\n    ".join(evidence)
+    statement, verification, binding = finish("Delivery", "verified")
+    parts.append(statement)
     chain = "True.intro"
     for service in reversed(services):
         chain = f"And.intro ({service}) ({chain})"
@@ -411,26 +448,72 @@ end FormalEVM.Request
   Remote.suppliesOfChecks (by {closed})
 theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
 {audits_text}
-theorem verified : Delivery := by
-  refine ⟨{", ".join(args)}, ?_⟩
-  rw [{", ".join("← " + v + ".safe_eq" for v in versions[int(scalar):])}]
-  exact ⟨{witnesses}⟩
-end FormalEVM.PairLink
-""")
-    binding = """
-namespace FormalEVM.Request
-set_option maxRecDepth 64000
-theorem delivered : Delivery := PairLink.verified
-#print axioms delivered
-end FormalEVM.Request
-"""
-    return (json.dumps(abi), "\n".join([*imports, *parts]), "\n".join(proofs), binding,
-            (*versions, "PairLink"))
+{verification}""")
+    spec_tail, proof_tail = "\n".join(parts), "\n".join(proofs)
+    # Keep standalone output in exactly the same order, including imports.
+    modules = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *dependencies(rules)))
+    modules.update(imports)
+    expected = "\n".join([*modules, spec_head, spec_tail])
+    proof = proof_head + "\n" + proof_tail
+    single = (json.dumps(abi), expected, proof, binding, (*versions, "PairLink"))
+    extra = "".join(m + "\n" for m in modules if m not in imports)
+    extension = (extra + "import Expected\n" + REQUEST_HEAD + "\n" + spec_tail,
+                 PROOF_HEAD + "\n" + proof_tail, binding)
+    return single, base_parts, extension
 
 
-def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None, flow_rules=None):
-    requests = fixed_pair_scope.read(pair_scope) if pair_scope is not None else None
-    peer_requests = fixed_pair_scope.read(peer_scope) if peer_scope is not None else None
+@dataclass(frozen=True)
+class Variant:
+    out: Path
+    pair_scope: Path | None = None
+    peer_scope: Path | None = None
+    flow_rules: Path | None = None
+
+
+@dataclass(frozen=True)
+class VariantPlan:
+    trust: str | None
+    base: tuple
+    variants: tuple
+
+    def check(self, folder=None):
+        """Replay a fresh set of modules and return (standalone source, audit) per variant."""
+        abi, expected, proof, binding, namespaces = self.base
+        jobs = []
+        for k, (_, (spec, witness, request)) in enumerate(self.variants):
+            prefix = f"Variant{k}"
+            cert = f"import {prefix}Expected\nimport Certificate\n" + witness
+            request = f"import {prefix}Expected\nimport {prefix}Certificate\n" + request
+            request, audit = auto_trust.instrument(request, self.trust, namespaces)
+            jobs.append((prefix, spec, cert, request, audit))
+        files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
+        with TemporaryDirectory(dir=folder) as private:
+            auto_trust.check(files, Path(private), expected, "import Expected\nimport Certificate\n" + binding,
+                             self.trust, namespaces, extensions=jobs)
+        results = []
+        for (source, _), job in zip(self.variants, jobs, strict=True):
+            audit = job[-1]
+            if self.trust and (audit is None or audit.report is None):
+                raise ValueError("missing variant trust report")
+            results.append((source, audit.report if audit else None))
+        return results
+
+
+def assemble_variants(items, fields, indices, trust, distinct, options):
+    """Assemble regenerated views.join items with a sequence of assemble keyword dicts."""
+    base, variants = None, []
+    for option in options:
+        single, shared, extension = _assemble(items, fields, indices, trust, distinct, **option)
+        if base is not None and shared != base:
+            raise ValueError("variants must share the same client and provider certificates")
+        base = shared
+        variants.append(("".join(single[1:4]), extension))
+    if base is None:
+        raise ValueError("at least one link variant is required")
+    return VariantPlan(trust, base, tuple(variants))
+
+
+def _inputs(client, package, peers):
     inputs, fields, indices = [(client, package)], [], []
     for field, source, folder in peers:
         provider = (Path(source), Path(folder))
@@ -438,7 +521,68 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
             inputs.append(provider)
         fields.append(field)
         indices.append(inputs.index(provider, 1))
+    return inputs, fields, indices
 
+
+def link_variants(client, package, peers, variants, *, trust=None, distinct=()):
+    """Check each complete statement, publishing only after all replays and package checks."""
+    variants = tuple(variants)
+    if not variants:
+        raise ValueError("at least one link variant is required")
+    inputs, fields, indices = _inputs(client, package, peers)
+    options, outputs = [], set()
+    for row in variants:
+        auto_trust.check_output(row.out, trust)
+        paths = [row.out]
+        if trust:
+            paths.append(row.out.with_name(row.out.name + ".trust.json"))
+        for path in paths:
+            path = path.resolve()
+            if any(p == path or p in path.parents or path in p.parents for p in outputs):
+                raise ValueError("link variant outputs overlap")
+            outputs.add(path)
+        rules = read_rules(row.flow_rules, fields) if row.flow_rules is not None else None
+        fixed_roles.validate(fields, (*distinct, *(rules.distinct if rules else ())))
+        options.append(dict(requests=fixed_pair_scope.read(row.pair_scope) if row.pair_scope is not None else None,
+                            peer_requests=fixed_pair_scope.read(row.peer_scope) if row.peer_scope is not None else None,
+                            rules=rules))
+
+    results = []
+
+    def replay(items, policy):
+        results.extend(assemble_variants(items, fields, indices, policy, distinct, options).check())
+        return "", None
+
+    modules = dependencies(any(option["rules"] for option in options))
+    views.join(inputs, trust, None, modules, replay, direct_providers=True)
+    _publish_variants(variants, results)
+
+
+def _publish_variants(variants, results):
+    # Stage beside each destination, then install complete files without
+    # overwriting concurrent writers. Roll back only links created by us.
+    with ExitStack() as staging:
+        files, installed = [], []
+        for row, (source, report) in zip(variants, results, strict=True):
+            row.out.parent.mkdir(parents=True, exist_ok=True)
+            folder = Path(staging.enter_context(TemporaryDirectory(dir=row.out.parent)))
+            auto_trust.publish(folder / row.out.name, source, report, announce=False)
+            files.extend((path, row.out.parent / path.name) for path in folder.iterdir())
+        try:
+            for path, target in files:
+                target.hardlink_to(path)
+                installed.append((path, target))
+        except BaseException:
+            for path, target in reversed(installed):
+                if target.exists() and not target.is_symlink() and target.samefile(path):
+                    target.unlink()
+            raise
+
+
+def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None, flow_rules=None):
+    requests = fixed_pair_scope.read(pair_scope) if pair_scope is not None else None
+    peer_requests = fixed_pair_scope.read(peer_scope) if peer_scope is not None else None
+    inputs, fields, indices = _inputs(client, package, peers)
     rules = read_rules(flow_rules, fields) if flow_rules is not None else None
     if rules:
         fixed_roles.validate(fields, (*distinct, *rules.distinct))
