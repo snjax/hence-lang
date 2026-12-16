@@ -49,7 +49,8 @@ DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
 
 HISTORY = "FormalEVM.Market.StateHistory"
 FRAME_GAS = "FormalEVM.Market.FrameGas"
-REPLAY_MODULES = (HISTORY, FRAME_GAS)
+TOTAL_HISTORY = "FormalEVM.Market.TotalHistory"
+REPLAY_MODULES = (HISTORY, FRAME_GAS, TOTAL_HISTORY)
 
 
 def fragments(code, labels, row, side, *, costs=None):
@@ -608,8 +609,8 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
     bundle = f"""
 namespace FormalEVM.Request
 open Candidate
-theorem delivered : Market.Replay.Required DSL.LP.raw DSL.Exchange.raw raw init code {base} {total} :=
-  stages.verify.deliver (DSL.Exchange.Full.Sources.reference raw)
+theorem delivered : Market.Replay.Certified DSL.LP.raw DSL.Exchange.raw raw init code {base} {total} :=
+  (stages.verify.deliver (DSL.Exchange.Full.Sources.reference raw)).certify
 end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)

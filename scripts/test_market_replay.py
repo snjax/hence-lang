@@ -146,6 +146,8 @@ def main():
         init = market.lp.creation({"slots": [], "initial": []}, {}, runtime)
         text = certificate(model, plan, runtime, labels, init=init)
         assert "import FormalEVM.Market.StateHistory" in text
+        assert "opcodes := by native_decide" in text
+        assert "Market.Replay.Certified DSL.LP.raw" in text
         assert "stages.verify.deliver (DSL.Exchange.Full.Sources.reference raw)" in text
         # Consume the public claim, so a weaker Required with only Checked
         # cannot pass by providing an unrelated private history proof.

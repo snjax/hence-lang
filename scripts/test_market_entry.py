@@ -48,7 +48,12 @@ def main():
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
         history = coverage["storageHistory"]
-        assert history["scope"] == "allCompletedCalls" and history["fromDeployment"]
+        assert history["scope"] == "admissibleSequences" and history["fromDeployment"]
+        assert history["execution"] == dict(
+            inputs="framesWithoutReceipts", parentResultAssumed=False, orderedReceipts=True,
+            carries="ownerPersistentStorage",
+            requires=["deploymentGas", "installedDirectRuntime", "nonPrecompile", "validAmbient",
+                      "liveKeys", "separateKeys", "completedChildIfLaunched"])
         assert history["frames"] == ["kept", "discarded"] and history["rollback"] == ["failed", "discarded"]
         assert history["liquidityTransitions"] == groups["liquidityRun.success"]
         assert history["swapsPreservingStorage"] == groups["swap"] + groups["routedResult"]
@@ -115,25 +120,25 @@ def main():
         direct = coverage["directFrameGas"]
         assert set(direct["sufficient"]) == set(groups["swap"])
         assert not direct["boundsConsumption"] and direct["outcomes"] == ["return", "emptyRevert"]
-        assert direct["requires"] == ["supportedExecution", "writableFrame", "ownerCode",
+        assert direct["requires"] == ["nonPrecompile", "completedChildIfLaunched", "writableFrame", "ownerCode",
                                      "matchingTokenSlot", "representableBalance", "valueCredited"]
         assert all(0 < x < 2**64 for x in direct["sufficient"].values())
         routed_gas = coverage["routedFrameGas"]
         assert set(routed_gas["sufficient"]) == set(groups["routedResult"])
         assert not routed_gas["boundsConsumption"] and routed_gas["outcomes"] == ["return", "emptyRevert"]
-        assert routed_gas["requires"] == ["supportedExecution", "writableFrame", "ownerCode",
+        assert routed_gas["requires"] == ["nonPrecompile", "completedChildIfLaunched", "writableFrame", "ownerCode",
                                           "matchingTokenSlot", "representableBalance", "matchingFactorySlotIfUsed"]
         assert all(0 < x < 2**64 for x in routed_gas["sufficient"].values())
         lp_gas = coverage["liquidityFrameGas"]
         assert set(lp_gas["sufficient"]) == set(groups["liquidityRun.success"])
         assert not lp_gas["boundsConsumption"] and lp_gas["outcomes"] == ["return", "emptyRevert"]
-        assert lp_gas["requires"] == ["supportedExecution", "writableFrame", "representedState",
+        assert lp_gas["requires"] == ["nonPrecompile", "completedChildIfLaunched", "writableFrame", "representedState",
                                       "validState", "representableBalance", "valueCredited"]
         assert all(0 < x < 2**64 for x in lp_gas["sufficient"].values())
         funded = history["funded"]
         assert funded["calldata"] == "arbitrary" and not funded["boundsConsumption"]
         assert funded["lockedEntry"] == 120 and 120 < funded["invalidABIOrNonpayableValue"] < 2**64
-        assert funded["requires"] == ["recordedExecution", "separateKeys"]
+        assert funded["requires"] == ["admissibleSequence", "separateKeys"]
         assert funded["outcomes"] == ["sourceReturn", "sourceRevert", "gateRefusal"]
         assert funded["admitted"] == (coverage["localFrameGasCaps"] | quote_gas["sufficient"]
                                       | direct["sufficient"] | routed_gas["sufficient"] | lp_gas["sufficient"])
@@ -153,9 +158,11 @@ def main():
                 "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "import FormalEVM.Market.StateHistory" in expected
-        assert "Market.Replay.Required shares base actions boot body" in expected and "Candidate" not in expected
+        assert "Market.Replay.Certified shares base actions boot body" in expected and "Candidate" not in expected
         assert "Candidate.stages.verify.deliver Candidate.sources" in binding
-        assert "delivered.fundedHistory src" in binding and "Candidate.stages.verify.fundedHistory" in binding
+        assert "delivered.toRequired.fundedHistory src" in binding and "Candidate.stages.verify.fundedHistory" in binding
+        assert "delivered.executes src" in binding and "Candidate.stages.verify.execution" in binding
+        assert "Coverage.run_total Candidate.stages.opcodes" in binding
         assert "w.roleBudget Candidate.raw body" in binding
         assert "DSL.Exchange.Full.dependencies shares base" in expected
         assert "sources" in names

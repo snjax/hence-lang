@@ -309,7 +309,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.play_total", "IR.Auto.ServiceReplay.FromCreation.play_total",
     "IR.Auto.ServiceReplay.play_frames", "IR.Auto.ServiceReplay.play_length",
     "IR.Auto.ServiceReplay.FromCreation.execute",
-    "Market.Replay.Checked.execution", "Market.Replay.Required.execution",
+    "Market.Replay.Checked.execution", "Market.Replay.Required.execution", "Market.Replay.Required.certify",
     "Market.Replay.Checked.fundedHistory", "Market.Replay.Required.fundedHistory",
     "IR.Auto.ServiceReplay.SourceRevert.blocked", "IR.Auto.ServiceReplay.Rejected.sourceRevert",
     "IR.Auto.ServiceReplay.localRevert", "Market.Replay.Checked.localCalls",

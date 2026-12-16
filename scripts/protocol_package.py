@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOLS = {
     "market": "Market.Delivery for the reference sources, recorded calls and separated storage",
-    "market-slices": "PARTIAL Market.Replay.Required for equivalent imports and edited actions, storage history of completed calls, Program.admits for every successful return, no lifetime theorem",
+    "market-slices": "PARTIAL Market.Replay.Certified for equivalent imports and edited actions, storage history from inputs with reached child results, Program.admits for every successful return, no whole-world lifetime theorem",
     "three-pool-linked": "ThreePool.Linked with one LP and three identical coin runtimes, represented states and separated keys",
     "three-pool": "ThreePool reference lifetime, external interfaces assumed, no linked token images",
 }

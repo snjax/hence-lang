@@ -104,7 +104,7 @@ example {p : DSL.Service.Program}
         ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ ∧
       IR.Auto.ServiceCollection.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
         w.perform w.transferGas ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
-  obtain ⟨_,w,_,_,early,late,charge⟩ := delivered.routedRefusals src
+  obtain ⟨_,w,_,_,early,late,charge⟩ := delivered.toRequired.routedRefusals src
   exact ⟨w,early,late,charge⟩
 
 -- No selector, valid decode or per-call protection premise in either certificate.
@@ -123,7 +123,7 @@ example {p : DSL.Service.Program} {live : LP.Scope}
     (sep : LP.Separate live) :
     ∃ w : Market.Replay.Witness, IR.Auto.ServiceReplay.RevertHistory body p (Market.Replay.Inputs live)
       (Market.Replay.StateAt p live) w.protection := by
-  obtain ⟨_,w,_,_,history⟩ := delivered.classifiedHistory src
+  obtain ⟨_,w,_,_,history⟩ := delivered.toRequired.classifiedHistory src
   exact ⟨w,history sep⟩
 
 -- Failed LP checks use the actual storage image, including the supply
@@ -162,7 +162,7 @@ example {p : DSL.Service.Program} {live : LP.Scope}
     (sep : LP.Separate live) :
     ∃ w : Market.Replay.Witness,
       IR.Auto.ServiceReplay.AllOutcomes body (Market.Replay.Inputs live) w.protection := by
-  obtain ⟨_,w,_,_,history⟩ := delivered.protectedHistory src
+  obtain ⟨_,w,_,_,history⟩ := delivered.toRequired.protectedHistory src
   exact ⟨w,history sep⟩
 
 example {p : DSL.Service.Program} {live : LP.Scope}
@@ -184,8 +184,25 @@ example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
     (sep : LP.Separate live) :
     ∃ raw w, Market.Replay.Witness.fundedHistory w raw body p live := by
-  obtain ⟨raw,w,_,_,history⟩ := delivered.fundedHistory src
+  obtain ⟨raw,w,_,_,history⟩ := delivered.toRequired.fundedHistory src
   exact ⟨raw,w,history sep⟩
+
+example {p : DSL.Service.Program} {live : LP.Scope}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (sep : LP.Separate live) :
+    ∃ raw w, History raw w p live := by
+  obtain ⟨raw,w,_,run⟩ := delivered.executes src
+  exact ⟨raw,w,run sep⟩
+
+example {p : DSL.Service.Program} {live : LP.Scope}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
+    (sep : LP.Separate live) : History Candidate.raw Candidate.witness p live :=
+  Candidate.stages.verify.execution (Candidate.sources.translation.mp src) sep
+
+example {j : World.Execution.State} {f : World.Frame} (img : j.ledger.code f.codeAt = body)
+    (native : World.Calls.precompile f.codeAt = false) (children : World.Execution.Coverage.Children j f) :
+    ∃ o, World.Execution.run j f = some o :=
+  World.Execution.Coverage.run_total Candidate.stages.opcodes img native children
 
 private def condition : IR.Auto.ServiceReplay.Guard → String
   | .nonzero i => s!"arg[{i}] != 0"
@@ -305,7 +322,7 @@ class MarketAudit(auto_trust.Audit):
         def costs(role):
             return {name: caps[name] for name in groups[role]}
 
-        funded = dict(calldata="arbitrary", requires=["recordedExecution", "separateKeys"],
+        funded = dict(calldata="arbitrary", requires=["admissibleSequence", "separateKeys"],
                       lockedEntry=self.locked, invalidABIOrNonpayableValue=self.refusal,
                       admitted=caps, staticAdmitted=self.reads, boundsConsumption=False,
                       outcomes=["sourceReturn", "sourceRevert", "gateRefusal"])
@@ -371,7 +388,11 @@ class MarketAudit(auto_trust.Audit):
                                                requires=["successfulPrice", "passedLimits", "fundedTransferFromTrue",
                                                          "gasToCall", "completedChildIfLaunched"],
                                                reasons=["localRefusal", *child_failures]))
-        history = dict(scope="allCompletedCalls", fromDeployment=True, funded=funded,
+        execution = dict(inputs="framesWithoutReceipts", parentResultAssumed=False,
+                         carries="ownerPersistentStorage", orderedReceipts=True,
+                         requires=["deploymentGas", "installedDirectRuntime", "nonPrecompile",
+                                   "validAmbient", "liveKeys", "separateKeys", "completedChildIfLaunched"])
+        history = dict(scope="admissibleSequences", fromDeployment=True, funded=funded, execution=execution,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        classifiedReverts=dict(calldata="arbitrary", signatures=gated + snapshot, requires=["separateKeys"],
                                               reentry=protection,
@@ -389,16 +410,16 @@ class MarketAudit(auto_trust.Audit):
                                                  "completedChildIfLaunched"],
                                        outcomes=["returnWord", "emptyRevert"]),
                     directFrameGas=dict(sufficient=costs("swap"), boundsConsumption=False,
-                                        requires=["supportedExecution", "writableFrame", "ownerCode",
+                                        requires=["nonPrecompile", "completedChildIfLaunched", "writableFrame", "ownerCode",
                                                   "matchingTokenSlot", "representableBalance", "valueCredited"],
                                         outcomes=["return", "emptyRevert"]),
                     routedFrameGas=dict(sufficient=costs("routedResult"), boundsConsumption=False,
-                                        requires=["supportedExecution", "writableFrame", "ownerCode",
+                                        requires=["nonPrecompile", "completedChildIfLaunched", "writableFrame", "ownerCode",
                                                   "matchingTokenSlot", "representableBalance",
                                                   "matchingFactorySlotIfUsed"],
                                         outcomes=["return", "emptyRevert"]),
                     liquidityFrameGas=dict(sufficient=costs("liquidityRun.success"), boundsConsumption=False,
-                                           requires=["supportedExecution", "writableFrame", "representedState",
+                                           requires=["nonPrecompile", "completedChildIfLaunched", "writableFrame", "representedState",
                                                      "validState", "representableBalance", "valueCredited"],
                                            outcomes=["return", "emptyRevert"]),
                     liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
@@ -414,13 +435,16 @@ def request(files, base, total):
     # Only bounded lists of bytes and two checked prices enter Expected.
     expected = f"""import {ENTRY}
 import {replay.FRAME_GAS}
+import {replay.TOTAL_HISTORY}
 import {ABI}
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {package.literals(files)}
 def Required : Prop :=
-  Market.Replay.Required shares base actions boot body {base} {total}
+  Market.Replay.Certified shares base actions boot body {base} {total}
+def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
+  w.execution raw boot body {base} {total} p live
 
 #eval show IO Unit from do
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with
@@ -434,7 +458,7 @@ namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required :=
-  Candidate.stages.verify.deliver Candidate.sources
+  (Candidate.stages.verify.deliver Candidate.sources).certify
 """ + COVERAGE + """
 end FormalEVM.Request
 """

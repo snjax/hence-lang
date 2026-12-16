@@ -25,4 +25,16 @@ theorem Required.execution {lp exchange} (h : Required lp exchange actions boot 
       ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live := by
   obtain ⟨raw,w,sources,checked,_,_⟩ := h.checked
   exact ⟨raw,w,sources,fun {_} sep => checked.execution (sources.translation.mp src) sep⟩
+
+/-- The exported trust report covers the proof of execution as well as
+    the compiler witness from which it was obtained. -/
+structure Certified (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    : Prop extends Required lp exchange actions boot body base total where
+  executes : ∀ {p}, DSL.Service.Translation actions (dependencies lp exchange) p →
+    ∃ raw w, Sources lp exchange actions raw ∧
+      ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live
+
+theorem Required.certify {lp exchange} (h : Required lp exchange actions boot body base total) :
+    Certified lp exchange actions boot body base total :=
+  ⟨h,fun {_} src => h.execution src⟩
 end FormalEVM.Market.Replay
