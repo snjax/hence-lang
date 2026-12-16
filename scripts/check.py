@@ -267,6 +267,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Replay.LPReceipt.blocked",
     "Market.Replay.Checked.liquidityResult",
     "Market.Replay.Checked.stateHistory",
+    "Market.Replay.Checked.deliver", "DSL.Exchange.Full.Sources.translation",
     "IR.Auto.ServiceFirstIssue.eval", "IR.Auto.ServiceFirstIssue.continued",
     "IR.Auto.ServiceSeed.response", "IR.Auto.ServiceSeed.Certificate.charge",
     "IR.Auto.ServiceLiquidityEntry.Paths.refused",
@@ -961,6 +962,7 @@ def checks(args):
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_fem_protocol.py")
+    run(sys.executable, "-B", "scripts/test_fem_market.py", "--explain-only")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "-B", "scripts/test_lift_chain.py")

@@ -48,11 +48,14 @@ def literal(name, kind, data):
             f'  return Lean.toExpr (("{values}".splitOn " ").map {convert})\n')
 
 
+def source_literals(files):
+    return "".join(literal(k, "List Nat", files[src])
+                   for k, src in zip(("shares", "base", "actions"), SOURCES, strict=True))
+
+
 def literals(files):
-    data = [files[key] for key in SOURCES] + list(images(files))
-    names = ("shares", "base", "actions", "boot", "body")
-    kinds = ["List Nat"] * 3 + ["EVM.Bytes"] * 2
-    return "".join(literal(k, ty, bs) for k, ty, bs in zip(names, kinds, data))
+    return source_literals(files) + "".join(
+        literal(k, "EVM.Bytes", bs) for k, bs in zip(("boot", "body"), images(files), strict=True))
 
 
 def request(files):

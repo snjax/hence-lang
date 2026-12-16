@@ -3,11 +3,14 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+import lake_build
 import verify_market as market
+from verify_market_entry import SOURCE_BINDING
 
 
 def edits(original):
@@ -22,6 +25,39 @@ def edits(original):
                    .replace(b"denominator", b"divisor")),
         actions: original[actions].replace(b"msg.value >= 1000000000", b"msg.value >= 7000000001"),
     }
+
+
+def divergent_transition(exchange):
+    # Keep all public quotes identical. Only ExchangeActions will call the
+    # second definition of the formula. The two standalone ASTs still match.
+    start = exchange.index(b"  transition inputPrice(")
+    end = exchange.index(b"  transition outputPrice(")
+    altered = exchange[start:end].replace(b"997", b"998")
+    return exchange.replace(b"inputPrice(", b"quoteInput(").replace(
+        b"  transition outputPrice(", altered + b"  transition outputPrice(")
+
+
+def reject_unlinked_sources(files):
+    # Bypass the planner. The exact generated certificate should pass both
+    # independent module checks and fail only at the combined service.
+    proof = f"""import FormalEVM.DSL.Exchange.Sources
+set_option maxRecDepth 160000
+set_option maxHeartbeats 80000000
+namespace FormalEVM.Request
+{market.source_literals(files)}
+end FormalEVM.Request
+namespace FormalEVM.Candidate
+def raw := Request.actions
+end FormalEVM.Candidate
+{SOURCE_BINDING}"""
+    result = lake_build.run(market.ROOT, "env", "lean", "--trust=0", "--stdin",
+                            input=proof, text=True, capture_output=True)
+    out = result.stdout + result.stderr
+    errors = re.findall(r":(\d+):\d+: error: ([^\n]+)", out)
+    assert result.returncode == 1 and len(errors) == 1, out
+    line, message = errors[0]
+    assert "Tactic `native_decide` evaluated" in message, out
+    assert proof.splitlines()[int(line) - 1].strip() == "linked := by native_decide", out
 
 
 def fem(cwd, *args, reject=False):
@@ -64,7 +100,13 @@ def main():
             (source / name).write_bytes(changed[name].replace(before, after))
             fem(cwd, "explain", source, *flags, reject=True)
             (source / name).write_bytes(changed[name])
-        print("Checked reference sources, renamed imports, edited floor and five source rejections", flush=True)
+        exchange = source / "Exchange.fem"
+        exchange.write_bytes(divergent_transition(changed[exchange.name]))
+        error = fem(cwd, "explain", source, *flags, reject=True)
+        assert "unsupported change to transitions used in ExchangeActions.fem" in error, error
+        reject_unlinked_sources(market.read(source, market.SOURCES))
+        exchange.write_bytes(changed[exchange.name])
+        print("Checked reference sources, renamed imports, edited floor and six source rejections", flush=True)
         if options.explain_only:
             return
 
@@ -74,6 +116,8 @@ def main():
             report = json.loads(out.splitlines()[-1])
             assert report["scope"] == "market-linked-slices"
             assert report["trust"]["policy"] == "native"
+            assert sum("Candidate.sources." in item["name"]
+                       for item in report["trust"]["additional"]) == 3
             assert report["coverage"]["initialPayment"] == {
                 "comparison": ">=", "amount": 7000000001, "effectiveMinimum": 7000000001}
             assert market.read(folder, market.SOURCES) == changed

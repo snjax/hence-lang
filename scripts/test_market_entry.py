@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 import verify_market_entry as entry
 from test_market_boundaries import split_prices
+from test_fem_market import edits
 
 package = entry.package
 
@@ -24,12 +25,11 @@ def main():
         source = Path(tmp) / "requested"
         source.mkdir()
         folder = Path(tmp) / "shipment"
-        texts = package.read(entry.replay.DEFAULT.parent, package.SOURCES)
+        texts = edits(package.read(entry.replay.DEFAULT.parent, package.SOURCES))
         for name, text in texts.items():
             if name == "ExchangeActions.fem":
                 text = split_prices(text.decode()).encode()
                 text = (text.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
-                        .replace(b"msg.value >= 1000000000", b"msg.value >= 7000000001")
                         .replace(b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity"))
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
@@ -100,7 +100,9 @@ def main():
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "import FormalEVM.Market.StateHistory" in expected
         assert "Market.Replay.Required shares base actions boot body" in expected and "Candidate" not in expected
-        assert "Candidate.witness, Candidate.stages.verify, Candidate.stages.verify.stateHistory⟩" in binding
+        assert "Candidate.stages.verify.deliver Candidate.sources" in binding
+        assert "DSL.Exchange.Full.dependencies shares base" in expected
+        assert "sources" in names
         abi = json.loads(files["abi.json"])
         methods = {row["name"] for row in abi if row["type"] == "function"}
         assert len(methods) == 34 and {"issueUnits", "redeemUnits"} <= methods

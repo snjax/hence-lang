@@ -527,7 +527,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
 namespace FormalEVM.Request
 open Candidate
 theorem delivered : Market.Replay.Required DSL.LP.raw DSL.Exchange.raw raw init code {base} {total} :=
-  ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated, witness, stages.verify, stages.verify.stateHistory⟩
+  stages.verify.deliver (DSL.Exchange.Full.Sources.reference raw)
 end FormalEVM.Request
 """
     extra = "\n".join(f"import {module}" for module in REPLAY_MODULES)

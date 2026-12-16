@@ -16,31 +16,41 @@ import verify_market as package
 ENTRY = replay.HISTORY
 ABI = "FormalEVM.DSL.Service.Json"
 
+SOURCE_BINDING = """
+namespace FormalEVM.Candidate
+theorem sources : DSL.Exchange.Full.Sources Request.shares Request.base raw where
+  token := ⟨by native_decide⟩
+  market := ⟨by native_decide⟩
+  linked := by native_decide
+end FormalEVM.Candidate
+"""
+
 
 # Inspect the same witness that closes Required. A new role forces this
 # match to be updated, and every signature is checked against Expected.
 COVERAGE = """
-example : IR.Auto.ServiceReplay.Safety actions DSL.Exchange.Full.imports body :=
-  Candidate.stages.verify.safety
+example : IR.Auto.ServiceReplay.Safety actions (DSL.Exchange.Full.dependencies shares base) body :=
+  delivered.safety
 
-example : IR.Auto.ServiceReplay.Early.Failures actions DSL.Exchange.Full.imports body
-    Candidate.witness.early := Candidate.stages.verify.earlyFailures
+example : IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body
+    Candidate.witness.early :=
+  fun {_} src => Candidate.stages.verify.earlyFailures (delivered.sources.translation.mp src)
 
 example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
     {j : World.Execution.State} {f : World.Frame} {token : World.Address}
-    (src : DSL.Service.Translation actions DSL.Exchange.Full.imports p)
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
     (sel : IR.Auto.ServiceTradeEntry.Selected Candidate.witness.trades call f)
     (img : j.ledger.code f.codeAt = body) (native : World.Calls.precompile f.codeAt = false)
     (asset : (World.Execution.project j f.owner).current 0 = token.val) (owner : f.codeAt = f.owner)
     (bound : j.ledger.balance f.owner < EVM.modulus) (paid : f.value ≤ j.ledger.balance f.owner) :
     Candidate.witness.directRefusals actions p body j f token call :=
-  (Candidate.stages.verify.swap src sel img native asset owner bound paid).2.2.1
+  (Candidate.stages.verify.swap (delivered.sources.translation.mp src) sel img native asset owner bound paid).2.2.1
 
 -- Failed LP checks use the actual storage image, including the supply
 -- that selected the branch. No completed external call is required.
 example {p : DSL.Service.Program} {live : LP.Scope} {j : World.Execution.State}
     {f : World.Frame} {s : DSL.State} {m : IR.Auto.ServiceLiquidityEntry.Method}
-    (src : DSL.Service.Translation actions DSL.Exchange.Full.imports p)
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
     (selected : Market.Replay.Chosen p (World.Pure.input f)
       (m.endpoint Candidate.witness.issueName Candidate.witness.burnName))
     (img : j.ledger.code f.codeAt = body) (native : World.Calls.precompile f.codeAt = false)
@@ -48,7 +58,7 @@ example {p : DSL.Service.Program} {live : LP.Scope} {j : World.Execution.State}
     (bad : ¬ Market.Replay.LPGuards Candidate.witness.floor.minimum j f s
       (m.branch (World.Execution.project j f.owner))) :
     IR.Auto.ServiceReplay.RejectedAt p j f s :=
-  Candidate.stages.verify.liquidityRefused src selected img native rep bad
+  Candidate.stages.verify.liquidityRefused (delivered.sources.translation.mp src) selected img native rep bad
 
 -- The success report is a projection of the same history relation as
 -- Request.delivered, for every accepted deployment and generated witness.
@@ -173,7 +183,7 @@ def Required : Prop :=
   Market.Replay.Required shares base actions boot body {base} {total}
 
 #eval show IO Unit from do
-  match DSL.Service.parse actions DSL.Exchange.Full.imports with
+  match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
   | .error _ => throw (IO.userError "Invalid service")
 end FormalEVM.Request
@@ -184,8 +194,7 @@ namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required :=
-  ⟨rfl, rfl, DSL.LP.translated, DSL.Exchange.translated,
-    Candidate.witness, Candidate.stages.verify, Candidate.stages.verify.stateHistory⟩
+  Candidate.stages.verify.deliver Candidate.sources
 """ + COVERAGE + """
 end FormalEVM.Request
 """
@@ -193,8 +202,10 @@ end FormalEVM.Request
 
 
 def regenerate(files, *, export):
-    source = files["ExchangeActions.fem"].decode("utf-8")
-    plan, = replay.market.trade_plans([source])
+    sources = [files[name].decode("utf-8") for name in package.SOURCES]
+    plan, = replay.market.trade_plans([sources])
+    if isinstance(plan, str):
+        raise ValueError(plan)
     code, labels, _ = replay.market.link_runtime(plan)
     init = replay.market.lp.creation({"slots": [], "initial": []}, {}, code)
     if export:
@@ -203,7 +214,8 @@ def regenerate(files, *, export):
     # Prevent changes in byte ranges outside the partial proof.
     if tuple(package.images(files)) != (init, code):
         raise ValueError("Market images differ from recompilation")
-    return replay.certificate(source, plan, code, labels, init=init, standalone=False)
+    proof = replay.certificate(sources[-1], plan, code, labels, init=init, standalone=False)
+    return proof + SOURCE_BINDING
 
 
 def certify(files, *, export=False):

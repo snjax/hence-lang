@@ -24,7 +24,7 @@ CLEAN = "DUP1 160 SHR " + FAIL
 
 def trade_plans(sources):
     """Ask Lean for the elaborated guards, preserving the checked settlement blocks."""
-    lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.DSL.Exchange.Route.Model",
+    lake_build.build("FormalEVM.DSL.Exchange.Sources", "FormalEVM.DSL.Exchange.Route.Model",
                      "FormalEVM.DSL.Service.Conjunction", "FormalEVM.IR.Auto.MarketSurface",
                      stdout=subprocess.DEVNULL)
     p = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketTrade.lean",

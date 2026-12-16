@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Exchange.Actions
+import FormalEVM.DSL.Exchange.Sources
 import FormalEVM.DSL.Exchange.Route.Model
 import FormalEVM.DSL.Service.Conjunction
 import FormalEVM.IR.Auto.MarketSurface
@@ -249,8 +249,16 @@ open IR.Auto.MarketSurface
 private def selector (s : Signature) : Export Json := do
   return toJson (← methodID s.canonical)
 
-private def plan (raw : List Nat) : Export Json := do
-  let p ← Service.parse raw imports
+private def bytes (s : String) := s.toUTF8.data.toList.map UInt8.toNat
+
+private def program : Json → Except String Service.Program
+  | .str actions => Service.parse (bytes actions) imports
+  | .arr #[.str lp, .str exchange, .str actions] =>
+    elaborateSources (bytes lp) (bytes exchange) (bytes actions)
+  | _ => .error "expected an action source or three market sources"
+
+private def plan (source : Json) : Export Json := do
+  let p ← program source
   let receiveStrict := Service.Conjunction.agrees p.receive (Trade.Build.entry .receive true).body
   unless receiveStrict || Service.Conjunction.agrees p.receive (Trade.Build.entry .receive).body do
     throw "unsupported receive path"
@@ -283,11 +291,11 @@ private def plan (raw : List Nat) : Export Json := do
 -- Load Lean once for a batch. Every source is parsed and checked independently.
 def main : IO Unit := do
   let input ← (← IO.getStdin).readToEnd
-  let .ok sources := (Json.parse input >>= fromJson? : Except String (List String))
+  let .ok (.arr sources) := Json.parse input
     | throw (IO.userError "expected an array of sources")
   let mut cache := {}
   for source in sources do
-    match (plan (source.toUTF8.data.toList.map UInt8.toNat)).run cache with
+    match (plan source).run cache with
     | .ok (data, next) =>
       cache := next
       IO.println data.compress

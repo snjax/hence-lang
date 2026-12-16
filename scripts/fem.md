@@ -21,7 +21,7 @@ python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
 | Профиль | Исходник | Гарантии и ограничения |
 |---|---|---|
 | `market` | [Три эталонных файла](../examples/historical/Exchange.md) | [Market.Delivery](../FormalEVM/Market/Delivery.lean) связывает создание, 34 метода и приём ETH с моделью. Для последовательности вызовов нужны запись поддержанных исполнений и разделение ключей хранилища. |
-| `market-slices` | Два эталонных файла и изменённый `ExchangeActions.fem` | **Частичная проверка**. Генератор пересобирает код. Lean проверяет [связь действий с байткодом](../FormalEVM/Market/Replay.lean) и [историю хранилища](../FormalEVM/Market/StateHistory.lean) после развёртывания. Для сборки и проверки требуется `--trust native`. |
+| `market-slices` | Три исходника с [проверкой импортов](../FormalEVM/DSL/Exchange/Sources.lean) | **Частичная проверка**. Генератор пересобирает код. Lean проверяет [связь действий с байткодом](../FormalEVM/Market/Replay.lean) и [историю хранилища](../FormalEVM/Market/StateHistory.lean) после развёртывания. Для сборки и проверки требуется `--trust native`. |
 | `three-pool` | [Пять эталонных модулей](../FormalEVM/DSL/ThreePool/Contract.lean) и локальные формулы `Invariant.fem`, `Reserve.fem` | Для 38 методов проверяется [пакет с условиями на внешние интерфейсы](verify_three_pool.py). |
 | `three-pool-linked` | Те же исходники и два образа внешних контрактов | [ThreePool.Linked](../FormalEVM/ThreePool/Linked.lean) связывает пул с LP и тремя экземплярами одной реализации ERC‑20. Для проверки требуется `--trust native`. |
 
@@ -71,11 +71,17 @@ python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Linked --engine thre
 
 Для проверки на локальном Anvil запусти `python3 -B scripts/test_market_denial.py` после установки [инструментов стенда](../bench/README.md). Тест сверяет трассы, остатки ETH и корни хранилища для трёх вариантов DSL.
 
-Для эксперимента с изменённым действием скопируй файлы в отдельный каталог. При ошибке в `market` команда завершится с отказом. Для частичной проверки нужно выбрать `market-slices` явно.
+`market` требует точного совпадения трёх файлов с эталоном. Для частичной проверки нужно выбрать `market-slices` явно. В этом профиле можно менять поддерживаемые условия в `ExchangeActions.fem`. В `LiquidityToken.fem` и `Exchange.fem` разрешены правки, сохраняющие модель после разбора DSL, например переименование локальной переменной или внутреннего перехода. Изменение коэффициента комиссии в импортируемой формуле пока не поддерживается.
+
+Lean проверяет оба импортированных модуля и все действия после подстановки переходов. Это важно, когда одна формула используется и для публичных котировок, и для обменов. [Регрессионный тест](test_fem_market.py) оставляет котировки прежними и меняет коэффициент только для обменов. Сертификат отклоняется, даже если пропустить предварительную проверку компилятора.
+
+Для эксперимента с тремя изменёнными файлами скопируй их в отдельный каталог.
 
 ```sh
 mkdir -p .work/Edited
 cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.fem .work/Edited/
+sed -i 's/move(/reallocate(/g' .work/Edited/LiquidityToken.fem
+sed -i 's/numerator/dividend/g' .work/Edited/Exchange.fem
 sed -i 's/addLiquidity/issueUnits/g' .work/Edited/ExchangeActions.fem
 python3 scripts/fem.py explain .work/Edited --engine market-slices
 python3 scripts/fem.py build .work/Edited .work/Issued --engine market-slices --trust native

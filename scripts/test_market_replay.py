@@ -93,15 +93,16 @@ def main():
         init = market.lp.creation({"slots": [], "initial": []}, {}, runtime)
         text = certificate(model, plan, runtime, labels, init=init)
         assert "import FormalEVM.Market.StateHistory" in text
-        assert "witness, stages.verify, stages.verify.stateHistory⟩" in text
+        assert "stages.verify.deliver (DSL.Exchange.Full.Sources.reference raw)" in text
         # Consume the public claim, so a weaker Required with only Checked
         # cannot pass by providing an unrelated private history proof.
         intrinsic, deployment = pricing(init, runtime)
         text += f"""
 namespace FormalEVM.Candidate
 example : ∃ w, Market.Replay.Checked raw init code {intrinsic} {deployment} w ∧
+    IR.Auto.ServiceReplay.Early.Failures raw DSL.Exchange.Full.imports code w.early ∧
     Market.Replay.StateHistory raw init code {intrinsic} {deployment} w :=
-  Request.delivered.2.2.2.2
+  Request.delivered.checked
 end FormalEVM.Candidate
 """
         assert "ReadPath.block" in text and "ReadPath.arg " in text
