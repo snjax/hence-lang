@@ -78,7 +78,10 @@ private theorem pure_range {c : Bytes} {pc op : Nat} (i : Input) (m : Bytes)
   unfold EVM.step
   dsimp only
   rw [hop]
-  split <;> first | omega | rfl
+  have outside : fixedOpcode op = false := by
+    unfold fixedOpcode
+    split <;> first | omega | rfl
+  split <;> first | omega | (rw [outside]; rfl)
 
 private theorem range_ok {c : Bytes} {pc op : Nat} {a : Stack} {xs : List Nat}
     (i : Input) (e : Storage.Env) (m : Bytes) (s : Storage.State) (next : Check)
