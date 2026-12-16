@@ -115,10 +115,10 @@ def join(inputs, trust, out, modules, replay, *, before_publish=None):
     auto_trust.check_output(out, trust)
     for path, directory in inputs:
         views.validate("verify", path, directory, trust)
-    views.build_modules(*views.MIXED, *modules)
     # Pin each source once. Only regenerated, byte-matched files enter the
     # replays. The standalone and namespaced obligations remain independent.
     programs = [path.read_text() for path, _ in inputs]
+    views.build_modules(*views.MIXED, *modules, *(m for program in programs for m in views.address_modules(program)))
     with ThreadPoolExecutor(max_workers=views.workers()) as pool:
         packages = [pool.submit(views.generate_package, "verify", path, directory, trust,
                                 program, mixed_built=True)

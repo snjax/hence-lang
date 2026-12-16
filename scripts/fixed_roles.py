@@ -11,7 +11,7 @@ import fixed_liquidity_rule
 import fixed_product
 import fixed_views as views
 from fixed_link import join
-from fixed_token_link import DEFAULT, interleaved, literal
+from fixed_token_link import DEFAULT, interleaved, literal, token_effects
 from fixed_upgrade import scope
 
 MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleDialogue", "IR.Auto.InferRoles")
@@ -201,6 +201,8 @@ def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=()
     closed = auto_trust.Tactics(trust).closed
     client = "_root_." + names[0]
     base, _, boot, code, _ = specs[0]
+    address = bool(views.address_modules(items[0][0]))
+    prefix, call_layout = views.inference_layout(base, address)
     targets = ", ".join("s." + f for f in fields)
     roles = [f"role{i}" for i in range(len(fields))]
     decls = [f"""
@@ -210,11 +212,11 @@ set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 def targets (s : {client}.State) : List Nat := [{targets}]
 def addresses (s : {client}.State) :=
-  (infer_targets {client}.methods using {base}.slots at s) ++
-  (infer_call_targets {client}.methods using {base}.slots at s)
+  (infer_targets {client}.methods using {prefix} at s) ++
+  (infer_call_targets {client}.methods using {call_layout} at s)
 def requests :=
-  (infer_interfaces {client}.methods using {base}.slots) ++
-  (infer_call_interfaces {client}.methods using {base}.slots)"""]
+  (infer_interfaces {client}.methods using {prefix}) ++
+  (infer_call_interfaces {client}.methods using {call_layout})"""]
     for name, field in zip(roles, fields, strict=True):
         decls.append(f"def {name} := infer_role {client}.State.{field} from addresses with requests")
     decls.append(f"def roles := [{', '.join(roles)}]")
@@ -329,8 +331,7 @@ theorem mutableRoutes : Timed.TokenRoutes tokenABI tokenTargets {client}.methods
 theorem payments : Timed.BoundTokenEffects {base}.code {base}.router {client}.methods
     {base}.groups {base}.slots {base}.ready tokenABI tokenTargets := by
   refine Timed.AllTokenEffects.boundFor ?_ mutableRoutes
-  apply {base}.certified.allTokenEffects {combined}
-  · intro a b; cases a; cases b; simp [{base}.slots]
+  {token_effects(base, combined, address, "  ")}
   · verify_token_actions {client}.methods
 """)
     decls.append(f"def images := [{', '.join(codes)}]")
@@ -376,7 +377,7 @@ theorem distinctBook : {book}.code ≠ Token.code := by {closed}
         witnesses.append(f"{base}.certified.deployedApart (by verify_apart {client}.init)")
     if table is not None:
         definitions, _, _, proof = fuel.statements(client, base, table, closed,
-                                                   grouped=fuel.grouped_reads(items[0][2]))
+                                                   grouped=fuel.grouped_reads(items[0][2]), address=address)
         decls.append(definitions)
         claims.append(f"funded {code} rc ic")
         witnesses.append("schedule")

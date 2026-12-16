@@ -53,6 +53,13 @@ def address_modules(program):
     return ()
 
 
+def inference_layout(scope, address):
+    """The proposal may index a caller cell. Execution always uses the full slots."""
+    prefix = scope + "." if scope else ""
+    fields = prefix + ("scalarSlots" if address else "slots")
+    return fields, fields + (f" with_book {prefix}accountBase" if address else "")
+
+
 def _prelude(ns, program):
     fixed.validate_names(ns)
     imports = "".join(f"import FormalEVM.{m}\n" for m in (*MODULES, *shared_modules(program), *address_modules(program)))
@@ -88,8 +95,7 @@ def propose(source, ns):
         line for line in path.read_text().splitlines() if not line.startswith("import "))
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
     address = bool(address_modules(source))
-    prefix = "scalarSlots" if address else "slots"
-    layout = prefix + (" with_book accountBase" if address else "")
+    prefix, layout = inference_layout("", address)
     request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
 namespace FormalEVM.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using {prefix}

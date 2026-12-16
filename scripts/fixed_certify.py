@@ -95,7 +95,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
         parts = token.obligation("_root_." + source.stem, boot, code, init, peer, trust,
                                  scope="FixedRequest", delivery="TokenDelivery", table=table,
-                                 grouped=fuel.grouped_reads(files))
+                                 grouped=fuel.grouped_reads(files), address=bool(views.address_modules(program)))
         imports = "".join(f"import FormalEVM.{m}\n" for m in token_modules)
         jobs.append(extension("TokenLink", imports, *parts, files, trust, "TokenLink"))
     with TemporaryDirectory() as workspace:

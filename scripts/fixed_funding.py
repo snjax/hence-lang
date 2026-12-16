@@ -30,6 +30,7 @@ def proposal(program, ns, files):
     lines = [line for line in files["Certificate.lean"].splitlines()
              if line.startswith(tuple("def "+k+" :" for k in
                                       ("router", "remoteIds", "remoteTraces", "sendIds", "callTraces")))]
+    prefix, layout = views.inference_layout("", views.address_modules(program))
     source = ("import FormalEVM.IR.Auto.Batch.Funded\nimport FormalEVM.IR.Auto.InferSends\n"
               "import FormalEVM.IR.Auto.InferRemote\n" + views._prelude(ns, program) + f"""
 namespace FormalEVM.FixedRequest
@@ -40,9 +41,9 @@ set_option maxHeartbeats 16000000
 def reads := pick _root_.{ns}.methods remoteIds
 def moves := pick _root_.{ns}.methods sendIds
 #eval IO.println ("FEM_READ " ++ (Lean.toJson (reads.map (·.header.canonical),
-  Timed.Calls.readGroupCosts router reads (infer_read_groups _root_.{ns}.methods using slots) remoteTraces)).compress)
+  Timed.Calls.readGroupCosts router reads (infer_read_groups _root_.{ns}.methods using {prefix}) remoteTraces)).compress)
 #eval IO.println ("FEM_MOVE " ++ (Lean.toJson (moves.map (·.header.canonical),
-  Timed.Calls.moveCosts router moves (infer_call_groups _root_.{ns}.methods using slots) callTraces)).compress)
+  Timed.Calls.moveCosts router moves (infer_call_groups _root_.{ns}.methods using {layout}) callTraces)).compress)
 end FormalEVM.FixedRequest
 """)
     raw = views.fixed._lake("env", "lean", "--stdin", source=source)
@@ -66,7 +67,8 @@ def parse(output, assumptions):
     return rows
 
 
-def statements(client, scope, table, closed, *, grouped=False):
+def statements(client, scope, table, closed, *, grouped=False, address=False):
+    prefix, layout = views.inference_layout(scope, address)
     if not table:
         return "", "", "", ""
     (reads, rcosts), (moves, mcosts) = table
@@ -82,9 +84,9 @@ def funded (c : Bytes) (router : IR.Bucket.Plan) (inv : {client}.State → Prop)
     moves.map (·.header.canonical) = {json.dumps(moves)} ∧
     Timed.Calls.readRows c router pre {scope}.slots reads rt ∧
     Timed.Calls.moveRows c router pre {scope}.slots moves mt ∧
-    Timed.Calls.{costs} router reads ({headers} {client}.methods using {scope}.slots) rt
+    Timed.Calls.{costs} router reads ({headers} {client}.methods using {prefix}) rt
       = some {rcosts} ∧
-    Timed.Calls.moveCosts router moves (infer_call_groups {client}.methods using {scope}.slots) mt
+    Timed.Calls.moveCosts router moves (infer_call_groups {client}.methods using {layout}) mt
       = some {mcosts}
 """
     proof = f"""

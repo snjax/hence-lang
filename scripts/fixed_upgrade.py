@@ -31,7 +31,9 @@ def scope(items, versions, modules):
         parts.extend((f"namespace {version}DSL", *program, f"end {version}DSL"))
         ns = version+"DSL."+name
         names.append(ns)
-        parts.append(views.declarations(ns).replace("FormalEVM.FixedRequest", "FormalEVM."+version))
+        extra = views.address_modules(source)
+        imports.update(dict.fromkeys("import FormalEVM." + m for m in extra))
+        parts.append(views.declarations(ns, address=bool(extra)).replace("FormalEVM.FixedRequest", "FormalEVM."+version))
         extra, proof = views.certificate_parts(files["Certificate.lean"])
         imports.update(dict.fromkeys(extra.splitlines()))
         proofs.append(proof.replace("FormalEVM.FixedRequest", "FormalEVM."+version)
