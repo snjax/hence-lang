@@ -18,6 +18,9 @@ example : AssetHistory ThreePool.init ThreePool.code ThreePool.creationPlan DSL.
     ThreePool.peerAddresses codes CurveLP.External.profile :=
   delivered.2.2.2.2.2.2.2.2.1
 
+example : NetworkRoles ThreePool.code ThreePool.Ready ThreePool.peerAddresses codes :=
+  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2
+
 -- An alias between the LP and a managed ERC20 cannot meet both pins.
 example : Remote.pins (fun x => if x.val = 60 then CurveLP.code else Token.code)
     [60,30,40,60] codes = false := by decide +kernel

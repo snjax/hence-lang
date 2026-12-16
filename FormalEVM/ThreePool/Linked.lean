@@ -1,7 +1,7 @@
 import FormalEVM.ThreePool.Roles
 import FormalEVM.ThreePool.Lifetime
 import FormalEVM.IR.Auto.Batch.RoleABI
-import FormalEVM.IR.Auto.Batch.RoleEffects
+import FormalEVM.IR.Auto.Batch.RoleNetwork
 import FormalEVM.IR.Auto.Batch.RoleAssets
 import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.CurveLP.External
@@ -19,7 +19,9 @@ constructor order. The condition on deployed addresses remains explicit.
 LP supply, mint and burn include the state representation and journal
 under the method-specific validity and decoding hypotheses. AssetHistory
 also carries both ledgers across invocations, from one representation
-before activation, including any discarded tentative updates. -/
+before activation, including any discarded tentative updates. NetworkRoles
+covers every frame reached from an online pool. The LP's unrelated path
+to issuer.owner() is excluded by the proved request headers. -/
 def Linked (boot body lp coin : EVM.Bytes) : Prop :=
   lp = CurveLP.code ∧ coin = Token.code ∧
   Routes roles peerAddresses DSL.ThreePool.methods ∧
@@ -45,13 +47,16 @@ def Linked (boot body lp coin : EVM.Bytes) : Prop :=
        else DSL.LP.failed .empty s)) ∧
   TotalWithChecks (fun images ns => Remote.pins images ns [lp,coin,coin,coin] = true)
     boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods
-    groups Ready peerAddresses
+    groups Ready peerAddresses ∧
+  NetworkRoles body Ready peerAddresses [lp,coin,coin,coin]
 
 set_option maxRecDepth 32000
 set_option maxHeartbeats 3500000
 
-theorem link (checked : Remote.checks roles [CurveLP.code,Token.code,Token.code,Token.code] = true) :
+theorem link (checked : Remote.networkChecks code roles
+    [CurveLP.code,Token.code,Token.code,Token.code] = true) :
     Linked init code CurveLP.code Token.code := by
+  have supplied := (Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp checked).2).1
   have lp := CurveLP.External.effects (methods := lpMethods) (by decide +kernel)
   have coin := TokenPeer.effects (hs := coinMethods) (by decide +kernel)
   have lpService : Remote.Service effects lpMethods CurveLP.code :=
@@ -63,10 +68,11 @@ theorem link (checked : Remote.checks roles [CurveLP.code,Token.code,Token.code,
   exact ⟨rfl,rfl,routed, by decide +kernel, by decide +kernel,
     coin,lp,certified.boundRoles routed services,
     certified.assetHistory (p := CurveLP.External.profile) fixedPeers routed
-      (Remote.suppliesOfChecks checked) services
+      supplied services
       (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩) (by decide +kernel),
     fun h v r => CurveLP.totalSupply h v r,
     CurveLP.mint, CurveLP.burnFrom,
-    certified.totalWithRoles fixedPeers routed (Remote.suppliesOfChecks checked)⟩
+    certified.totalWithRoles fixedPeers routed supplied,
+    certified.network routed checked⟩
 
 end FormalEVM.ThreePool

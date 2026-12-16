@@ -115,7 +115,8 @@ def check_linked_trust(proof, native_images):
     assert report["theorem"] == "FormalEVM.Request.delivered" and report["policy"] == "native"
     assert report["sourceProofSHA256"] == digest(proof.read_bytes())
     expected = {
-        "decide (FormalEVM.IR.Auto.FrameProof.Remote.checks FormalEVM.ThreePool.roles "
+        "decide (FormalEVM.IR.Auto.FrameProof.Remote.networkChecks FormalEVM.ThreePool.code "
+        "FormalEVM.ThreePool.roles "
         "[FormalEVM.CurveLP.code, FormalEVM.Token.code, FormalEVM.Token.code, FormalEVM.Token.code] "
         "= true) = true"
     }
