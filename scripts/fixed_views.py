@@ -336,10 +336,12 @@ end FormalEVM.Request
     return expected, binding
 
 
-def replay(files, trust):
-    with TemporaryDirectory() as tmp:
-        return auto_trust.check(files, Path(tmp), files["Expected.lean"], files["Request.lean"],
-                                trust, ("FixedRequest",))
+def replay(files, trust, folder=None):
+    if folder is None:
+        with TemporaryDirectory() as tmp:
+            return replay(files, trust, Path(tmp))
+    return auto_trust.check(files, folder, files["Expected.lean"], files["Request.lean"],
+                            trust, ("FixedRequest",))
 
 
 def workers():
@@ -368,8 +370,11 @@ def shared_modules(program):
     return tuple(m.removeprefix("FormalEVM.") for m in fixed_shared.MODULES)
 
 
-def build_modules(*extra):
+def build_modules(*extra, gas=False):
     # One Lake invocation per batch. Never reuse readiness between commands.
+    if gas:
+        import fixed_gas
+        extra = (*extra, fixed_gas.MODULE)
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
                              "DSL.Fixed.CheckedMax", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
@@ -524,7 +529,7 @@ def _image(directory, key):
     return bytes.fromhex(data.decode("ascii"))
 
 
-def _verify(path, directory, trust, program):
+def _verify(path, directory, trust, program, *, gas=False):
     """Overlap reconstructing the image and elaborating its independent goal.
 
     Only literal bytes and the choice of Total/TotalWithPeers are speculative.
@@ -535,7 +540,7 @@ def _verify(path, directory, trust, program):
     except (OSError, ValueError):
         return None  # use the normal mismatch diagnostics
     remote = (directory / "assumptions.json").is_file()
-    build_modules(*(MIXED if remote else ()), *shared_modules(program))
+    build_modules(*(MIXED if remote else ()), *shared_modules(program), gas=gas)
     expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
                                     remote=remote)
 
@@ -548,21 +553,33 @@ def _verify(path, directory, trust, program):
     with ThreadPoolExecutor(max_workers=1) as worker, TemporaryDirectory() as tmp:
         pending = worker.submit(regenerate)
         report = auto_trust.check(pending, Path(tmp), expected, binding, trust, ("FixedRequest",))
-        return finish("verify", path, directory, trust, pending.result(), report)
+        return _deliver("verify", path, directory, trust, pending.result(), report, Path(tmp), gas, program)
 
 
-def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None):
+def _deliver(action, path, directory, trust, files, report, folder, gas, program):
+    if gas:
+        import fixed_gas
+        prices = fixed_gas.evaluate(folder, path.stem, files, report, shared=bool(shared_modules(program)))
+    result = finish(action, path, directory, trust, files, report)
+    if gas:
+        print(json.dumps(dict(gas=prices, trust=report or {"policy": "kernel"}), sort_keys=True))
+    return result
+
+
+def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False):
     validate(action, path, directory, trust)
     program = path.read_text()
     if action == "verify" and workers() >= 2:
-        verified = _verify(path, directory, trust, program)
+        verified = _verify(path, directory, trust, program, gas=gas)
         if verified is not None:
             return verified
-    build_modules(*shared_modules(program))
+    build_modules(*shared_modules(program), gas=gas)
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
                              call_weights=call_weights)
     if action != "explain":
-        return finish(action, path, directory, trust, files, replay(files, trust))
+        with TemporaryDirectory() as tmp:
+            report = replay(files, trust, Path(tmp))
+            return _deliver(action, path, directory, trust, files, report, Path(tmp), gas, program)
 
 
 if __name__ == "__main__":

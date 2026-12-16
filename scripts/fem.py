@@ -216,9 +216,10 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only the optional --trust, --expected-calls and --call-weight flags")
+            raise ValueError("fixed accepts only the optional --trust, --expected-calls, --call-weight and --gas flags")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
-                               getattr(args, "trust", None), expected_calls=calls, call_weights=weights)
+                               getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
+                               gas=getattr(args, "gas", False))
     candidate = None
     views = None
     if args.engine == "bundle":
@@ -352,7 +353,7 @@ def main():
                              help="enable native Lean evaluation and optionally one SMT solver for auto. "
                                   "For a certified scalar peer, repeat its exact build policy")
             cmd.add_argument("--gas", action="store_true", default=argparse.SUPPRESS,
-                             help="three-pool-linked only: include checked gas bounds, assumptions "
+                             help="three-pool-linked and fixed: include checked gas bounds, assumptions "
                                   "and unknowns in the final JSON for these exact images")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
@@ -456,8 +457,8 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
-    if getattr(args, "gas", False) and args.engine != "three-pool-linked":
-        parser.error("--gas requires --engine three-pool-linked")
+    if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed"):
+        parser.error("--gas requires --engine three-pool-linked or --engine fixed")
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
         parser.error("--expected-calls must be nonnegative")
     try:

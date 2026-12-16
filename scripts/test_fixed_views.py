@@ -1,11 +1,44 @@
 """End-to-end controls for the Fixed front end, independent binding and Lean replay."""
 import json
+from contextlib import redirect_stdout
+from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import fixed_views as compiler
 
 ROOT = compiler.fixed.ROOT
+
+
+def priced(action, src, folder, wanted, trust=None):
+    stream = StringIO()
+    with redirect_stdout(stream):
+        compiler.run(action, src, folder, trust, gas=True)
+    result = json.loads(stream.getvalue().splitlines()[-1])
+    gas = result["gas"]
+    assert gas["format"] == "fem-fixed-gas-v1"
+    code = bytes.fromhex((folder / "runtime.hex").read_text())
+    assert gas["runtime"] == {"bytes": len(code), "sha256": sha256(code).hexdigest()}
+    abi = json.loads((folder / "abi.json").read_text())
+    methods = gas["methods"]
+    assert [m["signature"].split("(")[0] for m in methods] == [
+        d["name"] for d in abi if d["type"] == "function"]
+    assert {m["signature"] for m in methods if m["status"] == "conditional"} == wanted
+    for m in methods:
+        assert m["entryFee"] > 0
+        if m["signature"] in wanted:
+            assert m["view"] and m["frame"] == m["body"] + m["entryFee"]
+        else:
+            assert m["status"] == "unknown" and m["body"] is m["frame"] is None
+    standard = {"propext", "Classical.choice", "Quot.sound"}
+    extra = set(gas["basis"]["axioms"]) - standard
+    if trust is None:
+        assert not extra
+    elif src.stem == "Registry":
+        assert extra
+    assert extra <= {f["name"] for f in result["trust"].get("additional", [])}
+    return gas
 
 
 def reject_binding(src, folder):
@@ -32,14 +65,16 @@ def main():
         work = Path(tmp)
         limits = work / "limits"
         src = base / "Limits.lean"
-        compiler.run("build", src, limits)
+        getters = {"ceiling()", "floor()", "unused()"}
+        first = priced("build", src, limits, getters)
         assert not (limits / "trust.json").exists()
         assert "Timed.Total" in (limits / "Expected.lean").read_text()
         reject_binding(src, limits)
         registry = work / "registry"
         src = base / "Registry.lean"
-        compiler.run("build", src, registry, "native")
-        compiler.run("verify", src, registry, "native")
+        names = {"manager()", "asset(uint256)", "expires()"}
+        built = priced("build", src, registry, names, "native")
+        assert priced("verify", src, registry, names, "native") == built
         evidence = registry / "trust.json"
         report = json.loads(evidence.read_bytes())
         providers = {fact["provider"] for fact in report["additional"]}
@@ -47,7 +82,7 @@ def main():
         report["additional"].pop()
         evidence.write_text(json.dumps(report, sort_keys=True, indent=2)+"\n")
         try:
-            compiler.run("verify", src, registry, "native")
+            compiler.run("verify", src, registry, "native", gas=True)
         except ValueError as exc:
             assert "trust.json differs" in str(exc)
         else:
@@ -55,14 +90,14 @@ def main():
         # Input files are data. A changed proof must not be elaborated by the verifier.
         (registry / "Certificate.lean").write_text("#check ThisIsNotOurProof")
         try:
-            compiler.run("verify", src, registry, "native")
+            compiler.run("verify", src, registry, "native", gas=True)
         except ValueError as exc:
             assert "Certificate.lean differs" in str(exc)
         else:
             raise AssertionError("accepted an unrelated certificate")
         mixed = work / "mixed"
         src = base / "Settings.lean"
-        compiler.run("build", src, mixed, "native")
+        priced("build", src, mixed, {"manager()", "floor()", "ceiling()"}, "native")
         abi = json.loads((mixed / "abi.json").read_text())
         assert {d["name"] for d in abi if d["type"] == "event"} == {"Updated"}
         assert {d["name"] for d in abi if d["type"] == "function"} == {
@@ -81,13 +116,13 @@ def main():
         actions = work / "Actions.lean"
         actions.write_text("\n".join(line.replace("Settings", "Actions")
             for line in src.read_text().splitlines() if not line.startswith("  view ")))
-        compiler.run("build", actions, work / "actions", "native")
+        priced("build", actions, work / "actions", set(), "native")
         alternate = work / "Reordered.lean"
         text = (base / "Limits.lean").read_text().replace("Limits", "Reordered")
         text = text.replace("  low : Nat\n  high : Nat", "  high : Nat\n  low : Nat")
         alternate.write_text(text)
         second = work / "second"
-        compiler.run("build", alternate, second)
+        assert priced("build", alternate, second, getters)["runtime"] != first["runtime"]
         assert (limits / "abi.json").read_bytes() == (second / "abi.json").read_bytes()
         for name in ("runtime.hex", "creation.hex"):
             assert (limits / name).read_bytes() != (second / name).read_bytes()

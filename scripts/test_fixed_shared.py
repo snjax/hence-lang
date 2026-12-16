@@ -36,10 +36,17 @@ def check_mixed(tmp):
     def package(name, exits, *forecast):
         out = tmp / name
         args = [path, out, "--engine", "fixed"]
-        subprocess.run([*cli, "build", *args, *forecast], cwd=ROOT, check=True)
+        if name == "combined":
+            args.append("--gas")
+        built = subprocess.check_output([*cli, "build", *args, *forecast], cwd=ROOT)
         # Verification has only the approved source and package. In particular
         # it must recover both the dispatcher order and the word-return layout.
-        subprocess.run([*cli, "verify", *args], cwd=ROOT, check=True)
+        checked = subprocess.check_output([*cli, "verify", *args], cwd=ROOT)
+        if name == "combined":
+            report = json.loads(built.splitlines()[-1])
+            assert json.loads(checked.splitlines()[-1]) == report
+            assert {m["signature"] for m in report["gas"]["methods"] if m["frame"]} == {
+                "manager()", "endTime()"}
         code = bytes.fromhex((out / "runtime.hex").read_text())
         assert code.count(lift.SIZED_RETURN) == exits, name
         assert "theorem total : Timed.Total" in (out / "Certificate.lean").read_text()
