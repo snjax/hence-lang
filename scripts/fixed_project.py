@@ -44,13 +44,14 @@ def profiles(spec):
         if key == "client":
             fields.add("sharePayments")
         if key == "providers":
-            fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed"))
+            fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
+                           "compactPairs"))
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
         for flag, arg in (("mixedJumps", "mixed_jumps"), ("compactDebits", "compact_debits"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
-                          ("sharePayments", "share_payments"), ("directEntry", "guarded")):
+                          ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
             if flag in hints:
                 if type(hints[flag]) is not bool:
                     raise ValueError(f"{flag} must be boolean")

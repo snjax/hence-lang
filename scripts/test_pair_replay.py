@@ -46,12 +46,12 @@ def regression(ns, program, grant, spend, unlimited):
     assert set(pair_ids) == {grant, spend}
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
-    def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, expected=100):
+    def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, pairs=False, expected=100):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
             expected_calls=expected, creation_plan=plan, compact_debits=compact,
-            fuse_widths=fuse, compact_indexed=indexed)
+            fuse_widths=fuse, compact_indexed=indexed, compact_pairs=pairs)
 
     def trace(image, name):
         i = pair_ids[name]
@@ -129,20 +129,22 @@ theorem compact : {prop} (pick {methods_ref} [{pair_ids[spend]}]) short := by
         debit = v.fixed_updates._debit
         with patch.object(v.fixed_updates, "_debit", lambda r, c: debit(r, c).replace(" LT ", " GT ")):
             request += reject("wrongDebit", spend, compile_image(compact=True))
-        indexed = compile_image(compact=True, fuse=True, indexed=True)
+        indexed = compile_image(compact=True, fuse=True, indexed=True, pairs=True)
         paths = {name: trace(indexed, name) for name in pair_ids}
         assert ".go " in paths[grant] and ".binary .div" in paths[spend]
+        assert all(".push 1 156" in t for t in paths.values())
         request += f"""
 def indexedFlows : List WidthGuard.Trace := [{', '.join(paths.values())}]
 theorem joined : {prop} (pick {methods_ref} {list(pair_ids.values())}) indexedFlows := by
   {TACTIC}
 #print axioms joined
 """
-        # Reverse the mask condition and change the spender's stack depth.
-        # Both mutations still decode, but neither trace implements the DSL.
+        # Mutate the condition, stack depth and bit separating the tables.
+        # All still decode, but none implements the required transition.
         for label, name, needle, offset, byte in (
                 ("reversedMask", spend, "806001015f108304", 5, 0x11),
-                ("wrongSpender", grant, "858352835f20", 0, 0x84)):
+                ("wrongSpender", grant, "858352835f20", 0, 0x84),
+                ("wrongShift", grant, "2083609c1b17", 3, 155)):
             pc = indexed.code.index(bytes.fromhex(needle), indexed.body_pc[pair_ids[name]]) + offset
             wrong = replace(indexed, code=indexed.code[:pc] + bytes([byte]) + indexed.code[pc+1:])
             request += reject(label, name, wrong)

@@ -685,7 +685,7 @@ def _suffix_hint(boot):
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False, workload=None,
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-                     fuse_widths=False, compact_indexed=False, share_payments=False):
+                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -698,6 +698,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     paired = pair_layout(program)
     if share_payments and (action != "build" or shared_modules(program)):
         raise ValueError("--share-payments applies to Fixed builds without shared arithmetic")
+    if compact_pairs and (action != "build" or not paired):
+        raise ValueError("--compact-pairs applies to Fixed builds with pair storage")
     if compact_indexed and (action != "build" or shared_modules(program)):
         raise ValueError("--compact-indexed applies to Fixed builds without shared arithmetic")
     if fuse_widths and (action != "build" or shared_modules(program)):
@@ -795,7 +797,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              creation_plan=plan, call_weights=call_weights,
                                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                                              mixed_jumps=mixed_jumps, compact_debits=compact_debits,
-                                             share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed)
+                                             share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
+                                             compact_pairs=compact_pairs)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
@@ -978,7 +981,7 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
 
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
         allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-        fuse_widths=False, compact_indexed=False, share_payments=False):
+        fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False):
     validate(action, path, directory, trust)
     if not guarded and gas:
         raise ValueError("--gas does not yet support --direct-entry")
@@ -996,7 +999,8 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
                              call_weights=call_weights, allow_constructor_suffix=allow_constructor_suffix,
                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                              mixed_jumps=mixed_jumps, compact_debits=compact_debits,
-                             share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed)
+                             share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
+                             compact_pairs=compact_pairs)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))

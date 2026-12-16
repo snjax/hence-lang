@@ -293,7 +293,15 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                  direct=name in direct)
 
     load = {"share_load": True} if getter_layout == "shared_load" else {}
-    initial = ordinary if defer_pairs else getters
+    anchor = getter_layout in ("pair_load", "pair_load_late_index")
+    if anchor:
+        load["target"] = "pairReply"
+        getters.emit_pairs(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI",
+                           fuse_widths=fuse_widths, target=load["target"])
+    initial = ordinary if defer_pairs or anchor else getters
+    # Moving indexed reads to the end can keep hot update labels below 256.
+    if getter_layout == "pair_load_late_index":
+        initial = fixed.Getters(tuple(r for r in ordinary.rows if r.count is None))
     if fuse_widths and isinstance(initial, fixed.PairGetters):
         load["fuse_widths"] = True
     initial.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply, **load)
@@ -310,7 +318,10 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                             compact_debits=compact_debits, quotient=quotient)
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
                      **schedule)
-    if defer_pairs:
+    if getter_layout == "pair_load_late_index":
+        indexed = fixed.Getters(tuple(r for r in ordinary.rows if r.count is not None))
+        indexed.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply, **load)
+    if defer_pairs and not anchor:
         getters.emit_pairs(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", fuse_widths=fuse_widths)
     fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact,
                       join=join_reads, reuse_args=reuse_args, prefixes=prefixes)
@@ -364,7 +375,7 @@ def _literal_keys(methods, updates, getters, expected, weights, match, zero_perc
             if calls * counts[methods[name][0]] * gain >= volume * cost}
 
 
-def _fold_pair_keys(image, names, selected):
+def _fold_pair_keys(image, names, selected, reuse_window=False):
     """Replace the exact key mask expression before label relocation."""
     arms = {label + ".body:": name for name, label in names.items()}
     order = iter(selected) if isinstance(selected, tuple) else None
@@ -377,6 +388,12 @@ def _fold_pair_keys(image, names, selected):
             use_literal = next(order, False) if order is not None else name in selected
             if use_literal:
                 folded[-3:] = [str(1 << 161)]
+            elif reuse_window and folded[-8:-4] in (["DUP3", "STORE", "DUP3", "0"],
+                                                   ["DUP4", "STORE", "DUP4", "0"]):
+                # fixed.pair_key reads the 64-byte offset below the LOG
+                # length. After KECCAK, the hash occupies one word, so
+                # the same DUP reaches that 32. 32 << 156 = 1 << 161.
+                folded[-3:] = [folded[-6], "156", "SHL"]
         folded.append(op)
     image.source = folded
 
@@ -389,7 +406,7 @@ def _math_replay(calls):
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-                    fuse_widths=False, compact_indexed=False, share_payments=False):
+                    fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -411,12 +428,16 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     local ABI gates. compact_indexed emits a short unlimited mask and
     compares LOG3 and ordinary getter sharing, including jump costs.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
+    compact_pairs reuses LOG lengths and prices an SLOAD/RETURN
+    at the end of a paired read, shared with ordinary getters.
     share_payments compares a common acknowledgement across argument sizes
     with one helper for each size, taking account of call frequencies.
     Replay only needs match_code.
     """
     if type(share_payments) is not bool:
         raise ValueError("expected a boolean share payments option")
+    if type(compact_pairs) is not bool:
+        raise ValueError("expected a boolean compact pairs option")
     if type(compact_indexed) is not bool:
         raise ValueError("expected a boolean compact indexed option")
     if type(fuse_widths) is not bool:
@@ -451,12 +472,15 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # A byte signature is only a replay hint. Recompilation must still
     # match the complete image, even if the sequence occurs in a literal.
     modes = (fuse_widths,)
+    windows = (compact_pairs,)
     if match_code is not None:
         modes = (True, False) if b"\x17\x60\xa0\x1c\x60" in match_code else (False,)
-    for batch, fuse in product(batches, modes):
+        has_window = any(bytes([0x20, dup, 0x60, 156, 0x1b, 0x17]) in match_code for dup in (0x82, 0x83))
+        windows = (True, False) if has_window else (False,)
+    for batch, fuse, reuse_window in product(batches, modes, windows):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
-                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments)
+                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments, reuse_window)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -464,7 +488,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
-            compact_debits, fuse_widths, compact_indexed, share_payments):
+            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -485,8 +509,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              retain_indexed=retain_indexed, joins=joins, direct=direct, compact_debits=compact_debits,
                              fuse_widths=fuse_widths, defer_pairs=defer_pairs, quotient=quotient)
 
-        if literals:
-            _fold_pair_keys(image, names, literals)
+        if literals or compact_pairs:
+            _fold_pair_keys(image, names, literals, compact_pairs)
 
         def link(body):
             return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded,
@@ -554,6 +578,17 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 layouts.append(layout)
             if shared and compare_exits:
                 layouts.append((dict(getter_layout="inline"), dict.fromkeys(ordinary.names, 12)))
+    if (not calls and not reads and isinstance(getters, fixed.PairGetters)
+            and getters.pairs and ordinary.names
+            and (compact_pairs if match_code is None else bytes.fromhex("5b545f5260205ff3") in match_code)):
+        # A fallthrough DEST costs 1 gas on the paired read. Standalone
+        # scalar/indexed reads replace MSIZE with PUSH1 32 (+1), and pay
+        # PUSH + JUMP + DEST (+12) if they had private returns.
+        penalty = 1 if len(ordinary.names) > 3 else 13
+        gains = dict.fromkeys(ordinary.names, -penalty) | {getters.pairs[0]: -1}
+        layouts.append((dict(getter_layout="pair_load"), gains))
+        if len(ordinary.scalars) < len(ordinary.names):
+            layouts.append((dict(getter_layout="pair_load_late_index"), gains))
     if calls and fixed_dispatch.supported(len(methods)):
         if any(c.reads for c in calls):
             # Compare strict reads and payments independently.
@@ -687,7 +722,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                     moves, delta = joint_exit
                     costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
                     latest.append((dict(opts, joins=moves), costs))
-                    if pair_load:
+                    if pair_load and not opts.get("getter_layout", "").startswith("pair_load"):
                         latest.append((dict(opts, joins=moves, defer_pairs=True), costs))
         layouts = latest + (layouts if match_code is not None else [])
 

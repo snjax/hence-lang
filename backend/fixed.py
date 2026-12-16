@@ -307,13 +307,15 @@ class Getters:
         """First physical getter, including when all getters are indexed."""
         return next((r.name for r in self.rows if r.count is None), self.rows[0].name)
 
-    def emit(self, arm, emit, *, arg, reject, reply, share_load=False):
+    def emit(self, arm, emit, *, arg, reject, reply, share_load=False, target=None):
         """The caller owns the ABI entry guard, rejection target and return path."""
         # Indexed range checks and slot arithmetic stay in each arm. Only
         # the final slot on the stack crosses the shared return edge.
         first = self.first if share_load else None
 
         def read(name):
+            if target is not None:
+                return f"@{target} JUMP"
             if not share_load:
                 return f"SLOAD {reply}"
             if name == first:
@@ -379,11 +381,15 @@ class PairGetters(Getters):
         self.ordinary.emit(arm, emit, arg=arg, reject=reject, reply=reply, share_load=share_load)
         self.emit_pairs(arm, emit, arg=arg, reject=reject, fuse_widths=fuse_widths)
 
-    def emit_pairs(self, arm, emit, *, arg, reject, fuse_widths):
+    def emit_pairs(self, arm, emit, *, arg, reject, fuse_widths, target=None):
         for name in self.pairs:
             arm(name, address_checks(["address", "address"], reject, fuse=fuse_widths))
             # MSIZE would return the second hash operand as a second ABI word.
-            emit(f"{pair_key(arg, '36 LOAD')} SLOAD 0 STORE 32 0 RETURN")
+            # The read-only hash replay admits a fallthrough label but
+            # no JUMP. Other getters may enter with an already computed key.
+            at = f"{target}: DEST " if target else ""
+            emit(f"{pair_key(arg, '36 LOAD')} {at}SLOAD 0 STORE 32 0 RETURN")
+            target = None
 
 
 def load_getters(module, fields):

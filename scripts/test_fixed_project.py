@@ -106,7 +106,10 @@ class TestProject(unittest.TestCase):
         plan = project.read(EXAMPLES / "MarketProfiled.json")
         self.assertFalse(plan.profiles["providers"]["guarded"])
         self.assertEqual(sum(plan.profiles["providers"]["call_weights"].values()), 47)
+        pairs = project.profiles({"providers": {"compactPairs": True}})
+        self.assertTrue(pairs["providers"]["compact_pairs"])
         for bad in ({"client": {"directEntry": True}}, {"client": {"expectedCalls": False}},
+                    {"providers": {"compactPairs": 1}}, {"client": {"compactPairs": True}},
                     {"providers": {"callWeights": {"ignored": -1}}},
                     {"providers": {"zeroTransferPercent": 5}},
                     {"providers": {"directEntry": 1}}, {"client": {"sharePayments": 1}},

@@ -79,6 +79,41 @@ class MoveLayout(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compact indexed"):
             build(**opts, compact_indexed=1)
 
+    def test_pair_read_anchor(self):
+        # Keep this a purely local table, with a different declaration
+        # order and balance base than the standalone Token example.
+        opts = catalogue(3)
+        opts.pop("sends")
+        opts["methods"].pop("mint")
+        build = fixed_update_image.compile_runtime
+        names = list(opts["methods"])
+        options = dict(compact_debits=True, fuse_widths=True, compact_indexed=True, mixed_jumps=True)
+        tail = bytes.fromhex("5b545f5260205ff3")
+        for zero in (0, 20):
+            args = dict(options, expected_calls=50, zero_transfer_percent=zero)
+            prior = build(**opts, **args)
+            image = build(**opts, **args, compact_pairs=True)
+            self.assertLess(fixed_dispatch.deployment(image.code, None), fixed_dispatch.deployment(prior.code, None))
+            for compiled in (prior, image):
+                self.assertEqual(compiled, build(**opts, match_code=compiled.code))
+            anchor = image.code.index(tail)
+            for name in ("balanceOf", "totalSupply"):
+                self.assertIn(f".go {anchor} ", lift.trace(image.code, image.body_pc[names.index(name)]))
+            _, start = lift.width_tests(image.code, image.body_pc[names.index("allowance")])
+            read = lift.read_memory(image.code, start)
+            self.assertIn(".hashPair", read)
+            self.assertIn(".next .label, .next .load", read)
+            # test_pair_replay also checks Lean rejects a mutated shift.
+            for needle in ("2083609c1b17", "2082609c1b17"):
+                self.assertIn(bytes.fromhex(needle), image.code)
+
+        hot = build(**opts, **options, expected_calls=100_000, compact_pairs=True)
+        self.assertNotIn(tail, hot.code)
+        self.assertEqual(hot.code.count(generate.push(1 << 161)), 3)
+        self.assertEqual(hot, build(**opts, match_code=hot.code))
+        with self.assertRaisesRegex(ValueError, "compact pairs"):
+            build(**opts, compact_pairs=1)
+
     def test_hot_pair_key(self):
         opts = catalogue()
         build = fixed_update_image.compile_runtime
@@ -241,7 +276,12 @@ class MoveLayout(unittest.TestCase):
                 self.assertEqual(savings, [0, 0, 16, 0, 16, 16])
                 joined = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
                                                            compact_debits=True, fuse_widths=True, compact_indexed=True)
-                deltas = [a - b for a, b in zip(exercise(joined.code), baseline, strict=True)]
+                pairs = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
+                                                           compact_debits=True, fuse_widths=True, compact_indexed=True,
+                                                           compact_pairs=True)
+                measured = exercise(joined.code)
+                self.assertEqual(exercise(pairs.code), measured)
+                deltas = [a - b for a, b in zip(measured, baseline, strict=True)]
                 self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, -4, -6, -22, -22])
 
 

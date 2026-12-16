@@ -226,11 +226,12 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed "
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, "
                              "--share-payments and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
                                guarded=not getattr(args, "direct_entry", False),
+                               compact_pairs=getattr(args, "compact_pairs", False),
                                compact_indexed=getattr(args, "compact_indexed", False),
                                share_payments=getattr(args, "share_payments", False),
                                fuse_widths=getattr(args, "fuse_widths", False),
@@ -357,6 +358,8 @@ def main():
     def build_options(cmd):
         cmd.add_argument("--share-payments", action="store_true",
                          help="Fixed: price a common strict CALL and acknowledgement across input widths.")
+        cmd.add_argument("--compact-pairs", action="store_true",
+                         help="Fixed: share pair and scalar read exits and reuse hash scratch constants.")
         cmd.add_argument("--compact-indexed", action="store_true",
                          help="Fixed: price shared exits, compact allowances and precomputed hot pair masks.")
         cmd.add_argument("--fuse-widths", action="store_true",
@@ -527,6 +530,8 @@ def main():
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
+    if getattr(args, "compact_pairs", False) and args.engine != "fixed":
+        parser.error("--compact-pairs requires --engine fixed")
     if getattr(args, "compact_indexed", False) and args.engine != "fixed":
         parser.error("--compact-indexed requires --engine fixed")
     if getattr(args, "share_payments", False) and args.engine != "fixed":
@@ -582,6 +587,7 @@ def main():
                                          mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits,
                                          fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                                          share_payments=args.share_payments,
+                                         compact_pairs=args.compact_pairs,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=args.zero_transfer_percent,
