@@ -59,8 +59,10 @@ example : table code (Token.code.set 0 0xfe) = none ∧
     table code Token.code [(false,surplusBody),(false,donationBody)] = none := by
   native_decide
 
--- The LP peer and embedded solver have no applicable Token read bound.
-example : Calls.readEstimate [Assets.totalSupply] virtualBody = none := by native_decide
+-- The LP getter is absent from the coin catalog even when the linked
+-- mathematical kernels have a local price.
+example : Calls.readEstimates code plan methods virtualRows [(true,virtualBody)]
+    Token.code coinMethods = none := by native_decide
 
 -- Probe the recognizer on other header orders, independent of pool paths.
 private def read (h : DSL.Fixed.Header) (next : Remote.Trace) : Remote.Trace :=

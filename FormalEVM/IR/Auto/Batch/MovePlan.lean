@@ -40,10 +40,10 @@ def movePlan : List Header → Trace → Option (List FuelStep)
   | h::hs, tr => do
     let n ← tr.localLimit
     if h.view then
-      let (resume,rest) ← Branch.highest (planAfter nextQuery (movePlan hs)) (exits tr)
+      let (resume,rest) ← Branch.highest FuelStep.before (planAfter nextQuery (movePlan hs)) (exits tr)
       return .localPath n n :: .read h resume :: rest
     else
-      let (mode,rest) ← Branch.highest (planAfter nextMove (movePlan hs)) (exits tr)
+      let (mode,rest) ← Branch.highest FuelStep.before (planAfter nextMove (movePlan hs)) (exits tr)
       return .localPath n n :: .move h mode :: rest
 
 def moveEstimate (methods : List Header) (tr : Trace) :=

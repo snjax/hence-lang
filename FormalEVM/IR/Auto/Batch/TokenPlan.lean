@@ -73,7 +73,7 @@ def FuelStep.before : FuelStep → Nat → Nat
 namespace Branch
 variable {α β : Type} [DecidableEq β]
 abbrev Arm (β : Type) := β × List FuelStep
-def cost (xs : List FuelStep) := xs.foldr FuelStep.before 0
+def cost (before : FuelStep → Nat → Nat) (xs : List FuelStep) := xs.foldr before 0
 def schedule (xs : List FuelStep) := xs.filter fun
   | .localPath .. => false
   | _ => true
@@ -81,19 +81,19 @@ def schedule (xs : List FuelStep) := xs.filter fun
 /-- Select a real suffix of maximum entry budget. All branches
     must agree on the response guards and ABI sequence. The selected cost
     starts at zero after the final return, as in readEstimate and moveEstimate. -/
-def highest (plan : α → Option (Arm β)) : List α → Option (Arm β)
+def highest (before : FuelStep → Nat → Nat) (plan : α → Option (Arm β)) : List α → Option (Arm β)
   | [] => none
   | [x] => plan x
   | x::y::ys => do
     let a ← plan x
-    let b ← highest plan (y::ys)
+    let b ← highest before plan (y::ys)
     if a.1 = b.1 ∧ schedule a.2 = schedule b.2 then
-      return (a.1, if cost a.2 ≤ cost b.2 then b.2 else a.2)
+      return (a.1, if cost before a.2 ≤ cost before b.2 then b.2 else a.2)
     else none
 
-theorem highest_at {plan : α → Option (Arm β)} {edges : List α} {ret : β}
-    {steps : List FuelStep} {e : α} (ok : highest plan edges = some (ret, steps))
-    (mem : e ∈ edges) : ∃ actual, plan e = some (ret, actual) ∧ cost actual ≤ cost steps := by
+theorem highest_at {before : FuelStep → Nat → Nat} {plan : α → Option (Arm β)} {edges : List α} {ret : β}
+    {steps : List FuelStep} {e : α} (ok : highest before plan edges = some (ret, steps))
+    (mem : e ∈ edges) : ∃ actual, plan e = some (ret, actual) ∧ cost before actual ≤ cost before steps := by
   induction edges generalizing ret steps with
   | nil => contradiction
   | cons x xs ih =>
@@ -120,11 +120,11 @@ theorem highest_at {plan : α → Option (Arm β)} {edges : List α} {ret : β}
           · exact Nat.le_refl _
           · exact Nat.le_of_not_ge (by assumption)
 
-theorem forkPlan_at {edges : List α} {parse : α → Option (β × α)}
+theorem forkPlan_at {before : FuelStep → Nat → Nat} {edges : List α} {parse : α → Option (β × α)}
     {suffix : α → Option (List FuelStep)} {edge : α} {ret : β} {steps : List FuelStep}
-    (ok : highest (planAfter parse suffix) edges = some (ret, steps)) (mem : edge ∈ edges) :
+    (ok : highest before (planAfter parse suffix) edges = some (ret, steps)) (mem : edge ∈ edges) :
     ∃ more actual, parse edge = some (ret, more) ∧ suffix more = some actual ∧
-      actual.foldr FuelStep.before 0 ≤ steps.foldr FuelStep.before 0 := by
+      actual.foldr before 0 ≤ steps.foldr before 0 := by
   obtain ⟨actual,one,le⟩ := highest_at ok mem
   obtain ⟨more,h,k⟩ := planAfter_eq one
   exact ⟨more,actual,h,k,le⟩
