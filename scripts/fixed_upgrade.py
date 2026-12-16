@@ -1,4 +1,4 @@
-"""Compose two verified local Fixed images with a zero-extension proof."""
+"""Compose two verified Fixed images with an append-only or exact layout proof."""
 import json
 from pathlib import Path
 import re
@@ -9,6 +9,7 @@ import fixed_views as views
 
 MODULES = ("IR.Auto.Batch.Migration", "IR.Auto.Batch.Extension")
 BEHAVIOR = ("IR.Auto.Batch.Behavior",)
+ADDRESS = ("IR.Auto.Batch.AddressMigration",)
 VERSIONS = ("Earlier", "Later")
 
 
@@ -57,15 +58,16 @@ theorem abiPreserved : Timed.KeepsABI Earlier.abi Later.abi := by
 """
 
 
-def behavior(old, new):
+def behavior(old, new, *, address=False):
     # Pin the projection and the two observable method sets in Expected.
     # They are independent of method indices in a compiler proposal.
     projection = f"""def projectState (b : _root_.{new}.State) : _root_.{old}.State :=
-  project_record b to _root_.{old}.State
+  {"project_address_record" if address else "project_record"} b to _root_.{old}.State
 """
+    stored = "Later.slots b" if address else "(Later.slots b).take previous.length"
     relation = f"Timed.KeepsBehavior projectState _root_.{old}.methods _root_.{new}.methods"
     claim = f"""(∀ a, projectState (migrate a) = a) ∧
-    (∀ b, Earlier.slots (projectState b) = (Later.slots b).take previous.length) ∧
+    (∀ b, Earlier.slots (projectState b) = {stored}) ∧
     {relation} ∧
     """
     proof = f"""
@@ -77,10 +79,14 @@ theorem behaviorPreserved : {relation} := by
 
 
 def assemble(items, trust, *, keep_abi=False, keep_behavior=False):
-    modules = MODULES + (BEHAVIOR if keep_behavior else ())
+    address, other = (bool(views.address_modules(src)) for src, _, _ in items)
+    if address != other:
+        raise SystemExit("Fixed upgrades require the same address-table profile on both sides")
+    modules = MODULES + (BEHAVIOR if keep_behavior else ()) + (ADDRESS if address else ())
     imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, modules)
     keep_abi = keep_abi or keep_behavior
-    projection, claim, behavior_proof, witness = behavior(*names) if keep_behavior else ("", "", "", "")
+    projection, claim, behavior_proof, witness = (
+        behavior(*names, address=address) if keep_behavior else ("", "", "", ""))
     specifications = []
     for version, ns, boot, code, total in specs:
         suffix = version[0]
@@ -94,23 +100,42 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False):
     remote = specs[-1][-1] == "TotalWithPeers"
     continuation, resume = (("ContinueWithPeers", "resumeWithPeers Later.certified") if remote else
                             ("Continue", "resume Later.certified (by decide +kernel)"))
+    if address:
+        extend, columns, relation = "extend_address_record", "address_names", "AddressMigration"
+        resume = "extension." + resume
+        compatible = """  refine ⟨rfl, ?_, fun _ => rfl, ?_⟩
+  · intro a
+    simp [Earlier.slots, Earlier.scalarSlots, previous, modulus]
+  · rw [Earlier.safe_eq, Later.safe_eq]
+    intro a _ good
+    exact good"""
+    else:
+        extend, columns, relation = "extend_record", "field_names", "Extension"
+        arithmetic = auto_trust.Tactics(trust).arithmetic
+        compatible = f"""  refine ⟨rfl, fun _ => ⟨rfl, rfl, by change previous.length ≤ modulus; decide⟩, fun _ => rfl, ?_⟩
+  intro a bounds good
+  simp [Earlier.Safe, Earlier.condition, Later.Safe, Later.condition,
+    Surface.Narrow, Earlier.fields, Later.fields, Surface.scalar, Surface.array,
+    Atom.accepts, List.range_succ, List.range_zero, FrameProof.Words,
+    Earlier.slots, modulus, migrate] at bounds good ⊢
+  repeat' apply And.intro
+  all_goals first | assumption | exact True.intro | {arithmetic}"""
     inputs = f"""
 namespace FormalEVM.Request
 open IR.Auto IR.Auto.Batch
 set_option maxRecDepth 64000
 def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
-  extend_record a to _root_.{new}.State
-{projection}def previous := field_names _root_.{old}.State
-def current := field_names _root_.{new}.State
+  {extend} a to _root_.{new}.State
+{projection}def previous := {columns} _root_.{old}.State
+def current := {columns} _root_.{new}.State
 def Delivery : Prop :=
   ∃ pE invE routerE gsE pL invL routerL gsL,{"".join(specifications)}
-    {ABI_CLAIM if keep_abi else ""}{claim}Timed.Extension previous current Earlier.slots Later.slots invE invL migrate ∧
+    {ABI_CLAIM if keep_abi else ""}{claim}Timed.{relation} previous current Earlier.slots Later.slots invE invL migrate ∧
     Timed.{continuation} Earlier.slots Later.slots invE invL migrate {code}
       routerL _root_.{new}.methods gsL
 #eval IO.println ("ABI " ++ (Lean.toJson [Earlier.abi.json, Later.abi.json]).compress)
 end FormalEVM.Request
 """
-    arithmetic = auto_trust.Tactics(trust).arithmetic
     link = f"""
 namespace FormalEVM.FixedUpgrade
 open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
@@ -118,16 +143,9 @@ set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 set_option linter.unusedSimpArgs false
 
-theorem compatible : Timed.Extension previous current Earlier.slots Later.slots
+theorem compatible : Timed.{relation} previous current Earlier.slots Later.slots
     Earlier.Safe Later.Safe migrate := by
-  refine ⟨rfl, fun _ => ⟨rfl, rfl, by change previous.length ≤ modulus; decide⟩, fun _ => rfl, ?_⟩
-  intro a bounds good
-  simp [Earlier.Safe, Earlier.condition, Later.Safe, Later.condition,
-    Surface.Narrow, Earlier.fields, Later.fields, Surface.scalar, Surface.array,
-    Atom.accepts, List.range_succ, List.range_zero, FrameProof.Words,
-    Earlier.slots, modulus, migrate] at bounds good ⊢
-  repeat' apply And.intro
-  all_goals first | assumption | exact True.intro | {arithmetic}
+{compatible}
 
 {ABI_PROOF if keep_abi else ""}{behavior_proof}theorem verified : Delivery :=
   ⟨_, _, _, _, _, _, _, _, Earlier.certified, Earlier.total, fun _ h => h.2,
@@ -160,8 +178,10 @@ def certify(items, trust, out, *, keep_abi=False, keep_behavior=False):
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False):
     auto_trust.check_output(out, trust)
     modules = MODULES + (BEHAVIOR if keep_behavior else ())
-    views.fixed._lake("build", *("FormalEVM."+m for m in modules))
     items = checked_sources(VERSIONS, (old, new), (first, second), trust)
+    if views.address_modules(items[0][0]):
+        modules += ADDRESS
+    views.fixed._lake("build", *("FormalEVM."+m for m in modules))
     certify(items, trust, out, keep_abi=keep_abi, keep_behavior=keep_behavior)
     qualifier = "supported " if "assumptions.json" in items[-1][2] else ""
     print(f"Checked both Fixed images, unchanged storage and {qualifier}direct histories after replacement.")
