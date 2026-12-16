@@ -41,7 +41,12 @@ def check_frames(out, methods, remote):
                 assert int(str(trace[0]["gas"]), 0) == row["frame"] and trace[-1]["op"] == "REVERT"
             else:
                 check_trace(rpc, name, tx, row["frame"], 0)
-                if not row["view"]:
+                if row["view"]:
+                    # The queried cell is cold. Both memory appends and the return
+                    # have exact prices, so this path should consume the entire cap.
+                    trace = rpc.call("debug_traceCall", tx, "latest", {})["structLogs"]
+                    assert trace[-1]["op"] == "RETURN" and int(str(trace[-1]["gas"]), 0) == 0
+                else:
                     assert rpc.send(tx)["status"] == "0x1"
 
         call("grant" if remote else "approve", owner, [spender, 10], answer="" if remote else word(1))

@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Remote.LocalBound
+import FormalEVM.IR.Auto.Remote.Segment
 
 /-! Byte replay for static reads using the same memory words and symbolic
 opcodes as local updates. Only the read-only fragment is accepted. -/
@@ -21,11 +21,15 @@ def eval (w : Nat → Nat) (i : Input) (e : Storage.Env) (Q : WP.Post) :
   | op::ops, xs, t, ws => op.eval w i e 0 (eval w i e Q ops) xs t ws
   | _, _, _, _ => False
 
-/-- A checked word return starts with two allocated words and costs 10.
-Use the shared instruction prices with the current prefix length for MSTORE. -/
+/-- MSTORE appends exactly one word here. Only the incremental cost is due. -/
+def charge (n : Nat) : EmitOp → Nat
+  | .mstore => 3 + (memCost (32*n+32) - memCost (32*n))
+  | op => Remote.emitLimit n op
+
+/-- A checked word return starts with two allocated words and costs 10. -/
 def maxGas : Nat → Emit → Nat
   | _, [] => 10
-  | n, op::ops => Remote.emitLimit n op + maxGas (Remote.emitWords n op) ops
+  | n, op::ops => charge n op + maxGas (Remote.emitWords n op) ops
 
 theorem return_le (n : Nat) (ops : Emit) : 10 ≤ maxGas n ops := by
   induction ops generalizing n with
@@ -92,7 +96,7 @@ theorem priced (ok : check c labels ops pc = true)
         rw [← len]
         refine ih (ws := ws++[y]) (xs := xs) (t := t) rest (p.trans (Storage.one
           (g := 3 + expand (payload ws) (32*ws.length) 32) (Storage.step_next ?_)
-          ⟨by omega,lim⟩) (Nat.add_le_add_left (Remote.expand_le _ _) 3)) proof
+          ⟨by omega,lim⟩) (by simp [expand,charge])) proof
         simp only [EVM.step,seen,payload_store,EmitOp.after]
 
 theorem sound (ok : check c labels ops pc = true)
