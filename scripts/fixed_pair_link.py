@@ -20,7 +20,7 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.
 def dependencies(rules):
     return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
                        "IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairSupply",
-                       "IR.Auto.Batch.PairStock") if rules else ())
+                       "IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults") if rules else ())
 
 
 def selection(fields, field):
@@ -58,21 +58,24 @@ def domains(inputs, distinct, *, scalar, scoped):
     return " ".join(policies), hints, " ".join(arguments)
 
 
-def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar, scoped):
+def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar, scoped, mixed):
     ids = [indices[fields.index(f)] for f in row.inputs]
-    source = " ".join(f"(provider{i} rd{i} wr{i})" for i in ids)
-    audits = " ".join(f"audit{i}" for i in ids)
+    source = " ".join(f"(mixedProvider{i} rd{i} wr{i} Provider{i}.condition)" if mixed
+                      else f"(provider{i} rd{i} wr{i})" for i in ids)
+    audits = " ".join(f"mixed{i}" if mixed else f"audit{i}" for i in ids)
     assets = " ".join(f"{client}.State.{f}" for f in row.inputs)
     law = f"Timed.{row.rule.title()}Flow {row.params}"
     policy, hints, arguments = domains(row.inputs, distinct, scalar=scalar, scoped=scoped)
-    statement, lemma = ("TripleHistory", "tripleHistory") if len(ids) == 3 else ("History", "history")
+    statement = ("Mixed" if mixed else "") + ("Triple" if len(ids) == 3 else "") + "History"
+    lemma = statement[0].lower() + statement[1:]
     claim = (f"Batch.Asset.{statement} init0 image0 p0 {client}.init Client.slots {client}.methods rd0 wr0 "
              f"targets images ({effects}) {source} {row.endpoint} {assets} ({law}) ({row.result}) {policy}")
     eq, mem = zip(*(selection(fields, f) for f in row.inputs), strict=True)
-    selected = (f"by intro a s same; simp only [targets, List.cons.injEq] at same; "
+    selected = (f"by intro {'calls ' if mixed else ''}a s same; simp only [targets, List.cons.injEq] at same; "
                 f"exact ⟨{','.join((*eq, *mem))}⟩")
+    services = "fixed routed services" if mixed else f"({cert}.withServices fixed routed supplied services)"
     term = (f"Asset.{lemma} (header := {row.header}) {hints} {cert} "
-            f"({cert}.withServices fixed routed supplied services) "
+            f"{services} "
             f"{audits} ({selected}) ({row.proof}) Asset.{row.rule} {arguments}")
     return claim, term
 
@@ -323,6 +326,19 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             audits.append(f"theorem audit{i} : Asset.Complete {source} ({combined(proved)}) :=\n  "
                           f"Asset.{audit} {params}({physical}) ({net}) ({history})"
                           + (f" scope{i}" if scoped else ""))
+            mixed = "mixedScoped" if scoped else "mixed"
+            parts.append(f"def mixedProvider{i} (r w : List Nat) (safe : _root_.{names[i]}.State → Prop) := "
+                         f"Asset.{mixed}Provider init{i} image{i} _root_.{names[i]}.methods r w "
+                         f"{base} {v}.accountBase safe" + (" peerInputs" if scoped else ""))
+            clauses.append(f"Batch.Asset.MixedComplete (mixedProvider{i} rd{i} wr{i} {v}.condition) "
+                           f"({combined(laws)})")
+            evidence.append(f"mixed{i}")
+            policy = "(fun _ => by rfl)" if mode else "(by simp)"
+            audits.append(f"theorem mixed{i} : Asset.MixedComplete "
+                          f"(mixedProvider{i} {v}.pairReadIds {v}.pairWriteIds {v}.Safe) "
+                          f"({combined(proved)}) :=\n  Asset.{mixed}Audit ({{}} : _root_.{names[i]}.State) "
+                          f"{v}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) {policy} "
+                          f"{branch} asset{i} ({physical})" + (f" scope{i}" if scoped else ""))
             if i in issuers:
                 clauses.append(f"Batch.Asset.CheckedStock (provider{i} rd{i} wr{i}) ({combined(laws)})")
                 evidence.append(f"stock{i}")
@@ -366,10 +382,12 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 clauses.append(row.claim)
                 evidence.append(row.proof)
                 proofs.append(lemma)
-                statement, term = settlement(row, fields, indices, client, combined(laws), cert,
-                                             distinct, scalar=scalar, scoped=requests is not None)
-                clauses.append(statement)
-                evidence.append(term)
+                for interleaved in (False, True):
+                    statement, term = settlement(row, fields, indices, client, combined(laws), cert,
+                                                 distinct, scalar=scalar, scoped=requests is not None,
+                                                 mixed=interleaved)
+                    clauses.append(statement)
+                    evidence.append(term)
     claim = " ∧\n    ".join(clauses)
     parts.append(f"""def Delivery : Prop :=
   ∃ {" ".join(binders)},
@@ -436,6 +454,7 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
               ", ".join([r[0] for r in rules.products] + [r[1] for r in rules.liquidity]))
         print("Verified balanceOf and exact per-account deltas for successful transfer and transferFrom "
               "on each provider, including rollback of failed parent calls.")
+        print("Also checked completed histories with direct calls to local tokens between pool calls.")
         settled = [r[0] for r in rules.products] + [
             r[1] for r in rules.liquidity if r[4].endswith(fixed_liquidity_rule.CALLER)]
         if settled:
