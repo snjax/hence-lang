@@ -4,7 +4,7 @@ import FormalEVM.IR.Auto.ServiceTradeTiming
 
 /-! Routed methods first decode the peer (or token) and recipient, then
     acquire the lock. The shared tests run later, potentially after a
-    registry call. Price those two regions separately. -/
+    registry call. Price both regions and the post-kernel limits separately. -/
 namespace FormalEVM.IR.Auto.ServiceRoutes
 open DSL.Service EVM World.Execution ServiceReplay
 open ServiceTrades (GuardCosts guardCost)
@@ -38,5 +38,26 @@ theorem timedPrefix {raw : List Nat} {deps : Imports} {code : Bytes} {q : Bucket
         (GatedBucket.rejectPC q) (r.stack d) (prefixCost q hs costs r) := by
   obtain ⟨entry,recorded⟩ := c.binding src mem
   exact c.decoded.admission.timed src entry recorded d hit (timed.paths r mem d)
+
+/-- Price validation resumes after the kernel. Several methods can share
+    its return PC while selecting different limit blocks, so index the
+    price by the method's distinct lock site. -/
+def priceCost (prices : GuardCosts) (h : Hop) := guardCost prices h.reader.finish
+
+def timedLimit (h : Hop) (code : Bytes) (bad collect : Nat) (s : Settlement)
+    (pc : Nat) (d : Snapshot) (gas : Nat) :=
+  ∀ (price quote peer to : Nat) (m : Bytes),
+    let tail := if h.exact == .input then [price,peer,to] else [price,quote,peer,to]
+    let amount := if h.exact == .input then arg d 0 else price
+    TimedPath code d ⟨pc,tail,m⟩ (h.limits.all (·.holds d.input price quote) = true)
+      collect bad (amount :: s.collected :: tail) gas m
+
+def pricedAt (h : Hop) (code : Bytes) (bad collect : Nat) (s : Settlement) (gas : Nat) :=
+  ∀ d : Snapshot, Region.sig d.input = ServiceRoute.tag h.endpoint →
+    timedLimit h code bad collect s s.price d gas
+
+theorem pricedAt.forget {h : Hop} {code : Bytes} {bad collect gas : Nat} {s : Settlement}
+    (path : pricedAt h code bad collect s gas) : h.priced code bad collect s :=
+  fun d hit price quote peer to m => (path d hit price quote peer to m).forget
 
 end FormalEVM.IR.Auto.ServiceRoutes

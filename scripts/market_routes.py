@@ -38,7 +38,7 @@ theorem reserveHop : reservePath code {start} {labels['query']} {labels['riReser
 
 def generate(plan, code, labels, ops, entry_steps, *, timed=False):
     """With timed=True, consume decoding(..., timed_routes=True) from market_replay.
-    The two priced spans are separated by the lock and optional registry lookup.
+    Price the decoder, the post-lookup guards and the post-kernel limits independently.
     """
     indexes = {r["name"]: i for i, r in enumerate(plan["surface"]["abi"])}
     proof = [f"""section
@@ -72,6 +72,7 @@ set_option linter.unusedSimpArgs false"""]
 
     names, readers, shared, priced, post = [], [], {}, {}, []
     decoders, resumed, shared_costs = [], [], {}
+    limit_costs, price_costs = {}, {}
     for row in plan["routes"]:
         key = f"hop{len(names)}"
         names.append(key)
@@ -134,13 +135,20 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
         if settle not in priced:
             title = f"routedLimit{len(priced)}"
             priced[settle] = title
-            body, = guarded(title, start)
-            proof.append(f"""theorem {title} : ∀ d, Hop.limitPath {key} {params} {start} d := by
+            body, *fees = guarded(title, start, meter=timed)
+            limit = f"Hop.limitPath {key} {params} {start} d"
+            if timed:
+                gas, = fees
+                limit_costs[settle] = gas
+                limit = f"timedLimit {key} {params} {start} d {gas}"
+            proof.append(f"""theorem {title} : ∀ d, {limit} := by
   intro d price quote peer to m
   simp only [{key}, settlements, IR.Auto.ServiceLimits.Bound.holds, Token.arg, arg, List.all,
     Bool.and_eq_true, decide_eq_true_eq, and_true, ite_true, ite_false, Bool.false_eq_true, beq_self_eq_true]
 {body}
 """)
+        if timed:
+            price_costs[lock] = limit_costs[settle]
         if start == price:
             post.append(f"    · exact fun d _ => {priced[settle]} d")
             continue
@@ -152,15 +160,20 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
         stack = "[price,peer,to]" if side == "Input" else "[price,quote,peer,to]"
         gas, span, steps = entry_steps(price, market_trades.block(code, price, ops, stop),
             fallthrough="simp only [List.drop_zero, EVM.selector, hit]")
+        claim_price, first = f"Hop.priced {key} {params}", "CheckedPath.step path"
+        if timed:
+            price_costs[lock] += gas
+            claim_price = f"pricedAt {key} {params} {price_costs[lock]}"
+            first = "TimedPath.first path (by decide)"
         proof.append(f"""theorem {key}_select : IR.ServiceRoute.tag {key}.endpoint = {tag} ∧ {span} := by native_decide
-theorem {key}_priced : Hop.priced {key} {params} := by
+theorem {key}_priced : {claim_price} := by
   intro d matchesTag price quote peer to m
   have hit : EVM.read 4 d.input.data = {tag} := matchesTag.trans {key}_select.1
   have path : ReadPath code d ⟨{price},{stack},m⟩ {gas} ⟨{start},{stack},m⟩ := by
     have facts := {key}_select.2
 {indent(steps, "  ")}
     exact ReadPath.refl _
-  exact CheckedPath.step path ({priced[settle]} d price quote peer to m)
+  exact {first} ({priced[settle]} d price quote peer to m)
 """)
         post.append(f"    · exact {key}_priced")
     cases = " | ".join(["rfl"] * len(names))
@@ -170,6 +183,7 @@ theorem {key}_priced : Hop.priced {key} {params} := by
     members = "\n".join(f"    · exact {reader}" for reader in readers)
     paths = "\n".join(f"    · exact {key}_entry" for key in names)
     post = "\n".join(post)
+    final = f"by\n{intro}\n{post}"
     timing = ""
     if timed:
         costs = [f"{key}_cost" for key in decoders]
@@ -184,7 +198,13 @@ theorem routeTiming : Priced code reject hops routeCosts where
   shared := by
 {intro}
 {after}
+def routePrices : IR.Auto.ServiceTrades.GuardCosts := {list(price_costs.items())}
+theorem routeLimits : ∀ h ∈ hops,
+    pricedAt h code reject {labels['collect']} (settlements h.exact) (priceCost routePrices h) := by
+{intro}
+{post}
 """
+        final = "fun h mem => pricedAt.forget (routeLimits h mem)"
     proof.append(f"""def peerSites : IR.Auto.ServiceRoutes.Sites
   | .input => ({labels['routeInput']}, {labels['routeInputPricing']})
   | .output => ({labels['routeOutput']}, {labels['routeOutputPricing']})
@@ -201,9 +221,7 @@ def hops := [{', '.join(names)}]
 {paths}
   reserve := reserveHop
   returns := by intro k; cases k <;> rw [destinations] <;> decide
-  priced := by
-{intro}
-{post}
+  priced := {final}
 end
 """)
     return "\n".join(proof)

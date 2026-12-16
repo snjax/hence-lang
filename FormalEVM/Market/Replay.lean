@@ -56,6 +56,7 @@ structure Witness where
   done : Nat
   hops : List ServiceRoutes.Hop
   routeCosts : ServiceTrades.GuardCosts
+  routePrices : ServiceTrades.GuardCosts
   find : Nat
   peerSites : ServiceRoutes.Sites
   settlements : ServiceRoutes.Settlements
@@ -166,6 +167,8 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
   routed : ServiceRoutes.Execution actions imports body w.plan w.targets w.receiver w.gates w.readers
     w.hops w.find w.peerSites w.query w.collect w.settlements
   routeTiming : ServiceRoutes.Priced body w.reject w.hops w.routeCosts
+  routeLimits : ∀ h ∈ w.hops, ServiceRoutes.pricedAt h body w.reject w.collect
+    (w.settlements h.exact) (ServiceRoutes.priceCost w.routePrices h)
   routedBounds : w.hops.all ServiceRouteSource.bounded = true
   factory : ServiceFind.Certificate body w.reject w.find w.factoryGas (w.peerSites .input).1 (w.peerSites .output).1
   peerQuote : ServicePeerQuote.Certificate body w.query w.reject (w.peerSites .output).2

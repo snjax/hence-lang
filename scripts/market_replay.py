@@ -494,6 +494,7 @@ def witness : Market.Replay.Witness where
   done := {labels['done']}
   hops := hops
   routeCosts := routeCosts
+  routePrices := routePrices
   find := {labels['find']}
   peerSites := peerSites
   settlements := settlements
@@ -529,6 +530,7 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   settlement := ⟨payout, directEth⟩
   routed := routed.execution
   routeTiming := routeTiming
+  routeLimits := routeLimits
   routedBounds := by decide +kernel
   factory := factoryLookup
   seed := seed
