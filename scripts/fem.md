@@ -239,6 +239,8 @@ python3 scripts/fem.py build examples/fixed/Limits.lean .work/Limits --engine fi
 python3 scripts/fem.py verify examples/fixed/Limits.lean .work/Limits --engine fixed --gas
 ```
 
+Если у контракта несколько методов с внешними вызовами, Lean может проверять их параллельно. В `Certificate.lean` им соответствуют теоремы `readStepN` для чтения и `moveStepN` для вызовов с изменением состояния. Общая теорема связывает каждое доказательство с методом и его участком трассы в исходном порядке. Для старых пакетов `verify` восстанавливает прежний текст доказательства локально.
+
 Флаг `--gas` при сборке и проверке выводит [условия и границы газа для локальных методов Fixed и вызовов проверенного ERC‑20](../examples/fixed/README.md#верхняя-граница-газа). Для методов с `prediction` оценка предполагает успешное выполнение модели и соответствие токенов условиям `token.conditions`. Для `--engine three-pool-linked --trust native` отчёт также содержит [границы для вызовов с участием других контрактов](../examples/historical/ThreePool.md).
 
 [Проверка свойства для всех вызовов](../examples/fixed/README.md#свойство-для-всех-вызовов) доступна через `prove --engine fixed`. Для `Buckets.lean` задай `--constant 'left + right + reserve'`. С параметром `--package` файл `--out` включает и доказательство для конкретного байткода.

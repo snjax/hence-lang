@@ -251,6 +251,9 @@ contract CachedArithmetic (s, msg) {
 """)
     files = compiler.run("build", source, tmp / "arithmetic", "native")
     hints = files["Certificate.lean"]
+    assert hints.count("theorem moveStep") == 2
+    assert "⟨moveStep0.1, ⟨moveStep1.1, True.intro⟩⟩" in hints
+    assert "((callTraces.drop 1).take 1)" in hints
     assert hints.count(".calc .div ") == 1 and ".calc .mul " not in hints
     assert hints.count("(.binary .div)") == 5  # Two MUL witnesses plus three quotients.
     emit = fixed_sends.emit
@@ -265,7 +268,23 @@ contract CachedArithmetic (s, msg) {
     archive.mkdir()
     for name, data in old.items():
         (archive / name).write_text(data)
-    compiler.generate_package("verify", source, archive, "native", source.read_text(), mixed_built=True)
+    def reconstruct(action="verify"):
+        return compiler.generate_package(action, source, archive, "native", source.read_text(), mixed_built=True)
+
+    assert reconstruct() == old
+    legacy = reconstruct("renew")
+    assert "theorem moveStep" not in legacy["Certificate.lean"]
+    assert old | {"Certificate.lean": legacy["Certificate.lean"]} == legacy
+    for proof in (legacy["Certificate.lean"], compiler.inline_semantics(legacy["Certificate.lean"])):
+        (archive / "Certificate.lean").write_text(proof)
+        assert reconstruct() == legacy | {"Certificate.lean": proof}
+    (archive / "Certificate.lean").write_text(old["Certificate.lean"].replace("drop 1", "drop 0", 1))
+    try:
+        reconstruct()
+    except ValueError as error:
+        assert "Certificate.lean" in str(error)
+    else:
+        raise AssertionError("accepted a duplicated method witness")
     if os.environ.get("FIXED_ANVIL") == "1":
         from allowance_fixture import chain
         with chain.anvil() as node:

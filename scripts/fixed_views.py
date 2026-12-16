@@ -147,7 +147,38 @@ def inline_semantics(proof):
     return proof
 
 
-def remote_methods(dsl, out, methods, remotes):
+def method_semantics(dsl, indices, tactic, *, reads, split, local_rules=""):
+    """Replay independent methods in separate Lean declarations.
+
+    Use the original trace list for both path checking and scheduling.  The
+    aggregate proof must reduce to the exact original ordered obligations,
+    including the final True for two empty lists.
+    """
+    family, ids, traces, prefix = (("Remote", "remoteIds", "remoteTraces", "read") if reads else
+                                   ("Remote.Sequence", "sendIds", "callTraces", "move"))
+
+    def goal(methods, paths):
+        return f"""obligations ({family}.Semantics
+    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
+    (pick {dsl}.methods {methods}) {paths}"""
+
+    full = f"theorem {prefix}Semantics : {goal(ids, traces)}"
+    if not split or len(indices) < 2:
+        return f"{local_rules}{full} := by\n  {tactic}\n"
+    # addWrite exposes a single trace by definitional reduction. Unfolding
+    # the complete table again in simp would visit every sibling method.
+    one = tactic.replace(f"[{traces}, ", "[", 1)
+    lemmas = []
+    for pos, index in enumerate(indices):
+        ty = goal(f"[{index}]", f"(({traces}.drop {pos}).take 1)")
+        lemmas.append(f"{local_rules}theorem {prefix}Step{pos} : {ty} := by\n  {one}\n")
+    proof = "True.intro"
+    for pos in reversed(range(len(indices))):
+        proof = f"⟨{prefix}Step{pos}.1, {proof}⟩"
+    return "".join(lemmas) + f"{full} :=\n  {proof}\n"
+
+
+def remote_methods(dsl, out, methods, remotes, *, split=True):
     # Kernel reduction of Keccak inside an open VM path is expensive. Check each
     # external selector once in a closed theorem, then rewrite the symbolic paths.
     names, tags = [], []
@@ -190,15 +221,12 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
         close = "end\n"
         replay = "replay_checked_reads"
         rules += ", FrameProof.Words"
+    semantics = method_semantics(dsl, out.remote_indices, f"{replay} [{rules}]", reads=True, split=split)
     return f"""
 {lemmas}
 def remoteIds : List Nat := {list(out.remote_indices)}
 def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
-{scope}theorem readSemantics : obligations (Remote.Semantics
-    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
-    (pick {dsl}.methods remoteIds) remoteTraces := by
-  {replay} [{rules}]
-{close}theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
+{scope}{semantics}{close}theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
     ∀ d ∈ pick {dsl}.methods remoteIds, Remote.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.certify (ts := remoteTraces) (indices := remoteIds) entries destinations wired
@@ -207,7 +235,7 @@ def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
 """
 
 
-def call_methods(dsl, out, sends):
+def call_methods(dsl, out, sends, *, split=True):
     hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True, arithmetic=True)
              for i in out.send_indices]
     tactic = "replay_sequence_inputs" if any("address" in r["types"] for r in sends) else "replay_sequence"
@@ -240,14 +268,12 @@ def call_methods(dsl, out, sends):
     else:
         scope = ""
     end = "\nend" if scope else ""
+    semantics = method_semantics(dsl, out.send_indices, replay, reads=False, split=split,
+                                 local_rules=local_rules)
     return f"""
 {scope}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
-{local_rules}theorem moveSemantics : obligations (Remote.Sequence.Semantics
-    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
-    (pick {dsl}.methods sendIds) callTraces := by
-  {replay}
-theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
+{semantics}theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
     ∀ d ∈ pick {dsl}.methods sendIds, Remote.Sequence.Linked code router
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
@@ -256,7 +282,7 @@ theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=()):
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, split=True):
     code = out.code
     tags = [arm[0] for arm in out.arms]
     sizes = [arm[3] for arm in out.route_arms]
@@ -271,7 +297,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=()):
     dsl = "_root_." + ns
     tactics = auto_trust.Tactics(trust)
     remote = bool(out.remote_indices or out.send_indices)
-    remote_proof = remote_methods(dsl, out, methods, remotes) + call_methods(dsl, out, sends) if remote else ""
+    remote_proof = (remote_methods(dsl, out, methods, remotes, split=split)
+                    + call_methods(dsl, out, sends, split=split)) if remote else ""
     profile = "Mixed" if remote else "Local"
     ids = " remoteIds sendIds" if remote else ""
     param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
@@ -522,7 +549,9 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                   f"uniformly distributed over {len(methods)} methods")
         else:
             print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 1–22)")
-    boot, proof = certificate(path.stem, plan, out, trust, methods, remotes, sends)
+    args = path.stem, plan, out, trust, methods, remotes, sends
+    # Funding renews inline-only packages using the original named form.
+    boot, proof = certificate(*args, split=action != "renew")
     code = out.code
     expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes or sends))
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": code.hex()+"\n",
@@ -539,8 +568,11 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         files["assumptions.json"] = json.dumps(assumptions, indent=2, sort_keys=True)+"\n"
         print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")
     if action == "verify":
-        if (remotes or sends) and (directory / "Certificate.lean").read_bytes() != proof.encode():
-            files["Certificate.lean"] = inline_semantics(proof)
+        if remotes or sends:
+            supplied = (directory / "Certificate.lean").read_bytes()
+            if supplied != proof.encode():
+                _, legacy = certificate(*args, split=False)
+                files["Certificate.lean"] = legacy if supplied == legacy.encode() else inline_semantics(legacy)
         for name, data in files.items():
             if (directory / name).read_bytes() != data.encode():
                 raise ValueError(f"{name} differs from local compilation")
