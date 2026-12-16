@@ -244,15 +244,52 @@ def chainTargets (s : State) := infer_targets chain using moved at s
 example : FixedPeers chainTargets chain ∧ Interfaces chainHeaders chain := by
   verify_interfaces chain with chainTargets and chainHeaders [readWord] [readWord]
 
-def unsupportedViews : List (Endpoint State) := api (s, msg) {
-  view unchecked(n : uint256) : uint256 => do
-    let y ← readWord s.token "balanceOf" [msg.self]
-    return y + n
+-- Checked arithmetic may precede a view's first request, including one
+-- returned directly. It shares temporary indices with replies and later math.
+def computed : List (Endpoint State) := api (s, msg) {
   view early(n : uint256) : uint256 => do
     let x ← checked (n * 2)
     let y ← readWord s.token "balanceOf" [msg.self]
     let z ← checked (x + y)
     return z
+  view direct(n : uint256) : uint256 => do
+    let net ← checked (n * 997 / 1000)
+    require (0 < net)
+    readFrom s.oracle Rates.quote(net, msg.sender)
+  view combined(n : uint256) : uint256 => do
+    let x ← checked (n + s.amount)
+    let y ← readFrom s.oracle Rates.quote(x, msg.self)
+    let z ← checked (x + y)
+    readFrom s.token Rates.pair(z, y)
+}
+
+def computedPlans := infer_remotes computed using slots
+#guard computedPlans.map (·.args) == [["self"], ["temp1","sender"], ["temp0","self"]]
+#guard computedPlans.map (·.continuation) == [
+  some ⟨[.mul (.arg 0) (.lit 2)], [.add (.temp 0) (.temp 1)], .temp 2⟩,
+  some ⟨[.mul (.arg 0) (.lit 997), .div (.temp 0) (.lit 1000), .lt (.lit 0) (.temp 1)],
+        [], .temp 2⟩,
+  some ⟨[.add (.arg 0) (.slot 0)], [], .temp 3⟩]
+#guard computedPlans.map (·.following) == [[], [],
+  [⟨1, EVM.methodID "pair(uint256,uint256)", ["temp2","temp1"], [.add (.temp 0) (.temp 1)]⟩]]
+#guard ((RemotePlan.json computedPlans[1]).getObjVal? "following").isOk == false
+
+def computedWrite : List (Endpoint State) := api (s, msg) {
+  external sync(n : uint256) => do
+    let x ← checked (n * 2)
+    let y ← readFrom s.oracle Rates.quote(x, msg.self)
+    update s { cached = y }
+}
+#guard_msgs (drop info) in
+#check_failure (infer_remotes computedWrite using slots)
+
+def unsupportedViews : List (Endpoint State) := api (s, msg) {
+  view unchecked(n : uint256) : uint256 => do
+    let y ← readWord s.token "balanceOf" [msg.self]
+    return y + n
+  view computedAddress(n : uint256) : uint256 => do
+    let x ← checked (n * 2)
+    readWord s.token "balanceOf" [x]
   view uncheckedAddress() : uint256 => do
     let y ← readWord s.oracle "price" []
     readWord s.token "balanceOf" [y]

@@ -8,8 +8,8 @@ an untrusted producer. In particular, a plan says nothing about which value
 the external contract returns or whether the read succeeds. -/
 namespace FormalEVM.IR.Auto
 
-/-- Each reply and checked arithmetic operation allocates one temporary,
-starting at temp 0 for the first reply. Guards consume no indices. -/
+/-- Replies and checked arithmetic operations allocate temporaries in
+evaluation order, starting at temp 0. Guards consume no indices. -/
 structure ReadStep where
   target : Nat
   tag : Nat
@@ -17,8 +17,8 @@ structure ReadStep where
   before : List Update.Test
   deriving Repr, DecidableEq
 
-/-- Checks before the first request and after the last. Intermediate
-checks and calculations live on the next request in `following`. -/
+/-- Guards and calculations before the first request and after the last.
+Intermediate operations live on the next request in `following`. -/
 structure ReadContinuation where
   before : List Update.Test
   after : List Update.Test
@@ -162,7 +162,6 @@ private partial def viewRead (ctx : Expr) (params : Array (Expr × Atom)) (slots
     MetaM (List Call × Option ReadContinuation) :=
   let args := params.map Prod.fst
   Update.withTemps ctx args slots temps term fun values tests body => do
-    if calls.isEmpty && !values.isEmpty then throwError "only guards are supported before readWord"
     if body.isAppOf ``Bind.bind then
       let call ← lowerRead ctx params slots values body.appFn!.appArg!.consumeMData tests.toList
       return ← withLocalDeclD `reply (mkConst ``Nat) fun x =>
