@@ -496,7 +496,7 @@ def _cache(call, budget, reuse):
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
-         exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None):
+         exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None, reuse_checks=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -569,7 +569,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         # in the same segment remain eligible for fusion.
         saved_at = []
         positive = set() if simplify_div else None
-        requirements = partial(fixed_updates.requirements, resolve=resolve, scale=scale, positive=positive)
+        requirements = partial(fixed_updates.requirements, resolve=resolve, scale=scale, positive=positive,
+                               retained=saved if reuse_checks and call.reads and call.effect else None)
 
         def checks(tests, depth, consume=None):
             start = 0

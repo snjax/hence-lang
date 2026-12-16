@@ -213,7 +213,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
-          join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None):
+          join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None, reuse_checks=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -277,12 +277,17 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
                      scale=scale, simplify_div=simplify_div,
                      live_targets=live_targets, last_use=last_use, exit_owner=exit_owner, batch=batch,
-                     prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots, read_helpers=read_helpers)
+                     prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots, read_helpers=read_helpers, reuse_checks=reuse_checks)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
         image.source.pop()
     return image, names
+
+
+def _math_replay(calls):
+    """Sequences supported by the arithmetic normalization rules in Lean."""
+    return all("address" not in c.types and not (c.effect and c.effect["logs"]) for c in calls)
 
 
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
@@ -309,7 +314,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # A different number of stack temporaries can change the prefix plan,
     # cached slots and layout choices. Search the original plans on replay.
     optimized = calls
-    if all("address" not in c.types and not (c.effect and c.effect["logs"]) for c in calls):
+    if _math_replay(calls):
         optimized = tuple(map(fixed_rounding.compact, calls))
     batches = [optimized]
     if match_code is not None and optimized != calls:
@@ -328,14 +333,14 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
-                  join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None):
+                  join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None, reuse_checks=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
                              live_targets=live_targets, last_use=last_use, stage=stage, batch=batch, exit_owner=exit_owner,
                              getter_layout=getter_layout, join_reads=join_reads, reuse_args=reuse_args,
-                             prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots, read_helpers=read_helpers)
+                             prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots, read_helpers=read_helpers, reuse_checks=reuse_checks)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -425,10 +430,14 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         layouts.extend(cached)
 
     if any(c.reads and c.effect for c in calls):
-        # Reproduce older layouts (including shared view/action prefixes)
-        # with their original slot reloads only during exact replay.
+        # Replay the earlier slot caches and the original reloads with
+        # their own layouts (including shared view/action prefixes).
         retained = [(dict(opts, mixed_slots=True), gains) for opts, gains in layouts]
         layouts = retained + (layouts if match_code is not None else [])
+        # Only arithmetic sequence replay normalizes dynamic MUL checks.
+        if _math_replay(calls):
+            reduced = [(dict(opts, reuse_checks=True), gains) for opts, gains in retained]
+            layouts = reduced + (layouts if match_code is not None else [])
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.

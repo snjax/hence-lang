@@ -168,6 +168,128 @@ def compare_slots(rpc, images):
         assert gas[0] - gas[1] == 197, gas
 
 
+def snapshot_facts():
+    n, a, b = ["arg", 0], ["slot", 1], ["slot", 2]
+    tests = [["div", n, a], ["div", n, b], ["divUp", n, a]]
+    # Only the identical snapshot may inherit a nonzero fact. A second
+    # SLOAD of the same slot or a different cached slot still needs a guard.
+    for saved, guards in (((), 3), ((tuple(b),), 3), ((tuple(a), tuple(b)), 2)):
+        parts = fixed_updates.requirements(tests, "fail", retained=saved, positive=set())
+        assert sum("fail" in part for part in parts) == guards
+
+
+def guarded_calls(rpc, files):
+    from allowance_fixture import create, encode, word
+    from fixed_token_fixture import TRUE, TokenChain, check_call
+    chain = TokenChain(rpc)
+    owner = chain.deployer
+    # Return 10 for a one-argument read, true for a two-argument payment.
+    peer = create(rpc, owner, bytes.fromhex("366024146009026001015f5260205ff3"))
+    init, code = (bytes.fromhex(files[f"{key}.hex"]) for key in ("creation", "runtime"))
+    read, pay, settle, redeem = (rpc.keccak(s.encode())[:10] for s in
+        ("balanceOf(address)", "pay(address,uint256)", "settle(uint256)", "redeem(uint256)"))
+
+    def deploy(quota):
+        return create(rpc, owner, code, init+bytes.fromhex(encode((peer, quota))))
+
+    empty, funded = deploy(0), deploy(3)
+
+    def run(client, method, n, last, due=None, *, early=False):
+        children = chain.send(owner, client, method+word(n), ok=due is not None)
+        assert int(rpc.call("eth_getStorageAt", client, "0x2", "latest"), 16) == last
+        if early:
+            assert not children
+            return
+        balance, *payments = children
+        assert not check_call(balance, "STATICCALL", client, peer, read+word(client), "0x"+word(10))
+        if due is None:
+            assert not payments
+        else:
+            payment, = payments
+            assert not check_call(payment, "CALL", client, peer, pay+encode((owner, due)), TRUE)
+
+    for n in (0, 7):
+        run(empty, settle, n, 0)
+        run(empty, redeem, n, 0, early=True)
+    run(funded, settle, 0, 3, 0)
+    run(funded, settle, 7, 3, 3)
+    run(funded, redeem, 0, 3, early=True)
+    run(funded, redeem, 5, 16, 17)
+    run(funded, redeem, 2**256-1, 16)
+
+
+def guarded_arithmetic(tmp):
+    source = tmp / "CachedArithmetic.lean"
+    source.write_text("""import FormalEVM.DSL.Fixed.CheckedMax
+import FormalEVM.DSL.Fixed.Contract
+import FormalEVM.DSL.Fixed.Peer
+open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+
+interface Asset {
+  view balanceOf(address) : uint256
+  external pay(address, uint256) : bool
+}
+
+contract CachedArithmetic (s, msg) {
+  state asset : address
+  state quota, last : Nat
+  constructor(token : address, q : uint256) => return { asset := token, quota := q }
+  external settle(n : uint256) => do
+    let amount ← readFrom s.asset Asset.balanceOf(msg.self)
+    let due ← checkedMin (n ≤ due * s.quota)
+    requireTrue s.asset Asset.pay(msg.sender, due)
+    let total ← checked (amount / s.quota)
+    update s { last = total }
+  external redeem(n : uint256) => do
+    require (0 < n ∧ 0 < s.quota)
+    let amount ← readFrom s.asset Asset.balanceOf(msg.self)
+    let due ← checkedMin (n * amount ≤ due * s.quota)
+    requireTrue s.asset Asset.pay(msg.sender, due)
+    let total ← checked (amount * n / s.quota)
+    update s { last = total }
+}
+""")
+    files = compiler.run("build", source, tmp / "arithmetic", "native")
+    hints = files["Certificate.lean"]
+    assert hints.count(".calc .div ") == 1 and ".calc .mul " not in hints
+    assert hints.count("(.binary .div)") == 5  # Two MUL witnesses plus three quotients.
+    emit = fixed_sends.emit
+
+    def prior(*args, **kw):
+        return emit(*args, **(kw | dict(reuse_checks=False)))
+
+    archive = tmp / "prior"
+    with patch.object(fixed_sends, "emit", prior):
+        old = compiler.generate_package("build", source, archive, "native", source.read_text(), mixed_built=True)
+    assert len(old["runtime.hex"]) - len(files["runtime.hex"]) == 2*(7*3 + 5*2)
+    archive.mkdir()
+    for name, data in old.items():
+        (archive / name).write_text(data)
+    compiler.generate_package("verify", source, archive, "native", source.read_text(), mixed_built=True)
+    if os.environ.get("FIXED_ANVIL") == "1":
+        from allowance_fixture import chain
+        with chain.anvil() as node:
+            guarded_calls(node, files)
+
+    # Re-lift a candidate that incorrectly skips the *first* guard too.
+    original = fixed_updates.requirements
+
+    def omitted(*args, **kw):
+        for part in original(*args, **kw):
+            yield part.replace("DUP2 SWAP1 DIV SWAP1 ISZERO @reject JUMPI", "DIV")
+
+    with patch.object(fixed_updates, "requirements", omitted):
+        bad = tmp / "unguarded"
+        try:
+            compiler.run("build", source, bad, "native")
+        except SystemExit as error:
+            if "Certificate.lean" not in str(error):
+                raise
+            assert not bad.exists()
+        else:
+            raise AssertionError("accepted a zero denominator after deleting its only guard")
+
+
 def replay(tmp):
     source = tmp / "MeasuredPair.lean"
     source.write_text("""import FormalEVM.DSL.Fixed.Contract
@@ -221,6 +343,7 @@ if __name__ == "__main__":
     reads = read_pair()
     read_pair(context="sender")
     read_pair(different=True)
+    snapshot_facts()
     early = settlement()
     late = settlement(late=True)
     settlement(after=True)
@@ -237,4 +360,5 @@ if __name__ == "__main__":
                     compare_slots(node, late)
     with fixed_builds("DSL.Fixed.Peer"), TemporaryDirectory() as temp:
         replay(Path(temp))
-    print("Mixed CALL windows, slot reuse, replay, forecast thresholds and selector rejection OK")
+        guarded_arithmetic(Path(temp))
+    print("Mixed CALL windows, slot reuse, arithmetic guards, replay, forecast thresholds and selector rejection OK")

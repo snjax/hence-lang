@@ -71,14 +71,15 @@ def scale_word(x, k, depth, resolve=source_word):
     return args + " DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR"
 
 
-def _scale(a, b, depth, resolve):
-    for (kind, k), x in ((a, b), (b, a)):
-        if kind == "lit" and 0 < k < 2**256:
-            return scale_word(x, ("lit", k), depth, resolve)
+def _scale(a, b, depth, resolve, positive=()):
+    for k, x in ((a, b), (b, a)):
+        if (k[0] == "lit" and 0 < k[1] < 2**256 or
+                k[0] == "arg" and x[0] == "temp" and tuple(k) in positive):
+            return scale_word(x, k, depth, resolve)
 
 
 def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None,
-                 consume=None, zero_guard=False):
+                 consume=None, zero_guard=False, retained=None):
     def known(x):
         return 0 < x[1] < 2**256 if x[0] == "lit" else tuple(x) in positive
 
@@ -98,15 +99,23 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
     while i < len(tests):
         op, a, b = tests[i]
         i += 1
+        proven = False
         if positive is not None:
-            # Retain facts about immutable arguments and bound results only.
-            # A fresh read gets a fresh index even for the same address.
-            if op == "lt" and a == ["lit", 0] and b[0] in ("arg", "temp"):
+            # A slot fact applies only to the same physical snapshot, never
+            # a later SLOAD. Replies get a fresh index even for the same peer.
+            snapshot = b[0] == "slot" and retained is not None and tuple(b) in retained
+            if op == "lt" and a == ["lit", 0] and (snapshot or b[0] in ("arg", "temp")):
                 positive.add(tuple(b))
             if ((op == "add" and (known(a) or known(b))) or
                     (op == "mul" and known(a) and known(b))):
                 positive.add(("temp", depth))
-            if op == "div" and known(b):
+            if op == "div" or (op == "divUp" and snapshot):
+                # Only the successful edge of the first checked division
+                # reaches later checks. Keep its guard unless already known.
+                proven = known(b)
+                if snapshot:
+                    positive.add(tuple(b))
+            if proven and op == "div":
                 yield f"{operands(b, a)} DIV"
                 depth += 1
                 continue
@@ -114,18 +123,20 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
             # Stack, top first: n d -> q n d -> d q n q -> (d*q < n) q.
             # Neither product nor sum can overflow. The ordinary DIV!
             # guard rejects zero even for a zero numerator.
-            divide = checked.GUARDS["DIV!"]
-            yield f"{operands(b, a)} DUP2 DUP2 {divide} {reject} DUP1 SWAP3 MUL LT ADD"
+            divide = "DIV" if proven else f"{checked.GUARDS['DIV!']} {reject}"
+            yield f"{operands(b, a)} DUP2 DUP2 {divide} DUP1 SWAP3 MUL LT ADD"
             depth += 1
             continue
         if op in ARITHMETIC:
             # The EVM pops the left operand first. Keep one result per
             # source bind on the stack until the transition is committed.
             # The short block requires scale-aware replay.
-            if op == "mul" and flip_mul and scale and (block := _scale(a, b, depth, resolve)):
-                yield f"{block} {reject}"
-                depth += 1
-                continue
+            if op == "mul" and flip_mul and scale:
+                facts = positive if retained is not None and positive is not None else ()
+                if block := _scale(a, b, depth, resolve, facts):
+                    yield f"{block} {reject}"
+                    depth += 1
+                    continue
             guard = checked.GUARDS[op.upper() + "!"]
             # Sequence replay matches products in push order. Local replay
             # matches the same Checked.mul in EVM pop order.

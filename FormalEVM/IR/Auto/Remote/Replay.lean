@@ -221,6 +221,23 @@ macro "replay_remote_math" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]
        model [DSL.Checked.mul,DSL.Checked.div,DSL.Checked.add,Option.bind_eq_bind,
          checkedBind,refusedBind,quotientBound,decimalStep,$[$semRules:ident],*]))
 
+/-- The low product divided by a nonzero factor recovers the other
+    operand precisely on a successful checked multiplication. Both orders
+    can occur after normalizing products in the contextual replay pass. -/
+theorem scaleFits {k x : Nat} (nz : k ≠ 0) :
+    k*x % 2^256 / k = x ↔ k*x < 2^256 := by
+  constructor
+  · intro hx
+    have h := Nat.div_mul_le_self (k*x % 2^256) k
+    rw [hx, Nat.mul_comm x] at h
+    exact Nat.lt_of_le_of_lt h (Nat.mod_lt _ (by decide))
+  · intro fit
+    rw [Nat.mod_eq_of_lt fit, Nat.mul_div_cancel_left _ (Nat.pos_of_ne_zero nz)]
+
+theorem scaleFitsSwap {k x : Nat} (nz : k ≠ 0) :
+    x*k % 2^256 / k = x ↔ x*k < 2^256 := by
+  rw [Nat.mul_comm x, scaleFits nz]
+
 /-- Both replay interpreters use the same stack implementation of scaling.
     Pass the interpreter equation explicitly so the simplifier only unfolds
     the current trace type. -/
@@ -232,14 +249,8 @@ macro "prove_scale_block" step:ident xs:ident x:ident k:ident width:ident pos:id
      have h1 : ($xs:ident).length + 1 ≤ 1024 := by omega
      have l2 : ($xs:ident).length + 2 < 1024 := by omega
      have l3 : ($xs:ident).length + 3 < 1024 := by omega
-     have check : $k:ident * $x:ident % modulus / $k:ident = $x:ident ↔ $k:ident * $x:ident < modulus := by
-       constructor
-       · intro hx
-         have h := Nat.div_mul_le_self ($k:ident * $x:ident % modulus) $k:ident
-         rw [hx, Nat.mul_comm $x:ident] at h
-         exact Nat.lt_of_le_of_lt h (Nat.mod_lt _ (by decide))
-       · intro fit
-         rw [Nat.mod_eq_of_lt fit, Nat.mul_div_cancel_left _ $pos:ident]
+     have check : $k:ident * $x:ident % modulus / $k:ident = $x:ident ↔ $k:ident * $x:ident < modulus :=
+       scaleFits (Nat.ne_of_gt $pos:ident)
      by_cases fits : $k:ident * $x:ident < modulus <;>
        simp [$step:ident,safeOp,EmitOp.eval,WP.Op.exec,Checked.Plain.word,
          $width:ident,ok,h0,h1,h3,l1,l2,l3,Nat.mul_comm $x:ident $k:ident,
