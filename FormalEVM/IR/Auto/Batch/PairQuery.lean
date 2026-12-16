@@ -151,7 +151,7 @@ theorem link {ops : Emit} {tag : Nat}
 
 /-- Selection is checked against the original router and method list. Each
 row must have a matching trace and an exact DSL endpoint, including its ABI. -/
-theorem certify {queries : List Emit} (pairs : σ → Nat → Nat → Nat)
+theorem certifyAt {queries : List Emit} (pairs : σ → Nat → Nat → Nat)
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests c = labels)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
@@ -161,6 +161,17 @@ theorem certify {queries : List Emit} (pairs : σ → Nat → Nat → Nat)
     ∀ d ∈ pick ds indices, Linked pairs c p d guarded :=
   (FrameProof.certifyHeaders (Accounts.PairRead.checkAt guarded) (Q := fun d => Linked pairs c p d guarded)
     ok scan wire count code replay link).2
+
+/-- Preserve the exact guarded header claim in existing native audit reports. -/
+theorem certify {queries : List Emit} (pairs : σ → Nat → Nat → Nat)
+    (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)
+    (scan : jumpdests c = labels)
+    (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (count : (pick ds indices).length = indices.length)
+    (code : verifyHeaders Accounts.PairRead.check c p labels (pick ds indices) (pick tags indices) queries = true)
+    (replay : obligations (matchesSource pairs) (pick ds indices) queries) :
+    ∀ d ∈ pick ds indices, Linked pairs c p d :=
+  certifyAt pairs ok scan wire count code replay
 
 macro "replay_pair_reads" : tactic => `(tactic|
   (repeat
