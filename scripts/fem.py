@@ -475,7 +475,7 @@ def main():
     roles.add_argument("--pair-scope", type=Path, metavar="CLIENT.json",
                        help="prove key separation for the mixed-table client of --peer roles")
     roles.add_argument("--peer-scope", type=Path, metavar="PROVIDERS.json",
-                       help="prove key separation for setup and child calls at each mixed-table --peer")
+                       help="prove key separation for setup, direct calls and child calls at each mixed-table --peer")
     roles.add_argument("--flow-rules", type=Path, metavar="FILE", action="append",
                        help="prove swap and liquidity rules against client storage and verified --peer token balances")
     roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),

@@ -47,6 +47,8 @@ def check(pool, guarded, direct):
             assert clause in statement, clause
         assert "Batch.PairHistory.FromHistory init2" not in statement
         assert statement.count("Batch.Asset.History ") == 5
+        assert statement.count("Batch.Asset.MixedHistory ") == 5
+        assert "mixed1 mixed2" in proof and "mixed2 mixed1" in proof
         assert statement.count("(provider1 rd1 wr1) (provider2 rd2 wr2)") == 4
         assert statement.count("(provider2 rd2 wr2) (provider1 rd1 wr1)") == 1
         assert "audit1 audit2" in proof and "audit2 audit1" in proof

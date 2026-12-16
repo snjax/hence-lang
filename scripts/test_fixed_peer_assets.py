@@ -114,6 +114,7 @@ def check_delivery(out):
     statement = out.read_text().split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
     assert statement.count("Batch.PairHistory.Flow ") == 5
     assert statement.count("Batch.Asset.History ") == 5
+    assert statement.count("Batch.Asset.MixedHistory ") == 5
     assert statement.count("(provider1 rd1 wr1) (provider2 rd2 wr2)") == 4
     assert statement.count("(provider2 rd2 wr2) (provider1 rd1 wr1)") == 1
     for i, name in enumerate((TOKEN.stem, CREDITS.stem), 1):
@@ -126,6 +127,7 @@ def check_delivery(out):
         assert (f"Batch.Asset.Matches {v}.accountBase {guarded} image{i} {v}.slots "
                 f"{v}.pairBase r{i} {v}.events {ns}.methods gs{i} rd{i} wr{i} ") in statement
         assert f"Batch.Asset.Standard {inputs}" in statement
+        assert f"Batch.Asset.MixedComplete (mixedProvider{i} rd{i} wr{i} {v}.condition)" in statement
         assert f"Batch.Asset.Settles {inputs} {v}.slots {v}.pairBase {v}.events" in statement
     receipt = json.loads(out.with_name(out.name + ".trust.json").read_text())
     assert receipt["policy"] == "native" and receipt["theorem"] == "FormalEVM.Request.delivered"
