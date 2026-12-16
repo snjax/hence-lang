@@ -69,6 +69,71 @@ def compare_gas(rpc, pair):
         assert gas[0] - gas[1] == 43
 
 
+def settlement(*, late=False, padding=0, after=False):
+    # The same body serves two providers with different peers and quotas.
+    # Keep the read result, guard, request and final write in the same frame.
+    rows = []
+    for i, name in enumerate(("one", "two")):
+        slot, n, amount = ["slot", 2+i], ["arg", 0], ["temp", 0]
+        guards = [["lt", ["lit", 0], n], ["le", n, slot]]
+        before = guards if not late and not after else []
+        middle = (guards if late else []) + [["add", n if after else slot, amount]]
+        middle += [["add", n, n]] * padding
+        payment = dict(target=i, tag=0xabc12345, args=["temp1"], before=middle)
+        commit = dict(tests=(guards if after else []) + [["sub", slot, amount]],
+                      writes=[[2+i, ["temp", 2+padding]]], logs=[])
+        rows.append(dict(name=name, types=["uint256"], reads=[0], writes=[], target=i,
+                         tag=0xe1e2e3e4, args=[], before=before, following=[payment], effect=commit))
+    methods = {r["name"]: (0xb3d55660+i, 1, False) for i, r in enumerate(rows)}
+
+    def build(**kw):
+        return fixed_update_image.compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kw)
+
+    with patch.object(fixed_sends, "_mixed_slots", return_value=set()):
+        old = build()
+    current = build()
+    if padding:
+        assert current == old
+        return
+    assert len(current.code) <= len(old.code)
+    for image in (old, current):
+        assert build(match_code=image.code) == image
+        for pc in image.body_pc:
+            trace = lift_remote.trace(image.code, pc, effects=True, mixed=True, arithmetic=True)
+            assert trace.count(".next .load") == (2 if image == current else 4 - int(after)), trace
+            if late or after:
+                # Never hoist a read over a call or failed check.
+                assert trace.index("(.direct ") < trace.rindex(".next .load")
+                if after:
+                    assert trace.index("(.move ") < trace.rindex(".next .load")
+    return old, current
+
+
+def compare_slots(rpc, images):
+    from allowance_fixture import create, word
+    from backend.constructor import creation
+    from fixed_token_fixture import TRUE, check_call
+    owner = rpc.call("eth_accounts")[0]
+    peers = [create(rpc, owner, bytes.fromhex("60015f5260205ff3")) for _ in range(2)]
+    slots = [(i, "addr", int(a, 16)) for i, a in enumerate(peers)] + [(2, "lit", 7), (3, "lit", 11)]
+    clients = [create(rpc, owner, out.code, creation(out.code, [], slots)) for out in images]
+    for i in (0, 1):
+        gas = []
+        for client in clients:
+            tx = dict(to=client, gas=hex(200_000), data=f"0x{0xb3d55660+i:08x}"+word(2))
+            receipt = rpc.send({"from": owner, **tx})
+            assert receipt["status"] == "0x1"
+            gas.append(int(receipt["gasUsed"], 16))
+            trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+            read, transfer = trace["calls"]
+            assert not check_call(read, "STATICCALL", client, peers[i], "0xe1e2e3e4", TRUE)
+            assert not check_call(transfer, "CALL", client, peers[i], "0xabc12345"+word(8+4*i), TRUE)
+            for j in (0, 1):
+                actual = rpc.call("eth_getStorageAt", client, hex(2+j), "latest")
+                assert int(actual, 16) == 7 + 4*j - int(j <= i)
+        assert gas[0] - gas[1] == 197, gas
+
+
 def replay(tmp):
     source = tmp / "MeasuredPair.lean"
     source.write_text("""import FormalEVM.DSL.Fixed.Contract
@@ -82,16 +147,21 @@ interface Asset {
 
 contract MeasuredPair (s, msg) {
   state left, right : address
-  constructor(first : address, second : address) => return { left := first, right := second }
+  state quota : Nat
+  constructor(first : address, second : address, q : uint256) => return { left := first, right := second, quota := q }
   external settle(n : uint256) => do
+    require (0 < n ∧ n ≤ s.quota)
     let amount ← readFrom s.left Asset.balanceOf(msg.self)
-    requireTrue s.left Asset.pay(msg.sender, amount)
+    let due ← checked (s.quota + amount)
+    requireTrue s.left Asset.pay(msg.sender, due)
     requireTrue s.right Asset.pay(msg.sender, n)
-    unchanged s
+    update s { quota -= n }
 }
 """)
     files = compiler.run("build", source, tmp / "pair", "native")
-    assert bytes.fromhex(files["runtime.hex"]).count(b"\x5a\xf1") == 1
+    runtime = bytes.fromhex(files["runtime.hex"])
+    assert runtime.count(b"\x5a\xf1") == 1
+    assert runtime.count(bytes.fromhex("600254")) == 1  # The single load of quota.
     plan = fixed_sends.call_windows
 
     def changed(calls):
@@ -114,6 +184,10 @@ contract MeasuredPair (s, msg) {
 
 
 if __name__ == "__main__":
+    early = settlement()
+    late = settlement(late=True)
+    settlement(after=True)
+    settlement(padding=9)
     for first in (False, True):
         for changed in (False, True):
             pair = images(first_write=first, change_tag=changed)
@@ -121,6 +195,8 @@ if __name__ == "__main__":
                 from allowance_fixture import chain
                 with chain.anvil() as node:
                     compare_gas(node, pair)
+                    compare_slots(node, early)
+                    compare_slots(node, late)
     with fixed_builds("DSL.Fixed.Peer"), TemporaryDirectory() as temp:
         replay(Path(temp))
-    print("Mixed CALL windows, replay, forecast thresholds and selector rejection OK")
+    print("Mixed CALL windows, slot reuse, replay, forecast thresholds and selector rejection OK")

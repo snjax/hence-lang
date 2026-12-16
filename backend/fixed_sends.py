@@ -414,6 +414,24 @@ def _target_cache(call, keys, budget):
     return set(ranked[:budget])
 
 
+def _fused(tests, i):
+    # requirements() loads the bound once, before testing 0 < x ≤ bound.
+    op, a, _ = tests[i]
+    return i > 0 and op == "le" and tests[i - 1] == ["lt", ["lit", 0], a]
+
+
+def _mixed_slots(call, budget):
+    """Count actual SLOADs over guarded requests and the final effect."""
+    reads = Counter()
+    for tests in (call.before, *(s.before for s in call.following), call.effect["tests"]):
+        for i, (_, a, b) in enumerate(tests):
+            for v in ((b,) if _fused(tests, i) else (a, b)):
+                if v[0] == "slot":
+                    reads[tuple(v)] += 1
+    reads.update(tuple(v) for _, v in call.effect["writes"] if tuple(v) in reads)
+    return {key for key, n in reads.most_common(budget) if n > 1}
+
+
 def _cache(call, budget, reuse):
     """Prioritize repeated SLOADs. A calldata load costs 6, a DUP costs 3."""
     reads = Counter(tuple(v) for _, a, b in call.before for v in (a, b) if v[0] == "slot")
@@ -440,7 +458,7 @@ def _cache(call, budget, reuse):
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
-         exit_owner=None, batch=False, prefixes=(), join_calls=None):
+         exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -480,6 +498,11 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         if (not call.reads and not any(s.before for s in call.following) and
                 call.before and call.effect and not call.effect["logs"]):
             pending = _cache(call, max(0, _headroom(call, len(keys))), reuse)
+        elif mixed_slots and call.reads and call.effect and budget > len(cached):
+            # Reserve room for every retained destination. Snapshot effects
+            # (logs or multiple writes) have a separate emitter and no budget.
+            pending = _mixed_slots(call, budget - len(cached))
+            budget -= len(pending)
 
         # A retired binding stays in DSL numbering (including nonzero
         # facts). Only physical offsets into the EVM stack change.
@@ -508,24 +531,33 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         saved_at = []
         positive = set() if simplify_div else None
         requirements = partial(fixed_updates.requirements, resolve=resolve, scale=scale, positive=positive)
-        start = depth = 0
-        for index, (op, a, b) in enumerate(call.before):
-            needed = pending.intersection(tuple(v) for v in (a, b)
-                                          if v[0] == "slot" or op in fixed_updates.ARITHMETIC)
-            if needed:
-                block = call.before[start:index]
-                for part in requirements(block, reject, depth):
-                    emit(part)
-                depth += fixed_updates.results(block)
-                for k in sorted(needed):
-                    emit(resolve(k, depth))
-                    saved[k] = depth + len(saved)
-                    saved_at.append(depth)
-                pending -= needed
-                start = index
-        for part in requirements(call.before[start:], reject, depth):
-            emit(part)
-        depth = fixed_updates.results(call.before)
+
+        def checks(tests, depth, consume=None):
+            start = 0
+            for index, (op, a, b) in enumerate(tests):
+                if not pending:
+                    break
+                needed = pending.intersection(tuple(v) for v in (a, b)
+                                              if v[0] == "slot" or op in fixed_updates.ARITHMETIC)
+                if needed:
+                    # Keep a fused guard intact and load its bound where the
+                    # original emitter loads it, even after returned words.
+                    split = index - int(bool(call.reads) and _fused(tests, index))
+                    block = tests[start:split]
+                    for part in requirements(block, reject, depth):
+                        emit(part)
+                    depth += fixed_updates.results(block)
+                    for k in sorted(needed):
+                        emit(resolve(k, depth))
+                        saved[k] = depth + len(saved)
+                        saved_at.append(depth)
+                    pending.difference_update(needed)
+                    start = split
+            for part in requirements(tests[start:], reject, depth, consume=consume):
+                emit(part)
+            return depth + fixed_updates.results(tests[start:])
+
+        depth = checks(call.before, 0)
 
         # A batch has no intermediate bindings. Between requests, the
         # selector and target cover at most seven checked address words.
@@ -575,9 +607,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                         retired.add(index)
                         return True
 
-                for part in requirements(step.before, reject, depth, consume=consume):
-                    emit(part)
-                depth += fixed_updates.results(step.before)
+                depth = checks(step.before, depth, consume)
             # Load only at the first actual request, never across its
             # guards. Preserve bind indices by recording the new word
             # like any other cached operand. If no space remains, replace
@@ -667,11 +697,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             continue
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
-        if call.effect and (keys or saved):
-            tests = call.effect["tests"]
-            for part in requirements(tests, reject, depth):
-                emit(part)
-            depth += fixed_updates.results(tests)
+        if call.effect and (keys or saved or pending):
+            depth = checks(call.effect["tests"], depth)
             writes = call.effect["writes"]
             for pos, (_, v) in enumerate(reversed(writes)):
                 operand = resolve(v, depth)
