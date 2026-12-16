@@ -26,17 +26,22 @@ class WeightedDispatch(unittest.TestCase):
         self.assertEqual(out.encoding, "linear8")
         self.assertEqual(out.dispatch_tags, (1, 6, 3, 10, 9, 8, 7, 5, 4, 2))
         self.assertEqual(out, getters(tags, match_code=out.code))
-        self.assertEqual(out, getters(tags, call_weights=skewed))
+        # At 100 calls the same order wins, but the cheap exit layout
+        # shares loads. At 10000 calls the extra inline bytes pay off.
+        compact = getters(tags, call_weights=skewed)
+        self.assertEqual(compact.dispatch_tags, out.dispatch_tags)
+        self.assertLess(len(compact.code), len(out.code))
+        self.assertEqual(compact, getters(tags, match_code=compact.code))
         self.assertEqual(out, getters(tags, expected_calls=10000,
                                       call_weights={name: 3*w for name, w in reversed(skewed.items())}))
         baseline = getters(tags, expected_calls=100)
-        self.assertEqual(out.arms, baseline.arms)
-        self.assertEqual(out.code[out.code[3]:], baseline.code[baseline.code[3]:])
-        self.assertEqual(out.code.count(0), baseline.code.count(0))
+        self.assertEqual(compact.arms, baseline.arms)
+        self.assertEqual(compact.code[compact.code[3]:], baseline.code[baseline.code[3]:])
+        self.assertEqual(compact.code.count(0), baseline.code.count(0))
         self.assertEqual([row[0] for row in out.route_arms], list(out.dispatch_tags))
         # Omitted names receive zero mass. A large implied total changes layout.
         broad = {f"g{i}": 1000 for i in range(8)}
-        self.assertEqual(getters(tags, call_weights=broad), getters(tags))
+        self.assertEqual(getters(tags, call_weights=broad), getters(tags, expected_calls=8000))
         self.assertEqual(getters(tags, expected_calls=0, call_weights=broad).encoding, "linear8")
 
     def test_chains(self):
@@ -66,7 +71,21 @@ class WeightedDispatch(unittest.TestCase):
             out = getters(tags, call_weights={"g0": 1})
             self.assertEqual(out.dispatch_tags[0], 1)
             self.assertEqual(out, getters(tags, match_code=out.code))
-            self.assertEqual(out.arms, getters(tags).arms)
+            # The weighted order changes only the routing bytes within
+            # the same exit layout. Low volume can share the final load.
+            self.assertEqual(out.arms, getters(tags, expected_calls=0).arms)
+            hot = getters(tags, call_weights={"g0": 10000})
+            self.assertEqual(hot.arms, getters(tags).arms)
+
+    def test_exit_weights(self):
+        # Both forecasts have the same volume. The first physical getter
+        # reaches the shared block directly, the second needs a jump.
+        tags = (1, 2)
+        compact = getters(tags, call_weights={"g0": 100})
+        inline = getters(tags, call_weights={"g1": 100})
+        self.assertLess(len(compact.code), len(inline.code))
+        self.assertEqual(getters(tags, match_code=compact.code), compact)
+        self.assertEqual(getters(tags, match_code=inline.code), inline)
 
     def test_miss_forecasts(self):
         # Same hit order. Unknown selectors can tip both break-even points.

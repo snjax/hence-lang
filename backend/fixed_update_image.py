@@ -211,7 +211,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
-          live_targets=True, last_use=True, stage=False, exit_owner=None):
+          live_targets=True, last_use=True, stage=False, exit_owner=None, getter_layout=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -249,7 +249,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     if shared_release:
         image.emit(f"done: DEST {release}")
         release = "@done JUMP"
-    if shared_reply:
+    if shared_reply and getter_layout is None:
         image.emit(f"reply: DEST {reply}")
         reply = "@reply JUMP"
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
@@ -257,7 +257,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     def arm(name, checks=""):
         arm_gate(image, names, methods, name, checks, local=not lock_local and name in updates.rows)
 
-    getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply)
+    load = {"share_load": True} if getter_layout == "shared_load" else {}
+    getters.emit(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI", reply=reply, **load)
     local_done = release if lock_local else "STOP"
     # A preceding LOG may have expanded memory past a single ABI word.
     ack_done = ("0 0 TSTORE " if lock_local else "") + "1 0 STORE 32 0 RETURN"
@@ -292,7 +293,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     expected_calls is explicit, the forecast volume. Without a forecast,
     inline external reads (including reads between calls) only if both
     runtime bytes and deploy gas are no worse. A forecast can amortize
-    unsharing the strict CALL helper as well. Replay only needs match_code.
+    unsharing the strict CALL helper as well. For local methods, compare
+    a shared load and return against inline exits. Replay only needs match_code.
     """
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
@@ -301,12 +303,13 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
     def candidate(lock_local, *, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
-                  live_targets=False, last_use=False, stage=False, exit_owner=None):
+                  live_targets=False, last_use=False, stage=False, exit_owner=None, getter_layout=None):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
-                             live_targets=live_targets, last_use=last_use, stage=stage, exit_owner=exit_owner)
+                             live_targets=live_targets, last_use=last_use, stage=stage, exit_owner=exit_owner,
+                             getter_layout=getter_layout)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -324,6 +327,25 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
         layouts.append((dict(inline=True), savings))
     profiled = expected_calls is not None or call_weights is not None or match_code is not None
+    # Multi-key reads hash through scratch memory and use a different
+    # return convention. Only the ordinary scalar/indexed emitter is safe.
+    if not reads and not calls and type(getters) is fixed.Getters and len(getters.names) >= 2:
+        # A shared SLOAD replaces each private SLOAD and folds the return
+        # helper into the first physical arm. Compared with a shared reply
+        # this saves PUSH + JUMP (11) there. Compared with private returns
+        # it costs DEST (1) there and PUSH + JUMP + DEST (12) elsewhere.
+        shared = len(getters.names) > 3
+        compare_exits = profiled and fixed_dispatch.supported(len(methods))
+        if shared or compare_exits:
+            savings = dict.fromkeys(getters.names, 0 if shared else -12)
+            savings[getters.first] += 11
+            layout = (dict(getter_layout="shared_load"), savings)
+            if shared and match_code is not None:
+                layouts.insert(0, layout)
+            else:
+                layouts.append(layout)
+            if shared and compare_exits:
+                layouts.append((dict(getter_layout="inline"), dict.fromkeys(getters.names, 12)))
     if calls and fixed_dispatch.supported(len(methods)):
         if any(c.reads for c in calls):
             # Mixed paths already inline CALL. Compare sharing just the reads.

@@ -273,11 +273,27 @@ class Getters:
     def arity(self, row):
         return int(row.count is not None)
 
-    def emit(self, arm, emit, *, arg, reject, reply):
+    @property
+    def first(self):
+        """First physical getter, including when all getters are indexed."""
+        return next((r.name for r in self.rows if r.count is None), self.rows[0].name)
+
+    def emit(self, arm, emit, *, arg, reject, reply, share_load=False):
         """The caller owns the ABI entry guard, rejection target and return path."""
+        # Indexed range checks and slot arithmetic stay in each arm. Only
+        # the final slot on the stack crosses the shared return edge.
+        first = self.first if share_load else None
+
+        def read(name):
+            if not share_load:
+                return f"SLOAD {reply}"
+            if name == first:
+                return f"reply: DEST SLOAD {reply}"
+            return "@reply JUMP"
+
         for name, slot in self.scalars.items():
             arm(name)
-            emit(f"{slot} SLOAD {reply}")
+            emit(f"{slot} {read(name)}")
         for r in self.rows:
             if r.count is None:
                 continue
@@ -287,7 +303,7 @@ class Getters:
                 guard = f"{arg} {r.count.bit_length() - 1} SHR"
             else:
                 guard = f"{r.count} {arg} LT ISZERO"
-            emit(f"{guard} {reject} {arg} {offset}SLOAD {reply}")
+            emit(f"{guard} {reject} {arg} {offset}{read(r.name)}")
 
 
 def load_getters(module, fields):

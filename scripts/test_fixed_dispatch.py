@@ -216,7 +216,14 @@ class Dispatch(unittest.TestCase):
         self.assertEqual((old.encoding, old.code[3]), ("indexed", 56))
         self.assertEqual(old.routing, "mode := .low")
         self.assertEqual(out.code.count(bytes.fromhex("5f52595ff3")), 1)  # shared MSIZE return
-        self.assertEqual(sha256(old.code).hexdigest(),
+        # Reconstruct the original shared-return image (before the shared
+        # load) and pin the original scaled router bytes as well.
+        with patch.object(fixed_dispatch, "prefer_direct", return_value=False):
+            old_scaled = scaled(TAGS)
+            old_absolute = getters(TAGS)
+        self.assertEqual(getters(TAGS, match_code=old_absolute.code), old_absolute)
+        self.assertEqual(len(old_absolute.code) - len(out.code), 6)
+        self.assertEqual(sha256(old_scaled.code).hexdigest(),
                          "0640123b4fb0be492d5bac9a44fb79e0218ce7a190b3e35001fd7ca133e97cd9")
 
     def test_absolute_limit(self):
@@ -251,19 +258,24 @@ class Dispatch(unittest.TestCase):
             with patch.object(fixed_dispatch, "choose", side_effect=AssertionError):
                 self.assertEqual(getters(tags, match_code=original.code), original)
             compact = getters(tags, expected_calls=0)
-            if 4 <= n <= 22:
+            if n == 3:
+                self.assertEqual(len(original.code) - len(compact.code), 5)
+                self.assertEqual(getters(tags, match_code=compact.code), compact)
+                self.assertEqual(getters(tags, expected_calls=10000), original)
+            elif 4 <= n <= 22:
                 self.assertLess(len(compact.code), len(original.code))
                 self.assertIn(compact.encoding, ("linear8", "linear16"))
                 self.assertEqual(getters(tags, match_code=compact.code), compact)
                 fast = getters(tags, expected_calls=10000)
                 self.assertEqual(getters(tags, match_code=fast.code), fast)
+                self.assertEqual(fast.code.count(bytes.fromhex("5f52595ff3")), n)
                 if n == 15:
                     # Two short chains fit under PC 256, beating a scaled perfect table.
                     self.assertEqual((fast.encoding, fast.mode), ("absolute", 13))
                     self.assertEqual(fixed_dispatch.hits(tags, fast.mode, fast.encoding), 929)
                     self.assertEqual(fixed_dispatch.hits(tags, original.mode, original.encoding), 945)
                 else:
-                    self.assertEqual(fast, original)
+                    self.assertEqual((fast.encoding, fast.mode), (original.encoding, original.mode))
             else:
                 self.assertEqual(compact, original)
         tags = range(1, 11)
@@ -308,12 +320,62 @@ class Dispatch(unittest.TestCase):
                     self.assertEqual(sent["status"], "0x1")
                     hits += int(sent["gasUsed"], 16)
                 scores.append((deploy, hits))
+                # At high volume every load returns inline. The shared path
+                # pays one DEST for the first arm and PUSH/JUMP/DEST elsewhere.
+                overhead = 0 if n == 10000 else 1 + 12 * (len(tags) - 1)
                 deltas.add((deploy - fixed_dispatch.deployment(out.code, plan),
-                            hits - fixed_dispatch.hits(tags, out.mode, out.encoding)))
+                            hits - fixed_dispatch.hits(tags, out.mode, out.encoding) - overhead))
         self.assertEqual(len(deltas), 1)  # only constant components were omitted
         for i, n in enumerate((0, 275, 10000)):
             costs = [d * len(tags) + h * n for d, h in scores]
             self.assertEqual(costs.index(min(costs)), i)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
+    def test_getter_exits(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        plan = dict(types=[], bindings=[(slot, "lit", 51 + slot) for slot in range(5)])
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+            # The first physical arm need not be the first declared getter.
+            # Also exercise the all-indexed case and a zero-suffix selector.
+            for count in (None, 2):
+                rows = fixed.Getters.parse([["a", 1, "uint256", 2], ["b", 3, "uint256", count]])
+                methods = {"a": (0x11223300, 1, True), "b": (0x12345678, int(count is not None), True)}
+
+                def build(**opts):
+                    return compile_runtime(fixed_updates.Updates([]), getters=rows, methods=methods,
+                                           creation_plan=plan, **opts)
+
+                inline, compact = build(), build(expected_calls=0)
+                self.assertLess(len(compact.code), len(inline.code))
+                self.assertEqual(build(match_code=compact.code), compact)
+                dest = compact.code.index(bytes.fromhex("5b545f52595ff3"))
+                bad = bytearray(compact.code)
+                bad[dest+1] ^= 1
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    build(match_code=bytes(bad))
+
+                def run(out):
+                    init = constructor.creation(out.code, **plan)
+                    tx = rpc.send(dict(base, data="0x" + init.hex()))
+                    self.assertEqual(tx["status"], "0x1")
+                    target = dict(base, to=tx["contractAddress"])
+                    prices = []
+                    for row in rows.rows:
+                        tag = f"0x{methods[row.name][0]:08x}"
+                        for i in range(row.count or 1):
+                            call = dict(target, data=tag + (f"{i:064x}" if row.count else ""))
+                            self.assertEqual(rpc.query(call), (True, f"0x{51 + row.slot + i:064x}"))
+                            prices.append(int(rpc.send(call)["gasUsed"], 16))
+                        self.assertEqual(rpc.query(dict(target, data=tag[:-2])), (False, "0x"))
+                        if row.count:
+                            for suffix in ("", "00"*31, f"{row.count:064x}", "ff"*32):
+                                self.assertEqual(rpc.query(dict(target, data=tag+suffix)), (False, "0x"))
+                    return prices
+
+                delta = [a - b for a, b in zip(run(compact), run(inline), strict=True)]
+                self.assertEqual(delta, [12, 12, 1] if count is None else [1, 1, 12, 12])
 
     def test_bad_selectors(self):
         for tags in ((), (1, 1), (0, 0), (-1,), (True,), (2**32+1,)):
