@@ -74,24 +74,40 @@ def _allocations(items, parties):
     return rows
 
 
-def _seeds(items, codes):
-    installed = {address for address, code in codes if code}
-    seen, seeds = set(), []
+def _seeds(items):
+    seeds = {}
     for item in _array(items):
-        fields(item, ("address", "creator"), ("transfers", "approvals"))
+        fields(item, ("address", "creator"), ("transfers", "approvals", "materialize"))
         address, creator = nat(item["address"], 160), nat(item["creator"], 160)
-        if address not in installed:
-            raise ValueError("Certified token requires an account with nonempty code")
-        if address in seen:
+        if address in seeds:
             raise ValueError("Duplicate certified token address")
-        seen.add(address)
+        if "materialize" in item:
+            _flag(item["materialize"])
         transfers = _allocations(item.get("transfers", []), ("to",))
         approvals = _allocations(item.get("approvals", []), ("owner", "spender"))
-        seeds.append(f"{{ address := {address}, creator := {creator}, "
-                     f"transfers := {transfers}, approvals := {approvals} }}")
+        seeds[address] = (f"{{ address := {address}, creator := {creator}, "
+                          f"transfers := {transfers}, approvals := {approvals} }}")
     if not seeds:
         raise ValueError("Expected at least one certified token")
-    return "\ndef replayTokens : List IR.Auto.TokenSeed.Seed := [" + ",\n  ".join(seeds) + "]\n"
+    return seeds
+
+
+def materialized(batch: dict) -> list[int]:
+    """Addresses simulated from seeds in a JSON object already validated by render."""
+    return [t["address"] for t in batch.get("certifiedTokens", []) if t.get("materialize") is True]
+
+
+def _install(addresses):
+    # Use the certified model itself for the final state, including aliases,
+    # repeated transfers and overwritten allowances. An invalid initial state
+    # is rejected by Replay.acceptsToken, even when its slot list is empty.
+    return f"""  let models := replayTokens.filter fun t => ({addresses} : List Nat).contains t.address.val
+  let codes := codes ++ models.map fun t => (t.address.val, Token.code)
+  let slots := slots ++ models.flatMap fun t =>
+    match t.initial with
+    | none => []
+    | some s => (Token.cells t.creator.val [] t.extra).map fun c => ((t.address.val, c.slot), s c.key)
+"""
 
 
 def render(data: bytes) -> str:
@@ -102,6 +118,9 @@ def render(data: bytes) -> str:
     if nonce == 2**64 - 1:
         raise ValueError("CREATE must be able to increment the nonce")
     gas, fuel = nat(batch["gas"], 64), nat(batch["fuel"], 64)
+    tokens = _seeds(batch["certifiedTokens"]) if "certifiedTokens" in batch else {}
+    models = materialized(batch)
+    simulated = set(models)
     balances, nonces, codes, storage = {}, [], [], []
     for account in _array(batch.get("accounts", [])):
         fields(account, ("address",), ("balance", "nonce", "code", "storage"))
@@ -109,22 +128,37 @@ def render(data: bytes) -> str:
         if address in balances:
             raise ValueError("Duplicate account address")
         balances[address] = nat(account.get("balance", 0), 256)
+        if address in simulated:
+            if "code" in account or "storage" in account:
+                raise ValueError("Materialized tokens cannot specify account code or storage")
+            nonces.append((address, nat(account.get("nonce", 1), 64)))
+            continue
         nonces.append((address, nat(account.get("nonce", 0), 64)))
         codes.append((address, _bytes(account.get("code", "0x"))))
         for key, value in _pairs(account.get("storage", []), 256):
             storage.append(((address, key), nat(value, 256)))
+    nonces.extend((address, 1) for address in models if address not in balances)
+    installed = {address for address, code in codes if code}
+    if tokens.keys() - simulated - installed:
+        raise ValueError("Certified token requires an account with nonempty code")
     access = _access(batch.get("access", []))
     requests = ",\n      ".join(_request(r) for r in _array(batch["requests"]))
     owner = "  let owner := EVM.Create.address sender nonce\n" if requests else ""
-    seeds = _seeds(batch["certifiedTokens"], codes) if "certifiedTokens" in batch else ""
-    return f"""def replayBatch : Market.Replay.Batch :=
+    before = after = install = ""
+    if tokens:
+        seeds = "def replayTokens : List IR.Auto.TokenSeed.Seed := [" + ",\n  ".join(tokens.values()) + "]\n"
+        if models:
+            before, install = seeds + "\n", _install(models)
+        else:
+            after = "\n" + seeds
+    return f"""{before}def replayBatch : Market.Replay.Batch :=
   let sender : World.Address := {sender}
   let nonce : Nat := {nonce}
 {owner}  let balances : List (Nat × Nat) := {list(balances.items())}
   let nonces : List (Nat × Nat) := {nonces}
   let codes : List (Nat × EVM.Bytes) := {codes}
   let slots : List ((Nat × Nat) × Nat) := {storage}
-  let readSlot := fun (a : World.Address) (k : Nat) => (slots.lookup (a.val, k)).getD 0
+{install}  let readSlot := fun (a : World.Address) (k : Nat) => (slots.lookup (a.val, k)).getD 0
   {{ before := {{
       state := {{ original := readSlot, current := readSlot }}
       balance := fun a => (balances.lookup a.val).getD 0
@@ -134,4 +168,4 @@ def render(data: bytes) -> str:
     inputs := [{requests}] }}
 
 def replayFuel : Nat := {fuel}
-{seeds}"""
+{after}"""

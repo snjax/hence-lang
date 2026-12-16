@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from market_history import render
+from market_history import materialized, render
 
 
 REQUEST = dict(sender=100, gas=150000, data="0x")
@@ -127,6 +127,54 @@ def replayTokens : List IR.Auto.TokenSeed.Seed := [{ address := 600, creator := 
 """)
         self.assertEqual(lean, output(accounts=accounts, certifiedTokens=[
             dict(first, transfers=[], approvals=[]), second]))
+
+    def test_materialized_tokens(self):
+        seed = dict(address=401, creator=500, materialize=True,
+                    transfers=[dict(to=700, amount=9), dict(to=700, amount=4)],
+                    approvals=[dict(owner=700, spender=800, amount=3),
+                               dict(owner=700, spender=800, amount=0)])
+        compact = output(certifiedTokens=[seed])
+        self.assertLess(compact.index("def replayTokens"), compact.index("def replayBatch"))
+        self.assertIn("nonces : List (Nat × Nat) := [(401, 1)]", compact)
+        self.assertIn("transfers := [(700, 9), (700, 4)]", compact)
+        self.assertIn("approvals := [(700, 800, 3), (700, 800, 0)]", compact)
+        self.assertIn("models.map fun t => (t.address.val, Token.code)", compact)
+        self.assertIn("match t.initial with", compact)
+        self.assertIn("Token.cells t.creator.val [] t.extra", compact)
+        self.assertIn("((t.address.val, c.slot), s c.key)", compact)
+
+        # Mixed histories must preserve explicit bytes and physical slots.
+        actual = dict(address=400, code="0x00af", storage=[[10, 23]])
+        control = dict(address=400, creator=500)
+        mixed = dict(accounts=[actual, dict(address=401, balance=44, nonce=17)],
+                     certifiedTokens=[seed, control, dict(address=300, creator=500, materialize=True)])
+        text = output(**mixed)
+        self.assertEqual(materialized(mixed), [401, 300])
+        self.assertIn("([401, 300] : List Nat).contains t.address.val", text)
+        self.assertIn("[(400, 0), (401, 44)]", text)
+        self.assertIn("[(400, 0), (401, 17), (300, 1)]", text)
+        self.assertIn("[(400, [0, 175])]", text)
+        self.assertIn("[((400, 10), 23)]", text)
+        self.assertEqual(materialized(BATCH), [])
+        self.assertEqual(materialized(dict(certifiedTokens=[control])), [])
+        self.assertEqual(output(accounts=[actual], certifiedTokens=[control]),
+                         output(accounts=[actual], certifiedTokens=[dict(control, materialize=False)]))
+
+    def test_materialization_requires_opt_in_and_fresh_slots(self):
+        seed = dict(address=400, creator=500, materialize=True)
+        for flag in (0, 1, None, "true", [], {}):
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                output(accounts=[dict(address=400, code="0x00")], certifiedTokens=[dict(seed, materialize=flag)])
+        for state in (dict(code="0x"), dict(code="0x00"), dict(storage=[]), dict(storage=[[0, 1]])):
+            with self.subTest(state=state), self.assertRaisesRegex(ValueError, "code or storage"):
+                output(accounts=[dict(address=400, **state)], certifiedTokens=[seed])
+        other = dict(address=401, creator=500)
+        for tokens in ([dict(seed, materialize=False)], [seed, other],
+                       [seed, dict(seed, materialize=False)]):
+            with self.subTest(tokens=tokens), self.assertRaises(ValueError):
+                output(certifiedTokens=tokens)
+        with self.assertRaises(ValueError):
+            output(accounts=[dict(address=400, nonce=2**64)], certifiedTokens=[seed])
 
     def test_certified_token_schema(self):
         token = dict(address=400, creator=500)
