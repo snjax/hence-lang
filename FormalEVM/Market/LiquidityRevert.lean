@@ -89,7 +89,7 @@ private theorem sourceRevert {model : List DSL.Service.Answer → Liquidity.Verd
 open ServiceLiquidityEntry in
 private theorem arrivalRevert {l : ServiceLiquidityEntry.Layout} {branch : Branch} {z : Cut}
     {first add remove : Nat}
-    (path : Resolved body j f first add remove l g branch z)
+    {cap : Nat} (path : Resolved body j f first add remove l g branch z cap)
     (img : j.ledger.code f.codeAt = body) (lock : Gate.Acquire body (branch.pc first add remove))
     (ran : run j f = some o) (stop : o.exit = .reverted bs) (free : ¬ Gate.locked j f.owner)
     (pass : g.accepts (snapshot (start j f)) = true ∧

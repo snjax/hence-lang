@@ -76,12 +76,12 @@ variable {raw : List Nat} {code : Bytes} {q : Bucket.Plan} {ts : Targets}
   {j : State} {f : World.Frame} {b : Branch} {z : Cut}
 
 theorem Resolved.complete {finish : Process → Option Outcome → Prop}
-    (step : Resolved code j f first add remove l h b z)
+    {cap : Nat} (step : Resolved code j f first add remove l h b z cap)
     (img : j.ledger.code f.codeAt = code)
     (lock : Gate.Acquire code (b.pc first add remove))
     (close : ∀ p, Ready code j f first add remove l h b p → finish p (eval j p)) :
     Completed code j f first add remove l h b z finish := by
-  obtain ⟨g,steps,path⟩ := step
+  obtain ⟨g,_,steps,path⟩ := step
   let t := arrival j f first add remove b g
   refine ⟨g,steps,eval j t,path (fun _ p => eval j p) (fun _ _ => rfl),?_⟩
   intro free pass rw paid

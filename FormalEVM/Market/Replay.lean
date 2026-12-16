@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ServiceTradeFrame
 import FormalEVM.IR.Auto.ServiceTradeTiming
+import FormalEVM.IR.Auto.ServiceLiquidityFrame
 import FormalEVM.IR.Auto.ServiceRouteTiming
 import FormalEVM.IR.Auto.ServiceRouteFrame
 import FormalEVM.IR.Auto.ServiceRouteCosts

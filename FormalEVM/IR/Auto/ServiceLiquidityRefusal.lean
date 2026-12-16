@@ -29,10 +29,10 @@ theorem Method.passed {d : Snapshot} {s : Storage.State} {m : Method}
   | burn => exact branch.2
 
 theorem Resolved.refused {j : State} {f : World.Frame} {b : Branch} {z : Cut}
-    (step : Resolved code j f first add remove l h b z)
+    {cap : Nat} (step : Resolved code j f first add remove l h b z cap)
     (denied : ¬ (h.accepts (snapshot (start j f)) = true ∧
       b.admits l (snapshot (start j f)) (project j f.owner))) : ServiceReplay.refused j f := by
-  obtain ⟨g,_,run⟩ := step
+  obtain ⟨g,_,_,run⟩ := step
   have actual := run (fun _ p => eval j p) (fun _ _ => rfl)
   simp only [outcome,denied,↓reduceIte] at actual
   split at actual

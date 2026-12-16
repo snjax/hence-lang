@@ -143,6 +143,28 @@ def main():
                 "lpIssue_bytes", "lpBurn_bytes", "lpRegistered_bytes"} <= names, names
     assert len(sites) == 2
 
+    # Decrease the published costs and both theorem statements together.
+    # The rejection must come from byte costs even though the table agrees.
+    prices = re.findall(r"reject d s\) (\d+) := by", proof)
+    assert len(prices) == 2 and int(prices[0]) >= 6300 and int(prices[1]) >= 2100
+    cheaper = proof
+    for gas in prices:
+        cheaper = cheaper.replace(f"reject d s) {gas} := by", f"reject d s) {int(gas)-1} := by")
+    old_pair = f"{prices[0]}, {prices[1]}⟩"
+    assert cheaper.count(old_pair) == 1
+    cheaper = cheaper.replace(old_pair, f"{int(prices[0])-1}, {int(prices[1])-1}⟩")
+    try:
+        replay.check(cheaper)
+    except subprocess.CalledProcessError as err:
+        output = err.stdout + err.stderr
+        assert "timeout" not in output and "decide" in output, output
+        failures = re.findall(r"Settlement\.lean:(\d+):\d+: error", output)
+        lines = cheaper.splitlines()
+        assert {next(s.split()[1] for s in reversed(lines[:int(n)]) if s.startswith("theorem "))
+                for n in failures} == {"lpAddition", "lpRemoval"}, output
+    else:
+        raise AssertionError("accepted understated issue and burn gas")
+
     # Regenerate the proof from the mutated image so each byte fact still
     # holds. These contradictions must be caught by independent path, lock
     # and source obligations rather than a stale blob equality.

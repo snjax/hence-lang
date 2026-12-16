@@ -27,6 +27,14 @@ def Method.endpoint (issueName burnName : String) (m : Method) : Endpoint :=
     | .burn => {redemption with name := burnName}
   ⟨e.name,e.canonical,e.inputs⟩
 
+def Method.fee (l : Layout) : Method → Nat
+  | .issue => l.issueGas
+  | .burn => l.burnGas
+
+def Method.prefix (q : Bucket.Plan) (hs : List Header) (issueName burnName : String)
+    (l : Layout) (m : Method) : Nat :=
+  namedCost q hs (m.endpoint issueName burnName) (m.fee l)
+
 def Method.before (l : Layout) : Method → Option Nat
   | .issue => some l.deadline
   | .burn => none
@@ -169,8 +177,8 @@ noncomputable def outcome (j : State) (f : World.Frame) (first add remove : Nat)
 /-- The exact path cost is tied to the same guarded prefix for every
     starting budget. The continuation is needed only on actual admissions. -/
 def Resolved (code : Bytes) (j : State) (f : World.Frame) (first add remove : Nat)
-    (l : Layout) (h : Header) (b : Branch) (z : Cut) : Prop :=
-  ∃ g, (∀ p : Process, image p = code → snapshot p = snapshot (start j f) →
+    (l : Layout) (h : Header) (b : Branch) (z : Cut) (cap : Nat) : Prop :=
+  ∃ g ≤ cap, (∀ p : Process, image p = code → snapshot p = snapshot (start j f) →
     p.cpu = ⟨5,[],[]⟩ → project p.journal p.env.owner = project j f.owner →
     Gate.Linear p g (applyStorage p g z.cpu z.ledger)) ∧
     ∀ k : Continue, (∀ p, Ready code j f first add remove l h b p → eval j p = k b p) →
@@ -178,17 +186,17 @@ def Resolved (code : Bytes) (j : State) (f : World.Frame) (first add remove : Na
         (h.accepts (snapshot (start j f)) = true ∧
           b.admits l (snapshot (start j f)) (project j f.owner)) k
 
-private theorem resolveCut {z : Cut} (gate : Gate.Installed code bad)
+private theorem resolveCut {z : Cut} {cap : Nat} (gate : Gate.Installed code bad)
     (lock : Gate.Acquire code (b.pc first add remove))
     (img : j.ledger.code f.codeAt = code) (native : World.Calls.precompile f.codeAt = false)
-    (path : WarmPath code (snapshot (start j f)) ⟨5,[],[]⟩ (project j f.owner) z)
+    (path : WarmPath code (snapshot (start j f)) ⟨5,[],[]⟩ (project j f.owner) z cap)
     (route : Reaches bad first add remove (project j f.owner) b
       (h.accepts (snapshot (start j f)) = true ∧
         b.admits l (snapshot (start j f)) (project j f.owner)) z) :
-    Resolved code j f first add remove l h b z := by
+    Resolved code j f first add remove l h b z cap := by
   subst code
-  obtain ⟨g,steps⟩ := path
-  refine ⟨g,steps,?_⟩
+  obtain ⟨g,le,steps⟩ := path
+  refine ⟨g,le,steps,?_⟩
   intro k follow
   unfold outcome
   split
@@ -246,6 +254,7 @@ abbrev Resolves (raw : List Nat) (deps : Imports) (code : Bytes)
       let bad := GatedBucket.rejectPC q
       Resolved code j f first add remove l h (m.branch s)
         (if h.accepts d then m.cut l first add remove bad d s else here bad [] s)
+        (m.prefix q hs issueName burnName l)
 
 theorem Paths.resolve
     (paths : Paths code hs rs first add remove (GatedBucket.rejectPC q) issueName burnName l)
@@ -261,7 +270,8 @@ theorem Paths.resolve
   let bad := GatedBucket.rejectPC q
   have path : ∃ h ∈ hs, h.matchesSource prog ts (m.endpoint issueName burnName) = true ∧
       h.before = m.before l ∧ WarmPath code d ⟨5,[],[]⟩ s
-        (if h.accepts d then m.cut l first add remove bad d s else here bad [] s) := by
+        (if h.accepts d then m.cut l first add remove bad d s else here bad [] s)
+        (m.prefix q hs issueName burnName l) := by
     cases m
     · exact enter a src member d hit paths.issueBound (paths.issue d s)
     · exact enter a src member d hit paths.burnBound (paths.burn d s)
