@@ -59,6 +59,9 @@ COVERAGE = (_local_coverage("getter", LOCAL_FRAME_CAPS["views"]) +
 example : IR.Auto.ServiceReplay.Safety actions (DSL.Exchange.Full.dependencies shares base) body :=
   delivered.safety
 
+example : Candidate.witness.quoteFunding body :=
+  Candidate.stages.verify.quoteFunding
+
 example : IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body
     Candidate.witness.early :=
   fun {_} src => Candidate.stages.verify.earlyFailures (Candidate.sources.translation.mp src)
@@ -172,6 +175,9 @@ private def coverageField : Market.Replay.Role → String
   let signatures := fun mode : IR.Auto.ServiceReplay.Protection =>
     (w.roles.filter (fun r => r.protection == mode)).map fun r => (w.describe r).canonical
   let classified := (signatures .gated ++ ["receive()"],signatures .snapshot)
+  let funded := w.quotes.map fun r =>
+    ((w.describe (.quote r)).canonical, IR.Auto.ServiceQuotes.budget w.plan r none)
+  IO.println ("FEM_QUOTE_GAS " ++ (Lean.toJson funded).compress)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
   let price := w.trades.map fun r =>
@@ -189,9 +195,15 @@ class MarketAudit(auto_trust.Audit):
     def __init__(self):
         super().__init__("native", ("Candidate",))
         self.rows = self.classified = self.guards = self.prices = self.floor = self.lp = self.routes = None
+        self.quote_gas = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
+        funded = [line.removeprefix("FEM_QUOTE_GAS ") for line in binding.splitlines()
+                  if line.startswith("FEM_QUOTE_GAS ")]
+        if len(funded) != 1:
+            raise ValueError("Missing or ambiguous Market quote gas")
+        self.quote_gas = json.loads(funded[0])
         rows = [line.removeprefix("FEM_ROLES ") for line in binding.splitlines()
                 if line.startswith("FEM_ROLES ")]
         if len(rows) != 1:
@@ -226,6 +238,9 @@ class MarketAudit(auto_trust.Audit):
         if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"] + liquidity)
                 or Counter(snapshot) != Counter(groups["quotes.observed"])):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
+        if (not self.quote_gas or Counter(name for name, _ in self.quote_gas) != Counter(snapshot)
+                or any(type(gas) is not int or not 0 < gas < 2**64 for _, gas in self.quote_gas)):
+            raise ValueError("Market quote gas differs from the checked method roles")
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity)
         strict, (amount, minimum) = self.floor
         if minimum != (amount + 1 if strict else max(1, amount)):
@@ -296,6 +311,10 @@ class MarketAudit(auto_trust.Audit):
                     initialPayment=seed, routedGuardFailures=routed,
                     localFrameGasCaps={name: cap for role, cap in LOCAL_FRAME_CAPS.items()
                                        for name in groups[role]},
+                    quoteFrameGas=dict(sufficient=dict(self.quote_gas), boundsConsumption=False,
+                                       requires=["matchingTokenSlot", "representableBalance",
+                                                 "completedChildIfLaunched"],
+                                       outcomes=["returnWord", "emptyRevert"]),
                     liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
                                            sourceDemands=dict(self.lp), rollback="meteredParentFrame"),
                     directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",

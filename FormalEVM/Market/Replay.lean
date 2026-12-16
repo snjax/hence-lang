@@ -5,6 +5,7 @@ import FormalEVM.IR.Auto.ServiceBranchGuard
 import FormalEVM.DSL.Exchange.Liquidity.Add
 import FormalEVM.IR.Auto.ServiceLiquidityRefusal
 import FormalEVM.IR.Auto.ServiceReserveResult
+import FormalEVM.IR.Auto.ServiceQuoteGas
 import FormalEVM.IR.Auto.ServiceLPResult
 import FormalEVM.IR.Auto.ServicePaymentResult
 import FormalEVM.IR.Auto.ServiceTradeRefusal
@@ -96,6 +97,18 @@ def Witness.describe (w : Witness) : Role → DSL.Service.Endpoint
 
 def Witness.covered (w : Witness) (actions : List Nat) :=
   ServiceReplay.aligned actions imports w.roles w.describe
+
+/-- One entry threshold per certified selector. The allowance for the
+    actual child call is a hypothesis, independent of the ABI. -/
+def Witness.quoteFunding (w : Witness) (body : EVM.Bytes) : Prop :=
+  ∀ (r : QuoteReplay.Route), r ∈ w.quotes →
+  ∀ (j : World.Execution.State) (f : World.Frame) (token : World.Address),
+    j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
+    Region.sig (World.Pure.input f) = EVM.methodID r.method.toSignature.canonical →
+    (World.Execution.project j f.owner).current 0 = token.val → j.ledger.balance f.owner < EVM.modulus →
+    ∀ child, ServiceQuotes.budget w.plan r child ≤ f.gas →
+    ServiceQuotes.Peer j f w.plan token r w.query w.reply child →
+    ServiceQuotes.Funded child (ServiceQuotes.budget w.plan r child) f.gas (World.Execution.run j f)
 
 def Witness.early (w : Witness) : List ServiceReplay.Early :=
   ⟨none,[.value]⟩ ::
@@ -381,6 +394,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   dispatch : ServiceReplay.Dispatch actions imports body w.plan w.targets w.receiver w.roles w.describe
   quotes : ServiceQuotes.History actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.quotes w.query w.reply w.priceExit
+  quoteFunding : w.quoteFunding body
   reserve : ServiceReserve.History body w.query w.reject w.locks
   lpResult : ServiceLPResult.Settlements actions imports body w.perform w.transferGas w.issued w.removed
   swap : ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
@@ -427,7 +441,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
   have routes := (h.routed.resolve h.factory).source
   refine ⟨h,h.views.decoding.safety,h.early,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
-    h.direct.reserves.history,payments,
+    h.prices.funded,h.direct.reserves.history,payments,
     ?_,h.route,h.routedResult,(routes.pricing h.routedBounds).history,
     fun {_} src => ServiceRouteRefusal.certify routes
       ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.routedBounds src (h.program src),

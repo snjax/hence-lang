@@ -155,6 +155,12 @@ def main():
             updates = ("setup(address)", "transfer(address,uint256)", "approve(address,uint256)",
                        "transferFrom(address,address,uint256)")
             assert caps == {**dict.fromkeys(getters, 2942), **dict.fromkeys(updates, 76115)}
+            quotes = report["coverage"]["quoteFrameGas"]
+            assert quotes["sufficient"] == {
+                f"get{direction}{kind}Price(uint256)": gas
+                for direction in ("EthToToken", "TokenToEth")
+                for kind, gas in (("Input", 17817), ("Output", 18179))}
+            assert not quotes["boundsConsumption"]
             routes = report["coverage"]["routedGuardFailures"]
             assert routes["rollback"] == "meteredParentFrame"
             factory = routes["factoryRefusals"]

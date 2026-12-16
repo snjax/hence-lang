@@ -98,6 +98,13 @@ def main():
                 assert op == (">" if "Input" in name else "<") + ("" if "Transfer" in name else "=")
         assert not coverage["lifetime"] and not coverage["completeFailureCoverage"]
         assert not coverage["sufficientGasForCalls"] and coverage["externalBehavior"] == "ABI"
+        quote_gas = coverage["quoteFrameGas"]
+        assert set(quote_gas["sufficient"]) == set(groups["quotes.observed"])
+        assert not quote_gas["boundsConsumption"]
+        assert quote_gas["outcomes"] == ["returnWord", "emptyRevert"]
+        assert quote_gas["requires"] == [
+            "matchingTokenSlot", "representableBalance", "completedChildIfLaunched"]
+        assert all(0 < x < 2**64 for x in quote_gas["sufficient"].values())
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
@@ -126,6 +133,7 @@ def main():
         audit.rows = [(sig, field) for field, names in groups.items()
                       for sig in names if sig != "receive()"]
         audit.classified = [gated.copy(), snapshot.copy()]
+        audit.quote_gas = list(quote_gas["sufficient"].items())
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
@@ -171,6 +179,11 @@ def main():
         reject(lambda: audit.coverage(abi), "initial payment differs")
         audit.floor = (False, (7000000001, 7000000001))
         assert audit.coverage(abi) == coverage
+        keep = audit.quote_gas[0]
+        for bad in [audit.quote_gas[1], (groups["swap"][0], keep[1]), (keep[0], 0), (keep[0], True)]:
+            audit.quote_gas[0] = bad
+            reject(lambda: audit.coverage(abi), "quote gas differs")
+        audit.quote_gas[0] = keep
         # A covered selector cannot be replaced by a different valid ABI entry.
         # Swapping two protection policies is invalid even with the same selector set.
         audit.classified[0][0], audit.classified[1][0] = snapshot[0], gated[0]
