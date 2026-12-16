@@ -10,8 +10,8 @@ open EVM IR.Auto.FrameProof IR.Checked
 variable {c : Bytes} {pc start reject : Nat} {test : LoopTest} {bill : LoopCost}
 
 /-- Reserves are already scaled, with amplification in the fourth word. -/
-abbrev invariantKernel (valid : ValidLoop test bill) (ok : checkD c pc start reject test = true) :
-    Kernel where
+abbrev invariantKernel (valid : ValidLoop test bill) (ok : checkD c pc start reject test = true)
+    (price : Option {n : Nat // ∀ b a, gasD pc start reject b a bill ≤ n} := none) : Kernel where
   code := c
   pc := pc
   reject := reject
@@ -20,16 +20,20 @@ abbrev invariantKernel (valid : ValidLoop test bill) (ok : checkD c pc start rej
   apply
     | [x,y,z,a] => DSL.ThreePool.Math.getD ⟨x,y,z⟩ a
     | _ => none
+  limit := price.map Subtype.val
   certified := by
     intro i m tail ret args target room size words _
     rcases args with _|⟨x,_|⟨y,_|⟨z,_|⟨a,_|⟨_,_⟩⟩⟩⟩⟩ <;> try (simp at size; done)
     simp only [words_cons, words_nil, and_true] at words
     obtain ⟨wx,wy,wz,wa⟩ := words
-    exact ⟨_,runDWith (b := ⟨x,y,z⟩) valid ok target room ⟨wx,wy,wz⟩ wa⟩
+    refine ⟨_,?_,runDWith (b := ⟨x,y,z⟩) valid ok target room ⟨wx,wy,wz⟩ wa⟩
+    cases price with
+    | none => exact KernelBudget.unknown
+    | some q => exact KernelBudget.known (q.property ⟨x,y,z⟩ a)
 
 /-- The two retained reserves keep their order in the original pool. -/
-abbrev reserveKernel (valid : ValidLoop test bill) (ok : checkY c pc reject test = true) :
-    Kernel where
+abbrev reserveKernel (valid : ValidLoop test bill) (ok : checkY c pc reject test = true)
+    (price : Option {n : Nat // ∀ x z a d, gasY pc reject x z a d bill ≤ n} := none) : Kernel where
   code := c
   pc := pc
   reject := reject
@@ -38,11 +42,15 @@ abbrev reserveKernel (valid : ValidLoop test bill) (ok : checkY c pc reject test
   apply
     | [x,z,a,d] => DSL.ThreePool.Math.solveY x z a d
     | _ => none
+  limit := price.map Subtype.val
   certified := by
     intro i m tail ret args target room size words _
     rcases args with _|⟨x,_|⟨z,_|⟨a,_|⟨d,_|⟨_,_⟩⟩⟩⟩⟩ <;> try (simp at size; done)
     simp only [words_cons, words_nil, and_true] at words
     obtain ⟨wx,wz,wa,wd⟩ := words
-    exact ⟨_,runYWith valid ok target room wx wz wa wd⟩
+    refine ⟨_,?_,runYWith valid ok target room wx wz wa wd⟩
+    cases price with
+    | none => exact KernelBudget.unknown
+    | some q => exact KernelBudget.known (q.property x z a d)
 
 end FormalEVM.ThreePool.Math

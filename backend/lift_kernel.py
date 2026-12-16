@@ -27,6 +27,7 @@ class Kernel:
     theorem: str
     certificate: str
     accepts: str | None = None
+    price: tuple[str, tuple[int, ...]] | None = None
 
     def declaration(self):
         for token in (self.name, self.theorem, self.model, self.certificate):
@@ -44,6 +45,14 @@ class Kernel:
     | [{','.join(args)}] => {condition}
     | _ => False
 """
+        limit, budget = "", "KernelBudget.unknown"
+        if self.price is not None:
+            rule, offsets = self.price
+            if any(type(n) is not int or not 0 <= n < 24576 for n in offsets):
+                raise ValueError("invalid kernel price offsets")
+            price = " ".join([_name(rule), *map(str, offsets)])
+            limit = f"  limit := some ({price}).val\n"
+            budget = f"KernelBudget.known (({price}).property {' '.join(args)})"
         pattern = "_|⟨_,_⟩"
         for x in reversed(args):
             pattern = f"_|⟨{x},{pattern}⟩"
@@ -56,10 +65,10 @@ class Kernel:
   apply := fun
     | [{','.join(args)}] => {call}
     | _ => none
-{guard}  certified := by
+{guard}{limit}  certified := by
     intro i m tail ret args target room size words {"allowed" if guard else "_"}
     rcases args with {pattern} <;> try (simp at size; done)
-    exact ⟨_,{self.theorem} {self.certificate} target room words{" allowed" if guard else ""}⟩"""
+    exact ⟨_,{budget},{self.theorem} {self.certificate} target room words{" allowed" if guard else ""}⟩"""
 
 
 def module(namespace, code, kernels, *, imports, queries, actions):
@@ -68,6 +77,8 @@ def module(namespace, code, kernels, *, imports, queries, actions):
     if len(table) != len(kernels):
         raise ValueError("ambiguous subroutine")
     dependencies = ["FormalEVM.ThreePool.Math.Kernel"] if any(isinstance(k, SolverKernel) for k in kernels) else []
+    if any(isinstance(k, SolverKernel) and k.updates for k in kernels):
+        dependencies.append("FormalEVM.ThreePool.Math.Limits")
     parts = ["-- Generated from linked subroutines by backend/lift_kernel.py.",
              "import FormalEVM.IR.Auto.QueryLink", "import FormalEVM.IR.Auto.ActionTable",
              *(f"import {_name(name)}" for name in [*dependencies, *imports]),
@@ -159,11 +170,16 @@ class SolverKernel:
         check = "checkInv" if inv else "checkOut"
         source = "invUpdate" if inv else "outUpdate"
         valid = f"({ns}.Auto.valid {source})" if self.updates else f"{ns}.reference"
+        price = ""
+        if self.updates:
+            args = f"{self.pc} {self.start} {self.reject}" if inv else f"{self.pc} {self.reject}"
+            limit = "limitD" if inv else "limitY"
+            price = f"\n    (some ({ns}.{limit} {source} {args}))"
         initial = f" (start := {self.start})" if inv else ""
         return f"""def {self.name} : Kernel :=
   {ns}.{adapter} (c := code)
     (pc := {self.pc}){initial} (reject := {self.reject})
-    {valid} {check}"""
+    {valid} {check}{price}"""
 
 
 def solvers(code, *, updates=False):

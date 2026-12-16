@@ -2,6 +2,7 @@
 import FormalEVM.IR.Auto.QueryLink
 import FormalEVM.IR.Auto.ActionTable
 import FormalEVM.ThreePool.Math.Kernel
+import FormalEVM.ThreePool.Math.Limits
 import FormalEVM.ThreePool.Solvers
 
 namespace FormalEVM.ThreePool
@@ -16,20 +17,23 @@ def amplifier : Kernel where
   apply := fun
     | [x0,x1,x2,x3,x4] => DSL.ThreePool.Math.ramp x0 x1 x2 x3 x4
     | _ => none
+  limit := some (Math.limitRamp 7279 7327 56).val
   certified := by
     intro i m tail ret args target room size words _
     rcases args with _|⟨x0,_|⟨x1,_|⟨x2,_|⟨x3,_|⟨x4,_|⟨_,_⟩⟩⟩⟩⟩⟩ <;> try (simp at size; done)
-    exact ⟨_,Math.runRamp checkTime target room words⟩
+    exact ⟨_,KernelBudget.known ((Math.limitRamp 7279 7327 56).property x0 x1 x2 x3 x4),Math.runRamp checkTime target room words⟩
 
 def invariantD : Kernel :=
   FormalEVM.ThreePool.Math.invariantKernel (c := code)
     (pc := 7908) (start := 7941) (reject := 56)
     (FormalEVM.ThreePool.Math.Auto.valid invUpdate) checkInv
+    (some (FormalEVM.ThreePool.Math.limitD invUpdate 7908 7941 56))
 
 def solveY : Kernel :=
   FormalEVM.ThreePool.Math.reserveKernel (c := code)
     (pc := 8260) (reject := 56)
     (FormalEVM.ThreePool.Math.Auto.valid outUpdate) checkOut
+    (some (FormalEVM.ThreePool.Math.limitY outUpdate 8260 56))
 
 def ampReads : List Query.Trace :=
   [(.next (.push 2 601) (.clock (.next (.push 1 13) (.next .load (.next (.push 1 12) (.next .load (.next (.push 1 11) (.next .load (.next (.push 1 10) (.next .load (.next (.push 2 7263) (.go 7263 (.invoke amplifier 601 (.next .label .word))))))))))))))]

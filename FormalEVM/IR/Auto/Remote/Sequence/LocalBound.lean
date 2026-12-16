@@ -26,6 +26,9 @@ def Trace.quoteLocal : Trace → Option Nat → Option Nat → Option Nat
     (tail.quoteLocal none none).map (3 + memCost (off+32) + ·)
   | .log k tail, some off, some n =>
     (tail.quoteLocal none none).map (375 + 375*k + 8*n + memCost (off+n) + ·)
+  | .kernel k _ tail, _, _ => do
+    let cost ← k.limit
+    return cost + (← tail.quoteLocal none none)
   | .calc binOp reject tail, _, _ => (tail.quoteLocal none none).map ((Checked.Op.bin binOp).fee reject + ·)
   | .mul tail, _, _ => (tail.quoteLocal none none).map (5 + ·)
   | .shl tail, _, _ | .shr tail, _, _ => (tail.quoteLocal none none).map (3 + ·)
@@ -40,7 +43,7 @@ def Trace.frontier : Trace → List Trace
   | .op _ tail | .self tail | .word _ tail | .mload tail | .mstore tail
   | .log _ tail | .msize tail | .mul tail | .shl tail | .shr tail => tail.frontier
   | .branch _ no yes => no.frontier ++ yes.frontier
-  | .calc _ _ tail => .revert :: tail.frontier
+  | .kernel _ _ tail | .calc _ _ tail => .revert :: tail.frontier
   | edge => [edge]
 
 variable {σ : Type} {j entry : State} {f : World.Frame}
@@ -184,6 +187,22 @@ private theorem Trace.within {top second : Option Nat}
           rw [show 32 * (off/32) = off by omega] at put
           simp only [EVM.step,ok.1,put]
         · have := expand_le (payload ws) off; omega
+  | kernel k ret tail ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    simp only [quoteLocal,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at bound
+    obtain ⟨cap,priced,n,rest,rfl⟩ := bound
+    rw [eval] at proof
+    apply Within.checkedKernel first proof priced
+    · intro ys deny lim bad
+      apply Within.stop
+      intro p pt staged
+      apply finish .revert (by simp [frontier]) _ _ _ _ p _ _ pt staged
+      · exact deny
+      · unfold Models
+        rw [eval]
+        exact ⟨lim,bad⟩
+    · intro ys pass
+      exact ih last pass rest unknown unknown (fun e mem => finish e (List.mem_cons_of_mem _ mem))
   | «calc» op reject tail ih =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
@@ -218,7 +237,7 @@ private theorem Trace.within {top second : Option Nat}
         ok.1.1 h.1 h.2.1 h.2.2).weaken ?_
       unfold Journal.price expand
       split <;> omega
-  | kernel | reason => contradiction
+  | reason => contradiction
   | invoke | direct | move | done | revert =>
     simp only [quoteLocal,Option.some.injEq] at bound
     subst limit

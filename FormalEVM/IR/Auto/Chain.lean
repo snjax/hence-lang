@@ -90,7 +90,7 @@ theorem Chain.sound (ok : tr.check c reject pc = true)
     generalize xs.drop (k.arity+1) = ctx at *
     rw [stack] at words ⊢
     have w : Words args := fun x hx => words x (by simp [hx])
-    obtain ⟨gas,path⟩ := k.certified (i := i) (m := m) (args := args)
+    obtain ⟨gas,_,path⟩ := k.certified (i := i) (m := m) (args := args)
       (tail := ctx++ret::s) (ret := back) (by rw [← same]; exact backOK) (by simp; omega) arity w allowed
     rw [← same,eq] at path
     cases h : k.apply args with
@@ -122,6 +122,7 @@ def Chain.kernel (c : Bytes) (tr : Chain) (pc reject arity reserve : Nat)
   accepts := domain
   certified := by
     intro i m tail ret xs valid space size words accepts
-    exact tr.sound ok jumpOK valid space words (matchesModel xs size words accepts)
+    obtain ⟨paid,path⟩ := tr.sound ok jumpOK valid space words (matchesModel xs size words accepts)
+    exact ⟨paid,KernelBudget.unknown,path⟩
 
 end FormalEVM.IR.Auto.FrameProof
