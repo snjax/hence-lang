@@ -1,0 +1,116 @@
+{
+  "direct_entry": true,
+  "expected_calls": 100,
+  "histories": {
+    "positive": "8bf040e47e90facacb127a8bda3b3c4cca5d94b377f2bf4e682ffafd43d83f7b",
+    "strict": "ca83ba53c8e91ec91ec6f84521a0cd0bb4713abf371410605ea8211e9d66f1b5"
+  },
+  "images": {
+    "mixed0": {
+      "creation_sha256": "455f6041da1ba781faf5c8ff322ee44413fcaa4b8155673cbdf405ae66985355",
+      "init_B": 517,
+      "mixed_jumps": true,
+      "runtime_B": 473,
+      "runtime_sha256": "edfb4bf0c48c08ee5abc5a53d6e5f7b1f0d9bceed2c748fde3bd05b6eb82cc7e",
+      "scope_native_obligations": 7,
+      "scope_sha256": "575a4474933bd79c529692d815a24fdaed40733b2e3a2e7165b44e76b3d74b6b",
+      "trust_sha256": "64998f7b021cbc5ffbc806f39d8435ad119d012561872a736eec7b67fbaa5267",
+      "widths": [
+        2,
+        1,
+        2,
+        1,
+        1,
+        1
+      ],
+      "zero_transfer_percent": 0
+    },
+    "mixed20": {
+      "creation_sha256": "861484998cfe582e93d8bf888215a0eaf9b1c43e6f39ca3190912933c4506109",
+      "init_B": 532,
+      "mixed_jumps": true,
+      "runtime_B": 488,
+      "runtime_sha256": "61af14de06d7372cd122c937b27ed187fcdcba1704c90a97a9158e0a0fe92234",
+      "scope_native_obligations": 7,
+      "scope_sha256": "b03b6cf30aabd24c3165381206ace5252ed3b607c73c426b61279ba221440b4a",
+      "trust_sha256": "6083d3eb6a5b89c426b55da9992269af5d17c59433655171a7a44a62518547e8",
+      "widths": [
+        2,
+        1,
+        2,
+        1,
+        1,
+        1
+      ],
+      "zero_transfer_percent": 20
+    },
+    "wide0": {
+      "creation_sha256": "479f6c2897f40ab138540cad754ea4bc0c6814768f1dbc1002d310f6d5171d84",
+      "init_B": 521,
+      "mixed_jumps": false,
+      "runtime_B": 477,
+      "runtime_sha256": "d663dcbb459e372ca55b1e81f0d5f2b2b85452aeb9c3443d5dc16c3ce7893939",
+      "scope_native_obligations": 7,
+      "scope_sha256": "f82d815c8f9179422e26c0360da87f1e53c6ebce5921b6a8b3340774504fdc13",
+      "trust_sha256": "13373fe1a50959329f57effb32124b4600782b4ec02881b71a5811556b30a3e0",
+      "widths": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "zero_transfer_percent": 0
+    },
+    "wide20": {
+      "creation_sha256": "0eea77d335f25e39172b2d1917bf5fc12865e24b556564c3859483ead7b2cf1a",
+      "init_B": 536,
+      "mixed_jumps": false,
+      "runtime_B": 492,
+      "runtime_sha256": "9f2a13e7e8c4eb8b7a1ce4f834a9fa42084151fb7886a9efc329d715c5215126",
+      "scope_native_obligations": 7,
+      "scope_sha256": "08025139cd51b68f0d609d04090e774b7f46d68e28ba3255d5bcfb3fe98d9db5",
+      "trust_sha256": "bcd290b9a0c4b6d13f4cc17fbdfe8c451c16096a2c0d7465e49f71b740272017",
+      "widths": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "zero_transfer_percent": 20
+    }
+  },
+  "profile": "self1",
+  "scope_requests_sha256": "fac88ce2fb30c312a931edad57790efa1dfb54243f5b610311da4d567de7be3a",
+  "strict_inputs_sha256": "a14ce9ac54740e4d67f9882588514763a962b2ac04c3a657b89744e43b7cdf79",
+  "weights": {
+    "self0": {
+      "allowance": 5,
+      "approve": 7,
+      "balanceOf": 3,
+      "totalSupply": 1,
+      "transfer": 11,
+      "transferFrom": 13
+    },
+    "self1": {
+      "allowance": 5,
+      "approve": 7,
+      "balanceOf": 3,
+      "totalSupply": 1,
+      "transfer": 13,
+      "transferFrom": 18
+    },
+    "self8": {
+      "allowance": 5,
+      "approve": 7,
+      "balanceOf": 3,
+      "totalSupply": 1,
+      "transfer": 27,
+      "transferFrom": 53
+    },
+    "uniform": null
+  }
+}

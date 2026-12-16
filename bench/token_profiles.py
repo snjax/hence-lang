@@ -44,14 +44,19 @@ def training():
     return cases, weights
 
 
-def proposals(weights, abi):
-    """Infer the plans once. Every distinct byte string must also survive the CLI."""
+def plans_for(abi):
+    """Infer Token once per sweep. Inputs and storage come from the specification."""
     fixed_views.build_modules(*fixed_views.address_modules(SOURCE.read_text()))
     plans = fixed_views.propose(fixed_views.prelude(SOURCE), SOURCE.stem)
     plan, getters, updates, methods, inferred, remotes, sends, calls = plans
     assert not (remotes or sends or calls) and inferred == abi
+    return dict(plan, allow_suffix=True), getters, updates, methods
+
+
+def proposals(weights, abi):
+    """Infer the plans once. Every distinct byte string must also survive the CLI."""
+    plan, getters, updates, methods = plans_for(abi)
     names = {tag: name for name, (tag, _, _) in methods.items()}
-    plan = dict(plan, allow_suffix=True)
     creation = {k: v for k, v in plan.items() if k != "width"}
     images = {}
     for n, zero, label in product(EXPECTED, (0, 20), weights):
@@ -65,14 +70,16 @@ def proposals(weights, abi):
     return images
 
 
-def certify(folder, profile, weights, *, direct=False):
+def certify(folder, profile, weights, *, direct=False, mixed_jumps=False, requests=REQUESTS):
     expected, zero, label = profile
     args = [sys.executable, "-B", ROOT / "scripts/fem.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
-            "--expected-calls", str(expected), "--pair-scope", REQUESTS,
+            "--expected-calls", str(expected), "--pair-scope", requests,
             "--zero-transfer-percent", str(zero)]
     if direct:
         args.append("--direct-entry")
+    if mixed_jumps:
+        args.append("--mixed-jumps")
     for method, n in (weights[label] or {}).items():
         args.extend(("--call-weight", f"{method}={n}"))
     subprocess.run(args, check=True, cwd=ROOT)

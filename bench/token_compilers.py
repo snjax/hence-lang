@@ -138,7 +138,7 @@ def deploy(rpc, init, rt, actors, topics, supply, tail=""):
     return Ledger({"supply": supply}, actors, token, topics), int(receipt["gasUsed"], 16)
 
 
-def replay(rpc, init, rt, abi, strict):
+def replay(rpc, init, rt, abi, strict, *, cases=workload):
     actors = rpc.call("eth_accounts")[:3]
     a, b, c = actors
     tags = {e["name"]: rpc.keccak(signature(e).encode())[2:10] for e in abi if e["type"] == "function"}
@@ -172,7 +172,7 @@ def replay(rpc, init, rt, abi, strict):
             costs.append(int(receipt["gasUsed"], 16))
             history.append((tx, ok, output, logs))
 
-    for case in workload(actors):
+    for case in cases(actors):
         run(ledger, case, timed=True)
     # Additional probes are excluded from the gas totals.
     for case in scenarios(actors, SUPPLY):
@@ -217,10 +217,10 @@ def tally(rows, costs, history):
     costs.append(costs[0]+costs[-1])
 
 
-def measured_replay(init, rt, abi, strict):
+def measured_replay(init, rt, abi, strict, *, cases=workload):
     with chain.anvil() as rpc:
         assert rpc.call("eth_blockNumber") == "0x0"
-        rows, costs, history = replay(rpc, init, rt, abi, strict)
+        rows, costs, history = replay(rpc, init, rt, abi, strict, cases=cases)
     tally(rows, costs, history)
     return rows, costs, history
 
