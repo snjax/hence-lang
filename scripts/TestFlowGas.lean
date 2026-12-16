@@ -32,7 +32,13 @@ def altered : Bool := Id.run do
 
 example : altered = true := by native_decide
 example : Flow.localLimit (.branch 2 .revert (.store .done)) = some (10+22100) := by decide +kernel
-example : Flow.localLimit (.branch 2 .done (.memory [])) = none := by decide +kernel
+example : Flow.localLimit (.branch 2 .done (.memory [])) = some 10 := by decide +kernel
+example : Flow.localLimit (.branch 2 .done (.memory [.step .mstore, .deny 0])) =
+    some (10+6+10) := by decide +kernel
+-- A priced memory path must not hide a sibling with an unknown bound.
+example {k : Kernel} (unknown : k.limit = none) :
+    Flow.localLimit (.branch 2 (.memory []) (.invoke k 0 .done)) = none := by
+  simp [Flow.localLimit, unknown]
 example : Emit.limit 0 [.mstore,.mstore,.logFrom 2 1] =
     Emit.limit 0 [.mstore,.mstore] + 375 + 2*375 + 8*32 := by decide +kernel
 
