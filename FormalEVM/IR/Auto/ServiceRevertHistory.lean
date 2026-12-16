@@ -3,7 +3,7 @@ import FormalEVM.IR.Auto.ServiceAttempt
 import FormalEVM.IR.Auto.ServiceRefusalAt
 import FormalEVM.World.LocalReceipt
 
-/-! Recover the source reason for any selected REVERT in a history. The
+/-! Recover the source reason for any completed REVERT in a history. The
     invocation's selector, static flag and observed children come from the
     receipt. A transient lock is enforced outside the source program. -/
 namespace FormalEVM.IR.Auto.ServiceReplay
@@ -12,7 +12,7 @@ attribute [local irreducible] run project
 
 variable {raw : List Nat} {deps : DSL.Service.Imports} {body : EVM.Bytes}
   {p : DSL.Service.Program} {ready : EVM.Storage.State → DSL.State → Prop}
-  {allowed : Domain} {scope : Frame → Prop}
+  {allowed : Domain}
   {j : State} {f : Frame} {s : DSL.State} {o : Outcome} {bs : EVM.Bytes}
 
 /-- A read-only service can admit callbacks. Every launched query and its
@@ -49,7 +49,31 @@ theorem Protection.empty (mode : Protection) : mode.trace j f.owner [] [] [] := 
   · exact ServiceAttempt.Trace.reads .nil
   · exact SnapshotReads.nil
 
-variable {mode : Protection}
+/-- Compute the callback policy from the same roles used by Dispatch.
+    Empty calldata and unknown or incomplete selectors never select a
+    read-only endpoint. A valid selector needs no argument decode here. -/
+def Protection.dispatch {ρ : Type} (rows : List ρ) (describe : ρ → DSL.Service.Endpoint)
+    (select : ρ → Protection) (f : Frame) : Protection :=
+  if 4 ≤ f.data.length then
+    let hit := rows.find? fun r => decide (Region.sig (Pure.input f) = ServiceRoute.tag (describe r))
+    (hit.map select).getD .gated
+  else .gated
+
+theorem Protection.matched {ρ : Type} {rows : List ρ} {describe : ρ → DSL.Service.Endpoint}
+    (select : ρ → Protection) {r : ρ}
+    (long : 4 ≤ f.data.length) (mem : r ∈ rows)
+    (hit : Region.sig (Pure.input f) = ServiceRoute.tag (describe r))
+    (unique : ∀ s ∈ rows, Region.sig (Pure.input f) = ServiceRoute.tag (describe s) → s = r) :
+    dispatch rows describe select f = select r := by
+  simp only [dispatch,ite_eq_left long]
+  cases found : rows.find? (fun s => decide (Region.sig (Pure.input f) = ServiceRoute.tag (describe s))) with
+  | none => exact False.elim (List.find?_eq_none.mp found r mem (decide_eq_true hit))
+  | some s =>
+    have matched := List.find?_some found
+    cases unique s (List.mem_of_find?_eq_some found) (of_decide_eq_true matched)
+    rfl
+
+variable {mode : Protection} {policy : Frame → Protection}
 
 /-- The DSL consumes exactly the recovered prefix of answers. It admits
     just the failed result, the effects that were attempted and no changes. -/
@@ -99,26 +123,26 @@ def Classified (p : DSL.Service.Program) (j : State) (f : Frame)
   (¬ Gate.locked j f.owner ∧ SourceRevert p j f s o bs mode)
 
 def RevertRule (body : EVM.Bytes) (p : DSL.Service.Program) (allowed : Domain)
-    (ready : EVM.Storage.State → DSL.State → Prop) (scope : Frame → Prop) (mode : Protection := .gated) : Prop :=
+    (ready : EVM.Storage.State → DSL.State → Prop) (policy : Frame → Protection) : Prop :=
   ∀ {j f s o bs}, Installed body j f → allowed j f → ready (project j f.owner) s →
-    scope f → run j f = some o → o.exit = .reverted bs → Classified p j f s o bs mode
+    run j f = some o → o.exit = .reverted bs → Classified p j f s o bs (policy f)
 
 theorem Safety.revertRule (safe : Safety raw deps body) (src : DSL.Service.Translation raw deps p)
     (pre : ∀ {j f s}, allowed j f → ready (project j f.owner) s →
       let a := frameEnv (snapshot (start j f))
       a.Valid ∧ DSL.Ambient.Clean s ∧ p.base.contract.invariant (a.inject s))
     (entered : ∀ {j f s o bs}, Installed body j f → allowed j f → ready (project j f.owner) s →
-      scope f → run j f = some o → o.exit = .reverted bs →
-      ¬ Gate.locked j f.owner → ¬ denied p (Pure.input f) → SourceRevert p j f s o bs mode) :
-    RevertRule body p allowed ready scope mode := by
-  intro j f s o bs img fit st sel ran stop
+      run j f = some o → o.exit = .reverted bs →
+      ¬ Gate.locked j f.owner → ¬ denied p (Pure.input f) → SourceRevert p j f s o bs (policy f)) :
+    RevertRule body p allowed ready policy := by
+  intro j f s o bs img fit st ran stop
   by_cases lock : Gate.locked j f.owner
   · exact .inl ⟨lock,Option.some.inj (ran.symm.trans (safe.locked img.image img.native lock))⟩
   refine .inr ⟨lock,?_⟩
   by_cases bad : denied p (Pure.input f)
   · obtain ⟨env,clean,inv⟩ := pre fit st
     exact (safe.abi src img.image img.native bad).sourceRevert env clean inv ran stop
-  exact entered img fit st sel ran stop lock bad
+  exact entered img fit st ran stop lock bad
 
 def ClassifiedAt (p : DSL.Service.Program) (ready : EVM.Storage.State → DSL.State → Prop)
     (q : RecordedCall) (bs : EVM.Bytes) (mode : Protection := .gated) : Prop :=
@@ -130,9 +154,9 @@ def ClassifiedAt (p : DSL.Service.Program) (ready : EVM.Storage.State → DSL.St
 theorem Audit.revertAt {step : Relation DSL.State} {owner : Address} {qs : List RecordedCall}
     {initial last : EVM.Storage.State} {t : DSL.State} {q : RecordedCall}
     (audit : Audit p ready step s qs t) (record : Recorded body owner allowed initial qs last)
-    (rule : RevertRule body p allowed ready scope mode)
-    (mem : q ∈ qs) (sel : scope q.frame) (stop : q.receipt.exit = .reverted bs) :
-    ClassifiedAt p ready q bs mode := by
+    (rule : RevertRule body p allowed ready policy)
+    (mem : q ∈ qs) (stop : q.receipt.exit = .reverted bs) :
+    ClassifiedAt p ready q bs (policy q.frame) := by
   induction audit generalizing initial with
   | nil => simp at mem
   | cons pre ran transition post _ ih =>
@@ -140,28 +164,28 @@ theorem Audit.revertAt {step : Relation DSL.State} {owner : Address} {qs : List 
     | cons _ img fit _ _ tail =>
       rcases List.mem_cons.mp mem with rfl | rest
       · rcases transition.2 with ⟨_,rollback,rfl⟩ | ⟨ok,_⟩
-        · exact ⟨_,pre,rule img fit pre sel ran stop,rollback,post⟩
+        · exact ⟨_,pre,rule img fit pre ran stop,rollback,post⟩
         · rw [stop] at ok; contradiction
       exact ih tail rest
 
 open EVM.Deployment
 
 /-- Starting from the deployed storage, no extra invariant witness or
-    successful decoding assumption is needed for a selected receipt. -/
+    selector or successful decoding assumption is needed for any receipt. -/
 def RevertHistory (body : EVM.Bytes) (p : DSL.Service.Program) (allowed : Domain)
-    (ready : EVM.Storage.State → DSL.State → Prop) (scope : Frame → Prop) (mode : Protection := .gated) : Prop :=
+    (ready : EVM.Storage.State → DSL.State → Prop) (policy : Frame → Protection) : Prop :=
   ∀ {owner : Address} {qs : List RecordedCall} {access : AccessList} {last q bs},
     Recorded body owner allowed (initial owner.val access) qs last →
-    q ∈ qs → scope q.frame → q.receipt.exit = .reverted bs → ClassifiedAt p ready q bs mode
+    q ∈ qs → q.receipt.exit = .reverted bs → ClassifiedAt p ready q bs (policy q.frame)
 
 theorem FromCreation.reverts {boot base total} {step : Relation DSL.State}
     (deployed : FromCreation boot body base total p allowed ready step s)
-    (rule : RevertRule body p allowed ready scope mode) :
-    RevertHistory body p allowed ready scope mode := by
-  intro owner qs access last q bs record mem sel stop
+    (rule : RevertRule body p allowed ready policy) :
+    RevertHistory body p allowed ready policy := by
+  intro owner qs access last q bs record mem stop
   -- Deployment establishes the same initial storage for every sender
   -- and every sufficient budget. These parameters do not enter Recorded.
   obtain ⟨_,audit,_⟩ := (deployed 0 owner _ access (Nat.le_refl _)).2.2 record
-  exact audit.revertAt record rule mem sel stop
+  exact audit.revertAt record rule mem stop
 
 end FormalEVM.IR.Auto.ServiceReplay

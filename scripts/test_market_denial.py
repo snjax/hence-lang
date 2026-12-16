@@ -64,6 +64,35 @@ def rejected(rpc, request, labels, route, *, token, slot, reply, error=None):
                              for x in outer if x["pc"] in names}
 
 
+def selector_denials(rpc, m, tx, mode, labels):
+    """Nonempty prefixes and unknown selectors sharing a real dispatch bucket."""
+    pool = m.p[0]
+    selectors = {int(data, 16): labels[name] for name, data in m.s.items() if name in labels and len(data) == 10}
+    assert len(selectors) == 34
+    entries = {*selectors.values(), labels["receive"]}
+    request = tx(pool, "factoryAddress", [], value=1)
+    payloads = set()
+    for tag in selectors:
+        for n in (1, 2, 3):
+            payloads.add(tag.to_bytes(4, "big")[:n])
+        # Exercise the signature check after indexing an occupied bucket.
+        # Keep the high bits and vary the low 16. A payable call with a full
+        # argument tail cannot be rejected solely for a short payload.
+        slot = market.bucket.index(mode, tag)
+        start = tag & ~0xffff
+        other = next(candidate for candidate in range(start, start + 65536)
+                     if candidate not in selectors and market.bucket.index(mode, candidate) == slot)
+        payloads.add(other.to_bytes(4, "big") + bytes(32 * 8))
+    for data in sorted(payloads):
+        result = rpc.call("debug_traceCall", dict(request, data="0x" + data.hex()), "latest", {
+            "disableStorage": True, "disableMemory": True})
+        steps = result["structLogs"]
+        assert steps[-1]["op"] == "REVERT" and int(steps[-1]["stack"][-2], 16) == 0, data
+        assert all(s["depth"] == 1 and s["pc"] not in entries and s["op"] not in
+                   ("SLOAD", "SSTORE", "TSTORE", "CALL", "STATICCALL") for s in steps), data
+    print(f"Verified {len(payloads)} truncated and unknown selector refusals before method entry")
+
+
 def local_denials(rpc, m, tx):
     """All local selectors reject value. Updates can also reject after a storage read."""
     pool, token = m.p[0], m.t[0]
@@ -153,8 +182,7 @@ def interaction_denials(rpc, m, tx, plan):
 
     def refused_at_entry(call):
         nonlocal entry_refusals
-        # Keep the four selector bytes. Every rejection below is in the
-        # history classifier's scope, even if argument decoding fails.
+        # Keep the selected route while testing malformed arguments.
         assert call["data"][:10] == request["data"][:10]
         result = rpc.call("debug_traceCall", call, "latest", {
             "disableStorage": True, "disableMemory": True})
@@ -428,7 +456,7 @@ def interaction_denials(rpc, m, tx, plan):
 
 
 def exercise(plan, strict):
-    code, labels, _ = market.link_runtime(plan)
+    code, labels, mode = market.link_runtime(plan)
     with anvil("--steps-tracing") as node, ExitStack() as cleanup:
         rpc = v1.chain.RPC(node.conn.port)
         cleanup.callback(rpc.conn.close)
@@ -447,6 +475,7 @@ def exercise(plan, strict):
             assert rpc.send(setup)["status"] == "0x1", setup
 
         interaction_denials(rpc, m, tx, plan)
+        selector_denials(rpc, m, tx, mode, labels)
         local_denials(rpc, m, tx)
         quote_denials(rpc, m, tx)
         target = v1.address(token)

@@ -95,24 +95,24 @@ example {p : DSL.Service.Program}
   obtain ⟨_,w,_,_,early,late,charge⟩ := delivered.routedRefusals src
   exact ⟨w,early,late,charge⟩
 
--- Verify the exact selector scope reported below and its public counterpart.
+-- No selector, valid decode or per-call protection premise in either certificate.
 example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
-    (sep : LP.Separate live) (mode : IR.Auto.ServiceReplay.Protection) :
+    (sep : LP.Separate live) :
     IR.Auto.ServiceReplay.RevertHistory body p (Market.Replay.Inputs live)
-      (Market.Replay.StateAt p live) (Candidate.witness.classifiedSelector mode) mode := by
+      (Market.Replay.StateAt p live) Candidate.witness.protection := by
   have parsed := Candidate.sources.translation.mp src
-  intro owner qs access last q bs record mem sel stop
+  intro owner qs access last q bs record mem stop
   exact (Candidate.stages.verify.stateHistory parsed sep).reverts
-    (Candidate.stages.verify.classifiedRule parsed sep mode) record mem sel stop
+    (Candidate.stages.verify.classifiedRule parsed sep) record mem stop
 
 example {p : DSL.Service.Program} {live : LP.Scope}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p)
-    (sep : LP.Separate live) (mode : IR.Auto.ServiceReplay.Protection) :
+    (sep : LP.Separate live) :
     ∃ w : Market.Replay.Witness, IR.Auto.ServiceReplay.RevertHistory body p (Market.Replay.Inputs live)
-      (Market.Replay.StateAt p live) (w.classifiedSelector mode) mode := by
+      (Market.Replay.StateAt p live) w.protection := by
   obtain ⟨_,w,_,_,history⟩ := delivered.classifiedHistory src
-  exact ⟨w,history sep mode⟩
+  exact ⟨w,history sep⟩
 
 -- Failed LP checks use the actual storage image, including the supply
 -- that selected the branch. No completed external call is required.
@@ -170,7 +170,7 @@ private def coverageField : Market.Replay.Role → String
   let w := Candidate.witness
   let rows := w.roles.map fun r => ((w.describe r).canonical, coverageField r)
   let signatures := fun mode : IR.Auto.ServiceReplay.Protection =>
-    (w.roles.filter (fun r => r.protection == some mode)).map fun r => (w.describe r).canonical
+    (w.roles.filter (fun r => r.protection == mode)).map fun r => (w.describe r).canonical
   let classified := (signatures .gated ++ ["receive()"],signatures .snapshot)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
@@ -286,7 +286,7 @@ class MarketAudit(auto_trust.Audit):
                                                reasons=["localRefusal", *child_failures]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
-                       classifiedReverts=dict(signatures=gated + snapshot, requires=["matchingSelectorOrEmpty", "separateKeys"],
+                       classifiedReverts=dict(calldata="arbitrary", signatures=gated + snapshot, requires=["separateKeys"],
                                               reentry=dict(blocked=gated, sameEntryLedger=snapshot),
                                               locked="gateRefusal", unlocked="sourceFailureWithObservedCallTree"),
                        successfulCalls=successes, liquidityTransitions=liquidity,

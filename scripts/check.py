@@ -275,6 +275,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceTradeEntry.certify", "Market.Replay.Stages.verify",
     "Market.Replay.Checked.directPreserved", "Market.Replay.Checked.routedPreserved",
     "IR.Auto.ServiceReplay.Audit.successfulAt", "IR.Auto.ServiceReplay.Audit.revertAt",
+    "IR.Auto.ServiceReplay.Protection.matched",
     "IR.Auto.ServiceReplay.Safety.revertRule", "IR.Auto.ServiceReplay.FromCreation.reverts",
     "IR.Auto.ServiceReplay.SourceRevert.blocked", "IR.Auto.ServiceReplay.Rejected.sourceRevert",
     "IR.Auto.ServiceReplay.localRevert", "Market.Replay.Checked.localRevert",

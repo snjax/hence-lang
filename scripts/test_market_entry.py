@@ -58,7 +58,8 @@ def main():
         assert classified["reentry"] == {"blocked": gated, "sameEntryLedger": snapshot}
         assert classified["signatures"] == gated + snapshot
         assert len(set(classified["signatures"])) == 35
-        assert classified["requires"] == ["matchingSelectorOrEmpty", "separateKeys"]
+        assert classified["calldata"] == "arbitrary"
+        assert classified["requires"] == ["separateKeys"]
         assert classified["locked"] == "gateRefusal"
         assert classified["unlocked"] == "sourceFailureWithObservedCallTree"
         success = history["successfulCalls"]
