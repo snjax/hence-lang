@@ -3,13 +3,15 @@ import hashlib
 import json
 import re
 
+import fixed_action_gas
 import fixed_query_gas
 import lake_build
 import verify
 
 
 def modules(shared):
-    return ("IR.Auto.Batch.GetterGas", *fixed_query_gas.modules(shared))
+    return ("IR.Auto.Batch.GetterGas", *fixed_query_gas.modules(shared),
+            *fixed_action_gas.modules(shared))
 
 
 def tables(shared):
@@ -18,6 +20,7 @@ def tables(shared):
     groups = [("checked", "ids", True)]
     if shared:
         groups.append(("queries", "queryIds", True))
+    groups.append(("actions", "actionIds", False))
     return groups
 
 
@@ -61,6 +64,7 @@ def checked : {{bs : List Calls.GetterEstimate //
   exact ⟨cert.val, {entry}, by verify_projection layout, cert.property⟩
 
 {fixed_query_gas.source(ns, shared=shared, files=files)}
+{fixed_action_gas.source(ns, shared=shared, files=files)}
 def dispatch (h : DSL.Fixed.Header) :=
   Calls.frameEstimate {router} {{ h with «view» := true }} 0
 
@@ -118,7 +122,8 @@ def parse(output, files, trust, *, shared):
             h = methods[i]
             if (h["view"] is not view or h["signature"] != row["signature"] or
                     type(row["body"]) is not int or row["body"] <= 0 or
-                    type(row["frame"]) is not int or row["frame"] != h["entryFee"] + row["body"]):
+                    type(row["frame"]) is not int or
+                    row["frame"] != h["entryFee"] + row["body"] + (0 if view else 105)):
                 raise ValueError("Gas bound does not match the checked method")
             h.update(status="conditional", body=row["body"], frame=row["frame"])
     code = bytes.fromhex(files["runtime.hex"])
@@ -129,15 +134,20 @@ def parse(output, files, trust, *, shared):
                   "axioms": sorted(used),
                   "tables": ["FormalEVM.FixedGas." + name for name, _, _ in groups]},
         "scope": {
-            "entryFee": "Dispatch through ABI checks. Excludes action lock acquisition and body.",
-            "frame": "Sufficient frame gas including dispatch for the checked getter outcome. "
-                     "Covers out-of-range index reverts. Excludes transaction and deployment gas.",
-            "body": "Worst-case trace cost with cold slot reads, included in frame.",
+            "entryFee": "Dispatch and minimum calldata length. Excludes body, argument widths "
+                        "and lock acquisition.",
+            "frame": "Sufficient gas for the checked outcome, including entryFee and body. "
+                     "Includes 105 gas for an action guard or probe. Covers index, condition "
+                     "and arithmetic reverts. Excludes transaction and deployment gas.",
+            "body": "Trace ceiling including cold accesses and, for actions, ABI widths, writes, "
+                    "logs and a conservative exit charge.",
             "unknown": "No whole-frame gas estimate supplied.",
         },
         "conditions": [
             "Matching non-precompile runtime and selector, zero call value, sufficient calldata, "
             "and clear transient lock in the owner's storage.",
+            "For local actions, a writable call to the runtime at its own address, accepted "
+            "argument widths, declared storage representation, word bounds and contract invariant.",
             "For getters, the owner's slots represent the declared fields and values fit the ABI.",
         ],
         "methods": methods,

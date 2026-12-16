@@ -1,0 +1,29 @@
+"""Price local state transitions in the privately regenerated Fixed certificate."""
+from backend import fixed_kernel_image as image
+
+
+def modules(shared):
+    return ("IR.Auto.Batch.FlowEstimates",)
+
+
+def source(ns, *, shared, files):
+    # The ordinary certificate supplies both lists even when empty. Shared
+    # images omit them if there are no local updates alongside the kernel.
+    ids, traces = "writeIds", "changes"
+    if shared:
+        entry, wire = "entry", "wiring"
+        if not image.partitions(files.runtime, files.group)[2]:
+            ids, traces = "[]", "[]"
+        invariant = "(FrameProof.Words slots)"
+        rules = ""
+    else:
+        entry, wire = "entries", "wired"
+        invariant = "(fun a => FrameProof.Words slots a ∧ Safe a)"
+        rules = " using [Safe, fields, condition]"
+    return f"""
+def actions := Calls.widthEstimates (Calls.widthSchedule
+  (ds := _root_.{ns}.methods) (indices := {ids}) (ts := {traces})
+  (pre := Eventful.Ready {invariant} slots) (post := Eventful.Agrees events slots)
+  {entry} destinations {wire} (by verify_guard_paths) (by replay_updates slots with events{rules}))
+def actionIds : List Nat := if actions.isSome then {ids} else []
+"""

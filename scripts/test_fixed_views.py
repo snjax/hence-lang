@@ -25,10 +25,11 @@ def priced(action, src, folder, wanted, trust=None):
     assert [m["signature"].split("(")[0] for m in methods] == [
         d["name"] for d in abi if d["type"] == "function"]
     assert {m["signature"] for m in methods if m["status"] == "conditional"} == wanted
+    assert "FormalEVM.FixedGas.actions" in gas["basis"]["tables"]
     for m in methods:
         assert m["entryFee"] > 0
         if m["signature"] in wanted:
-            assert m["view"] and m["frame"] == m["body"] + m["entryFee"]
+            assert m["frame"] == m["body"] + m["entryFee"] + (0 if m["view"] else 105)
         else:
             assert m["status"] == "unknown" and m["body"] is m["frame"] is None
     standard = {"propext", "Classical.choice", "Quot.sound"}
@@ -57,6 +58,31 @@ def reject_binding(src, folder):
             raise
     else:
         raise AssertionError("a certificate for different bytes was accepted")
+
+
+def reject_probe(src, folder):
+    # Keep the creation and runtime images in sync. A changed write probe
+    # must fail before any price from the original image can be exported.
+    files = {name: (folder / name).read_bytes() for name in ("runtime.hex", "creation.hex")}
+    code = bytes.fromhex(files["runtime.hex"].decode())
+    offset = code.index(bytes.fromhex("5f5f5d")) + 2
+    altered = code[:offset] + bytes([0x50]) + code[offset+1:]
+    stream = StringIO()
+    try:
+        for name, contents in files.items():
+            image = bytes.fromhex(contents.decode())
+            assert image.endswith(code)
+            (folder / name).write_text((image[:-len(code)] + altered).hex() + "\n")
+        with redirect_stdout(stream):
+            compiler.run("verify", src, folder, "native", gas=True)
+    except ValueError as exc:
+        assert "runtime.hex differs from local compilation" in str(exc), exc
+        assert '"gas":' not in stream.getvalue()
+    else:
+        raise AssertionError("accepted a different write probe")
+    finally:
+        for name, contents in files.items():
+            (folder / name).write_bytes(contents)
 
 
 def main():
@@ -97,7 +123,18 @@ def main():
             raise AssertionError("accepted an unrelated certificate")
         mixed = work / "mixed"
         src = base / "Settings.lean"
-        priced("build", src, mixed, {"manager()", "floor()", "ceiling()"}, "native")
+        writes = {"configure(address,uint256)", "setFloor(uint256)"}
+        wanted = {"manager()", "floor()", "ceiling()"} | writes
+        mixed_gas = priced("build", src, mixed, wanted, "native")
+        assert priced("verify", src, mixed, wanted, "native") == mixed_gas
+        bounds = {m["signature"]: m["body"] for m in mixed_gas["methods"] if not m["view"]}
+        assert bounds["configure(address,uint256)"] > 2 * 22100
+        assert bounds["setFloor(uint256)"] > 22100
+        reject_probe(src, mixed)
+        plain = work / "plain"
+        compiler.run("build", src, plain, "native")
+        assert {p.name: p.read_bytes() for p in plain.iterdir()} == {
+            p.name: p.read_bytes() for p in mixed.iterdir()}
         abi = json.loads((mixed / "abi.json").read_text())
         assert {d["name"] for d in abi if d["type"] == "event"} == {"Updated"}
         assert {d["name"] for d in abi if d["type"] == "function"} == {
@@ -116,7 +153,7 @@ def main():
         actions = work / "Actions.lean"
         actions.write_text("\n".join(line.replace("Settings", "Actions")
             for line in src.read_text().splitlines() if not line.startswith("  view ")))
-        priced("build", actions, work / "actions", set(), "native")
+        priced("build", actions, work / "actions", writes, "native")
         alternate = work / "Reordered.lean"
         text = (base / "Limits.lean").read_text().replace("Limits", "Reordered")
         text = text.replace("  low : Nat\n  high : Nat", "  high : Nat\n  low : Nat")

@@ -70,6 +70,13 @@ def check_mixed(tmp):
             report = json.loads(built.splitlines()[-1])
             assert json.loads(checked.splitlines()[-1]) == report
             check_prices(report, {"manager()", "endTime()", "current()"})
+            actions = {m["signature"]: m for m in report["gas"]["methods"] if not m["view"]}
+            local = actions.pop("postpone(uint256)")
+            assert local["status"] == "conditional" and local["body"] > 22100
+            assert local["frame"] == local["entryFee"] + 105 + local["body"]
+            assert actions.keys() == {"schedule(uint256,uint256)", "freeze()"}
+            assert all(m["status"] == "unknown" and m["body"] is m["frame"] is None
+                       for m in actions.values())
             if name == "combined":
                 # Price proofs belong only to the temporary replay module.
                 plain = tmp / "withoutGas"
