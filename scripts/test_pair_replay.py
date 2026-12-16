@@ -1,0 +1,116 @@
+"""Replay local pair updates lifted from two mixed contracts and compiler mutations."""
+from copy import deepcopy
+from unittest.mock import patch
+
+import fixed_views as v
+from backend import checked
+
+
+SMALL = """import FormalEVM.DSL.Fixed.Balances
+import FormalEVM.DSL.Fixed.Peer
+open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+
+interface Collateral {
+  external transferFrom(address, address, uint256) : bool
+}
+
+contract Tickets (s, msg) {
+  state permits : Nat[address, address]
+  state asset : address
+  state tickets : Nat[address]
+  state issued : Nat
+  invariant sumsTo s.tickets s.issued
+
+  constructor() => return { asset := msg.sender }
+  external spend(owner : address, dst : address, n : uint256) =>
+    update s { permits[owner, msg.sender] -= n, tickets[dst] += n, tickets[owner] -= n }
+  view budget(who : address, delegate : address) : uint256 => s.permits who delegate
+  external deposit(n : uint256) => do
+    requireTrue s.asset Collateral.transferFrom(msg.sender, msg.self, n)
+    update s { tickets[msg.sender] += n, issued += n }
+  external grant(delegate : address, n : uint256) =>
+    update s { permits[msg.sender, delegate] = n }
+}
+"""
+
+MODULE = "IR.Auto.Batch.PairWrites"
+TACTIC = "replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase]"
+
+
+def regression(ns, program, grant, spend, unlimited):
+    source = v._prelude(ns, program)
+    plan, getters, updates, methods, _, remotes, sends, _ = v.propose(source, ns)
+    pair_ids = {name: i for i, name in enumerate(methods)
+                if "pairBase" in updates.rows.get(name, {})}
+    assert set(pair_ids) == {grant, spend}
+    assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
+
+    def compile_image(actions=updates):
+        return v.fixed_update_image.compile_runtime(
+            actions, getters=getters, methods=methods, order=list(methods),
+            remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
+            expected_calls=100, creation_plan=plan)
+
+    def trace(image, name):
+        i = pair_ids[name]
+        assert i in image.action_indices
+        return v.lift.guarded(image.code, image.body_pc[i], arithmetic=True, memory_arithmetic=True)
+
+    image = compile_image()
+    traces = {name: trace(image, name) for name in pair_ids}
+    assert all(".hashPair" in t for t in traces.values())
+    assert traces[spend].count(".calc .sub ") == 2 and traces[spend].count(".calc .add ") == 1
+    prop = "obligations (PairWrites.Implements events slots pairBase)"
+    methods_ref = f"_root_.{ns}.methods"
+    request = f"""import FormalEVM.{MODULE}
+{source}
+namespace FormalEVM.FixedRequest
+open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 64000
+
+def changes : List WidthGuard.Trace := [{', '.join(traces.values())}]
+theorem model : {prop} (pick {methods_ref} {list(pair_ids.values())}) changes := by
+  {TACTIC}
+#print axioms model
+"""
+
+    def reject(label, name, changed):
+        # Require a different, well-typed trace from an executable image.
+        # Syntax, import or elaboration failures outside the tactic fail this test.
+        path = trace(changed, name)
+        assert changed.code != image.code and path != traces[name]
+        return f"""
+def {label} : List WidthGuard.Trace := [{path}]
+example : {prop} (pick {methods_ref} [{pair_ids[name]}]) {label} ∨ True := by
+  fail_if_success (left; {TACTIC}; done)
+  exact Or.inr True.intro
+"""
+
+    # Keep the DSL fixed. Recompile with the hash arguments swapped, the
+    # credit replaced by another debit, and the other allowance policy.
+    key = v.fixed.pair_key
+    with patch.object(v.fixed, "pair_key", lambda x, y: key(y, x)):
+        request += reject("wrongKey", grant, compile_image())
+    with patch.dict(checked.GUARDS, {"ADD!": checked.GUARDS["SUB!"]}):
+        request += reject("wrongCredit", spend, compile_image())
+    swapped = deepcopy(updates)
+    swapped.rows[spend]["tests"][0][0] = "sub" if unlimited else "subFinite"
+    request += reject("wrongPolicy", spend, compile_image(swapped))
+    return request + "end FormalEVM.FixedRequest\n"
+
+
+def main():
+    pool = v.fixed.ROOT / "examples/fixed/SharePool.lean"
+    program = pool.read_text()
+    v.build_modules(*v.MIXED, *v.address_modules(program), MODULE)
+    for args in ((pool.stem, program, "approve", "transferFrom", True),
+                 ("Tickets", SMALL, "grant", "spend", False)):
+        source = regression(*args)
+        result = v.fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
+        assert "sorryAx" not in result, result
+        print(f"{args[0]} replayed both pair updates and rejected three compiler mutations.")
+
+
+if __name__ == "__main__":
+    main()
