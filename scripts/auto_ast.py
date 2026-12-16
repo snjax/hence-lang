@@ -300,6 +300,7 @@ class Image:
     packing: tuple = ()
     banks: tuple = ()
     totals: tuple = ()
+    fees: tuple = ()
 
     @property
     def terminal(self):

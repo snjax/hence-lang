@@ -67,7 +67,7 @@ def frontend(raw, candidate=None):
 
 
 def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True,
-          trust=None, candidate=None, pack=False):
+          trust=None, candidate=None, pack=False, gas=False):
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
@@ -78,7 +78,7 @@ def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_g
         package = Path(tmp) / "auto"
         package.mkdir()
         prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards, pack=pack)
-        checker.audit(package, raw, parsed, create=True, trust=trust)
+        checker.audit(package, raw, parsed, create=True, trust=trust, gas=gas)
         package.rename(out)
     return out
 

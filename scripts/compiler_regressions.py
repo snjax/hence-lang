@@ -116,7 +116,7 @@ def controls(linked):
     modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
     modules.extend(["DSL.Fixed.Arithmetic", "IR.Auto.InferArithmetic"])
     probes = ["FixedMeasure", "FixedProperties"]
-    modules.extend(["IR.Auto.WorldProperty", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
+    modules.extend(["IR.Auto.WorldProperty", "IR.Auto.FrameGas", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
         modules.append("IR.Auto.Batch.TokenEstimates")

@@ -109,7 +109,7 @@ def checked_package(source, folder, verify, *, engine, layout=None):
 
 def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
             at=None, peer=None, peer_package=None, router=None, trust=None, candidate=None, views=None,
-            pack=False):
+            pack=False, gas=False):
     if pack and (engine != "auto" or layout_from is not None):
         raise ValueError("--pack requires auto without a pinned layout")
     paired = engine == "static" and views is not None and views["mode"] == "paired"
@@ -162,11 +162,11 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
     elif engine == "auto":
         if verify:
             from verify_auto import verify as replay
-            replay(source, folder, trust=trust)
+            replay(source, folder, trust=trust, gas=gas)
         else:
             from auto import build, previous
             build(source, folder, smt=smt, pinned=previous(layout_from), router=router, trust=trust,
-                  candidate=candidate, pack=pack)
+                  candidate=candidate, pack=pack, gas=gas)
     elif engine == "bundle":
         from bundle import generate
         plan = generate(source, folder, check=verify)
@@ -291,6 +291,7 @@ def perform(args, source):
         if (folder.is_symlink() or not folder.is_dir() or
                 any(p.is_symlink() or not p.is_file() for p in folder.iterdir())):
             raise ValueError("expected a package directory of regular files")
+    gas = getattr(args, "gas", False)
     if args.workload is not None or args.auto_pack:
         if args.auto_pack and getattr(args, "pack", False):
             raise ValueError("choose either --auto-pack or --pack")
@@ -300,10 +301,10 @@ def perform(args, source):
             raise ValueError(f"{flag} requires auto without a fixed router, layout, peer or SMT solver")
         import auto_tune
         auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust,
-                      candidate=candidate, pack=getattr(args, "pack", False), auto_pack=args.auto_pack)
+                      candidate=candidate, pack=getattr(args, "pack", False), auto_pack=args.auto_pack, gas=gas)
     elif args.command == "verify":
         process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer,
-                peer_package=peer_package, trust=args.trust, views=views)
+                peer_package=peer_package, trust=args.trust, views=views, gas=gas)
     else:
         if folder.exists() or folder.is_symlink():
             raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
@@ -313,7 +314,7 @@ def perform(args, source):
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
                     layout=layout, at=args.at, peer=args.peer, peer_package=peer_package,
                     router=args.router, trust=args.trust,
-                    candidate=candidate, views=views, pack=args.pack)
+                    candidate=candidate, views=views, pack=args.pack, gas=gas)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -353,7 +354,7 @@ def main():
                              help="enable native Lean evaluation and optionally one SMT solver for auto. "
                                   "For a certified scalar peer, repeat its exact build policy")
             cmd.add_argument("--gas", action="store_true", default=argparse.SUPPRESS,
-                             help="three-pool-linked and fixed: include checked gas bounds, assumptions "
+                             help="three-pool-linked, fixed and auto: include checked gas bounds, assumptions "
                                   "and unknowns in the final JSON for these exact images")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
@@ -457,8 +458,8 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
-    if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed"):
-        parser.error("--gas requires --engine three-pool-linked or --engine fixed")
+    if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
+        parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
         parser.error("--expected-calls must be nonnegative")
     try:

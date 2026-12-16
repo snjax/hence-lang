@@ -106,21 +106,37 @@ def deployment(abi, batch):
     return dependency, parser, claim, fields
 
 
-def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None):
+def checked_fees(abi, fees):
+    """Only ABI names from the independently parsed interface may reach Lean."""
+    from auto_spec import quote, seq
+    names = [row["name"] for row in json.loads(abi) if row["type"] == "function"]
+    if (not fees or len(names) != len(fees) or len(set(names)) != len(names)
+            or any(type(k) is not int or not 0 <= k < 2**64 for k in fees)):
+        raise ValueError("invalid Auto frame limits")
+    return seq(f"({quote(name)}, {k})" for name, k in zip(names, fees))
+
+
+def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None):
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
     dependency, parser, claim, fields = deployment(abi, batch)
+    price_import = price_claim = price_evidence = ""
+    if fees is not None:
+        price_import = "import FormalEVM.IR.Auto.FrameGas\n"
+        table = checked_fees(abi, fees)
+        price_claim = f"IR.Auto.GasSpec d j f {table} ∧\n      "
+        price_evidence = "Generated.metered.gas h, "
     expected = f"""import FormalEVM.IR.Auto.{dependency}
 import FormalEVM.DSL.Source.Json
 import FormalEVM.IR.Auto.World
-namespace FormalEVM.Request
+{price_import}namespace FormalEVM.Request
 set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def code : EVM.Bytes := {list(runtime)}
 def Delivery : Prop :=
   {claim} {list(init)} code ∧
     ∀ j f, IR.Auto.WorldReady d l code j f →
-      IR.Auto.WorldSpec d l j f ∧
+      {price_claim}IR.Auto.WorldSpec d l j f ∧
       ∃ o, World.Execution.run j f = some o ∧ IR.Auto.WorldPost d l code j f o ∧
         IR.Auto.Explains d l j f o
 #eval match {parser} raw with
@@ -138,7 +154,7 @@ theorem delivered : Delivery :=
     intro j f h
     have cert := Generated.verified.runtime
     obtain ⟨o, exec, post⟩ := cert.receipt h
-    exact ⟨cert.world h, o, exec, post, cert.explains h exec⟩⟩
+    exact ⟨{price_evidence}cert.world h, o, exec, post, cert.explains h exec⟩⟩
 #print axioms delivered
 end FormalEVM.Request
 """
@@ -174,7 +190,28 @@ def evidence(package, raw, parsed, *, create=False, trust=None):
     return init, image.runtime, proof, manifest
 
 
-def audit(package, raw, parsed, *, create=False, trust=None):
+def gas_report(package, raw, parsed, init, runtime, *, trust=None):
+    """Replay a stronger, ephemeral certificate. Keep ordinary packages unchanged."""
+    from auto_gas import limits
+    dependencies("FormalEVM.IR.Auto.FrameGas")
+    image = checked_image(package, parsed)
+    methods = parsed["ast"]["contract"]["methods"]
+    fees = limits(image, methods)
+    abi = (package / "abi.json").read_bytes()
+    if [r["name"] for r in json.loads(abi) if r["type"] == "function"] != [m["name"] for m in methods]:
+        raise ValueError("ABI order differs from method declarations")
+    checked_fees(abi, fees)
+    parts = generate(raw, parsed, image, init, trust=trust, fees=fees)
+    proof = ("\n".join(parts) + "\n").encode()
+    used = certify(raw, init, runtime, abi, proof, batch=auto_parameter.batch(parsed), trust=trust, fees=fees)
+    return dict(methods={m["name"]: k for m, k in zip(methods, fees)}, unmatched=500,
+                runtimeSha256=hashlib.sha256(runtime).hexdigest(),
+                sourceSha256=hashlib.sha256(raw).hexdigest(),
+                scope="entered Auto frame, WorldReady, before refunds, excluding static violations",
+                trust=used if used is not None else "kernel")
+
+
+def audit(package, raw, parsed, *, create=False, trust=None, gas=False):
     if trust in ("z3", "cvc5"):
         dependencies("FormalEVM.Automation.Solver")
     init, runtime, proof, manifest = evidence(package, raw, parsed, create=create, trust=trust)
@@ -194,6 +231,9 @@ def audit(package, raw, parsed, *, create=False, trust=None):
         from collections import Counter
         counts = Counter(row["provider"] for row in report["additional"])
         print(f"Trusted facts  {dict(counts)}  see trust.json", flush=True)
+    if gas:
+        prices = gas_report(package, raw, parsed, init, runtime, trust=trust)
+        print("Frame gas  " + json.dumps(prices, sort_keys=True), flush=True)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)
@@ -209,9 +249,9 @@ def linked_evidence(package, raw, parsed, trust):
     return evidence(package, raw, parsed)
 
 
-def verify(source: Path, bundle: Path, *, trust=None):
+def verify(source: Path, bundle: Path, *, trust=None, gas=False):
     raw = Path(source).read_bytes()
-    audit(Path(bundle), raw, parse(raw), trust=trust)
+    audit(Path(bundle), raw, parse(raw), trust=trust, gas=gas)
 
 
 if __name__ == "__main__":

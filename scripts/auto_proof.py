@@ -6,6 +6,7 @@ import auto_parameter
 import auto_pack
 import auto_probe
 from copy import deepcopy
+from dataclasses import replace
 import re
 from auto_spec import quote, seq, model, error, event
 from auto_trust import Tactics
@@ -364,10 +365,16 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
   exit := dispatch.reject
   budget := by {closed}
 """
-    yield f"""theorem arm{j} : {handler} spec code layout m{j} {pc}{extra} := by
+    spec = f"{handler} spec code layout m{j} {pc}{extra}"
+    result = f"∃ t r, Refines spec layout code m{j} i e s t r"
+    if image.fees:
+        spec = (f"Handles spec code layout (Costed spec layout code fees) m{j} "
+                f"{pc} (fun i => {seq(stack)})")
+        result = f"Named spec layout code m{j} i e s ∧ Affordable code i e s {image.fees[j]}"
+    yield f"""theorem arm{j} : {spec} := by
   intro i e s env good accepted start
   change Reached code i e s 235 ⟨{pc},{seq(stack)},[]⟩ s at start
-  change ∃ t r, Refines spec layout code m{j} i e s t r
+  change {result}
   have inputs : StaticABI.args m{j} i = {inputs} := rfl"""
     if tests:
         yield f"  obtain ⟨ranges,start⟩ := screen{j}.clean accepted start (by simp)"
@@ -511,7 +518,8 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 failure = hints.typed.get(tag, failure)
                 n = len(failure.inputs)
                 decl = error(failure.name, failure.inputs)
-                yield (f"  have failed := Auto.typed (m := m{j}) (errors := spec.errors) {decl} "
+                prefix = "obtain ⟨failed,priced⟩ := Auto.typedCosted" if image.fees else "have failed := Auto.typed"
+                yield (f"  {prefix} (m := m{j}) (errors := spec.errors) {decl} "
                        f"{seq(stack[:n])} {seq(stack[n:])} {path} "
                        f"(by simp only [List.length_cons, List.length_nil]; {closed}) "
                        f"(by {closed}) rfl (by simp)")
@@ -873,7 +881,8 @@ def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
             raise ValueError("event stack underflow")
         pools = iter(args[:words]), iter(args[words:])
         item = "⟨" + event(decl) + ", " + seq(next(pools[i]) for i in mask) + "⟩"
-        yield (f"  have log{k} := Auto.record (pc := {pc}) (off := {offset}) {item} {seq(stack)} {path} "
+        record = "recordCosted" if image.fees else "record"
+        yield (f"  have log{k} := Auto.{record} (pc := {pc}) (off := {offset}) {item} {seq(stack)} {path} "
                f"(by change eventBlock code {pc} {offset} (eventTag {event(decl)}) "
                f"{words} {sum(mask)} = true; {closed}) "
                "(by simp only [List.length_nil, List.length_append, sizeWords] <;> rfl) (by decide) (by simp [fields]) (by simp [fields])")
@@ -884,7 +893,8 @@ def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
             yield "  have writable : e.static = false := by simpa using hs"
             writable = True
         path = f"logged{k}"
-        yield f"  obtain ⟨_,{path}⟩ := log{k}.2 writable"
+        bind = f"have {path}" if image.fees else f"obtain ⟨_,{path}⟩"
+        yield f"  {bind} := log{k}.2 writable"
         st = f"(logOne {st} e {item})"
         entries.append(item)
         pc += 36 + 2*words + ((32*words).bit_length()+7) // 8 + (offset.bit_length()+7) // 8
@@ -893,7 +903,8 @@ def emit_logs(j, m, image, proofs, hints, facts, stack, st, path, writable, pc):
         yield f"  have paid := {path}.halt (rev := false) (data := []) (by rfl) (Nat.le_refl _)"
         value = "0"
     else:
-        yield (f"  obtain ⟨_,paid⟩ := Auto.answerLogged (pc := {pc}) (off := {offset}) {path} "
+        answer = "have paid := Auto.answerLoggedCosted" if image.fees else "obtain ⟨_,paid⟩ := Auto.answerLogged"
+        yield (f"  {answer} (pc := {pc}) (off := {offset}) {path} "
                f"(by {closed}) (by simp only [List.length_nil, List.length_append, sizeWords] <;> rfl) (by decide) (by simp)")
         value = stack[0]
     yield from finish(j, m, image, proofs, facts, hints, "write", st, value, "  ", entries=entries, before_logs=before_logs)
@@ -912,6 +923,10 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     logs = " " + seq(entries) if entries else ""
     decls = " spec.errors" + logs if hints.errors or entries else ""
     yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st}{decls} := {receipt}"
+    if image.fees:
+        path = {"typed": "priced", "empty": "failed"}.get(kind, "paid")
+        price = ".inl ⟨hs,failed⟩" if kind == "static" else f".done {path} (by decide +kernel)"
+        yield indent + f"refine namedPaid dispatch.valid (dispatch.names .k{j}) env good ?_ ({price})"
     lemma = f"obligation{j}_{len(proofs)}"
     args, actuals, formals = binders(lemma, m, proofs, facts)
     static = kind == "static"
@@ -1216,15 +1231,24 @@ def constructor_update(key, value):
     return f".assign (.scalar {quote(key)}) {value if value is not None else 'sender'}"
 
 
-def generate(raw, data, image, init=None, *, trust=None):
+def generate(raw, data, image, init=None, *, trust=None, fees=None):
     tactics = Tactics(trust)
     closed = tactics.closed
+    if fees is not None:
+        if not fees or len(fees) != len(data["ast"]["contract"]["methods"]):
+            raise ValueError("expected a gas limit for each ABI entry")
+        image = replace(image, fees=tuple(fees))
+        yield "import FormalEVM.IR.Auto.FrameGas"
     if tactics.solver:
         yield "import FormalEVM.Automation.Solver"
     image.totals = tuple(i["sum"] for i in data["ast"]["contract"]["invariants"] if "sum" in i)
     if image.totals:
         yield "import FormalEVM.DSL.Conservation"
     yield from header(raw, data, image, closed)
+    if image.fees:
+        entries = seq(f"({quote(m['name'])}, {limit})" for m, limit in
+                      zip(data["ast"]["contract"]["methods"], image.fees))
+        yield f"def fees : Fees := {entries}"
     if image.totals:
         yield auto_totals.PAIR
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
@@ -1234,11 +1258,13 @@ def generate(raw, data, image, init=None, *, trust=None):
         body = [part.emit(proofs) if isinstance(part, Arithmetic) else part for part in parts]
         yield from proofs
         yield from body
-    yield """
-theorem runtime : Runtime spec layout code := by
-  apply dispatch.runtime
-  · intro k
-    cases k"""
+    if image.fees:
+        yield "\ntheorem metered : Auto.Routed spec layout code (Costed spec layout code fees) := by"
+        yield "  apply dispatch.routePost"
+    else:
+        yield "\ntheorem runtime : Runtime spec layout code := by"
+        yield "  apply dispatch.runtime"
+    yield "  · intro k\n    cases k"
     for j in range(len(image.entries)):
         yield f"    · exact arm{j}"
     yield "  · intro k\n    cases k"
@@ -1251,6 +1277,8 @@ theorem runtime : Runtime spec layout code := by
             yield f"    · exact screen{j}.dirty {opts}"
         else:
             yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by {closed})"
+    if image.fees:
+        yield "\ntheorem runtime : Runtime spec layout code := metered.runtime"
     yield ""
     if init is not None and "constructor" in data:
         yield from auto_parameter.certificate(data, image, init, closed=closed)
