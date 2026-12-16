@@ -161,6 +161,12 @@ def main():
                 for direction in ("EthToToken", "TokenToEth")
                 for kind, gas in (("Input", 17817), ("Output", 18179))}
             assert not quotes["boundsConsumption"]
+            swaps = report["coverage"]["directFrameGas"]
+            assert not swaps["boundsConsumption"]
+            assert set(swaps["sufficient"]) == set(report["coverage"]["checkedFields"]["swap"])
+            assert swaps["sufficient"]["receive()"] == 8843416
+            assert swaps["sufficient"]["ethToTokenTransferOutput(uint256,uint256,address)"] == 11189503
+            assert len(caps) + len(quotes["sufficient"]) + len(swaps["sufficient"]) == 25
             routes = report["coverage"]["routedGuardFailures"]
             assert routes["rollback"] == "meteredParentFrame"
             factory = routes["factoryRefusals"]

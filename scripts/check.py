@@ -239,6 +239,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceQuotes.Execution.funded", "IR.Auto.ServiceQuotes.Execution.fundedAll",
     "IR.Auto.ServiceReplay.TimedPath.first", "IR.Auto.ServiceReplay.TimedPath.fork",
     "IR.Auto.ServiceReplay.TimedPath.forget", "IR.Auto.ServiceSettlement.Certificate.funded",
+    "IR.Auto.ServiceReplay.TimedPath.fundedMax", "IR.Auto.ServiceTradeEntry.timedPrefix",
+    "IR.Auto.ServiceTradeEntry.continuationFunded", "IR.Auto.ServiceTradeEntry.frameFunded",
     "IR.Auto.ServicePayout.invokeThen_success", "IR.Auto.ServicePayEth.sendThen_success",
     "IR.Auto.ServicePaymentResult.sent", "IR.Auto.ServicePaymentResult.transferred",
     "IR.Auto.ServiceLPResult.certify", "IR.Auto.ServiceLPResult.Settlements.more",

@@ -62,6 +62,9 @@ example : IR.Auto.ServiceReplay.Safety actions (DSL.Exchange.Full.dependencies s
 example : Candidate.witness.quoteFunding body :=
   Candidate.stages.verify.quoteFunding
 
+example : Candidate.witness.swapFunding Candidate.raw body :=
+  Candidate.stages.verify.swapFunding
+
 example : IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body
     Candidate.witness.early :=
   fun {_} src => Candidate.stages.verify.earlyFailures (Candidate.sources.translation.mp src)
@@ -199,6 +202,10 @@ private def coverageField : Market.Replay.Role → String
   let funded := w.quotes.map fun r =>
     ((w.describe (.quote r)).canonical, IR.Auto.ServiceQuotes.budget w.plan r none)
   IO.println ("FEM_QUOTE_GAS " ++ (Lean.toJson funded).compress)
+  let direct := ("receive()", w.swapBudget Candidate.raw body none {}) ::
+    (w.trades.map fun r =>
+      ((w.describe (.direct r)).canonical, w.swapBudget Candidate.raw body (some r) {}))
+  IO.println ("FEM_SWAP_GAS " ++ (Lean.toJson direct).compress)
   let guards := w.early.map fun r =>
     (((r.entry.map (·.canonical)).getD "receive()"), r.guards.map condition)
   let price := w.trades.map fun r =>
@@ -218,20 +225,21 @@ class MarketAudit(auto_trust.Audit):
         super().__init__("native", ("Candidate",))
         self.all_exits = None
         self.rows = self.classified = self.guards = self.prices = self.floor = self.lp = self.routes = None
-        self.quote_gas = None
+        self.quote_gas = self.swap_gas = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
-        funded = [line.removeprefix("FEM_QUOTE_GAS ") for line in binding.splitlines()
-                  if line.startswith("FEM_QUOTE_GAS ")]
-        if len(funded) != 1:
-            raise ValueError("Missing or ambiguous Market quote gas")
-        self.quote_gas = json.loads(funded[0])
-        rows = [line.removeprefix("FEM_ROLES ") for line in binding.splitlines()
-                if line.startswith("FEM_ROLES ")]
-        if len(rows) != 1:
-            raise ValueError("Missing or ambiguous Market roles")
-        (self.rows, (self.classified, self.all_exits)), rest = json.loads(rows[0])
+
+        def extract(field):
+            tag = "FEM_" + field.replace(" ", "_").upper() + " "
+            entries = [line.removeprefix(tag) for line in binding.splitlines() if line.startswith(tag)]
+            if len(entries) != 1:
+                raise ValueError(f"Missing or ambiguous Market {field}")
+            return json.loads(entries[0])
+
+        self.quote_gas = extract("quote gas")
+        self.swap_gas = extract("swap gas")
+        (self.rows, (self.classified, self.all_exits)), rest = extract("roles")
         self.guards, (self.prices, (self.floor, (self.lp, self.routes))) = rest
 
     def coverage(self, abi):
@@ -261,9 +269,11 @@ class MarketAudit(auto_trust.Audit):
         if (Counter(gated) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"] + liquidity)
                 or Counter(snapshot) != Counter(groups["quotes.observed"])):
             raise ValueError("Market REVERT classifier differs from the checked method roles")
-        if (not self.quote_gas or Counter(name for name, _ in self.quote_gas) != Counter(snapshot)
-                or any(type(gas) is not int or not 0 < gas < 2**64 for _, gas in self.quote_gas)):
-            raise ValueError("Market quote gas differs from the checked method roles")
+        for label, prices, names in (("quote", self.quote_gas, snapshot),
+                                     ("swap", self.swap_gas, groups["swap"])):
+            if (not prices or Counter(name for name, _ in prices) != Counter(names)
+                    or any(type(gas) is not int or not 0 < gas < 2**64 for _, gas in prices)):
+                raise ValueError(f"Market {label} gas differs from the checked method roles")
         protection = dict(blocked=gated, sameEntryLedger=snapshot)
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity,
                          reentry=protection)
@@ -344,6 +354,10 @@ class MarketAudit(auto_trust.Audit):
                                        requires=["matchingTokenSlot", "representableBalance",
                                                  "completedChildIfLaunched"],
                                        outcomes=["returnWord", "emptyRevert"]),
+                    directFrameGas=dict(sufficient=dict(self.swap_gas), boundsConsumption=False,
+                                        requires=["supportedExecution", "writableFrame", "ownerCode",
+                                                  "matchingTokenSlot", "representableBalance", "valueCredited"],
+                                        outcomes=["return", "emptyRevert"]),
                     liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
                                            sourceDemands=dict(self.lp), rollback="meteredParentFrame"),
                     directRefusals=dict(signatures=groups["swap"], requires="completedBalanceOf",

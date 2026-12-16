@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceTradeGas
+import FormalEVM.IR.Auto.ServiceTradeFrame
 import FormalEVM.IR.Auto.ServiceTradeTiming
 import FormalEVM.IR.Auto.ServiceRouteModel
 import FormalEVM.IR.Auto.ServiceEntry
@@ -191,6 +191,20 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     w.issued w.removePriced w.refundShares w.reject w.issueName w.burnName w.floor
 
 open World.Execution ServiceTradeEntry
+
+def Witness.swapBudget (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (call : ServiceTradeEntry.Call) (c : ServiceSwapGas.Limits) : Nat :=
+  frameBudget w.plan w.receiver w.gates w.guardCosts actions imports body w.priceExit
+    w.limits w.ethPaid w.tokenPaid call c
+
+def Witness.swapFunding (w : Witness) (actions : List Nat) (body : EVM.Bytes) : Prop :=
+  ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
+    DSL.Service.Translation actions imports p → Selected w.trades call f →
+    j.ledger.code f.codeAt = body → World.Calls.precompile f.codeAt = false →
+    (project j f.owner).current 0 = token.val → f.codeAt = f.owner →
+    j.ledger.balance f.owner < EVM.modulus → f.value ≤ j.ledger.balance f.owner →
+    ∀ c, ServiceSwapGas.Funded c token (start j f)
+      (w.swapBudget actions body call c) (World.Execution.run j f)
 
 theorem Stages.lpEntry {actions boot body base total w} (h : Stages actions boot body base total w) :
     ServiceLiquidityEntry.Certificate actions imports body w.plan w.targets w.receiver
@@ -399,6 +413,7 @@ structure Checked (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat
   quotes : ServiceQuotes.History actions imports body w.plan w.targets w.receiver
     w.gates w.readers w.quotes w.query w.reply w.priceExit
   quoteFunding : w.quoteFunding body
+  swapFunding : w.swapFunding actions body
   reserve : ServiceReserve.History body w.query w.reject w.locks
   lpResult : ServiceLPResult.Settlements actions imports body w.perform w.transferGas w.issued w.removed
   swap : ∀ {p : DSL.Service.Program} {call : ServiceTradeEntry.Call} {j : State} {f : World.Frame} {token : World.Address},
@@ -445,7 +460,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
   have routes := (h.routed.resolve h.factory).source
   refine ⟨h,h.views.decoding.safety,h.early,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
-    h.prices.funded,h.direct.reserves.history,payments,
+    h.prices.funded,frameFunded h.direct h.guardTiming h.settlement,h.direct.reserves.history,payments,
     ?_,h.route,h.routedResult,(routes.pricing h.routedBounds).history,
     fun {_} src => ServiceRouteRefusal.certify routes
       ⟨h.routed.reserve,h.peerQuote,h.routedPrice⟩ h.routedBounds src (h.program src),

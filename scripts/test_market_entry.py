@@ -110,6 +110,12 @@ def main():
         assert quote_gas["requires"] == [
             "matchingTokenSlot", "representableBalance", "completedChildIfLaunched"]
         assert all(0 < x < 2**64 for x in quote_gas["sufficient"].values())
+        direct = coverage["directFrameGas"]
+        assert set(direct["sufficient"]) == set(groups["swap"])
+        assert not direct["boundsConsumption"] and direct["outcomes"] == ["return", "emptyRevert"]
+        assert direct["requires"] == ["supportedExecution", "writableFrame", "ownerCode",
+                                     "matchingTokenSlot", "representableBalance", "valueCredited"]
+        assert all(0 < x < 2**64 for x in direct["sufficient"].values())
         trust = report["trust"]
         assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
@@ -140,6 +146,7 @@ def main():
                       for sig in names if sig != "receive()"]
         audit.classified = [gated.copy(), snapshot.copy()]
         audit.quote_gas = list(quote_gas["sufficient"].items())
+        audit.swap_gas = list(direct["sufficient"].items())
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
@@ -190,6 +197,11 @@ def main():
             audit.quote_gas[0] = bad
             reject(lambda: audit.coverage(abi), "quote gas differs")
         audit.quote_gas[0] = keep
+        keep = audit.swap_gas[0]
+        for bad in [audit.swap_gas[1], audit.quote_gas[0], (keep[0], 2**64), (keep[0], False)]:
+            audit.swap_gas[0] = bad
+            reject(lambda: audit.coverage(abi), "swap gas differs")
+        audit.swap_gas[0] = keep
         # A covered selector cannot be replaced by a different valid ABI entry.
         # Swapping two protection policies is invalid even with the same selector set.
         audit.classified[0][0], audit.classified[1][0] = snapshot[0], gated[0]
