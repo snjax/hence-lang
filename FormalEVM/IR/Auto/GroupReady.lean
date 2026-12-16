@@ -13,7 +13,8 @@ variable {σ : Type} {c : Bytes} {p : Bucket.Plan} {ds : List (Endpoint σ)}
 def Mode.pre (encode : σ → List Nat) : Mode σ → σ → Storage.State → Prop
   | .getter fields => Surface.Represents fields
   | .write | .narrow => Fits encode
-  | .query inv _ | .emit inv | .guarded inv | .remote inv | .sequence inv => Eventful.Ready inv encode
+  | .query inv _ | .emit inv | .guarded inv | .acknowledged inv | .remote inv | .sequence inv =>
+    Eventful.Ready inv encode
 
 /-- Each method keeps its own result semantics, including the trace of
 external calls. A new mode needs a corresponding case in both definitions. -/
@@ -26,6 +27,7 @@ def LinkedFrom (ready : σ → Storage.State → Prop)
   | .write => LinkedPost c p ready (Agrees encode) d
   | .emit _ => LinkedPost c p ready (Eventful.Agrees events encode) d
   | .narrow | .guarded _ => WidthGuard.Linked c p ready (Eventful.Agrees events encode) d
+  | .acknowledged _ => WidthGuard.LinkedHeader c p ready (Eventful.WithReply events encode) d
   | .remote _ => Remote.Linked c p ready encode d
   | .sequence _ => Remote.Sequence.Linked c p ready encode d
 
@@ -43,6 +45,9 @@ theorem Linked.fromReady (cert : Linked c p encode events mode d)
   | narrow | guarded _ =>
     obtain ⟨ts,faithful,run⟩ := cert
     exact ⟨ts,faithful,fun j f a h n tag rep => run j f a h n tag (supply _ _ rep)⟩
+  | acknowledged _ =>
+    obtain ⟨supported,ts,faithful,run⟩ := cert
+    exact ⟨supported,ts,faithful,fun j f a h n tag rep => run j f a h n tag (supply _ _ rep)⟩
   | sequence _ =>
     exact ⟨cert.1,fun j f a h n gate tag rep => cert.2 j f a h n gate tag (supply _ _ rep)⟩
   | remote _ =>

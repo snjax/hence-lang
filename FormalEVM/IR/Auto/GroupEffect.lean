@@ -19,6 +19,15 @@ theorem LinkedFrom.effect (cert : LinkedFrom ready c p encode events mode d)
     (allow : Region.allowed d.header.size (World.Pure.input f))
     (initial : ready a (project j f.owner)) (fits : Fits encode a (project j f.owner))
     (actual : run j f = some o) : Effect encode j f (Remote.program d a j f) o := by
+  have narrowWrite (ack : Bool)
+      (path : WidthGuard.LinkedAs c p ready (Eventful.WithAck ack events encode) d ack) :
+      Effect encode j f (Remote.program d a j f) o := by
+    obtain ⟨tests,_,linked⟩ := path
+    have h := (linked j f a image native hit initial).2 free
+    rw [ite_eq_left allow] at h
+    split at h
+    · exact Effect.emittedAs (ack := ack) (events := events) actual free h
+    · exact Effect.refused actual h
   cases mode with
   | getter _ =>
     exact Effect.getter actual free fits (by
@@ -32,13 +41,8 @@ theorem LinkedFrom.effect (cert : LinkedFrom ready c p encode events mode d)
   | emit _ =>
     exact Effect.emitted (events := events) actual free (by
       simpa only [allow,↓reduceIte] using (cert j f a image native hit initial).2 free)
-  | narrow | guarded _ =>
-    obtain ⟨tests,_,linked⟩ := cert
-    have h := (linked j f a image native hit initial).2 free
-    rw [ite_eq_left allow] at h
-    split at h
-    · exact Effect.emitted (events := events) actual free h
-    · exact Effect.refused actual h
+  | narrow | guarded _ => exact narrowWrite false cert
+  | acknowledged _ => exact narrowWrite (WidthGuard.acknowledges d.header) cert.2
   | remote _ =>
     have h := (cert j f a image native (fun _ => gate) hit initial).2 free
     rw [ite_eq_left allow] at h

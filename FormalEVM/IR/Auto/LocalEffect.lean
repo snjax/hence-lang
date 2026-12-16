@@ -88,22 +88,30 @@ theorem query {slots : Query.Reads σ}
   rw [Applied,touched]
   exact initial
 
+theorem emittedAs {ack : Bool}
+    (run : World.Execution.run j f = some o) (free : ¬Gate.locked j f.owner)
+    (cert : if f.readOnly then World.Execution.run j f = some ⟨j,.exception,0,[]⟩
+      else Receipt j f (Eventful.WithAck ack events encode d a (Surface.message j f)
+        (World.Pure.input f) (project j f.owner)) ack) :
+    Effect encode j f (Remote.program d a j f) o := by
+  split at cert
+  · exact denied run cert
+  obtain ⟨cost,need,rev,t,_,agree,eq⟩ := cert
+  apply localResult (need := need) (cost := cost) (rev := rev) (t := t)
+    (data := if rev then [] else successBytes ack) run free (by cases rev <;> exact eq f.gas)
+  · rintro rfl
+    exact agree.1
+  rintro rfl
+  obtain ⟨b,logs,path,_,_,update⟩ := agree
+  exact ⟨{state := b,values := if ack then [1] else [],logs},path,by cases ack <;> rfl,update⟩
+
 theorem emitted
     (run : World.Execution.run j f = some o) (free : ¬Gate.locked j f.owner)
     (cert : if f.readOnly then World.Execution.run j f = some ⟨j,.exception,0,[]⟩
       else Receipt j f (Eventful.Agrees events encode d a (Surface.message j f)
         (World.Pure.input f) (project j f.owner))) :
-    Effect encode j f (Remote.program d a j f) o := by
-  split at cert
-  · exact denied run cert
-  obtain ⟨cost,need,rev,t,_,agree,eq⟩ := cert
-  apply localResult (need := need) (cost := cost) (rev := rev) (t := t) (data := [])
-    run free (eq f.gas)
-  · rintro rfl
-    exact agree.1
-  rintro rfl
-  obtain ⟨b,logs,path,_,_,update⟩ := agree
-  exact ⟨{state := b,logs},path,rfl,update⟩
+    Effect encode j f (Remote.program d a j f) o :=
+  emittedAs (ack := false) (events := events) (encode := encode) run free cert
 
 theorem write
     (run : World.Execution.run j f = some o) (free : ¬Gate.locked j f.owner)

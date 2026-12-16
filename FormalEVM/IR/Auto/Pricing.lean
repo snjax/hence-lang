@@ -109,20 +109,28 @@ theorem query {slots : Query.Reads σ}
   obtain ⟨x,_,ret,_,path⟩ := agree
   exact ⟨{state := a,values := [x]},path,by simpa [payload] using ret⟩
 
-theorem emitted
+theorem emittedAs {ack : Bool}
     (cert : if f.readOnly then run j f = some ⟨j,.exception,0,[]⟩
-      else Receipt j f (Eventful.Agrees events encode d a (Surface.message j f)
-        (World.Pure.input f) (project j f.owner))) :
+      else Receipt j f (Eventful.WithAck ack events encode d a (Surface.message j f)
+        (World.Pure.input f) (project j f.owner)) ack) :
     Metered j f true (Remote.program d a j f) := by
   split at cert
   · exact .staticViolation rfl (by assumption) cert
   obtain ⟨cost,need,rev,u,price,agree,eq⟩ := cert
-  apply classify (rev := rev) (u := u) (data := []) price eq
+  apply classify (rev := rev) (u := u)
+    (data := if rev then [] else successBytes ack) price (by cases rev <;> exact eq)
   · rintro rfl
     exact ⟨agree.2,agree.1,rfl⟩
   rintro rfl
   obtain ⟨b,logs,path,_⟩ := agree
-  exact ⟨{state := b,logs},path,rfl⟩
+  exact ⟨{state := b,values := if ack then [1] else [],logs},path,by cases ack <;> rfl⟩
+
+theorem emitted
+    (cert : if f.readOnly then run j f = some ⟨j,.exception,0,[]⟩
+      else Receipt j f (Eventful.Agrees events encode d a (Surface.message j f)
+        (World.Pure.input f) (project j f.owner))) :
+    Metered j f true (Remote.program d a j f) :=
+  emittedAs (ack := false) (events := events) (encode := encode) cert
 
 theorem write
     (cert : if f.readOnly then run j f = some ⟨j,.exception,0,[]⟩
