@@ -993,6 +993,10 @@ def field_equations(image, indent, pure="", *, initial=False, owners=()):
                         f"bne_iff_ne, beq_iff_eq{pure}{extra}, *]")
         yield indent + "  all_goals try simp [-Nat.reduceEqDiff, *]"
         yield indent + "  all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
+        if image.totals and variant.startswith("field") and not initial:
+            # An inferred base sharing a credit must witness the balance
+            # before that credit. Its value can be zero on a self-transfer.
+            yield indent + "  all_goals try (apply Nat.exists_eq_add_of_le'; omega)"
         yield indent + "  all_goals try omega"
 
 
