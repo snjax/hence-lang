@@ -114,7 +114,7 @@ def Settled (raw : List Nat) (code : Bytes) (seed : ServiceSeed.Site)
 
 variable {raw : List Nat} {seed : ServiceSeed.Site} {deposit withdraw : ServiceReserve.Site}
   {added withdrawn refund perform gas removed : Nat} {adds removes : List Bound}
-  {costs : Costs} {live : LP.Scope} {st : DSL.State} {v : DSL.Exchange.Valid st}
+  {costs : GuardCosts} {live : LP.Scope} {st : DSL.State} {v : DSL.Exchange.Valid st}
 
 theorem Receipt.success (s : Settlements raw imports code perform gas seed.issued removed)
     (prices : ServiceProportion.Certificate code queryAt bad deposit withdraw added withdrawn)

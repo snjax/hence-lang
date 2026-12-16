@@ -31,17 +31,24 @@ def ReadResult (code : Bytes) (j : State) (p : Process) (token : Address)
 
 /-- The local guard costs are uniform over all callers, gas budgets and peers.
     The owner-slot read in the burn branch is charged separately by Result. -/
-structure Costs where
+structure GuardCosts where
   addGuard : Nat
   overflow : Nat
   removeGuard : Nat
   owner : Nat
   funds : Nat
 
+/-- The successful paths start at the same price result as the checks.
+    Each write cap includes all guards, one owner load and both stores,
+    up to the first interaction. Do not add the guard costs again. -/
+structure Costs extends GuardCosts where
+  addWrite : Nat
+  removeWrite : Nat
+
 def Receipt (raw : List Nat) (code : Bytes) (seed : ServiceSeed.Site)
     (queryAt bad : Nat) (deposit withdraw : ServiceReserve.Site)
     (added withdrawn refund perform gas removed : Nat) (adds removes : List Bound)
-    (costs : Costs) (j : State) (live : LP.Scope) (st : DSL.State) (v : DSL.Exchange.Valid st)
+    (costs : GuardCosts) (j : State) (live : LP.Scope) (st : DSL.State) (v : DSL.Exchange.Valid st)
     (b : Branch) (p : Process) (out : Option Outcome) : Prop :=
   let token : Address := ⟨DSL.Exchange.token st,v.metadata.token⟩
   match b with
