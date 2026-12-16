@@ -3,6 +3,7 @@
 The target is a storage key. The DSL and Remote.readOK must justify that the
 value read there is an address and that the request matches the callee ABI.
 """
+from collections import Counter
 from dataclasses import dataclass
 
 from . import fixed_queries, fixed_updates
@@ -114,21 +115,80 @@ def direct_word(word="32"):
     return f"GAS STATICCALL RETURNDATASIZE {word} EQ AND ISZERO @reject JUMPI"
 
 
-def _reply(read, emit, word):
-    # The strict ABI check leaves the returned word in memory. Checked
-    # arithmetic keeps intermediates on the stack and cannot clobber it.
-    if read.after:
-        emit("0 MLOAD")
-        for part in fixed_updates.requirements(read.after, "@reject JUMPI", depth=1,
-                                               flip_mul=True, scale=False):
-            emit(part)
-    if read.result == ("temp", 0):
-        emit(f"{word} 0 RETURN")
-        return
-    depth = 1 + fixed_updates.results(read.after)
-    if read.result != ("temp", depth - 1):
-        emit(fixed_updates.source_word(read.result, depth))
-    emit(f"0 STORE {word} 0 RETURN")
+def _layout(read, *, scale=False):
+    """Schedule a computed view. Keep logical bindings separate from DUP offsets."""
+    args = [("arg", int(v[3:])) if v.startswith("arg") else None for v in read.args]
+    before = [tuple(v) for _, a, b in read.before for v in (a, b) if v[0] == "arg"]
+    after = [tuple(v) for _, a, b in read.after for v in (a, b)]
+    # Only immutable arguments can span STATICCALL. Never move a storage
+    # read over a refusal or over the call. Prefer keeping costly slots.
+    uses = Counter(before + args + after + [read.result])
+    repeated = [v for v, n in uses.most_common() if v and v[0] in ("slot", "arg") and n > 1]
+    # Leave room for temp0, all results and the other operand. Long
+    # schedules can always use the original reloads without extra stack.
+    room = max(0, 14 - fixed_updates.results(read.after))
+    keep = set(sorted(repeated, key=lambda v: v[0] != "slot")[:room])
+    stack = []  # Bottom first. Each live word has a unique logical source.
+
+    def operand(v):
+        if v in stack:
+            return ["temp", stack.index(v)]
+        if v[0] == "temp":
+            raise ValueError("missing remote view binding")
+        return list(v)
+
+    def cache(v):
+        if v in keep and v not in stack:
+            yield fixed_updates.source_word(v)
+            stack.append(v)
+
+    def tests(rows, post):
+        binding = 1
+        for op, left, right in rows:
+            a, b = tuple(left), tuple(right)
+            first, second = (a, b) if op == "mul" else (b, a)
+            for v in (first, second):
+                if post or v[0] == "arg":
+                    yield from cache(v)
+                    uses[v] -= 1
+
+            def consume(index, _):
+                # requirements also considers the reverse order for MUL/ADD.
+                # Accept only the original push order required by replay.
+                if stack[index] != first or uses[first]:
+                    return False
+                stack.pop()
+                return True
+
+            short = scale and op == "mul" and b[0] == "lit" and b[1] > 0 and a[0] != "lit"
+            yield from fixed_updates.requirements([(op, operand(a), operand(b))], "@reject JUMPI",
+                                                  depth=len(stack), flip_mul=True,
+                                                  consume=consume, scale=short)
+            if op in fixed_updates.ARITHMETIC:
+                stack.append(("temp", binding))
+                binding += 1
+
+    prefix = list(tests(read.before, False))
+    request = []
+    for name, arg in zip(read.args, args):
+        if arg is None:
+            request.append(SOURCES[name])
+        else:
+            init = list(cache(arg))
+            uses[arg] -= 1
+            request.append(" ".join(init + [fixed_updates.source_word(operand(arg), len(stack))]))
+
+    reply = []
+    if ("temp", 0) in after:
+        reply.append("0 MLOAD")
+        stack.append(("temp", 0))
+    reply.extend(tests(read.after, True))
+    # Memory word zero still holds the original remote result.
+    if read.result != ("temp", 0):
+        if not stack or stack[-1] != read.result:
+            reply.append(fixed_updates.source_word(operand(read.result), len(stack)))
+        reply.append("0 STORE")
+    return prefix, request, reply
 
 
 def emit(reads, arm, emit, *, done, inline=False, compact=True):
@@ -145,13 +205,17 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True):
         if "address" in r.types:
             # Locked actions acquire first. Any refusal rolls the lock back.
             emit(fixed_updates.address_checks(r.types, "@reject JUMPI"))
-        for part in fixed_updates.requirements(r.before, "@reject JUMPI"):
-            emit(part)
+        if r.result is not None:
+            prefix, args, reply = _layout(r)
+            for part in prefix:
+                emit(part)
+        else:
+            args = [SOURCES[src] for src in r.args]
         # Right-align the selector at offset 28, immediately before the arguments.
         emit(f"{r.tag} 0 STORE")
-        for k, src in enumerate(r.args, 1):
+        for k, src in enumerate(args, 1):
             offset = "MSIZE" if compact else 32*k
-            emit(f"{SOURCES[src]} {offset} STORE")
+            emit(f"{src} {offset} STORE")
         # No argument words means the selector is the only allocated word.
         # Replay must prove MSIZE both here and on return from the child.
         direct = not shared or r.result is not None
@@ -162,8 +226,9 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True):
             # A view can return it in place, and an action needs no return label.
             emit(f"{inputs} {direct_word(word)}")
             if r.result is not None:
-                _reply(r, emit, word)
-            elif r.output is None:
+                for part in reply:
+                    emit(part)
+            if r.output is None:
                 emit(f"{word} 0 RETURN")
             else:
                 emit(f"0 MLOAD {r.output} SSTORE {done}")

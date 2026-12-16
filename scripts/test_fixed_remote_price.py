@@ -50,10 +50,70 @@ class RemotePrice(unittest.TestCase):
                                  [op for op, _, _ in row["after"][1:]])
                 self.assertIn(".reply", after)
             # Match Remote.arithmeticMul in DSL push order, including literals.
-            self.assertIn(bytes.fromhex("6103e5600435818102"), image.code)
+            self.assertIn(bytes.fromhex("6103e582818102"), image.code)
             rows[0]["after"][1][1] = ["lit", 998]
             with self.assertRaisesRegex(ValueError, "runtime.hex differs"):
                 build(rows, match_code=image.code)
+
+    def test_load_once_at_first_use(self):
+        rows = prices()
+        x, a, t = ["slot", 1], ["arg", 0], ["temp", 0]
+        # Make the reserve checks explicit and put the reserve on the
+        # left of products. Neither load is hoisted past a refusal.
+        for row in rows:
+            row["after"].insert(0, ["lt", ["lit", 0], x])
+        rows[1]["after"][2:4] = [["mul", x, a], ["mul", ["temp", 1], ["lit", 1000]]]
+        rows[1]["after"][5] = ["mul", ["temp", 3], ["lit", 997]]
+        image = build(rows)
+        for pc in image.body_pc:
+            hint = lift_remote.trace(image.code, pc, arithmetic=True)
+            before, after = hint.split("(.direct ")
+            self.assertEqual(before.count(".next .input"), 1)
+            self.assertNotIn(".next .input", after)
+            self.assertEqual(before.count(".next .load"), 1)  # target
+            self.assertEqual(after.count(".next .load"), 1)  # reserve
+        # With the reserve first used after the remote check, its cache
+        # entry must start after that check. No load on an earlier revert.
+        rows[0]["after"][:2] = [["lt", ["lit", 0], t], ["lt", ["lit", 0], x]]
+        image = build(rows)
+        after = lift_remote.trace(image.code, image.body_pc[0], arithmetic=True).split("(.direct ")[1]
+        self.assertLess(after.index("(.branch "), after.index(".next .load"))
+
+    def test_same_input_in_guard_request_and_reply(self):
+        rows = prices()
+        rows[0]["args"] = ["arg0", "arg0"]
+        image = build(rows)
+        hint = lift_remote.trace(image.code, image.body_pc[0], arithmetic=True)
+        self.assertEqual(hint.count(".next .input"), 1)
+        self.assertIn("(.word 2 ", hint)
+        self.assertIn("(.direct ", hint)
+        self.assertIn(".reply", hint)
+
+    def test_dup_window_falls_back_to_reloads(self):
+        # The remote word is the deepest possible second operand. A cached
+        # input or slot below a live word can cost an extra stack position.
+        row, other = prices()
+        x, t, one = ["slot", 1], ["temp", 0], ["lit", 1]
+        row["after"] = [["lt", ["lit", 0], x]] + [["add", x, one]] * 14 + [["sub", t, x]]
+        row["result"] = ["temp", 15]
+        image = build([other, row])
+        hint = lift_remote.trace(image.code, image.body_pc[1], arithmetic=True)
+        self.assertIn("(.dup 16)", hint)
+        self.assertEqual(hint.count(".next .load"), 17)
+        self.assertIn(".reply", hint)
+
+    def test_last_use_keeps_operand_order(self):
+        row = prices()[0]
+        x, t, k = ["slot", 1], ["temp", 0], ["lit", 123]
+        # Do not commute an addition to consume its second push operand.
+        row.update(before=[], after=[["add", t, x], ["mul", ["temp", 1], k]],
+                   result=["temp", 2])
+        _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+        self.assertTrue(reply[1].startswith("1 SLOAD DUP2 "))
+        self.assertTrue(reply[2].startswith("123 DUP2 DUP2 MUL "))
+        row["result"] = ["temp", 1]
+        _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+        self.assertTrue(reply[2].startswith("DUP1 123 DUP2 DUP2 MUL "))
 
     def test_plain_read_bytes(self):
         rows = [{k: v for k, v in row.items() if k not in ("before", "after", "result")}
@@ -65,8 +125,8 @@ class RemotePrice(unittest.TestCase):
 
     def test_return_sources(self):
         rows = prices()
-        for result, tail in ((["temp", 0], "60205ff3"), (["temp", 1], "845f5260205ff3"),
-                             (["arg", 0], "6004355f5260205ff3"), (["caller", 0], "335f5260205ff3")):
+        for result, tail in ((["temp", 0], "60205ff3"), (["temp", 1], "835f5260205ff3"),
+                             (["arg", 0], "855f5260205ff3"), (["caller", 0], "335f5260205ff3")):
             with self.subTest(result=result):
                 image = build([dict(rows[0], result=result), rows[1]])
                 hint = lift_remote.trace(image.code, image.body_pc[0], arithmetic=True)
