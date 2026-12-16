@@ -13,7 +13,7 @@ import verify_auto as checker
 
 
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
-            weights=None, early_exits=False, pack=False):
+            weights=None, early_exits=False, pack=False, balance=True):
     fixed = ()
     if isinstance(pinned, auto_pack.Locked):
         pinned, fixed = pinned.slots, pinned.packing
@@ -23,7 +23,8 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_gua
     try:
         from backend.auto import compile_ast
         image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
-                            weights=weights, early_exits=early_exits, pack=pack, fixed=fixed)
+                            weights=weights, early_exits=early_exits, pack=pack, fixed=fixed,
+                            balance=balance)
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
