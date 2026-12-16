@@ -1,0 +1,25 @@
+import FormalEVM.EVM.Storage
+
+/- Every insufficient depth must fault, including the case where the first
+   operand is present. Extensions must still reach their own dispatchers. -/
+open FormalEVM.EVM
+
+private def testDepth (arity : Nat) (op : UInt8) : Bool :=
+  (List.range arity).all fun n =>
+    match step [op] ⟨[],0⟩ {stack := List.replicate n 0} with
+    | .exception => true
+    | _ => false
+
+#guard [0x15,0x19,0x35,0x50,0x51,0x56].all (testDepth 1)
+#guard [0x01,0x02,0x03,0x04,0x06,0x10,0x11,0x14,0x16,0x17,0x18,0x1a,0x1b,0x1c,
+        0x52,0x57,0xf3,0xfd].all (testDepth 2)
+#guard [0x09,0x39].all (testDepth 3)
+#guard (List.range 16).all fun n =>
+  testDepth (n+1) (0x80+n.toUInt8) && testDepth (n+2) (0x90+n.toUInt8)
+
+#guard run [0x5f,0x01] ⟨[],0⟩ 100 == .exception
+#guard run [0x5f,0x5f,0x01] ⟨[],0⟩ 100 == .done false [] 93
+#guard (Storage.run [0x5f,0x52] ⟨[],0⟩ {} 100 {}).1 == .exception
+#guard [0x20,0x33,0x54,0x55,0x5c,0x5d,0xa0,0xf1,0xfa,0xfe].all fun op =>
+  run [op] ⟨[],0⟩ 100 == .unsupported
+#guard (Storage.run [0x5f,0x54] ⟨[],0⟩ {} 3000 {}).1 == .done false [] 898

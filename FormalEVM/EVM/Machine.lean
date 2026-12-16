@@ -51,6 +51,16 @@ def flag (p : Prop) [Decidable p] : Nat := if p then 1 else 0
 def byteAt (index word : Nat) : Nat :=
   if index < 32 then (word >>> (8*(31-index))) % 256 else 0
 
+/-- Pure instructions outside PUSH1–32, DUP and SWAP. If their operand pattern
+    did not match, the instruction is known but the stack is too short. -/
+def fixedOpcode : Nat → Bool
+  | 0x00 | 0x01 | 0x02 | 0x03 | 0x04 | 0x06 | 0x09
+  | 0x10 | 0x11 | 0x14 | 0x15 | 0x16 | 0x17 | 0x18 | 0x19 | 0x1a | 0x1b | 0x1c
+  | 0x34 | 0x35 | 0x36 | 0x38 | 0x39
+  | 0x50 | 0x51 | 0x52 | 0x56 | 0x57 | 0x58 | 0x59 | 0x5b | 0x5f
+  | 0xf3 | 0xfd => true
+  | _ => false
+
 def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   let go := fun (g : Nat) (s : List Nat) =>
     Action.next g ⟨f.pc+1,s,f.memory⟩
@@ -110,6 +120,7 @@ def step (code : Bytes) (i : Input) (f : Frame) : Action :=
       match s, s[op-0x8f]? with
       | x::_, some y => go 3 ((s.set 0 y).set (op-0x8f) x)
       | _, _ => .exception
+    else if fixedOpcode op then .exception
     else .unsupported
 
 /-- Each continuing instruction costs at least one gas. The evaluation bound
