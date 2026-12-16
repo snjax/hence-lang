@@ -754,7 +754,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"Fixed dispatch {out.encoding} ({out.mode}), {expected_calls} expected calls "
                   f"uniformly distributed over {len(methods)} methods")
         else:
-            print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 1–22)")
+            print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 1–64)")
     typed = any(r.get("ack") for r in updates.rows.values())
     args = path.stem, plan, out, trust, methods, remotes, sends, typed
     # Only the legacy scalar and single-table profiles had inline packages.

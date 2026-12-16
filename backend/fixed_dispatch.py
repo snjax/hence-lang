@@ -14,8 +14,14 @@ class RuntimeTooLarge(ValueError):
 
 
 def supported(count):
-    # The wide linear fallback has a one-byte shared rejection PC.
-    return 1 <= count and 10 + count * 11 < 256
+    # Scaled tables have 32 buckets, each with four fixed bytes and at
+    # most three padding bytes. 60 + 11*64 + 7*32 fits below PC 1024.
+    return 1 <= count <= 64
+
+
+def linear_fits(count):
+    # The shared rejection PC in the linear prefix must fit a PUSH1.
+    return 10 + count * 11 < 256
 
 
 def deployment(code, plan):
@@ -40,7 +46,7 @@ def profile(methods, weights):
             type(n) is not int or n < 0 for n in weights.values()) or not any(weights.values()):
         raise ValueError("expected nonnegative integer call weights with positive total")
     if not supported(len(methods)):
-        raise ValueError("call weights require 1–22 Fixed methods")
+        raise ValueError("call weights require 1–64 Fixed methods")
     known = {tag: name for name, (tag, _, _) in methods.items()}
     counts = {tag: weights.get(name, 0) for tag, name in known.items()}
     for key, count in weights.items():
@@ -138,11 +144,15 @@ def alternatives(tags, default, assemble):
     yield default
     if len(tags) <= 3:
         return
-    yield assemble("high", 1)
+    small = linear_fits(len(tags))
+    if small:
+        yield assemble("high", 1)
     # Include collisions as a middle ground between linear and perfect tables,
-    # while bounding the extra work on any individual indexed hit.
+    # while bounding the extra work on any individual indexed hit. Larger
+    # ABIs can trade selectors per bucket for fewer JUMPDESTs and less padding.
+    depth = 2 if small else 8
     for mode in bucket.MODES:
-        if mode != default[1] and all(len(group) <= 2 for group in
+        if mode != default[1] and all(len(group) <= depth for group in
                                       bucket.groups(tags, mode, sized_arms=True)):
             yield assemble(mode, 0)
 
@@ -166,6 +176,11 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
         return min(options, key=lambda row: (row[0] + n * row[1], row[1]))[2]
 
     def eligible(cost, hit, image):
+        # Keep the existing set of accepted small images. For wide ABIs
+        # a table that loses under uniform hits can win on the actual mix.
+        # Replay still requires an exact match of the locally rebuilt bytes.
+        if not linear_fits(len(tags)):
+            return True
         # First integral N where this image beats all slower alternatives.
         # If a faster or tied one already wins there, it always will.
         n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in options if h > hit])

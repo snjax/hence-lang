@@ -155,6 +155,8 @@ class Dispatch(unittest.TestCase):
         for i, out in enumerate((
             getters(range(1, 11), expected_calls=275, call_weights={f"g{j}": 4 if j < 5 else 3 for j in range(10)}),
             getters(range(1, 23), expected_calls=0),
+            getters(range(1, 24), expected_calls=0),
+            getters(range(1, 65), call_weights={"g0": 1, "g1": 3, "0x000000ff": 2}),
             getters(range(1, 16), expected_calls=10000),
             getters([0, 2, 3], call_weights={"g0": 1}),
         )):
@@ -277,7 +279,10 @@ class Dispatch(unittest.TestCase):
                 else:
                     self.assertEqual((fast.encoding, fast.mode), (original.encoding, original.mode))
             else:
-                self.assertEqual(compact, original)
+                self.assertEqual(n, 23)
+                self.assertLess(len(compact.code), len(original.code))
+                self.assertEqual((compact.encoding, compact.mode), ("absolute", 3))
+                self.assertEqual(getters(tags, match_code=compact.code), compact)
         tags = range(1, 11)
         middle = getters(tags, expected_calls=275)
         self.assertEqual((middle.encoding, middle.mode), ("absolute", 5))

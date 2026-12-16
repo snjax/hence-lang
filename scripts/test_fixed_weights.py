@@ -125,9 +125,29 @@ class WeightedDispatch(unittest.TestCase):
             getters([0x12345600], call_weights={"0x12345600": 1})
         with self.assertRaisesRegex(ValueError, "duplicate selector"):
             getters(TAGS, call_weights={"0xabcdABCF": 2, "0xABCDabcf": 3})
-        for count in (23, 24):
-            with self.assertRaisesRegex(ValueError, "1–22"):
+        for count in (65, 66):
+            with self.assertRaisesRegex(ValueError, "1–64"):
                 getters(range(count), call_weights={"g0": 1})
+
+    def test_indexed_forecasts(self):
+        for count in (23, 32, 40, 64):
+            with self.subTest(count=count):
+                tags = list(range(1, count + 1))
+                default = getters(tags)
+                compact = getters(tags, expected_calls=0)
+                mix = {"g0": 9, "g2": 3, "0x000000ff": 1}
+                hot = getters(tags, expected_calls=10000, call_weights=mix)
+                self.assertLess(fixed_dispatch.deployment(compact.code, None),
+                                fixed_dispatch.deployment(default.code, None))
+                self.assertEqual(getters(tags, match_code=default.code), default)
+                for image in (compact, hot):
+                    self.assertIn(image.encoding, ("indexed", "absolute"))
+                    self.assertEqual(image, getters(tags, match_code=image.code))
+                    self.assertCountEqual(image.dispatch_tags, tags)
+                bad = bytearray(hot.code)
+                bad[11] ^= 1  # the table is rebuilt from local selectors
+                with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                    getters(tags, match_code=bytes(bad))
 
     def test_wide_and_short(self):
         # Include a guarded three-byte alias. The first body pushes later
@@ -175,7 +195,7 @@ class WeightedDispatch(unittest.TestCase):
         # lock probe and matched body or rejection should stay constant.
         with chain.anvil() as rpc:
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
-            for count in (10, 15):
+            for count in (10, 15, 24, 64):
                 tags = range(1, count + 1)
                 common = {}
                 for n, extra in ((0, None), (275, None), (10000, {"0x000000ff": 1})):

@@ -164,6 +164,7 @@ def main():
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
         run(sys.executable, "-B", "scripts/test_auto_debit.py")
+        run(sys.executable, "-B", "scripts/test_fixed_wide_profile.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote_image.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote_math.py")
