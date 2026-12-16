@@ -1,0 +1,26 @@
+{
+  "images": {
+    "compact0": {
+      "creation_sha256": "cc0875bf14ebfaea55124993b9798fb5df4b42200e45c3e1fa02aca9a823d96f",
+      "init_B": 509,
+      "runtime_B": 465,
+      "runtime_sha256": "38c167a01546bd14b4ddf018e8e2aaf2766883437abc455a93ed12ab19b55f4b",
+      "scope_native_obligations": 7,
+      "scope_sha256": "52e2be67db09dc370114963cfe1bdda6727eab11705ca3738dfeee1baefa3b58",
+      "trust_sha256": "60c20844f96c87de1becfc6389f1a076b872c3ae1f3e2192af6035dc50ee5961",
+      "zero_transfer_percent": 0
+    },
+    "compact20": {
+      "creation_sha256": "7b5de287884ff7c6e3fa2a20b1e25e51190179b7fa223a36fedd1fbadda1e447",
+      "init_B": 524,
+      "runtime_B": 480,
+      "runtime_sha256": "2937f5c83eb2c996e97f6cf21be5c75b1445dcf28ccecf6be10221684ebb3da6",
+      "scope_native_obligations": 7,
+      "scope_sha256": "bcc0fa2c8ec4a709c5929b20868b4cd9107790bbc149b0736a4bda375e153408",
+      "trust_sha256": "f46763fa527768968b98f226f2982c37c651e3ed588a340dae263e0cde401533",
+      "zero_transfer_percent": 20
+    }
+  },
+  "mixed_inputs_sha256": "f1d15c80275ce10fcf20ea89415fbea833ad39b9d14c20419fb60d36d21d69f3",
+  "scope_requests_sha256": "fac88ce2fb30c312a931edad57790efa1dfb54243f5b610311da4d567de7be3a"
+}

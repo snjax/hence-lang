@@ -70,7 +70,7 @@ def proposals(weights, abi):
     return images
 
 
-def certify(folder, profile, weights, *, direct=False, mixed_jumps=False, requests=REQUESTS):
+def certify(folder, profile, weights, *, direct=False, mixed_jumps=False, compact_debits=False, requests=REQUESTS):
     expected, zero, label = profile
     args = [sys.executable, "-B", ROOT / "scripts/fem.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
@@ -78,6 +78,8 @@ def certify(folder, profile, weights, *, direct=False, mixed_jumps=False, reques
             "--zero-transfer-percent", str(zero)]
     if direct:
         args.append("--direct-entry")
+    if compact_debits:
+        args.append("--compact-debits")
     if mixed_jumps:
         args.append("--mixed-jumps")
     for method, n in (weights[label] or {}).items():
