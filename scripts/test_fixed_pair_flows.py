@@ -153,6 +153,10 @@ class PairFlows(unittest.TestCase):
                       statement)
         self.assertEqual(statement.count("Batch.PairHistory.Flow "), 5)
         self.assertIn("Batch.Asset.Settles Provider1.accountBase _root_.Provider1DSL.Token.methods", statement)
+        self.assertIn("Batch.Asset.Physical Provider1.accountBase Provider1.slots "
+                      "(Provider1.scalarSlots ({} : _root_.Provider1DSL.Token.State)).length", statement)
+        self.assertIn("Batch.Asset.Matches Provider1.accountBase true image1 Provider1.slots", statement)
+        self.assertIn("Asset.net (safe := Provider1.Safe)", proof)
         state = CLIENT + ".State"
         xy = f"{state}.coinX {state}.coinY"
         shares = f"{xy} {state}.shares {state}.supply"
