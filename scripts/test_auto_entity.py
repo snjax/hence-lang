@@ -6,7 +6,9 @@ from tempfile import TemporaryDirectory
 
 import auto
 import verify_auto as check
+from test_auto import trial
 from test_auto_branches import ops
+from backend.auto import compile_ast
 
 
 LOCKER = b"""contract Locker {
@@ -32,6 +34,17 @@ LOCKER = b"""contract Locker {
   }
 }
 """
+
+
+def wrong_store_key(image):
+    # The last store in lock copies the older of two saved field keys.
+    # Take the other bank instead, without changing any load or arithmetic.
+    instructions = list(ops(image.runtime, image.starts[3]))
+    stores = [i for i, (_, op) in enumerate(instructions) if op == 0x55]
+    assert len(stores) == 2
+    pc, op = instructions[stores[-1]-1]
+    assert 0x81 <= op <= 0x8f
+    image.runtime = image.runtime[:pc] + bytes([op-1]) + image.runtime[pc+1:]
 
 
 def wrong_bank(package, raw, data):
@@ -72,11 +85,26 @@ def main():
                       "setPoints": ["uint256"], "lock": ["uint256"]}),
         ):
             package = auto.build(source, base / source.stem)
-            check.verify(source, package)
+            raw = source.read_bytes()
+            data = check.parse(raw)
+            check.audit(package, raw, data)
+            image = check.checked_image(package, data)
+            # Each field read/update should calculate its address once. The
+            # direct mode remains a candidate for rejection-heavy workloads.
+            direct = compile_ast(data, early_exits=True)
+            assert len(image.runtime) < len(direct.runtime)
+            for built in (image, direct):
+                body = [op for _, op in ops(built.runtime, min(built.starts))]
+                assert body.count(0x54) == (3 if source == points else 4)
+                expected = body.count(0x55) if built is direct else int(source == locker)
+                assert body.count(0x1b) == body.count(0x54) + expected
             abi = json.loads((package / "abi.json").read_bytes())
             assert {m["name"]: [x["type"] for x in m["inputs"]] for m in abi} == inputs
-        wrong_bank(base / "Locker", LOCKER, check.parse(LOCKER))
-    print("Verified one and two Wallet fields, rejected pointsOf reading the locked bank")
+            if source == locker:
+                wrong_bank(package, raw, data)
+        trial(base / "bad-key", "Incorrect saved store key", LOCKER,
+              fault=wrong_store_key, reject=True, reason="unsolved goals")
+    print("Verified one and two Wallet fields, rejected incorrect bank reads and cached writes")
 
 
 if __name__ == "__main__":

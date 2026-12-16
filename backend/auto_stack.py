@@ -9,7 +9,7 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from heapq import heappush, heappop
-from itertools import count, permutations
+from itertools import count, pairwise, permutations
 
 from backend.generate import push
 
@@ -89,6 +89,105 @@ def slot_address(slots, key):
     # With a nonzero bank, these intervals are disjoint from scalar slots.
     owner, gas = leaf(slot.owner, slots)
     return push(slot.bank) + b"\x60\xa0\x1b" + owner + b"\x01", gas + 12
+
+
+def stack_depths(code, entry):
+    """Live words before each instruction on the fallthrough path."""
+    depths, pc, depth = {}, 0, entry
+    while pc < len(code):
+        depths[pc] = depth
+        op = code[pc]
+        if ((0x80 <= op <= 0x8f and op-0x80 >= depth)
+                or (0x90 <= op <= 0x9f and op-0x8f >= depth)):
+            return {}
+        if 0x5f <= op <= 0x8f or op == 0x33:  # PUSH, DUP, CALLER
+            depth += 1
+        elif op in (1, 2, 3, 4, 6, 0x10, 0x11, 0x14, 0x16, 0x17, 0x1b, 0x1c, 0x50):
+            depth -= 1
+        elif op in (0x55, 0x57):
+            depth -= 2
+        elif op not in (0x15, 0x19, 0x35, 0x54) and not 0x90 <= op <= 0x9f:
+            return {}
+        pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
+        if depth < 0 or pc > len(code):
+            return {}
+    depths[pc] = depth
+    return depths
+
+
+def keep_debit_key(code, slots, key):
+    """A shared debit prefix leaves exactly the entry balance on every arm."""
+    addr, _ = slot_address(slots, key)
+    if code.startswith(addr + b"\x54") and stack_depths(code, 0).get(len(code)) == 1:
+        return addr + b"\x80" + code[len(addr):], (addr,)
+    return code, ()
+
+
+def reuse_keys(code, edges, slots, writes, entry, inherited=()):
+    """Keep computed field addresses beneath the live stack for read/modify/write.
+
+    The planner chooses the order of loads, arithmetic and writes. Its entire
+    live stack stays at the same DUP/SWAP offsets, including on typed exits.
+    Only pure key arithmetic can move, within one guard segment. Never cache
+    a storage value or infer that different symbolic owners are distinct.
+    """
+    keys = [slot_address(slots, k) for k in writes if isinstance(slots.get(k), FieldSlot)]
+    if not keys:
+        return
+    # Locate key calculations at instruction boundaries, skipping PUSH data.
+    # Anchor a new key where the fewest live words need rotating above it.
+    depths = stack_depths(code, entry)
+    anchor, accesses = (entry, 0), {}
+    for pc, live in depths.items():
+        if pc == len(code):
+            break
+        op = code[pc]
+        if live < anchor[0]:
+            anchor = live, pc
+        if op == 0x57:
+            anchor = depths[pc+1], pc+1
+        if op == 0x60:
+            for addr, gas in keys:
+                end = pc + len(addr)
+                if end < len(code) and code.startswith(addr, pc) and code[end] in (0x54, 0x55):
+                    accesses.setdefault((addr, gas), []).append((pc, live, anchor))
+
+    inserts, copies = {}, {}
+    for (addr, gas), uses in accesses.items():
+        if addr not in inherited:
+            d, start = uses[0][2]
+            # A rotation uses one SWAP per live word. Each copy uses one DUP.
+            n = len(uses)
+            cost = d + n
+            if d > 16 or 3 * cost >= gas * (n-1) or cost >= len(addr) * (n-1):
+                continue
+            inserts.setdefault(start, []).append((addr, d))
+        for at, live, _ in uses:
+            copies[at] = addr, live
+    if not copies:
+        return
+
+    out, positions, saved = bytearray(), {}, list(inherited)
+    end = 0
+    for pc, nxt in pairwise(depths):
+        if pc < end:
+            continue
+        for addr, d in inserts.get(pc, ()):
+            out.extend(addr)
+            out.extend(range(0x8f+d, 0x8f, -1))  # SWAPd ... SWAP1
+            saved.insert(0, addr)
+        if pc in copies:
+            addr, live = copies[pc]
+            offset = live + saved.index(addr)
+            if offset >= 16:
+                return
+            out.append(0x80+offset)
+            end = pc + len(addr)
+        else:
+            positions[pc] = len(out)
+            out.extend(code[pc:nxt])
+    edges[:] = [(positions[pos-1]+1, live, reason) for pos, live, reason in edges]
+    code[:] = out
 
 
 def static_head(slots, live):

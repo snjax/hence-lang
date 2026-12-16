@@ -428,7 +428,7 @@ def continuation_terms(tree):
             yield from reason.args
 
 
-def shared_debits(method, tree, slots):
+def shared_debits(method, tree, slots, *, early_exits=False):
     """Factor consecutive checks on one entry balance before alias decisions.
 
     Only unconditional paths qualify. Their implicit reverts have the same
@@ -463,9 +463,12 @@ def shared_debits(method, tree, slots):
     live = (base,)
 
     def prefix(denied):
-        return auto_stack.plan(slots, [], tests, {}, list(live), denied, 0, set())
+        code = auto_stack.plan(slots, [], tests, {}, list(live), denied, 0, set())
+        if code is None or early_exits:
+            return code, ()
+        return auto_stack.keep_debit_key(code, slots, base[1])
 
-    if prefix(1) is None:
+    if prefix(1)[0] is None:
         return None
 
     def strip(t):
@@ -539,7 +542,8 @@ def check_owners(writes, facts):
 
 
 def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=(), totals=()):
+             failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=(), totals=(),
+             inherited=()):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
@@ -733,6 +737,8 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         for name in writes:
             code.extend(auto_stack.slot_address(slots, name)[0])
             emit("SSTORE")
+    if not early_exits:
+        auto_stack.reuse_keys(code, edges, slots, writes, len(entry), inherited)
     offset = 0
     for mask, tag, _ in emissions:
         words = len(mask) - sum(mask)
@@ -936,7 +942,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     tests, shared = [], []
     for m, layout, tag in zip(methods, layouts, tags):
         tree = paths(m, lambda arm: leaf(arm, failures.get(tag) if failures else None))
-        common = shared_debits(m, tree, layout) if fast_guards else None
+        common = shared_debits(m, tree, layout, early_exits=early_exits) if fast_guards else None
         prefix_code, tree, entry = common or (None, tree, ())
         if common:
             heads.add(None)
@@ -976,14 +982,17 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             failures = []
             block = schedule(method, layouts[k], denied, invariants, reject, derived, needed,
                              failures=failures, events=events, fast_guards=fast_guards,
-                             early_exits=early_exits, entry=entry, packing=packing, totals=totals)
+                             early_exits=early_exits, entry=entry, packing=packing, totals=totals,
+                             inherited=inherited)
             if narrow and failures:
                 block, failures = narrow_guards(block, failures)
             edges.extend((len(code) + pc, edge, why) for pc, edge, why in failures)
             code.extend(block)
 
+        inherited = ()
         if shared[k]:
-            code.extend(shared[k](denied))
+            head, inherited = shared[k](denied)
+            code.extend(head)
         assemble(tests[k])
         handlers[k] = edges
         return bytes(code)
