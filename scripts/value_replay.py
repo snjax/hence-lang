@@ -89,7 +89,8 @@ class Replay:
                         or uint(info[name]["bytes"]) != len(code)):
                     raise ValueError("history image differs from supplied bytecode")
         self.addresses = {k: account(v) for k, v in m["addresses"].items()}
-        self.initial = balances(m["initialBalances"])
+        self.opening = m["initialBalances"]
+        self.initial = balances(self.opening)
         accounts = m["initialBalances"].keys()
         roles = m["deployOrder"]
         if (self.addresses.keys() != indices.keys() or not isinstance(roles, list)
@@ -113,6 +114,8 @@ class Replay:
                 or balances(m["closingBalances"], accounts) != balances(rows[-1]["balances"])):
             raise ValueError("receipt summary differs")
         self.images = ", ".join(f"(init{i}, image{i})" for i in range(len(images)))
+        self.rows = rows
+        self.used = used
 
     def definition(self):
         steps = ",\n  ".join(self.steps)
@@ -123,3 +126,40 @@ class Replay:
     @property
     def claim(self):
         return "ValueReplay.firstFailure images initial trace = none"
+
+
+def _effects(t, before, used):
+    def frames(row):
+        for c in row["children"]:
+            yield tuple(c[k] for k in ("type", "from", "to", "value", "input", "error", "output"))
+            yield from frames(c)
+
+    delta = {k: n - before[k] for k, n in t["balances"].items()}
+    delta[t["from"]] += used * t["effectiveGasPrice"]
+    return t["error"], t["output"], t["logs"], list(frames(t)), delta
+
+
+def comparison(candidate, reference):
+    """Propose a report. CompareReplay.summarize independently checks every field."""
+    if (candidate.initial != reference.initial or candidate.addresses != reference.addresses
+            or len(candidate.rows) != len(reference.rows)):
+        raise ValueError("histories must share balances, addresses and length")
+    deploy, calls = [0, 0, 0], [0, 0, 0]
+    regressions, differences = [], []
+    before = [candidate.opening, reference.opening]
+    for i, (x, y, a, b) in enumerate(zip(candidate.rows, reference.rows,
+                                         candidate.used, reference.used, strict=True), 1):
+        if any(x[k] != y[k] for k in ("type", "role", "from", "to", "input", "value", "gasLimit", "timestamp")):
+            raise ValueError(f"unaligned transactions at {i}")
+        if _effects(x, before[0], a) != _effects(y, before[1], b):
+            differences.append(i)
+        elif not differences:
+            totals = deploy if x["type"] == "CREATE" else calls
+            totals[0] += 1
+            totals[1] += a
+            totals[2] += b
+            if a > b:
+                regressions.append(i)
+        before = x["balances"], y["balances"]
+    return (f"{{ deploy := ⟨{', '.join(map(str, deploy))}⟩, calls := ⟨{', '.join(map(str, calls))}⟩, "
+            f"regressions := {regressions}, differences := {differences} }}")
