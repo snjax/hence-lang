@@ -85,7 +85,8 @@ def fragments(code, labels, row, side, *, costs=None):
             else:
                 costs.update(removeGuard=gas, owner=fees["removeOwner"], funds=fees["removeFunds"],
                              removeWrite=cap)
-        return cap
+            return f" (some {cap})"
+        return ""
 
     if add:
         yield part("Fits", stop, jump)
@@ -93,8 +94,8 @@ def fragments(code, labels, row, side, *, costs=None):
         yield part("Owner", a+1, load)
         yield part("Credit", load+1, b, indexed)
         yield part("Collect", b+1, end)
-        record()
-        yield (f"theorem added : Addition code {bounds(row)} {start} {labels['collect']} {end} reject := by\n"
+        cap = record()
+        yield (f"theorem added : Addition code {bounds(row)} {start} {labels['collect']} {end} reject{cap} := by\n"
                f"  replay_add addGuard addFits addSupply addOwner addCredit addCollect {a} {load} {b}\n")
     else:
         yield part("Owner", stop, load)
@@ -102,9 +103,14 @@ def fragments(code, labels, row, side, *, costs=None):
         yield part("Debit", jump, a, indexed)
         yield part("Supply", a+1, b)
         yield part("Refund", b+1, end)
-        record()
-        yield (f"theorem removed : Removal code {bounds(row)} {start} {end} reject := by\n"
+        cap = record()
+        yield (f"theorem removed : Removal code {bounds(row)} {start} {end} reject{cap} := by\n"
                f"  replay_remove removeGuard removeOwner removeFunds removeDebit removeSupply removeRefund {load} {a} {b}\n")
+
+
+def liquidity_prices(costs):
+    return "def lpCosts : IR.Auto.ServiceLiquidityEntry.Costs where\n" + "\n".join(
+        f"  {name} := {fee}" for name, fee in costs.items())
 
 
 def dispatch(plan, labels):
@@ -471,7 +477,6 @@ def certificate(source, plan, code, labels, *, init=None, standalone=True):
     costs = {}
     storage = [*fragments(code, labels, add, "add", costs=costs),
                *fragments(code, labels, remove, "remove", costs=costs)]
-    lp_costs = "\n".join(f"  {name} := {fee}" for name, fee in costs.items())
     names = f"{json.dumps(add['name'])} {json.dumps(remove['name'])}"
     strict, amount = plan["liquidity"]["floor"]
     floor = f"⟨{str(strict).lower()}, {amount}⟩"
@@ -485,11 +490,10 @@ theorem creation : {install_type} := IR.Auto.ServiceReplay.installation image
     {labels['addPriced']} {labels['collect']} {labels['issued']} {labels['removePriced']}
     {labels['refundShares']} reject {names} {floor}"""
     theorem = f"""theorem settlement : {settlement} :=
-  ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added, removed⟩
+  ⟨parsed, ⟨rfl, rfl, rfl, rfl⟩, added.forget, removed.forget⟩
 """
     stages = f"""
-def lpCosts : IR.Auto.ServiceLiquidityEntry.Costs where
-{lp_costs}
+{liquidity_prices(costs)}
 
 def witness : Market.Replay.Witness where
   plan := plan
@@ -562,8 +566,8 @@ theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
   routedPrice := routedPrice
   payment := peerPayment
   lpPrice := lpPrice
-  moreIssue := IR.Auto.ServiceMoreIssue.certify lpPrice added addGuard addFits directEth.charge liquidityLogs
-  redemption := IR.Auto.ServiceRedemption.certify lpPrice removed removeGuard removeOwner removeFunds
+  moreIssueAt := IR.Auto.ServiceMoreIssue.certifyAt lpPrice added addGuard addFits directEth.charge liquidityLogs
+  redemptionAt := IR.Auto.ServiceRedemption.certifyAt lpPrice removed removeGuard removeOwner removeFunds
     (by native_decide) liquidityPay
   lpSource := lpSource
   lpGuards := by native_decide

@@ -157,9 +157,10 @@ theorem Result.forget {b n replies cap}
 
 /-- Start with the decoded supply. Every decoded answer is handled, without assuming
     that a child call succeeds or is even supported by the model. -/
-def Execution (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : Nat)
-    (withdraw : ServiceReserve.Site) (priced refund perform gas removed : Nat) : Prop :=
-  ∃ guardCost ownerCost fundsCost, ∀ (p : Process) (token : Address) (live : LP.Scope) (st : DSL.State),
+def ExecutionAt (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : Nat)
+    (withdraw : ServiceReserve.Site) (priced refund perform gas removed : Nat)
+    (guardCost ownerCost fundsCost : Nat) (cap : Option Nat := none) : Prop :=
+  ∀ (p : Process) (token : Address) (live : LP.Scope) (st : DSL.State),
     image p = code → p.cpu = ⟨withdraw.acquire,[supply st],[]⟩ →
     (project p.journal p.env.owner).current 0 = token.val →
     Exchange.Represents live (project p.journal p.env.owner) st → DSL.Exchange.Valid st →
@@ -168,18 +169,34 @@ def Execution (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : N
       eval j p = readReserve j p token queryAt withdraw (supply st) [] k) ∧
     ∀ b n, Answer code p token queryAt withdraw (supply st) [] b n →
       Result raw code gs bad priced refund perform gas removed guardCost ownerCost fundsCost token live st p b n
+        (cap:=cap)
 
-theorem certify
+def Execution (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : Nat)
+    (withdraw : ServiceReserve.Site) (priced refund perform gas removed : Nat) : Prop :=
+  ∃ guardCost ownerCost fundsCost, ExecutionAt raw code gs queryAt bad
+    withdraw priced refund perform gas removed guardCost ownerCost fundsCost
+
+attribute [local irreducible] quote in
+theorem ExecutionAt.forget {cap : Option Nat}
+    (h : ExecutionAt raw code gs queryAt bad
+      withdraw priced refund perform gas removed guardCost ownerCost fundsCost cap) :
+    Execution raw code gs queryAt bad withdraw priced refund perform gas removed := by
+  refine ⟨guardCost,ownerCost,fundsCost,?_⟩
+  intro p token live st img cpu slot rep valid bound
+  obtain ⟨run,finish⟩ := h p token live st img cpu slot rep valid bound
+  exact ⟨run,fun b n ans => (finish b n ans).forget⟩
+
+theorem certifyAt {cap : Option Nat}
     (prices : ServiceProportion.Certificate code queryAt bad deposit withdraw added priced)
-    (settle : Removal code gs priced refund bad)
+    (settle : Removal code gs priced refund bad cap)
     (guards : Guards code gs priced test bad guardCost)
     (owner : Owner code test lookup ownerCost)
     (funds : Funds code (lookup+1) write bad fundsCost)
     (op : (code[lookup]?.getD 0).toNat = 0x54)
     (receipts : ServiceLiquidityPay.Certificate raw DSL.Exchange.Full.imports code bad
       perform gas refund payout issued removed done reply) :
-    Execution raw code gs queryAt bad withdraw priced refund perform gas removed := by
-  refine ⟨guardCost,ownerCost,fundsCost,?_⟩
+    ExecutionAt raw code gs queryAt bad
+      withdraw priced refund perform gas removed guardCost ownerCost fundsCost cap := by
   intro p token live st img cpu slot rep valid bound
   refine ⟨prices.removeQuery.withContinuation img cpu slot (by simp),?_⟩
   intro b n ans
@@ -197,5 +214,17 @@ theorem certify
   · exact pay (p:=q) settle receipts imageQ stack space rw slotQ post valid wy (by assumption)
   · exact deny (p:=q) (x:=x) (y:=y) guards owner funds op prices.removeQuery.gate.deny imageQ stack
       post (by assumption)
+
+theorem certify
+    (prices : ServiceProportion.Certificate code queryAt bad deposit withdraw added priced)
+    (settle : Removal code gs priced refund bad)
+    (guards : Guards code gs priced test bad guardCost)
+    (owner : Owner code test lookup ownerCost)
+    (funds : Funds code (lookup+1) write bad fundsCost)
+    (op : (code[lookup]?.getD 0).toNat = 0x54)
+    (receipts : ServiceLiquidityPay.Certificate raw DSL.Exchange.Full.imports code bad
+      perform gas refund payout issued removed done reply) :
+    Execution raw code gs queryAt bad withdraw priced refund perform gas removed :=
+  (certifyAt prices settle guards owner funds op receipts).forget
 
 end FormalEVM.IR.Auto.ServiceRedemption

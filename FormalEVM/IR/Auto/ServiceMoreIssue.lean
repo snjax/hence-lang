@@ -136,9 +136,10 @@ theorem Result.forget {b n replies cap}
 
 /-- Reuse the general reserve call with a continuation for *every* real
     decoded answer. No compliance or availability of the token is assumed. -/
-def Execution (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : Nat)
-    (deposit : ServiceReserve.Site) (priced collect issued perform gas : Nat) : Prop :=
-  ∃ guardCost testCost, ∀ (p : Process) (token : Address) (live : LP.Scope) (st : DSL.State),
+def ExecutionAt (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : Nat)
+    (deposit : ServiceReserve.Site) (priced collect issued perform gas : Nat)
+    (guardCost testCost : Nat) (cap : Option Nat := none) : Prop :=
+  ∀ (p : Process) (token : Address) (live : LP.Scope) (st : DSL.State),
     image p = code → p.cpu = ⟨deposit.acquire,[supply st],[]⟩ →
     (project p.journal p.env.owner).current 0 = token.val →
     Exchange.Represents live (project p.journal p.env.owner) st → DSL.Exchange.Valid st →
@@ -147,15 +148,30 @@ def Execution (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : N
       eval j p = readReserve j p token queryAt deposit (supply st) [] k) ∧
     ∀ b n, Answer code p token queryAt deposit (supply st) [] b n →
       Result raw code gs bad priced collect issued perform gas guardCost testCost token live st p b n
+        (cap:=cap)
 
-theorem certify
+def Execution (raw : List Nat) (code : Bytes) (gs : List Bound) (queryAt bad : Nat)
+    (deposit : ServiceReserve.Site) (priced collect issued perform gas : Nat) : Prop :=
+  ∃ guardCost testCost, ExecutionAt raw code gs queryAt bad
+    deposit priced collect issued perform gas guardCost testCost
+
+theorem ExecutionAt.forget {cap : Option Nat}
+    (h : ExecutionAt raw code gs queryAt bad
+      deposit priced collect issued perform gas guardCost testCost cap) :
+    Execution raw code gs queryAt bad deposit priced collect issued perform gas := by
+  refine ⟨guardCost,testCost,?_⟩
+  intro p token live st img cpu slot rep valid bound paid
+  obtain ⟨run,finish⟩ := h p token live st img cpu slot rep valid bound paid
+  exact ⟨run,fun b n ans => (finish b n ans).forget⟩
+
+theorem certifyAt {cap : Option Nat}
     (prices : ServiceProportion.Certificate code queryAt bad deposit withdraw priced withdrawn)
-    (settle : Addition code gs priced collect issued bad)
+    (settle : Addition code gs priced collect issued bad cap)
     (guards : Guards code gs priced test bad guardCost) (fits : Fits code test write bad testCost)
     (charge : ServiceCharge.Certificate code bad collect perform gas)
     (logs : ServiceLiquidityLogs.Certificate raw DSL.Exchange.Full.imports code issued removed done reply) :
-    Execution raw code gs queryAt bad deposit priced collect issued perform gas := by
-  refine ⟨guardCost,testCost,?_⟩
+    ExecutionAt raw code gs queryAt bad
+      deposit priced collect issued perform gas guardCost testCost cap := by
   intro p token live st img cpu slot rep valid bound paid
   refine ⟨prices.addQuery.withContinuation img cpu slot (by simp),?_⟩
   intro b n ans
@@ -171,5 +187,14 @@ theorem certify
   · exact pay (p:=q) settle charge logs imageQ stack space rw slotQ post valid wx wy (by assumption)
   · exact deny (p:=q) (x:=x) (y:=y) guards fits prices.addQuery.gate.deny imageQ stack
       valid.lp.fits wy (by assumption)
+
+theorem certify
+    (prices : ServiceProportion.Certificate code queryAt bad deposit withdraw priced withdrawn)
+    (settle : Addition code gs priced collect issued bad)
+    (guards : Guards code gs priced test bad guardCost) (fits : Fits code test write bad testCost)
+    (charge : ServiceCharge.Certificate code bad collect perform gas)
+    (logs : ServiceLiquidityLogs.Certificate raw DSL.Exchange.Full.imports code issued removed done reply) :
+    Execution raw code gs queryAt bad deposit priced collect issued perform gas :=
+  (certifyAt prices settle guards fits charge logs).forget
 
 end FormalEVM.IR.Auto.ServiceMoreIssue

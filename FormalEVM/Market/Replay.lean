@@ -183,10 +183,12 @@ structure Stages (actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     (w.settlements .input).price (w.settlements .output).price
   payment : ServicePeerPayment.Certificate body w.reject w.ethPaid
     ⟨(w.settlements .input).collected, w.peerInput⟩ ⟨(w.settlements .output).collected, w.peerOutput⟩
-  moreIssue : ServiceMoreIssue.Execution actions body w.adds w.query w.reject w.addReserve
+  moreIssueAt : ServiceMoreIssue.ExecutionAt actions body w.adds w.query w.reject w.addReserve
     w.addPriced w.collect w.issued w.perform w.transferGas
-  redemption : ServiceRedemption.Execution actions body w.removes w.query w.reject w.removeReserve
+    w.lpCosts.addGuard w.lpCosts.overflow (some w.lpCosts.addWrite)
+  redemptionAt : ServiceRedemption.ExecutionAt actions body w.removes w.query w.reject w.removeReserve
     w.removePriced w.refundShares w.perform w.transferGas w.removed
+    w.lpCosts.removeGuard w.lpCosts.owner w.lpCosts.funds (some w.lpCosts.removeWrite)
   lpSource : ServiceLiquidityEntry.linked actions imports w.lpLayout w.issueName w.burnName = true
   lpGuards : liquidityGuards w = true
   lpLinked : ServiceReplay.BranchGuard.linked actions imports w.lpRules = true
@@ -552,7 +554,7 @@ theorem Stages.verify {actions boot body base total w} (h : Stages actions boot 
     Checked actions boot body base total w := by
   have payments := ServiceLPResult.certify h.settlement.ether.charge.shared h.lpPay.logs
   have liquidity := h.lpEntry.resolution.execute h.liquidity.parsed h.seed
-    h.settlement.ether.charge h.lpPay.logs h.moreIssue h.redemption
+    h.settlement.ether.charge h.lpPay.logs h.moreIssueAt.forget h.redemptionAt.forget
   have routes := (h.routed.resolve h.factory).source
   refine ⟨h,h.views.decoding.safety,h.early,h.views.decoding.admission.router.dispatch h.covered,h.prices.history,
     h.prices.funded,frameFunded h.direct h.guardTiming h.settlement,h.routeFunding,h.direct.reserves.history,payments,

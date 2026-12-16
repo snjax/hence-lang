@@ -165,7 +165,7 @@ theorem Checked.liquidityRevert
       rw [rw]
       exact fun _ => LiquidityTerms.seedAll env clean valid f.sender.isLt (fit 4) (fit 36) (fit 68) guards
     · rw [ite_eq_right branch] at stack
-      obtain ⟨c,d,more⟩ := h.moreIssue
+      obtain ⟨c,d,more⟩ := h.moreIssueAt.forget
       obtain ⟨go,endEq⟩ := more t token live s r.img stack state.token state valid width cash
       have result : ServiceLiquidityEntry.ReadResult body j t token w.query w.addReserve
           (DSL.LP.supply s) (some o) (fun b n replies =>
@@ -184,7 +184,7 @@ theorem Checked.liquidityRevert
   | burn =>
     have key : ServiceRoute.route p i = (.named w.burnName,
         [Token.arg i 4,Token.arg i 36,Token.arg i 68,Token.arg i 100]) := selected.decodedWords
-    obtain ⟨c,d,z,redeem⟩ := h.redemption
+    obtain ⟨c,d,z,redeem⟩ := h.redemptionAt.forget
     obtain ⟨go,endEq⟩ := redeem t token live s r.img stack state.token state valid width
     have result : ServiceLiquidityEntry.ReadResult body j t token w.query w.removeReserve
         (DSL.LP.supply s) (some o) (fun b n replies =>
