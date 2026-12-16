@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.ServiceRouteRefusal
 import FormalEVM.IR.Auto.ServiceRevert
 import FormalEVM.IR.Auto.ServiceVisit
+import FormalEVM.IR.Auto.ServiceAttempt
 
 /-! Invert a verified entry path without a witness indicating which failure
     occurred. Success of the prefix means all continuations visit one point. -/
@@ -25,17 +26,22 @@ def Reverted (prog : Program) (r : Hop) (j : State) (f : World.Frame) (token : A
   bs = [] ∧ o.pending = j ∧
     ∀ s, sameFactory j f r s → DSL.Ambient.Clean s → DSL.Exchange.Valid s →
       DSL.Exchange.token s = token.val →
-      ∃ rs tr, Stopped prog (snapshot (start j f)) (fun suffix => rs ++ suffix) tr s
+      ∃ rs tr, ServiceAttempt.Trace f.owner rs tr o.observed ∧
+        Stopped prog (snapshot (start j f)) (fun suffix => rs ++ suffix) tr s
 
-theorem Stopped.existsPrefix {s : DSL.State} {d : Snapshot} {rs : List Answer} {tr : Liquidity.Trace}
-    (failed : Stopped prog d (fun more => answers r peer.val (rs ++ more)) tr s) :
-    ∃ pre tr, Stopped prog d (fun more => pre ++ more) tr s := by
-  refine ⟨answers r peer.val rs,tr,?_⟩
-  cases hlook : r.lookup <;>
-    simpa only [answers,hlook,Bool.false_eq_true,↓reduceIte,List.cons_append] using failed
+theorem answers_append (r : Hop) (n : Nat) (xs ys : List Answer) :
+    answers r n (xs ++ ys) = answers r n xs ++ ys := by
+  cases h : r.lookup <;> simp [answers,h]
+
+theorem Stopped.existsPrefix {pool os} {s : DSL.State} {d : Snapshot} {rs : List Answer} {tr : Liquidity.Trace}
+    (failed : Stopped prog d (fun more => answers r peer.val (rs ++ more)) tr s)
+    (trace : ServiceAttempt.Trace pool (answers r peer.val rs) tr os) :
+    ∃ pre tr, ServiceAttempt.Trace pool pre tr os ∧ Stopped prog d (fun more => pre ++ more) tr s := by
+  exact ⟨answers r peer.val rs,tr,trace,by simpa only [answers_append] using failed⟩
 
 theorem ReadReceipt.reverted {prior ex launched}
     (h : ReadReceipt j f prog r p b token peer prior ex launched fee)
+    (declined : launched = false → prior = none ∧ ex = .refused)
     (snap : snapshot p = snapshot (start j f))
     (ran : run j f = some o) (stop : o.exit = .reverted bs) :
     Reverted prog r j f token o bs := by
@@ -44,17 +50,34 @@ theorem ReadReceipt.reverted {prior ex launched}
   refine ⟨empty,restore,?_⟩
   intro s slot clean valid coin
   rw [←snap]
-  exact Stopped.existsPrefix ((post s slot).2 coin clean valid)
+  obtain ⟨trace,failed⟩ := post s slot
+  refine Stopped.existsPrefix (failed coin clean valid) ?_
+  cases Option.some.inj (run'.symm.trans ran)
+  cases launched
+  · obtain ⟨rfl,rfl⟩ := declined rfl
+    obtain ⟨_,reads⟩ := trace
+    rw [←List.nil_append (ServiceFirstRead.replies .refused none),answers_append]
+    have last := ServiceAttempt.Last.suffix (pool:=f.owner) (base:=o.observed)
+      (ServiceAttempt.Last.declined (req:=ServiceFirstRead.request p token peer r.exact)) reads
+    cases side : r.exact <;> rw [side] at last <;> exact last
+  exact .reads trace
 
 theorem LookupReceipt.reverted {ex launched}
     (h : LookupReceipt j f prog r b factory asset ex launched)
+    (declined : launched = false → ex = .refused)
     (ran : run j f = some o) (stop : o.exit = .reverted bs) :
     Reverted prog r j f token o bs := by
-  obtain ⟨_,run',out,_,_,_,post⟩ := h
+  obtain ⟨_,run',out,_,_,trace,post⟩ := h
   obtain ⟨empty,restore,_⟩ := Revert.rejected (out.trans (run'.symm.trans ran)) stop
   refine ⟨empty,restore,?_⟩
   intro s slot clean valid _
-  exact ⟨[Factory.reply ex],_,post s slot clean valid⟩
+  refine ⟨[Factory.reply ex],_,?_,post s slot clean valid⟩
+  cases Option.some.inj (run'.symm.trans ran)
+  cases launched
+  · have eq := declined rfl
+    rw [eq,show _ = [] from trace]
+    exact .stop .nil (.nil []) (.declined (req:=Factory.request factory asset))
+  exact .reads trace
 
 theorem Denial.reverted (h : Denial path j f prog b peer to post)
     (ran : run j f = some o) (stop : o.exit = .reverted bs)
@@ -74,7 +97,9 @@ theorem Denial.reverted (h : Denial path j f prog b peer to post)
     obtain ⟨empty,restore,_⟩ := Revert.rejected (out.trans (run'.symm.trans ran)) stop
     refine .inl ⟨empty,restore,?_⟩
     intro s slot clean valid _
+    cases Option.some.inj (run'.symm.trans ran)
     exact Stopped.existsPrefix (r:=r) (peer:=peer) (rs:=[]) ((post s slot).2 clean valid)
+      (.reads (post s slot).1)
 
 theorem Guarded.reverted (h : Guarded path j f prog factory gas post g)
     (ran : run j f = some o) (stop : o.exit = .reverted bs)
@@ -106,13 +131,13 @@ theorem Guarded.reverted (h : Guarded path j f prog factory gas post g)
     obtain ⟨access,rest⟩ := Revert.low found stop
     have guard := guarded (Nat.le_of_not_lt cost) (Nat.le_of_not_lt access)
     split at guard
-    next deep => exact .inl (guard.reverted ran stop)
+    next deep => exact .inl (guard.reverted (fun _ => rfl) ran stop)
     next depth =>
       obtain ⟨a,child,decoded⟩ := Option.bind_eq_some_iff.mp ((ite_eq_right depth).symm.trans rest)
       have after := guard a child
       dsimp only at after decoded
       split at after
-      next bad => exact .inl (after.reverted ran stop)
+      next bad => exact .inl (after.reverted (by simp) ran stop)
       next n word =>
         rw [word] at decoded
         obtain ⟨budget,_⟩ := Revert.low decoded stop

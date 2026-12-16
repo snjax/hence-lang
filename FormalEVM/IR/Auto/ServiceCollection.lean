@@ -116,7 +116,7 @@ def Check (prog : Program) (r : Hop) (j : State) (f : World.Frame)
   let req := ServiceCharge.request b amount
   run j f = eval j b ∧
   call r (snapshot p) x token = Market.Request.write token req ∧
-  q.observations = b.observations ∧
+  q.observations = b.observations ∧ b.env.owner = f.owner ∧ b.env.readOnly = false ∧
   (∀ o bs, run j f = some o → o.exit = .reverted bs →
     ServiceCharge.Reversion q token req k tail (eval j) o) ∧
   (Transfer.fee q token ≤ q.env.gas →
@@ -126,7 +126,7 @@ def Check (prog : Program) (r : Hop) (j : State) (f : World.Frame)
         o.exit.success = false ∧ o.observed = fin.observations) ∧
       Matches prog r j f token peer p b n [answer ex] [.call (call r (snapshot p) x token) (answer ex)]) ∧
     (q.journal.depth + 1 ≤ 1024 → ∀ a, ServiceCharge.Returned q token req k tail a →
-      run j f = eval j a ∧
+      run j f = eval j a ∧ a.env.owner = f.owner ∧ a.env.readOnly = false ∧
       Payments b.env.owner b.observations [ack] [.call (call r (snapshot p) x token) ack]
         a.observations a.journal.ledger.state.logs ∧
       ServicePeerPayment.Reverts j f a (mode r.exact x) (value r.exact x n) peer to ∧
@@ -142,24 +142,34 @@ theorem Check.reverted {o : Outcome} {bs : EVM.Bytes}
     Reverted prog r j f token o bs := by
   have result {fin : Process} {fee : Nat} {a : Outcome} {rs tr}
       (ran' : run j f = some a) (out : Gate.rejected j fin fee = some a)
-      (post : Matches prog r j f token peer p b n rs tr) :
+      (post : Matches prog r j f token peer p b n rs tr)
+      (trace : ServiceAttempt.Suffix f.owner b.observations rs tr fin.observations) :
       Reverted prog r j f token o bs := by
-    obtain ⟨empty,restore,_⟩ := Revert.rejected (out.trans (ran'.symm.trans ran)) stop
+    obtain ⟨empty,restore,seen,_⟩ := Revert.rejected (out.trans (ran'.symm.trans ran)) stop
     refine ⟨empty,restore,?_⟩
     intro s factory clean valid slot
     obtain ⟨reserve,h⟩ := post
     rw [←snap]
-    exact Stopped.existsPrefix (peer:=peer) (rs:=ServiceRoutePrice.answers r.exact n reserve ++ rs)
-      ((h s factory).2 clean valid slot)
-  obtain ⟨_,_,_,invert,replay⟩ := check
+    refine Stopped.existsPrefix (peer:=peer) (rs:=ServiceRoutePrice.answers r.exact n reserve ++ rs)
+      ((h s factory).2 clean valid slot) ?_
+    rw [ServiceRouteRefusal.answers_append,seen]
+    exact trace (h s factory).1
+  obtain ⟨_,binding,_,self,rw,invert,replay⟩ := check
   obtain ⟨fee,refused | ⟨depth,a,paid,_⟩⟩ := invert o bs ran stop
   · obtain ⟨ex,fin,sent,denied⟩ := refused
-    obtain ⟨_,⟨_,run',out,_⟩,post⟩ := (replay fee).1 ex fin sent denied
-    exact result run' out post
-  · obtain ⟨_,_,peerStop,attempt⟩ := (replay fee).2 depth a paid
+    obtain ⟨obs,⟨_,run',out,_⟩,post⟩ := (replay fee).1 ex fin sent denied
+    refine result run' out post ?_
+    rw [binding]
+    exact (ServiceAttempt.Last.transfer obs self rw).suffix
+  · obtain ⟨_,owner,write,hist,peerStop,attempt⟩ := (replay fee).2 depth a paid
     obtain ⟨cost,ex,fin,sent,denied⟩ := peerStop o bs ran stop
-    obtain ⟨_,⟨_,run',out,_⟩,post⟩ := (attempt cost).2 ex fin sent denied
-    exact result run' out post
+    obtain ⟨bound,checked⟩ := attempt cost
+    obtain ⟨obs,⟨_,run',out,_⟩,post⟩ := checked ex fin sent denied
+    refine result run' out post ?_
+    rw [self] at hist
+    have last := ServiceAttempt.Last.payment obs bound owner write rfl
+    intro pre reads events
+    cases side : r.exact <;> rw [side] at last <;> exact last.after hist events
 
 variable {paid left right : Nat} {fee : ServiceRouteSettlement.Fee}
 
@@ -223,7 +233,9 @@ theorem checked {raw deps tokenPaid done reply} {query exit peerGas : Nat}
   have binding : call r (snapshot p) x token =
       Market.Request.write token (ServiceCharge.request dest (sold r (snapshot dest) x)) := by
     rw [←same]; rfl
-  refine ⟨ran,binding,rfl,fun _ _ run stop =>
+  have self : dest.env.owner = f.owner :=
+    Fin.ext (congrArg Snapshot.owner (same.trans ready.snap))
+  refine ⟨ran,binding,rfl,self,openDest.rw,fun _ _ run stop =>
     ServiceCharge.reverted ((ran.trans invoke).symm.trans run) stop,?_⟩
   rw [same] at accepted
   have fail {replies : List Answer} {tr : Liquidity.Trace}
@@ -248,7 +260,8 @@ theorem checked {raw deps tokenPaid done reply} {query exit peerGas : Nat}
         ⟨(ends .output).collected,right⟩ (mode r.exact x)).collected := by
       rw [pc]
       cases r.exact <;> rfl
-    refine ⟨parent,by rw [binding]; exact hist,
+    refine ⟨parent,(congrArg World.Frame.owner frame).trans self,started.rw,
+      by rw [binding]; exact hist,
       payment.reverts completion _ started here items j parent,
       payment.refusals _ started here items j parent _ ?_⟩
     intro ex bad
@@ -280,8 +293,13 @@ theorem reverted {o : Outcome} {bs : EVM.Bytes} {l : ServiceFirstRead.Layout}
     ⟨_,_,_,_,_,attempt⟩ | ⟨b,x,n,visit,accepted⟩
   · have reached : ServiceRouteRefusal.Reached j f r p peer :=
       ⟨ready.ledger,ready.frame,ready.observed,fun direct => by rw [←ready.snap]; exact ready.direct direct⟩
-    exact (reached.readFailures link ready.tests (by rw [img]; exact gate) priced attempt).reverted
-      ready.snap ran stop
+    refine (reached.readFailures link ready.tests (by rw [img]; exact gate) priced attempt).reverted
+      ?_ ready.snap ran stop
+    intro no
+    generalize r.exact = e at attempt
+    cases attempt with
+    | first _ failed => cases failed <;> first | contradiction | exact ⟨rfl,rfl⟩
+    | _ => contradiction
   obtain ⟨⟨opened,_,cpu,_,_⟩,step,_,_,_,_,_,same,_⟩ := prices.visit ready visit
   have tag : Region.sig (snapshot b).input = ServiceRoute.tag r.endpoint := by
     rw [same,ready.snap]; exact hit

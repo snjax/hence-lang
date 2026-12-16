@@ -138,6 +138,7 @@ def main():
         reverts = coverage["routedGuardFailures"]["completedReverts"]
         assert len(reverts["signatures"]) == 8 and set(reverts["signatures"]) == set(routes)
         assert reverts["requires"] == ["admittedUnlockedWritableFrame", "matchingStorage"]
+        assert "observedCallTree" in reverts["proves"]
         charged = coverage["routedGuardFailures"]["collectionFailures"]["bySignature"]
         assert charged == dict.fromkeys(routes, "transferFrom")
         peers = coverage["routedGuardFailures"]["peerPaymentFailures"]["bySignature"]

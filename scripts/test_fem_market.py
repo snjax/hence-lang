@@ -189,7 +189,7 @@ def main():
             assert len(reverts["signatures"]) == 8 and set(reverts["signatures"]) == set(signatures)
             assert reverts["requires"] == ["admittedUnlockedWritableFrame", "matchingStorage"]
             assert reverts["proves"] == ["emptyRevertData", "restoredJournal", "sourceFailure",
-                                          "exactReplyConsumption", "unchangedSourceState"]
+                                          "exactReplyConsumption", "observedCallTree", "unchangedSourceState"]
             assert routes["collectionFailures"] == {
                 "bySignature": dict.fromkeys(signatures, "transferFrom"),
                 "requires": ["successfulPrice", "passedLimits", "gasToCall", "completedChild"],

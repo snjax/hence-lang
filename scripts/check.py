@@ -260,7 +260,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServicePeerPayment.Certificate.reverts", "IR.Auto.ServiceCollection.Check.reverted",
     "IR.Auto.ServiceFirstRead.blockReverted", "IR.Auto.ServiceFirstRead.reverted",
     "IR.Auto.ServiceRouteRefusal.Guarded.reverted", "IR.Auto.ServiceCollection.reverted",
-    "Market.Replay.Checked.routedCollection",
+    "IR.Auto.ServiceAttempt.Trace.blocked", "Market.Replay.Checked.routedCollection",
     "IR.Auto.ServicePriceDenial.denied", "IR.Auto.ServiceTradeRefusal.certify",
     "IR.Auto.ServiceReplay.Entered.success", "IR.Auto.ServiceQuoteResult.outcome_success",
     "IR.Auto.ServicePaymentResult.send_paid", "IR.Auto.ServicePaymentResult.invoke_paid",

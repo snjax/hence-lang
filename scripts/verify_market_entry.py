@@ -239,7 +239,7 @@ class MarketAudit(auto_trust.Audit):
                       completedReverts=dict(signatures=list(stages),
                                             requires=["admittedUnlockedWritableFrame", "matchingStorage"],
                                             proves=["emptyRevertData", "restoredJournal", "sourceFailure",
-                                                    "exactReplyConsumption", "unchangedSourceState"]),
+                                                    "exactReplyConsumption", "observedCallTree", "unchangedSourceState"]),
                       factoryRefusals=dict(signatures=lookup, requires=read_requires,
                                            reasons=read_reasons + ["dirtyAddress"]),
                       firstPriceReadRefusals=dict(bySignature=first_read, requires=read_requires,
