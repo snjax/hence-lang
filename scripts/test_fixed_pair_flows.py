@@ -27,6 +27,34 @@ def cli(*args):
 
 
 class Documents(unittest.TestCase):
+    def test_provider_entry_modes(self):
+        # Generation only. Full bytecode replay lives in test_fixed_direct_links.
+        def item(source, runtime):
+            files = {"creation.hex": "00", "runtime.hex": runtime, "abi.json": "[]",
+                     "Certificate.lean": "import Expected\n"}
+            if source == POOL:
+                files["assumptions.json"] = '{"calls":[{}]}'
+            return source.read_text(), source.stem, files
+
+        client = item(POOL, "5f5c")
+        guarded = item(TOKEN, "5f5c")
+        direct = item(TOKEN, "5f3560e01c")
+        for providers in ([guarded], [direct], [guarded, direct], [direct, guarded]):
+            indices = [1, len(providers)]
+            _, expected, proof, *_ = link.assemble(
+                [client, *providers], ["coinX", "coinY"], indices, "native", [])
+            statement = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+            self.assertIn("Batch.PairHistory.WithServices init0", statement)
+            self.assertNotIn("Batch.PairHistory.FromActivation init0", statement)
+            for i, provider in enumerate(providers, 1):
+                local = provider == direct
+                self.assertEqual(f"Batch.PairHistory.FromActivation init{i}" in statement, local)
+                self.assertEqual(f"Batch.PairHistory.FromHistory init{i}" in statement, not local)
+                self.assertEqual(f"PairHistory.RespondsAt false image{i}" in statement, local)
+                self.assertEqual(f"Provider{i}.certified.localTotal" in proof, local)
+        with self.assertRaisesRegex(ValueError, "direct entry requires a local pair profile"):
+            link.assemble([item(POOL, "5f3560e01c"), guarded], ["coinX", "coinY"], [1, 1], "native", [])
+
     def test_rejected_before_package_replay(self):
         original = RULES.read_text()
         cases = [
