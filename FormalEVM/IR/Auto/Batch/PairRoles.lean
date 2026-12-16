@@ -33,8 +33,9 @@ def WithRoles (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
     ∃ a b receipts final, Timed.invoke ctor request (decode plan.types.length data) = .done a ∧
       Timed.Exact (slots a) s ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
       series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final) ∧
-      Explains (Linked request.addr (fun x => if x = request.addr then code else peers.code x)
-        code (Ready live slots pairs safe)) (Receipt p events slots pairs ds (groups gs r w))
+      Explains (fun t z => Linked request.addr (fun x => if x = request.addr then code else peers.code x)
+        code (Ready live slots pairs safe) t z ∧ targets z = targets a)
+        (Receipt p events slots pairs ds (groups gs r w))
         calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
       Linked request.addr (fun x => if x = request.addr then code else peers.code x)
         code (Ready live slots pairs safe) final b ∧ targets b = targets a ∧ DSL.Fixed.History ds a b
@@ -65,11 +66,11 @@ theorem PairCertificate.withRoles
     intro i mem j z online same req used
     exact Remote.servesRouted providers (pins a source) (online.2.2 ▸ used)
   have preserved := fixed.stable a
-  obtain ⟨receipts,final,b,ran,path,last⟩ := PairHistory.historyUnder
+  obtain ⟨receipts,final,b,ran,path,last,same⟩ := PairHistory.historyUnder
     (P := fun z => targets z = targets a) rfl (fun h => preserved.history h)
     cert initial native direct sep scope covered
   have reachable := PairHistory.source path
   exact ⟨empty,len,rfl,a,b,receipts,final,source,exactSlots,good,zero,ran,path,last,
-    preserved.history rfl reachable,reachable⟩
+    same,reachable⟩
 
 end FormalEVM.IR.Auto.Batch

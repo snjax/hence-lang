@@ -467,12 +467,28 @@ def ThreadedRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : Lis
 
 /-- Successful dispatch and source replay over exactly the direct calls
 whose states and outcomes occur in the peer ledger proof. -/
-def Calls.Accepted (ds : List (Endpoint σ)) (encode : σ → List Nat)
+def Calls.Observed (ds : List (Endpoint σ)) (post : σ → Prop)
     (a : σ) (j : State) (f : World.Frame) (o : Outcome) (vs : List Calls.Visit) :=
   o.exit.success = true → ∃ d ∈ ds, Hit f d ∧ Allows f d ∧
     Remote.Matches (Remote.program d a j f) o vs (fun r =>
       o.exit = .returned (FrameProof.payload r.values) ∧
-      Applied encode (project j f.owner) r.state (project o.pending f.owner))
+      post r.state)
+
+theorem Calls.Observed.shapePost {post : σ → Prop} {a : σ} {j f o vs}
+    (h : Calls.Observed ds post a j f o vs) (ordered : ∀ d ∈ ds, Dialogue.Ordered d)
+    (ok : o.exit.success = true) :
+    ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ ∃ r,
+      Dialogue.Shape (Remote.program d a j f) (vs.map Calls.Visit.entryValue) r ∧
+      o.exit = .returned (FrameProof.payload r.values) ∧
+      post r.state := by
+  obtain ⟨d,mem,hit,allowed,run⟩ := h ok
+  have strict : Dialogue.Strict (Remote.program d a j f) := ordered d mem a _ _
+  obtain ⟨r,done,result⟩ := run ok strict
+  exact ⟨d,mem,hit,allowed,r,strict.ordered done,result⟩
+
+def Calls.Accepted (ds : List (Endpoint σ)) (encode : σ → List Nat)
+    (a : σ) (j : State) (f : World.Frame) (o : Outcome) (vs : List Calls.Visit) :=
+  Calls.Observed ds (fun z => Applied encode (project j f.owner) z (project o.pending f.owner)) a j f o vs
 
 theorem Calls.Accepted.shapePost {a : σ} {j f o vs}
     (h : Calls.Accepted ds encode a j f o vs) (ordered : ∀ d ∈ ds, Dialogue.Ordered d)
@@ -480,11 +496,8 @@ theorem Calls.Accepted.shapePost {a : σ} {j f o vs}
     ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ ∃ r,
       Dialogue.Shape (Remote.program d a j f) (vs.map Calls.Visit.entryValue) r ∧
       o.exit = .returned (FrameProof.payload r.values) ∧
-      Applied encode (project j f.owner) r.state (project o.pending f.owner) := by
-  obtain ⟨d,mem,hit,allowed,run⟩ := h ok
-  have strict : Dialogue.Strict (Remote.program d a j f) := ordered d mem a _ _
-  obtain ⟨r,done,result⟩ := run ok strict
-  exact ⟨d,mem,hit,allowed,r,strict.ordered done,result⟩
+      Applied encode (project j f.owner) r.state (project o.pending f.owner) :=
+  Calls.Observed.shapePost h ordered ok
 
 theorem Calls.Accepted.shape {a : σ} {j f o vs}
     (h : Calls.Accepted ds encode a j f o vs) (ordered : ∀ d ∈ ds, Dialogue.Ordered d)
@@ -500,20 +513,25 @@ def ScanRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (G
     Remote.pins j.ledger.code (targets a) codes = true →
     ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds encode a j f o vs
 
-theorem Certified.scanRoles
-    (_v : Certified init rt plan ctor encode inv router events ds groups ready)
-    (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
-    ScanRoles router ds groups encode targets codes P := by
-  intro j a f o b step pinned
-  have actual := step.actual
+/-- Scan a classified invocation independently of its storage layout.
+    Only a local commit may have a layout-specific overlay. -/
+theorem scanClassified {j : State} {a : σ} {f : World.Frame} {o : Outcome} {post : σ → Prop}
+    (routes : Routes roles targets ds) (services : Remote.Services P roles codes)
+    (classified : Classification router ds groups encode j a f)
+    (actual : World.Execution.run j f = some o)
+    (pinned : Remote.pins j.ledger.code (targets a) codes = true)
+    (promote : ∀ z, Applied encode (project j f.owner) z (project o.pending f.owner) → post z)
+    (localDone : ∀ d ∈ ds, Hit f d → Allows f d → ∀ r, Remote.program d a j f = .done r →
+      o.exit.success = true → o.exit = .returned (FrameProof.payload r.values) ∧ post r.state) :
+    ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Observed ds post a j f o vs := by
   have empty : ∀ {t exit cost need}, Charge j f t exit cost need →
-      (exit.success = true → Calls.Accepted ds encode a j f o []) →
-      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds encode a j f o vs := by
+      (exit.success = true → Calls.Observed ds post a j f o []) →
+      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Observed ds post a j f o vs := by
     intro t exit cost need bill admit
     rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩
     · exact ⟨[],.done (fun seen => False.elim (seen rfl)),by intro ok; contradiction⟩
     · exact ⟨[],.done (fun seen => False.elim (seen rfl)),fun ok => admit ok ok⟩
-  cases step.classified with
+  cases classified with
   | busy _ bill | unknown _ _ bill | malformed _ _ _ _ bill => exact empty bill (by intro; contradiction)
   | @selected _ d mem hit allow g _ _ checked =>
     cases calls : g.mode.calls with
@@ -528,14 +546,14 @@ theorem Certified.scanRoles
         obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
         refine ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay.imp ?_⟩⟩
         rintro r ⟨_,_,out,current,agrees⟩
-        exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),current.trans agrees.2.2.2.2⟩
+        exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),promote _ (current.trans agrees.2.2.2.2)⟩
       | sequence =>
         have receipt := Remote.Sequence.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
         obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
         refine ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay.imp ?_⟩⟩
         rintro r ⟨_,_,out,current,agrees⟩
-        exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),current.trans agrees.2.2.2⟩
+        exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),promote _ (current.trans agrees.2.2.2)⟩
       | _ => contradiction
     | false =>
       have priced := checked.metered calls
@@ -545,22 +563,32 @@ theorem Certified.scanRoles
         obtain ⟨_,_,charge⟩ := bill
         refine empty charge fun _ ok => ⟨d,mem,hit,allow,?_⟩
         rw [eq]
-        cases step.step with
-        | abort failed => rw [failed] at ok; contradiction
-        | @commit e inDs selected _ _ tr ans path output change =>
-          have same := _v.runtime.unique mem inDs (Eq.trans (Eq.symm hit) selected)
-          rw [← same,eq] at path
-          cases tr with
-          | cons => contradiction
-          | nil =>
-            cases Option.some.inj path
-            exact fun _ _ => ⟨r,rfl,output,change⟩
+        exact fun _ _ => ⟨r,rfl,localDone d mem hit allow r eq ok⟩
       | rejected bill =>
         obtain ⟨_,_,charge⟩ := bill
         exact empty charge (by intro; contradiction)
       | staticViolation _ _ fail =>
         cases Option.some.inj (actual.symm.trans fail)
         exact ⟨[],.done (fun seen => False.elim (seen rfl)),by intro ok; contradiction⟩
+
+theorem Certified.scanRoles
+    (_v : Certified init rt plan ctor encode inv router events ds groups ready)
+    (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
+    ScanRoles router ds groups encode targets codes P := by
+  intro j a f o b step pinned
+  apply scanClassified (post := fun z => Applied encode (project j f.owner) z (project o.pending f.owner))
+    routes services step.classified step.actual pinned (fun _ h => h)
+  intro d mem hit _ r eq ok
+  cases step.step with
+  | abort failed => rw [failed] at ok; contradiction
+  | @commit e inDs selected _ _ tr ans path output change =>
+    have same := _v.runtime.unique mem inDs (Eq.trans (Eq.symm hit) selected)
+    rw [← same,eq] at path
+    cases tr with
+    | cons => contradiction
+    | nil =>
+      cases Option.some.inj path
+      exact ⟨output,change⟩
 
 theorem Certified.threadedRoles
     (_v : Certified init rt plan ctor encode inv router events ds groups ready)

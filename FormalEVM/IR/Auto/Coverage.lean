@@ -100,11 +100,16 @@ private theorem injectiveMap {α β γ : Type} {xs : List α} {f : α → β} {k
   exact injectiveOn ok hx hy eq
 
 /-- A selector uniquely identifies its source method, even across proof modes. -/
-theorem Complete.unique (ok : Complete c p encode events ds gs)
+theorem uniqueSelector (route : ∃ rows, FixedEntry.Checked c p (ds.map Endpoint.header) rows)
     {d e : Endpoint σ} (a : d ∈ ds) (b : e ∈ ds)
     (eq : FixedEntry.tag d.header = FixedEntry.tag e.header) : d = e := by
-  obtain ⟨_,router⟩ := ok.routed
+  obtain ⟨_,router⟩ := route
   exact injectiveMap router.distinct a b eq
+
+theorem Complete.unique (ok : Complete c p encode events ds gs)
+    {d e : Endpoint σ} (a : d ∈ ds) (b : e ∈ ds)
+    (eq : FixedEntry.tag d.header = FixedEntry.tag e.header) : d = e :=
+  uniqueSelector ok.routed a b eq
 
 /-- Classification includes the exact failure outcomes and gas for a locked
 owner, an unknown selector and a rejected fixed-width ABI envelope.

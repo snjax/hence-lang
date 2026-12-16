@@ -39,15 +39,9 @@ theorem historyUnder {P : σ → Prop} (base : P a)
     (sep : LP.Separate live) (scope : ∀ i ∈ calls, Covers ds r w live i.frame)
     (world : SupportedSeries addr code (fun z t => Ready live slots pairs safe z t ∧ P z) ds gs j.ledger.code calls) :
     ∃ receipts final b, series calls j = some (receipts,final) ∧
-      Explains (Linked addr j.ledger.code code (Ready live slots pairs safe))
+      Explains (fun t z => Linked addr j.ledger.code code (Ready live slots pairs safe) t z ∧ P z)
         (Receipt p events slots pairs ds (groups gs r w)) calls j a receipts final b ∧
-      Linked addr j.ledger.code code (Ready live slots pairs safe) final b := by
-  let link := Linked addr j.ledger.code code (Ready live slots pairs safe)
-  let step := Receipt p events slots pairs ds (groups gs r w)
-  suffices ∃ rs k b, series calls j = some (rs,k) ∧
-      Explains (fun t z => link t z ∧ P z) step calls j a rs k b ∧ link k b ∧ P b by
-    obtain ⟨rs,k,b,exec,path,last,_⟩ := this
-    exact ⟨rs,k,b,exec,projectPath path,last⟩
+      Linked addr j.ledger.code code (Ready live slots pairs safe) final b ∧ P b := by
   apply explainSeries (allowed := fun f => ∃ i ∈ calls, i.frame = f) _ _ ⟨initial,base⟩
     (fun i hi => ⟨i,hi,rfl⟩)
   · exact fun ⟨h,pz⟩ _ => ⟨⟨⟨h.1.1,h.1.2.same rfl⟩,h.2.1,rfl⟩,pz⟩
@@ -124,10 +118,10 @@ theorem PairCertificate.total
   have initial : PairHistory.Linked request.addr start.ledger.code code
       (PairHistory.Ready live slots pairs safe) start a :=
     ⟨⟨image,ready.same current⟩,rfl,rfl⟩
-  obtain ⟨receipts,final,b,ran,path,last⟩ :=
+  obtain ⟨receipts,final,b,ran,path,last,_⟩ :=
     PairHistory.historyUnder (P := fun _ => True) trivial (fun _ _ => trivial) cert initial native direct sep scope
       (fun i mem _ _ online => world i mem ⟨online.1,online.2.1⟩)
-  exact ⟨empty,len,rfl,a,b,receipts,final,source,exactSlots,good,zero,ran,path,last,
+  exact ⟨empty,len,rfl,a,b,receipts,final,source,exactSlots,good,zero,ran,PairHistory.projectPath path,last,
     PairHistory.source path⟩
 
 end FormalEVM.IR.Auto.Batch
