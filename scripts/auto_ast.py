@@ -78,7 +78,8 @@ def delta_aliases(body, known):
 
     aliases = {}
     for changes in groups.values():
-        if not all(op in ("credit", "debit") for op, _ in changes):
+        if (not all(op in ("credit", "debit", "unknown") for op, _ in changes)
+                or sum(op == "unknown" for op, _ in changes) > 1):
             continue
         # Prefer debit keys so an explicit solvency check stays available
         # even when an equal credit is written first in the source.
@@ -247,6 +248,7 @@ class Image:
     derived: dict = field(default_factory=dict)
     packing: tuple = ()
     banks: tuple = ()
+    totals: tuple = ()
 
     @property
     def terminal(self):
