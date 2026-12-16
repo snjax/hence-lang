@@ -174,6 +174,44 @@ def inline_read_savings(calls):
     return savings
 
 
+def read_windows(calls, prefixes, queries):
+    """Group repeated constant-context word requests by their actual ABI.
+
+    Charge aliases, including views that jump into a mixed action, for the
+    same path. Only physical sites count towards amortizing a shared body.
+    """
+    groups = _groups(calls)
+    sites = {}
+    for i, group in enumerate(groups):
+        call = group[0][0]
+        peak = 0
+        previous = ()
+        for j, step in enumerate((call, *call.following)):
+            if j in call.reads and step.args in (("self",), ("sender",)):
+                # The helper always stores the argument at offset 32.
+                # Private sites can use MSIZE or retain the previous word.
+                extra = 1 if not peak else 8 if previous[:1] == step.args else 0
+                sites.setdefault((step.tag, step.args), []).append((i, j, extra))
+            previous = step.args
+            peak = max(peak, len(previous))
+    windows, costs = {}, Counter()
+    for key, uses in sites.items():
+        if len({i for i, _, _ in uses}) < 2 or len(uses) < 4:
+            continue
+        windows[key] = f"readContext{len(windows)}"
+        for pos, (i, j, extra) in enumerate(uses):
+            # PUSH return, DEST, SWAP4, SWAP1, JUMP and return DEST = 19.
+            # Only the first physical site can fall through to the helper.
+            penalty = (30 if pos else 19) + extra
+            for c, _ in groups[i]:
+                costs[c.name] -= penalty
+            for p in prefixes:
+                if p.sequence == i and j < p.count:
+                    for view in queries[p.query][0]:
+                        costs[view.name] -= penalty
+    return windows, costs
+
+
 def call_windows(calls):
     """Factor repeated payment widths within mixed actions, then reuse across methods.
 
@@ -458,7 +496,7 @@ def _cache(call, budget, reuse):
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
-         exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True):
+         exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -469,6 +507,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         raise ValueError("a common release requires a shared CALL window")
     read_window = None
     payments = set()
+    contexts = set()
     reject = "@reject JUMPI"
     for i, group in enumerate(_groups(calls, share_mixed=share_mixed)):
         call = group[0][0]
@@ -624,9 +663,11 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 pending_targets.remove(step.target)
             width = len(step.args)
             joined = join_calls is not None and j not in call.reads and width in join_calls
-            if not joined or join_calls[width] is None:
+            helper = (read_helpers.get((step.tag, step.args))
+                      if read_helpers and j in call.reads else None)
+            if not helper and (not joined or join_calls[width] is None):
                 emit("DUP2 0 STORE" if batch else f"{step.tag} 0 STORE")
-            for k, src in enumerate(step.args, 1):
+            for k, src in enumerate(() if helper else step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
                     offset = "MSIZE" if compact and k > peak else 32*k
                     operand = source(src)
@@ -644,7 +685,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             # An inline read omits the shared helper's return PC. Unlike
             # CALL it also has no value operand before the address.
             direct_read = inline_mixed_reads and j in call.reads
-            at = depth + (1 if windows[0] or joined else 5) - int(direct_read)
+            at = depth + (1 if windows[0] or joined or helper else 5 - int(direct_read))
             if step.target in keys and len(keys) + len(saved) + at - len(retired) - keys[step.target] > 16:
                 raise InlineTooDeep("target outside inline CALL DUP window")
             address = ("target", step.target)
@@ -653,7 +694,20 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 target = "DUP6"
             elif not windows[0] and step.target not in cached:
                 target += " SLOAD"
-            if direct_read:
+            if helper:
+                ret = f"received{i}_{j}"
+                emit(f"@{ret} {target}")
+                if helper in contexts:
+                    emit(f"@{helper} JUMP")
+                else:
+                    contexts.add(helper)
+                    # ABI payload and memory size are identical on both paths.
+                    # Preserve the destination below the five call arguments.
+                    emit(f"{helper}: DEST {step.tag} 0 STORE {SOURCES[step.args[0]]} 32 STORE "
+                         f"0 36 28 32 SWAP4 {direct_word()} 0 MLOAD SWAP1 JUMP")
+                emit(f"{ret}: DEST")
+                depth += 1
+            elif direct_read:
                 # Earlier requests can leave memory larger than one word.
                 emit(f"32 0 {4 + 32*len(step.args)} 28 {target} {direct_word()} 0 MLOAD")
                 depth += 1

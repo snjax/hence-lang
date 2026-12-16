@@ -240,7 +240,9 @@ class RemoteImage(unittest.TestCase):
         with patch.object(fixed_sends, "emit", side_effect=lambda *args, **kw:
                           emit(*args, **(kw | dict(live_targets=False)))):
             archived = build()
-            with patch.object(fixed_sends, "_groups", lambda calls, **_: groups(calls, share_mixed=False)):
+            # Reproduce the old byte image before either kind of sharing.
+            with (patch.object(fixed_sends, "_groups", lambda calls, **_: groups(calls, share_mixed=False)),
+                  patch.object(fixed_sends, "read_windows", return_value=({}, {}))):
                 prior = build()
         self.assertEqual(sha256(prior.code).hexdigest(),
                          "b95432ac9b105ab77aedbe40a1f1dd4688fea20837e8a9e463560708d5e061dc")

@@ -45,7 +45,35 @@ def images(*, first_write=False, change_tag=False):
     return shared, direct
 
 
-def compare_gas(rpc, pair):
+def read_pair(*, context="self", different=False):
+    rows = []
+    for i, name in enumerate(("one", "two")):
+        read = dict(target=0, tag=0xe1e2e3e4 + i*int(different), args=[context if i else "self"])
+        pay = dict(target=i, tag=0xaabbccdd+i, args=["sender", "temp1"])
+        rows.append(dict(read, name=name, types=[], writes=[], reads=[0, 1],
+                         following=[dict(read, target=1), pay]))
+    methods = {r["name"]: (0xb3d55660+i, 0, False) for i, r in enumerate(rows)}
+    windows, costs = fixed_sends.read_windows([fixed_sends.Send.parse(r) for r in rows], (), ())
+    if context != "self" or different:
+        assert not windows and not costs
+        return
+    assert list(windows) == [(0xe1e2e3e4, ("self",))]
+    assert costs == {"one": -58, "two": -69}
+
+    def build(**kw):
+        return fixed_update_image.compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kw)
+
+    shared, direct = build(expected_calls=0), build(expected_calls=10_000)
+    assert shared.code.count(b"\x5a\xfa") == 1 and direct.code.count(b"\x5a\xfa") == 4
+    for image in (shared, direct):
+        assert build(match_code=image.code) == image
+        for pc in image.body_pc:
+            trace = lift_remote.trace(image.code, pc, effects=True, mixed=True)
+            assert trace.count(".move .direct ") == 1 and trace.count("(.direct ") == 2
+    return shared, direct
+
+
+def compare_gas(rpc, pair, *, reads=False):
     from allowance_fixture import create, word
     from backend.constructor import creation
     from fixed_token_fixture import TRUE, check_call
@@ -62,11 +90,17 @@ def compare_gas(rpc, pair):
             gas.append(int(receipt["gasUsed"], 16))
             trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
             read, first, last = trace["calls"]
+            if reads:
+                for frame, peer in ((read, peers[0]), (first, peers[1])):
+                    assert not check_call(frame, "STATICCALL", client, peer, "0xe1e2e3e4"+word(client), TRUE)
+                payload = f"0x{0xaabbccdd+i:08x}"+word(owner)+word(1)
+                assert not check_call(last, "CALL", client, peers[i], payload, TRUE)
+                continue
             assert not check_call(read, "STATICCALL", client, peers[i], "0xe1e2e3e4", TRUE)
             payload = "0xabc12345"+word(owner)+word(1)
             for frame, peer in ((first, peers[1-i]), (last, peers[i])):
                 assert not check_call(frame, "CALL", client, peer, payload, TRUE)
-        assert gas[0] - gas[1] == 43
+        assert gas[0] - gas[1] == ((58, 69)[i] if reads else 43), gas
 
 
 def settlement(*, late=False, padding=0, after=False):
@@ -184,6 +218,9 @@ contract MeasuredPair (s, msg) {
 
 
 if __name__ == "__main__":
+    reads = read_pair()
+    read_pair(context="sender")
+    read_pair(different=True)
     early = settlement()
     late = settlement(late=True)
     settlement(after=True)
@@ -195,6 +232,7 @@ if __name__ == "__main__":
                 from allowance_fixture import chain
                 with chain.anvil() as node:
                     compare_gas(node, pair)
+                    compare_gas(node, reads, reads=True)
                     compare_slots(node, early)
                     compare_slots(node, late)
     with fixed_builds("DSL.Fixed.Peer"), TemporaryDirectory() as temp:
