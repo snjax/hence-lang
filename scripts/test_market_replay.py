@@ -57,7 +57,56 @@ def frames : Bool := Id.run do
       | .success n => check r.entry.tag [5] n true
       | _ => false
 
+-- Vary the real token slot, preserving the generated Exchange image.
+-- The classifier runs before the interpreter and cannot assume an outcome.
+def inputChecks : Bool := Id.run do
+  let .ok p := DSL.Service.parse raw DSL.Exchange.Full.imports | return false
+  let covered := witness.closedInput p
+  let withToken := fun (a : Address) (asset : EVM.Bytes) (lock : Nat) =>
+    let slots := fun (owner : Address) (k : Nat) =>
+      if owner == 200 && k == 0 then a.val else initial.ledger.state.current owner k
+    {initial with ledger := {initial.ledger with
+      state := {initial.ledger.state with current := slots, original := slots, transient := fun _ _ => lock}
+      code := fun addr => if addr == a then asset else initial.ledger.code addr}}
+  let bad := withToken 1 [] 0
+  let frame := fun (data : EVM.Bytes) => (⟨200,200,100,0,data,100000,true⟩ : Frame)
+  let call := fun r =>
+    let e := witness.describe r
+    frame (EVM.write 4 (IR.ServiceRoute.tag e) ++
+      (List.replicate e.types.length 5).flatMap (EVM.write 32))
+  -- Use the role checker for the full matrix, keeping full dispatch for
+  -- representative frames to avoid repeating the selector hashes.
+  let classified := Market.Replay.roleCovered plan witness.query witness.reply
+  let roles := witness.roles.map fun r => (r,call r)
+  let accepted := roles.filter fun (r,f) => classified initial f (some r)
+  let localOnly := roles.filter fun (r,f) => classified bad f (some r)
+  let locked := withToken 1 [] 1
+  let unknown := frame [0x01]
+  return accepted.length == 16 && localOnly.length == 12 &&
+    accepted.all (fun (_,f) => (run initial f).isSome) &&
+    localOnly.all (fun (_,f) => (run bad f).isSome) &&
+    covered bad (call (.getter .balanceOf)) && covered bad (call (.update .setup)) &&
+    !covered initial (frame []) && covered bad unknown && (run bad unknown).isSome &&
+    covered locked (frame []) && (run locked (frame [])).isSome &&
+    quotes.all fun r =>
+      let f := call (.quote r)
+      let cheap := {f with gas := 1}
+      let zero := frame (EVM.write 4 r.entry.tag ++ EVM.write 32 0)
+      let maxDepth := {bad with depth := 1024}
+      let missing := withToken 400 [] 0
+      let unsupported := withToken 400 [0x41] 0
+      let token := withToken 400 Token.code 0
+      let leaf := fun j g => classified j g (some (.quote r))
+      covered token f && (run token f).isSome && !covered bad f && (run bad f).isNone &&
+      leaf bad cheap && (run bad cheap).isSome &&
+      leaf bad zero && (run bad zero).isSome &&
+      leaf maxDepth f && (run maxDepth f).isSome &&
+      leaf missing f && (run missing f).isSome &&
+      !leaf unsupported f && (run unsupported f).isNone &&
+      !leaf (withToken 400 [0xfa] 0) f && leaf (withToken 400 [0x60,0xfa] 0) f
+
 #guard frames
+#guard inputChecks
 end FormalEVM.StaticFrames
 """
 
