@@ -124,18 +124,20 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
-    if address and (not sends or remotes or actions):
+    if address and (not sends or actions or any(r["output"] is not None for r in remotes)):
         raise ValueError("a caller-indexed balance currently requires checked external actions")
     tails = {row["name"]: row for row in effects}
     if len(tails) != len(effects):
         raise ValueError("duplicate post-call continuation")
     for row in sends:
-        if address:
-            row["senderBase"] = plan["width"]
         if effect := tails.pop(row["name"], None):
+            if address:
+                row["senderBase"] = plan["width"]
             if effect.get("before"):
                 row["before"] = effect["before"]
             row["effect"] = {k: effect[k] for k in ("tests", "writes", "logs")}
+    if address and not effects:
+        raise ValueError("a caller-indexed balance needs a checked post-call continuation")
     if tails:
         raise ValueError("post-call continuation without a CALL")
     # Preserve the exact declared ABI for review, independently of the wire plan.
@@ -206,7 +208,7 @@ def method_semantics(dsl, indices, tactic, *, reads, split, local_rules=""):
     return "".join(lemmas) + f"{full} :=\n  {proof}\n"
 
 
-def remote_methods(dsl, out, methods, remotes, *, split=True):
+def remote_methods(dsl, out, methods, remotes, *, split=True, address=False):
     # Kernel reduction of Keccak inside an open VM path is expensive. Check each
     # external selector once in a closed theorem, then rewrite the symbolic paths.
     names, tags = [], []
@@ -238,6 +240,8 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
   simp [remoteIds, pick]
 """
     rules = f"remoteTraces, slots, Safe, condition, readWord, {', '.join(names)}"
+    if address:
+        rules += ", scalarSlots, accountBase, AddressTail.limits, AddressTail.store, Remote.addrBound"
     scope = close = ""
     if computed:
         # Reduce each opcode before simplifying the remaining trace. Keep
@@ -328,7 +332,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
     dsl = "_root_." + ns
     tactics = auto_trust.Tactics(trust)
     remote = bool(out.remote_indices or out.send_indices)
-    remote_proof = (remote_methods(dsl, out, methods, remotes, split=split)
+    address = any("senderBase" in row for row in sends)
+    remote_proof = (remote_methods(dsl, out, methods, remotes, split=split, address=address)
                     + call_methods(dsl, out, sends, split=split)) if remote else ""
     profile = "Mixed" if remote else "Local"
     ids = " remoteIds sendIds" if remote else ""
@@ -346,7 +351,7 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
     (by verify_state_invariant condition finish {tactics.arithmetic})"""
     bounds = "verify_slot_bounds slots"
     lengths = f"(by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)"
-    if any("senderBase" in row for row in sends):
+    if address:
         read_rows, read_layout, read_set = "infer_address_reads", "scalarSlots with_book accountBase", "AddressReads"
         projection = "verify_address_projection fields, slots, scalarSlots, accountBase"
         group_modifier = "noncomputable "
