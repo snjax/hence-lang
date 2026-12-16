@@ -360,7 +360,7 @@ def Guarded (path : ServiceRoutes.EntryPath r code reject find)
         Denial path j f prog (ServiceFind.back b gas factory asset r.resume [to.val] a n) (address n) to post
   else Denial path j f prog b asset to post
 
-private theorem checked (path : ServiceRoutes.EntryPath r code reject find)
+theorem checked (path : ServiceRoutes.EntryPath r code reject find)
     (registry : ServiceFind.Certificate code reject find gas input output)
     (src : Source prog r (snapshot (start j f))) {factory : Address}
     (img : j.ledger.code f.codeAt = code) (owner : f.codeAt = f.owner)
@@ -457,6 +457,26 @@ def Failures (prog : Program) (code : EVM.Bytes) (ts : Targets) (hs : List Heade
           gas factory (resumePrice j l reject token r fee))
           (Guarded path j f prog factory gas (ReadFailures j f prog r l reject fee token))
 
+theorem resumePrice_agrees {sites : ServiceRoutes.Sites} {l : ServiceFirstRead.Layout}
+    {collect : Nat} {fee : ServiceRouteSettlement.Fee}
+    (prices : ServiceRoutePrice.Certificate code sites l.ends l.query reject l.exit l.gas)
+    (paths : ServiceRouteSettlement.Paths code reject collect l.ends r fee)
+    (hit : Region.sig (World.Pure.input f) = ServiceRoute.tag r.endpoint)
+    (ready : ServiceRoutes.Ready code sites j f r token peer to p) :
+    eval j p = resumePrice j l reject token r fee p peer to := by
+  have ctx : ServiceRoutePrice.Site code token p :=
+    ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy,ready.owner⟩
+  have cpu := ready.cpu
+  have tag : Region.sig (snapshot p).input = ServiceRoute.tag r.endpoint := by rw [ready.snap]; exact hit
+  unfold resumePrice
+  cases side : r.exact <;> rw [side] at cpu
+  · refine prices.input ctx cpu (ready.positive side) j ((rules r p).resume (budget fee p peer to) j) ?_
+    intro b x done
+    exact ServiceFirstRead.resume paths prices.peer.gate tag done.img done.snap (by rw [side]; exact done.cpu) j
+  · refine prices.output ctx cpu j ((rules r p).resume (budget fee p peer to) j) ?_
+    intro b x n done
+    exact ServiceFirstRead.resume paths prices.peer.gate tag done.img done.snap (by rw [side]; exact done.cpu) j
+
 theorem certify {raw deps q ts receiver hs rs hops sites query collect settlements exit peerGas}
     (c : ServiceRouteSource.Certificate raw deps code q ts receiver hs rs hops find sites
       query collect settlements gas)
@@ -471,18 +491,7 @@ theorem certify {raw deps q ts receiver hs rs hops sites query collect settlemen
   have agree : ∀ p peer to, ServiceRoutes.Ready code sites j f r token peer to p →
       eval j p = k p peer to := by
     intro p peer to ready
-    have ctx : ServiceRoutePrice.Site code token p :=
-      ⟨ready.img,ready.slot,ready.balance,ready.rw,ready.size,ready.busy,ready.owner⟩
-    have cpu := ready.cpu
-    have tag : Region.sig (snapshot p).input = ServiceRoute.tag r.endpoint := by rw [ready.snap]; exact hit
-    unfold k resumePrice
-    cases side : r.exact <;> rw [side] at cpu
-    · refine prices.input ctx cpu (ready.positive side) j ((rules r p).resume (budget fee p peer to) j) ?_
-      intro b x done
-      exact ServiceFirstRead.resume paths prices.peer.gate tag done.img done.snap (by rw [side]; exact done.cpu) j
-    · refine prices.output ctx cpu j ((rules r p).resume (budget fee p peer to) j) ?_
-      intro b x n done
-      exact ServiceFirstRead.resume paths prices.peer.gate tag done.img done.snap (by rw [side]; exact done.cpu) j
+    exact resumePrice_agrees (l:=l) prices paths hit ready
   obtain ⟨h,member,matched,before,path⟩ := c.methods src r mem j f token factory img native hit
     owner cash slot reg k agree
   refine ⟨h,member,matched,before,?_⟩

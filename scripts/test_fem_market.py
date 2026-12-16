@@ -185,6 +185,11 @@ def main():
             assert limit_failures["bySignature"] == {
                 name: ["price >= arg[2]"] if "Input" in name else ["price <= arg[1]", "peerQuote <= arg[2]"]
                 for name in signatures}
+            reverts = routes["completedReverts"]
+            assert len(reverts["signatures"]) == 8 and set(reverts["signatures"]) == set(signatures)
+            assert reverts["requires"] == ["admittedUnlockedWritableFrame", "matchingStorage"]
+            assert reverts["proves"] == ["emptyRevertData", "restoredJournal", "sourceFailure",
+                                          "exactReplyConsumption", "unchangedSourceState"]
             assert routes["collectionFailures"] == {
                 "bySignature": dict.fromkeys(signatures, "transferFrom"),
                 "requires": ["successfulPrice", "passedLimits", "gasToCall", "completedChild"],
