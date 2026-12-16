@@ -210,9 +210,12 @@ class MarketAudit(auto_trust.Audit):
         # returns an ABI address. Keep the two phases distinct in the report.
         stages = {name: dict(stage="afterFactory" if lookup else "afterLock", conditions=checks)
                   for name, (lookup, checks) in self.routes}
+        lookup = [name for name, (find, _) in self.routes if find]
         routed = dict(bySignature=stages, rollback="meteredParentFrame",
                       requires=["admittedUnlockedWritableFrame", "gasToReachChecks"],
-                      lookupRequires=["depthForChild", "completedGetExchangeWithAddress"])
+                      factoryRefusals=dict(signatures=lookup,
+                          requires=["gasToStaticCall", "completedChildIfLaunched"],
+                          reasons=["depthLimit", "revert", "exception", "empty", "short", "dirtyAddress"]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        successfulCalls=successes, liquidityTransitions=liquidity,

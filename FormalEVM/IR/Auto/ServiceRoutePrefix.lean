@@ -73,6 +73,83 @@ private theorem addressArg {t : DSL.Expr} {n : Nat} (value : t.eval c = some n)
     (width : n < 2^160) : t.output .address c = some n := by
   simp [DSL.Expr.output,value,DSL.Ty.fits,width,-Nat.reducePow]
 
+/-- Stop exactly at the first optional call. The same ordered prefix is used
+    for a decoded address, a bad reply and a call rejected for depth. -/
+private theorem Arguments.prefix (a : Arguments p r d) (binding : Shape p r e front)
+    (scope : bounded r = true) (s : DSL.State) (static : Bool) :
+    ∃ tail : List Action,
+      (tail.filter (fun a => !totalCheck e.inputs.length a)).filter
+        (fun a => !(r.lookup && a == Term.check (.response 0))) =
+          r.shared.map (Test.demand (peer r)) ∧
+      ∀ rs, p.execute (.named r.reader.name) (ambient d) (context r d s static) rs =
+        run (entry r d s static) (live rs)
+          ((if r.lookup then [request r] else []) ++ (tail ++ r.suffix (peer r))) [.uint] [result r] := by
+  let c := entry r d s static
+  have len : c.args.length = e.inputs.length := by
+    change (order r d).args.length = e.inputs.length
+    rw [words,ServiceRoute.values_length,binding.types]
+    rfl
+  obtain ⟨early,_⟩ := Bool.and_eq_true_iff.mp scope
+  obtain ⟨rest,schedule,tests⟩ := binding.guards
+  rw [List.append_assoc] at schedule
+  obtain ⟨pre,post,frontEq,before,after⟩ := List.filter_eq_append_iff.mp schedule
+  have first : ∀ b ∈ pre, Skip c [] b := by
+    apply erase len
+    rw [before]
+    exact ServiceGuardPrefix.earlySkip (words r d) early a.guards
+  cases find : r.lookup with
+  | false =>
+    simp only [find,Bool.false_eq_true,↓reduceIte,List.nil_append] at after
+    refine ⟨post,by rw [after,←find]; exact tests,?_⟩
+    intro rs
+    rw [a.agree binding]
+    change run c (live rs) (front ++ _) _ _ = _
+    rw [frontEq,List.append_assoc,skipAll first,ite_eq_right (by simp),List.nil_append]
+  | true =>
+    simp only [find,↓reduceIte,List.singleton_append] at after
+    obtain ⟨quiet,tail,postEq,totals,_,kept⟩ := List.filter_eq_cons_iff.mp after
+    have silent : ∀ b ∈ quiet, Skip c [] b := fun b mem =>
+      skipTotal len (by simpa using totals b mem)
+    refine ⟨tail,by rw [kept,←find]; exact tests,?_⟩
+    intro rs
+    rw [a.agree binding]
+    change run c (live rs) (front ++ _) _ _ = _
+    rw [frontEq,List.append_assoc,skipAll first,postEq,List.append_assoc,skipAll silent,
+        List.cons_append,ite_eq_left rfl,List.singleton_append]
+
+open World
+
+theorem Arguments.failedLookup (a : Arguments p r d) (binding : Shape p r e front)
+    (scope : bounded r = true) (s : DSL.State) (find : r.lookup = true)
+    {factory asset : Address} (slot : s (.scalar "factory") = factory.val)
+    (word : asset.val = r.target d) {ex : Exit} (bad : World.Execution.StaticRead.answer ex = none)
+    (rs : List Answer) :
+    p.execute (.named r.reader.name) (ambient d) (context r d s false) (Exchange.Factory.reply ex :: rs) =
+      done rs [.call (Exchange.Factory.request factory asset) (Exchange.Factory.reply ex)] [] := by
+  obtain ⟨tail,_,execute⟩ := a.prefix binding scope s false
+  let c := entry r d s false
+  obtain ⟨_,last,_,_,_,_⟩ := a.operands s false (r.target d) (fun _ => rfl) []
+  rw [List.append_nil,← word] at last
+  have addr : (DSL.Expr.scalar "factory").output .address {c with responses := []} =
+      some factory.val := addressArg (congrArg some slot) factory.isLt
+  have arg0 := addressArg (c := {c with responses := []}) (t := Route.Build.last r.order) last asset.isLt
+  have ready : DSL.wireArgs {c with responses := []} registry.inputs [Route.Build.last r.order] =
+      some [asset.val] := by simp [registry,DSL.wireArgs,arg0]
+  let init := live (Exchange.Factory.reply ex :: rs)
+  have step : DSL.Service.Execution.step c init (request r) =
+      init.invoke c.static (Exchange.Factory.request factory asset) := by
+    change (do
+      let some to := (DSL.Expr.scalar "factory").output .address {c with responses := []} | return init.fail
+      let some input := DSL.wireArgs {c with responses := []} registry.inputs [Route.Build.last r.order] | return init.fail
+      init.invoke c.static (.abi to 0 registry input .abi .closed)) = _
+    rw [addr,ready]
+    rfl
+  have resume : init.invoke c.static (Exchange.Factory.request factory asset) =
+      some (Exchange.Factory.resume (live rs) factory asset ex) :=
+    Exchange.Factory.replay (live rs) factory asset ex c.static
+  rw [execute,ite_eq_left find,List.singleton_append,run_cons,step,resume,Exchange.Factory.resume,bad]
+  exact run_stopped c rs _ [] [] .empty _ _ _
+
 /-- Execute all checks and consume exactly the registry response (if present).
     All subsequent answers and the original state are left for the suffix. -/
 theorem Arguments.resolution (a : Arguments p r d) (binding : Shape p r e front)
@@ -92,22 +169,15 @@ theorem Arguments.resolution (a : Arguments p r d) (binding : Shape p r e front)
     rfl
   obtain ⟨_,last,selected,_,_,target⟩ := a.operands s static x direct []
   simp only [List.append_nil] at last selected
-  obtain ⟨early,late⟩ := Bool.and_eq_true_iff.mp scope
-  obtain ⟨rest,schedule,tests⟩ := binding.guards
-  rw [List.append_assoc] at schedule
-  obtain ⟨pre,post,frontEq,before,after⟩ := List.filter_eq_append_iff.mp schedule
-  have first : ∀ b ∈ pre, Skip c [] b := by
-    apply erase len
-    rw [before]
-    exact ServiceGuardPrefix.earlySkip (words r d) early a.guards
-  have next (xs : List Action)
-      (keep : xs.filter (fun a => !totalCheck e.inputs.length a) = rest) :
-      run c (live rs (history r d s x) (replies r x)) (xs ++ r.suffix (peer r)) [.uint] [result r] =
-        if passesAt d x r.shared then
-          run c (live rs (history r d s x) (replies r x)) (r.suffix (peer r)) [.uint] [result r]
-        else done rs (history r d s x) [] := by
-    rw [←keep,List.filter_filter] at tests
-    simp only [Bool.and_comm] at tests
+  obtain ⟨tail,tests,execute⟩ := a.prefix binding scope s static
+  have late := (Bool.and_eq_true_iff.mp scope).2
+  rw [List.filter_filter] at tests
+  simp only [Bool.and_comm] at tests
+  have next :
+    run c (live rs (history r d s x) (replies r x)) (tail ++ r.suffix (peer r)) [.uint] [result r] =
+      if passesAt d x r.shared then
+        run c (live rs (history r d s x) (replies r x)) (r.suffix (peer r)) [.uint] [result r]
+      else done rs (history r d s x) [] := by
     rw [filterDemands (f := fun a => !totalCheck e.inputs.length a &&
         !(r.lookup && a == Term.check (.response 0))) _ _ rs,tests]
     · exact lateRun late selected ..
@@ -124,26 +194,19 @@ theorem Arguments.resolution (a : Arguments p r d) (binding : Shape p r e front)
       intro b m
       obtain ⟨g,_,rfl⟩ := List.mem_map.mp m
       cases g <;> exact ⟨_,rfl⟩
-  rw [a.agree binding]
-  change run c (live (answers r x rs)) (front ++ _) _ _ = _
-  rw [frontEq,List.append_assoc,skipAll first]
+  rw [execute]
   cases find : r.lookup with
   | false =>
-    simp only [find,Bool.false_eq_true,↓reduceIte,List.nil_append] at after
-    simpa only [answers,history,replies,find,Bool.false_eq_true,↓reduceIte] using next post after
+    simpa only [answers,history,replies,find,Bool.false_eq_true,↓reduceIte,List.nil_append] using next
   | true =>
-    simp only [find,↓reduceIte,List.singleton_append] at after
-    obtain ⟨quiet,tail,postEq,totals,_,kept⟩ := List.filter_eq_cons_iff.mp after
-    have silent : ∀ b ∈ quiet, Skip c [] b := fun b mem =>
-      skipTotal len (by simpa using totals b mem)
     have addr : (DSL.Expr.scalar "factory").output .address {c with responses := []} =
         some (s (.scalar "factory")) := addressArg rfl (factory find)
     have arg0 := addressArg (c := {c with responses := []}) (t := Route.Build.last r.order) last target
     have ready : DSL.wireArgs {c with responses := []} registry.inputs [Route.Build.last r.order] =
         some [r.target d] := by simp [registry,DSL.wireArgs,arg0]
-    rw [postEq,List.append_assoc,skipAll silent,List.cons_append,answers,ite_eq_left find,request,
+    rw [ite_eq_left rfl,List.singleton_append,answers,ite_eq_left find,request,
       lookup _ _ _ _ _ _ _ _ _ addr ready width]
-    simpa only [history,replies,find,↓reduceIte] using next tail kept
+    simpa only [history,replies,find,↓reduceIte] using next
 
 theorem Arguments.pricing (a : Arguments p r d) (binding : Shape p r e front)
     (scope : bounded r = true) (s : DSL.State) (static : Bool) (x : Nat)

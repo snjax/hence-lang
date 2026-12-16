@@ -30,6 +30,7 @@ def main():
             if name == "ExchangeActions.fem":
                 text = split_prices(text.decode()).encode()
                 text = (text.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
+                        .replace(b"tokenToTokenSwapInput", b"bridgeInput")
                         .replace(b"amount <= maxTokens && minted >= minLiquidity", b"minted > minLiquidity"))
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
@@ -116,6 +117,12 @@ def main():
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
         routes = coverage["routedGuardFailures"]["bySignature"]
+        # Names do not determine which methods consult a registry.
+        renamed = "bridgeInput(uint256,uint256,uint256,uint256,address)"
+        assert routes[renamed]["stage"] == "afterFactory"
+        lookups = coverage["routedGuardFailures"]["factoryRefusals"]["signatures"]
+        assert len(lookups) == 4 and renamed in lookups
+        assert set(lookups) == {sig for sig, row in routes.items() if row["stage"] == "afterFactory"}
         audit.routes = [(name, (row["stage"] == "afterFactory", row["conditions"]))
                         for name, row in routes.items()]
         audit.routes.append(audit.routes[0])

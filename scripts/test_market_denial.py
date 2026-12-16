@@ -3,6 +3,7 @@
 Requires the pinned Anvil from python3 bench/toolchain.py and the Lean
 toolchain. Each DSL variant runs on a fresh local Cancun Anvil. Token faults
 change only how the deployed balanceOf returns after reading pool storage.
+Factory stubs vary getExchange replies and never change the pool code.
 """
 from contextlib import ExitStack
 import os
@@ -64,6 +65,67 @@ def rejected(rpc, request, labels, route, *, token, slot, reply, error=None):
                              for x in outer if x["pc"] in names}
 
 
+def factory_denials(rpc, m, tx, routes):
+    """Check the real factory call, nested observation, rollback and decoder charge."""
+    pool, factory = v1.address(m.p[0]), v1.address(m.f)
+    asset, peer = m.t[1], m.p[1]
+    query = v1.calldata(m.s, "getExchange", [asset])
+    original = rpc.call("eth_getCode", factory, "latest")
+    # A nested public view normally succeeds. The very same query during
+    # lookup must be refused, even if the registry later rolls back.
+    view = v1.calldata(m.s, "factoryAddress", [])
+    assert rpc.query(tx(m.p[0], "factoryAddress", [])) == v1.result(m.f)
+    view_call = (v1.push(int(view, 16)) + bytes.fromhex("5f52")  # memory[28:32] = selector
+                 + bytes.fromhex("5f5f6004601c335afa50"))  # STATICCALL caller, no output
+    word = v1.word(peer)
+    checks = 0
+    lookups = [row["name"] for row in routes if row["lookup"]]
+    assert len(lookups) == 4
+    for method in lookups:
+        args = [1, 1, 1, v1.FUTURE] + ([m.users[1]] if "Transfer" in method else []) + [asset]
+        request = tx(m.p[0], method, args)
+        # Control: a normal answer reaches the next read, even if the peer
+        # has no liquidity. A bad reply must stop at getExchange.
+        control = rpc.call("debug_traceCall", request, "latest", {"tracer": "callTracer"})
+        children = list(v1.children(control))
+        assert len(children) > 1 and children[0] == (
+            "STATICCALL", pool, factory, query, 0, None, "0x" + word.hex()), children
+        # The returned address shares the same low bits as a working peer.
+        # With high bits set, rejection costs the address check as well.
+        dirty = v1.word((1 << 160) | peer)
+        try:
+            for payload, halt, cost in ((b"", 0xf3, 32), (word[:31], 0xf3, 32),
+                                        (dirty, 0xf3, 59), (word, 0xfd, 32), (b"", 0xfe, 32)):
+                code = view_call + v1.push(int.from_bytes(payload.ljust(32, b"\0"), "big")) + bytes.fromhex("5f52")
+                code += v1.push(len(payload)) + bytes([0x5f, halt])
+                rpc.call("anvil_setCode", factory, "0x" + code.hex())
+                before = account(rpc, pool), account(rpc, factory)
+                receipt = rpc.send(request)
+                assert receipt["status"] == "0x0" and not receipt["logs"]
+                assert before == (account(rpc, pool), account(rpc, factory))
+                digest = receipt["transactionHash"]
+                trace = rpc.call("debug_traceTransaction", digest, {"tracer": "callTracer"})
+                assert trace["error"] == "execution reverted" and trace.get("output", "0x") == "0x"
+                read, nested = v1.children(trace)
+                assert nested == ("STATICCALL", factory, pool, view, 0, "execution reverted", "0x"), nested
+                assert read[:5] == ("STATICCALL", pool, factory, query, 0)
+                assert bool(read[5]) == (halt != 0xf3) and read[6] == "0x" + payload.hex(), read
+                steps = rpc.call("debug_traceTransaction", digest, {
+                    "disableStorage": True, "disableMemory": True})["structLogs"]
+                parent = [step for step in steps if step["depth"] == 1]
+                resume, = [i + 1 for i, step in enumerate(parent) if step["op"] == "STATICCALL"]
+                locked = [step for step in steps if step["depth"] == 3]
+                assert locked[-1]["op"] == "REVERT" and not any(x["op"] == "SLOAD" for x in locked)
+                assert int(str(locked[0]["gas"]), 0) - int(str(locked[-1]["gas"]), 0) == 120
+                assert parent[-1]["op"] == "REVERT"
+                actual = int(str(parent[resume]["gas"]), 0) - int(str(parent[-1]["gas"]), 0)
+                assert actual == cost, (method, halt, cost, actual)
+                checks += 1
+        finally:
+            rpc.call("anvil_setCode", factory, original)
+    print(f"Verified {checks} failed lookups on {len(lookups)} routes, with blocked views, gas and rollback")
+
+
 def exercise(plan, strict):
     code, labels, _ = market.link_runtime(plan)
     with anvil("--steps-tracing") as node, ExitStack() as cleanup:
@@ -84,6 +146,7 @@ def exercise(plan, strict):
                       tx(pool, "addLiquidity", [0, reserve, v1.FUTURE], eth)):
             assert rpc.send(setup)["status"] == "0x1", setup
 
+        factory_denials(rpc, m, tx, plan["routes"])
         target = v1.address(token)
         normal = v1.result(reserve)[1]
 
@@ -148,7 +211,10 @@ if __name__ == "__main__":
     tools.verify(tools.BIN / "anvil", tools.TOOLS["anvil"][1])
     os.environ["PATH"] = str(tools.BIN) + os.pathsep + os.environ["PATH"]
     source = DEFAULT.read_text()
-    variants = [source, split_prices(source), split_prices(source, False, False)]
+    guarded = source.replace("let target = findExchange(asset)",
+                             "require asset != zero\n    let target = findExchange(asset)")
+    assert guarded != source
+    variants = [source, split_prices(guarded), split_prices(source, False, False)]
     policies = [None, "ethToTokenTransferInput", "ethToTokenSwapInput"]
     for plan, strict in zip(market.trade_plans(variants), policies, strict=True):
         exercise(plan, strict)

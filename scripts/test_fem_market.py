@@ -157,7 +157,12 @@ def main():
             assert caps == {**dict.fromkeys(getters, 2942), **dict.fromkeys(updates, 76115)}
             routes = report["coverage"]["routedGuardFailures"]
             assert routes["rollback"] == "meteredParentFrame"
-            assert "completedGetExchangeWithAddress" in routes["lookupRequires"]
+            factory = routes["factoryRefusals"]
+            assert factory["requires"] == ["gasToStaticCall", "completedChildIfLaunched"]
+            assert factory["reasons"] == ["depthLimit", "revert", "exception", "empty", "short", "dirtyAddress"]
+            expected = {name for name in report["coverage"]["checkedFields"]["routedResult"]
+                        if name.startswith("tokenToToken")}
+            assert len(expected) == 4 and set(factory["signatures"]) == expected
             signatures = routes["bySignature"]
             assert set(signatures) == set(report["coverage"]["checkedFields"]["routedResult"])
             assert len(signatures) == 8

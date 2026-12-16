@@ -50,6 +50,16 @@ theorem Reads.blocked {pool rs tr os} (reads : Reads pool rs tr os) :
     intro o mem
     exact (List.mem_append.mp mem).elim (covered.observations .staticCall o) (tail o)
 
+theorem observedFactory {pool target asset : Address} {q : World.Execution.Process}
+    {a : World.Execution.Outcome} (owner : q.env.owner = pool) :
+    matchRead pool (Factory.request target asset) (Factory.reply a.exit)
+      ⟨.staticCall,StaticRead.child q target (Factory.query asset),a.exit,a.gasLeft⟩ = true := by
+  unfold matchRead Factory.request
+  dsimp only
+  apply decide_eq_true
+  exact ⟨rfl,rfl,congrArg (Option.map (fun i : EVM.Input => (i.data,i.value))) (Factory.message target asset),
+    rfl,rfl,rfl,owner,rfl⟩
+
 private theorem factoryRead {pool target asset peer : Address} {q : World.Execution.Process}
     {a : World.Execution.Outcome} (owner : q.env.owner = pool)
     (dec : StaticRead.answer a.exit = some peer.val) :
@@ -60,11 +70,8 @@ private theorem factoryRead {pool target asset peer : Address} {q : World.Execut
     unfold StaticRead.answer at dec
     cases eq : Wire.decode .address a.exit <;> rw [eq] at dec <;> simp [StaticRead.value] at dec
     rw [dec]; rfl
-  unfold matchRead Factory.request
-  dsimp only
-  apply decide_eq_true
-  exact ⟨rfl,rfl,congrArg (Option.map (fun i : EVM.Input => (i.data,i.value))) (Factory.message target asset),
-    rfl,rfl,rfl,owner,reply⟩
+  rw [reply]
+  exact observedFactory (a := a) owner
 
 def sameFactory (j : World.Execution.State) (f : World.Frame) (r : Hop) (s : DSL.State) : Prop :=
   r.lookup = true → s (.scalar "factory") = (project j f.owner).current Market.Find.slot
