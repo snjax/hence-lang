@@ -22,11 +22,19 @@ theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
     (v : Constructed raw d entry l bs init rt) (caller : sender < 2^160)
     (h : Deployment.run (init ++ data) sender addr value gas access = .created c s paid) :
     c = rt ∧ Ready d l s := by
-  obtain ⟨_,_,bound,rfl,rfl⟩ := v.created h
+  obtain ⟨_,_,bound,rfl,rfl⟩ := v.created caller h
   refine ⟨rfl,(v.initializes sender addr access _ caller bound).2,?_⟩
   intro k free
-  rw [Batch.untouched (fun h => free (.inl (v.inBounds k h)))]
-  rfl
+  refine Batch.untouched ?_
+  rw [Batch.Schedule.atSender,List.map_append,List.mem_append,List.map_map]
+  rintro (field | fixed)
+  · obtain ⟨b,hb,eq⟩ := List.mem_map.mp field
+    obtain ⟨inside,fit⟩ := v.fields b hb
+    obtain ⟨p,member,base⟩ := List.mem_map.mp inside
+    change Genesis.Endow.key sender b.key = k at eq
+    rw [Genesis.Endow.address caller fit,←base] at eq
+    exact free (.inr ⟨p,member,by omega⟩)
+  · exact free (.inl (v.inBounds k fixed))
 
 /-- An implementation with either a closed or a parameterized constructor.
     The tag is part of the statement requested by the independent checker. -/

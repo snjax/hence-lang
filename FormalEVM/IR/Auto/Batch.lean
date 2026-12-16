@@ -8,29 +8,31 @@ open EVM
 /-- A constructor is universally quantified over its declared ABI.
     The deployment image does not contain any concrete arguments. -/
 structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
-    (layout : Layout) (bindings : List Batch.Binding) (init rt : Bytes) : Prop where
+    (layout : Layout) (bindings : Batch.Schedule) (init rt : Bytes) : Prop where
   source : DSL.Source.Factory.Translation raw ⟨⟨d,[]⟩,entry⟩
   size : init.length + 32*entry.inputs.length ≤ 49152
-  creation : ∀ data sender addr value gas access,
+  creation : ∀ data sender addr value gas access, sender < 2^160 →
     Deployment.run (init ++ data) sender addr value gas access =
       Batch.receipt init rt entry.inputs bindings data sender addr value gas access
   initializes : ∀ sender addr access args, sender < 2^160 → entry.toSignature.accepts args = true →
-    let s := Batch.apply sender args bindings (Deployment.initial addr access)
+    let s := Batch.apply sender args (bindings.atSender sender) (Deployment.initial addr access)
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0} (state layout s)
       ∧ Good d layout s
   runtime : Runtime d layout rt
-  inBounds : ∀ k ∈ bindings.map Batch.Binding.key, k ∈ occupied layout
+  inBounds : ∀ k ∈ bindings.fixed.map Batch.Binding.key, k ∈ occupied layout
+  fields : ∀ b ∈ bindings.fields, Genesis.Endow.base b.key ∈ (banks layout).map Prod.snd ∧
+    Genesis.Endow.base b.key + 2^160 ≤ modulus
 
 namespace Constructed
 variable {raw d entry layout bindings init rt}
 
 theorem created (v : Constructed raw d entry layout bindings init rt)
-    {data sender addr value gas access code s paid}
+    {data sender addr value gas access code s paid} (caller : sender < 2^160)
     (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
     let args := Batch.decode entry.inputs.length data
     value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
-      code = rt ∧ s = Batch.apply sender args bindings (Deployment.initial addr access) := by
-  rw [v.creation] at ok
+      code = rt ∧ s = Batch.apply sender args (bindings.atSender sender) (Deployment.initial addr access) := by
+  rw [v.creation _ _ _ _ _ _ caller] at ok
   simp only [Batch.receipt, Deployment.install, Deployment.reject] at ok
   split at ok
   · cases ok
@@ -54,7 +56,7 @@ theorem installed (v : Constructed raw d entry layout bindings init rt)
     value = 0 ∧ data.length = 32*entry.inputs.length ∧ entry.toSignature.accepts args = true ∧
       code = rt ∧ DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0}
         (state layout s) ∧ Good d layout s ∧ Runtime d layout code := by
-  obtain ⟨rfl,size,bound,rfl,rfl⟩ := v.created ok
+  obtain ⟨rfl,size,bound,rfl,rfl⟩ := v.created caller ok
   have h := v.initializes sender addr access _ caller bound
   exact ⟨rfl,size,bound,rfl,h.1,h.2,v.runtime⟩
 
@@ -62,19 +64,19 @@ theorem installed (v : Constructed raw d entry layout bindings init rt)
     access list and word contents, including zero bytes and zero stores. -/
 theorem progress (v : Constructed raw d entry layout bindings init rt)
     (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
-    (valid : entry.toSignature.accepts args = true) :
+    (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true) :
     let s := Deployment.initial addr access
     let data := Batch.encode args
     let base := Deployment.base (init ++ data) + Deployment.accessFee access
     let required := base + Batch.cost rt entry.inputs bindings args sender s + Deployment.deposit rt
     ∀ gas ≥ required, Deployment.run (init ++ data) sender addr 0 gas access =
-      .created rt (Batch.apply sender args bindings s) required := by
+      .created rt (Batch.apply sender args (bindings.atSender sender) s) required := by
   have clean : Batch.clean entry.inputs args = true := valid
   have len : args.length = entry.inputs.length := (eq_of_beq (Bool.and_eq_true_iff.mp clean).1).symm
   have small := v.size
   dsimp only
   intro gas enough
-  rw [v.creation]
+  rw [v.creation _ _ _ _ _ _ caller]
   simp only [Batch.receipt,Batch.roundtrip clean,List.length_append,Batch.encode_length,len,
     Nat.not_lt_of_ge small,clean,and_self,Deployment.install,Nat.not_lt_of_ge enough,↓reduceIte]
   rw [ite_eq_right (by omega)]

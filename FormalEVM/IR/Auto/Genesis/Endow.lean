@@ -46,19 +46,19 @@ theorem untouched {k : Nat} (free : ∀ x ∈ xs, k ≠ key sender x.1) :
     rw [List.forall_mem_cons] at free
     rw [apply,ih free.2,Storage.State.store_other _ _ free.1]
 
-private theorem select {tag n addr : Nat}
+theorem select {mem : Bytes} {tag n addr : Nat}
     (op : sees c pc [.lit 1 tag, .lit 1 160, .op 0x1b, .op 0x33, .op 0x01, .op 0x55] = true) :
-    Storage.Plain c i {caller := sender,self := addr} ⟨pc,[n],[]⟩ s
-      14 ⟨pc+7,[key sender tag,n],[]⟩ s ∧
+    Storage.Plain c i {caller := sender,self := addr} ⟨pc,[n],mem⟩ s
+      14 ⟨pc+7,[key sender tag,n],mem⟩ s ∧
     (c[pc+7]?.getD 0).toNat = 0x55 := by
   simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at op
   obtain ⟨⟨a,b⟩,⟨d,e⟩,sh,who,add,put,_⟩ := op
   refine ⟨?_,put⟩
   refine Storage.first (Storage.step_next (Proof.Steps.push1 a b)) (by simp) ?_
   refine Storage.first (Storage.step_next (Proof.Steps.push1 d e)) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨pc+5,[base tag,n],[]⟩) (t := s) ?_ (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨pc+5,[base tag,n],mem⟩) (t := s) ?_ (by simp) ?_
   · simp only [Storage.step,EVM.step,sh]; rfl
-  refine Storage.first (g := 2) (b := ⟨pc+6,[sender,base tag,n],[]⟩) (t := s) ?_ (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨pc+6,[sender,base tag,n],mem⟩) (t := s) ?_ (by simp) ?_
   · simp only [Storage.step,EVM.step,who]; rfl
   apply Storage.one
   · simp only [Storage.step,EVM.step,add]; rfl
@@ -75,7 +75,7 @@ theorem path (sender addr : Nat) (ok : writes c xs pc = true) :
     simp only [writes,Bool.and_eq_true,decide_eq_true_eq] at ok
     obtain ⟨⟨⟨pos,a⟩,b⟩,tail⟩ := ok
     have lit := push (i := i) (xs := []) a (by decide)
-    obtain ⟨index,d⟩ := select (s := s) (i := i) (sender := sender) (addr := addr) (n := n) b
+    obtain ⟨index,d⟩ := select (mem := []) (s := s) (i := i) (sender := sender) (addr := addr) (n := n) b
     have before := Storage.join (Storage.Path.ofPure lit) index
     have put := store (s := s) (i := i) (e := {caller := sender,self := addr})
       (xs := []) (mem := []) (k := key sender tag) (v := n) d rfl (by decide)

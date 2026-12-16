@@ -30,7 +30,7 @@ def batch(data):
 def reserve(data, pinned):
     pinned = dict(pinned or {})
     for name, _, _ in auto_batch.assignments(data):
-        if name not in pinned:
+        if not isinstance(name, tuple) and name not in pinned:
             key = next((k for k in range(256) if k not in pinned.values()), None)
             if key is None:
                 raise ValueError("no free constructor slot")

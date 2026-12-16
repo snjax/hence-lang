@@ -13,9 +13,10 @@ def push(n: int, width=None) -> bytes:
 
 
 def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, int]],
-             *, nonzero=(), distinct=(), deadline=None) -> bytes:
+             *, fields=(), nonzero=(), distinct=(), deadline=None) -> bytes:
     """Bindings are (slot, arg|sender|lit|addr, index-or-literal).
 
+    Creator fields replace slot with a nonzero one-byte bank tag.
     Validate every address, including unused inputs, before the first SSTORE.
     Nonzero checks use argument indices, distinct checks use pairs of them.
     Each pair rejects equal words. A deadline (slot, delay)
@@ -49,18 +50,25 @@ def creation(runtime: bytes, types: list[str], bindings: list[tuple[int, str, in
         slot, delay = deadline
         # Keep the sum on the stack and branch if timestamp > sum.
         stores += b"\x42\x80" + push(delay) + bytes.fromhex("01809111600b57") + store(slot)
-    for slot, kind, n in bindings:
+    def source(kind, n):
         if kind == "arg":
-            stores += load(n)
-        elif kind == "sender":
-            stores += b"\x33"
-        elif kind in ("lit", "addr"):
+            return load(n)
+        if kind == "sender":
+            return b"\x33"
+        if kind in ("lit", "addr"):
             if kind == "addr" and n >= 2**160:
                 raise ValueError("address literal out of range")
-            stores += push(n)
-        else:
-            raise ValueError("unsupported constructor binding")
-        stores += store(slot)
+            return push(n)
+        raise ValueError("unsupported constructor binding")
+
+    tags = set()
+    for tag, kind, n in fields:
+        if not 0 < tag < 256 or tag in tags:
+            raise ValueError("expected a distinct nonzero constructor bank tag")
+        tags.add(tag)
+        stores += source(kind, n) + push(tag, 1) + bytes.fromhex("60a01b330155")
+    for slot, kind, n in bindings:
+        stores += source(kind, n) + store(slot)
 
     offset = 24 + len(guards) + len(stores) + 5
     if offset + copied > 49152:
