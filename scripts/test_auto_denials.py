@@ -7,7 +7,8 @@ from test_auto import ROOT, WORK, parse, sample, trial
 
 sys.path.insert(0, str(ROOT))
 from backend.auto import compile_ast
-from backend.auto_guards import early_checks, preflight
+from backend.auto_guards import bounded_sums, early_checks, preflight
+from auto_proof import opcodes
 from scripts.auto_ast import Notice
 
 
@@ -86,6 +87,21 @@ def policy():
     assert list(preflight({strict: None}, [(71,)])) == [("le", n, ("lit", 70)), strict]
     many = {("le", n, ("sub", ("lit", k), y)): None for k in range(4)}
     assert preflight(many, [(72,)]) == many
+    # A guard cannot establish the safety of the sum used to test itself.
+    # Check both operand orders and keep partial or wrapping inputs intact.
+    entry = ("le", y, ("lit", 71))
+    for value in (("add", y, n), ("add", n, y)):
+        writes = {"stored": value}
+        for test in (cap, strict):
+            tests = [limit, test]
+            assert bounded_sums(tests, writes, [entry]) == [limit, (test[0], value, ("lit", 71))]
+            assert bounded_sums(tests, writes, []) == tests
+            assert bounded_sums([test, limit], writes, [entry]) == [test, limit]
+            assert bounded_sums(tests, {"stored": ("add", y, x)}, [entry]) == tests
+        for k, safe in ((2**255-1, True), (2**255, False)):
+            c = ("lit", k)
+            tests = [("le", n, c), ("le", n, ("sub", c, y))]
+            assert (bounded_sums(tests, writes, [("le", y, c)]) != tests) == safe
     divisor = ("lit", 3)
     whole = ("eq", n, ("mul", divisor, ("div", n, divisor)))
     assert list(preflight({cap: None, whole: None}, [(5,)])) == [whole, cap]
@@ -98,12 +114,16 @@ def boundaries(folder):
     raw = sample("affine/Batches").replace(b"10000", b"4093").replace(b"deliver(", b"submit(")
     tag = parse(raw)["selectors"][0]
     failures = {tag: [(4094,)]}
-    image = trial(folder/"early", "Early ceiling and original remainder bound", raw, failures=failures)
+    image = trial(folder/"early", "Early ceiling with checked sum reuse", raw, failures=failures)
     assert early(image)
+    ops = list(opcodes(image.runtime, image.starts[0]))
+    body = ops[:ops.index(0x55)]
+    assert body.count(0x01) == 1 and 0x03 not in body
+    assert body.index(0x54) < body.index(0x01) < body.index(0x57, body.index(0x54))
 
     def wrong_limit(edited):
         # A valid first deposit of 4093 would be refused. Keep the
-        # original state-dependent check and all jump offsets intact.
+        # sum check and all jump offsets intact.
         start = edited.starts[0]
         old = bytes.fromhex("610ffd")
         assert edited.runtime.count(old, start) == 2

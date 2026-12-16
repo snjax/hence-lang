@@ -72,7 +72,7 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
     print("Methods  " + ", ".join(methods))
 
 
-def linked_pool(source, folder, create):
+def linked_pool(source, folder, create, *, gas=False):
     import verify_three_pool as pool
     names = ("curve_lp.runtime.hex", "token.runtime.hex")
     files = pool.prepare(source, folder, export=create, linked=True, extra=names)
@@ -81,17 +81,28 @@ def linked_pool(source, folder, create):
     # The same closed bytes supply both the theorem and the reported code hashes.
     peers = tuple(pool.decode_peer(files[name], name) for name in names)
     files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True)
+    lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
+    report = dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
+                  runtimeSHA256={"lp": lp, "coins": [coin] * 3},
+                  sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+    if gas:
+        import three_pool_gas
+        # Bind all three images to the exact replay snapshot. Never reopen
+        # mutable package files or fall back to default peers for this step.
+        with TemporaryDirectory() as tmp:
+            paths = [Path(tmp) / name for name in ("runtime.hex", *names)]
+            for path in paths:
+                path.write_bytes(files[path.name])
+            runtime, lp_image, coin_image = paths
+            report["gas"] = three_pool_gas.report(runtime=runtime, lp=lp_image, coin=coin_image)
     if create:
         folder.mkdir()
         for name, data in files.items():
             (folder / name).write_bytes(data)
-    lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
-    return dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
-                runtimeSHA256={"lp": lp, "coins": [coin] * 3},
-                sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+    return report
 
 
-def replay(engine, source, folder, create):
+def replay(engine, source, folder, create, *, gas=False):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
@@ -101,20 +112,20 @@ def replay(engine, source, folder, create):
         # The delivery still proves equality to the unmodified input AST.
         if (n, d) != pool.parse_rate(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
             from pool_workspace import specialize
-            return specialize(engine, source, folder, create)
+            return specialize(engine, source, folder, create, gas=gas)
         if not (source / "Contract.lean").exists():
             for name, data in pool.approved(pool.APPROVED).items():
                 if name != pool.RATE:
                     (source / name).write_bytes(data)
-        report = replay_reference(engine, source, folder, create)
+        report = replay_reference(engine, source, folder, create, gas=gas)
         report["lpRate"] = {"numerator": n, "denominator": d}
         return report
     return replay_reference(engine, source, folder, create)
 
 
-def replay_reference(engine, source, folder, create):
+def replay_reference(engine, source, folder, create, *, gas=False):
     if engine == "three-pool-linked":
-        return linked_pool(source, folder, create)
+        return linked_pool(source, folder, create, gas=gas)
     if engine == "market-slices":
         from verify_market_entry import run
         return run(source, folder, export=create)
@@ -132,8 +143,9 @@ def replay_reference(engine, source, folder, create):
 
 def perform(args):
     engine = args.engine
+    gas = getattr(args, "gas", False)
     for name, value in vars(args).items():
-        if name not in {"source", "command", "engine", "package", "trust"} and value is not None and value is not False:
+        if name not in {"source", "command", "engine", "package", "trust", "gas"} and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
     policy = "native" if engine in ("market-slices", "three-pool-linked") else None
     if args.command != "explain" and args.trust != policy:
@@ -158,10 +170,10 @@ def perform(args):
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:
                 out = Path(staging) / "package"
-                report = replay(engine, source, out, True)
+                report = replay(engine, source, out, True, gas=gas)
                 if target.exists() or target.is_symlink():
                     raise FileExistsError(target)
                 out.rename(target)
         else:
-            report = replay(engine, source, target, False)
+            report = replay(engine, source, target, False, gas=gas)
     print(json.dumps(report, sort_keys=True))

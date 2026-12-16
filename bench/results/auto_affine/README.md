@@ -74,15 +74,23 @@ two-word layout to one word would need a separate migration proof.
 The default images already fold constant divisibility checks into `MOD`.
 With an explicit workload, the planner also tries a `preflight` variant
 of the best image. It checks the constant ceiling on the argument before
-the first cold read and keeps the original state-dependent bound. Sharing
-also checks divisibility before the read. The two auto totals below use
-the same layout and calls. Both Rate totals use the biased packed layout.
+the first cold read. Sharing also checks divisibility before the read.
+
+For a bound such as `x <= cap - held`, the compiler can compute
+`held + x` once, check it against `cap` and store that same sum. The
+entry invariant has to imply `held <= cap`. The earlier argument check
+and the entry bounds must imply that even a rejected sum fits one word.
+The planner compares the resulting instruction costs and byte lengths,
+and Lean checks the emitted code against the original subtraction.
+
+The two auto totals below use the same layout and calls. Both Rate totals
+use the biased packed layout.
 
 | Contract | Selected runtime bytes | Selected deploy | Default total | Selected total | Best reference total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Batches | 97 | 74,211 | 666,672 | 666,474 | 667,158 |
-| Tranches | 97 | 74,211 | 666,672 | 666,474 | 667,444 |
-| Sharing | 105 | 75,939 | 665,656 | 661,192 | 666,299 |
+| Batches | 95 | 73,773 | 666,672 | 665,994 | 667,158 |
+| Tranches | 95 | 73,773 | 666,672 | 665,994 | 667,444 |
+| Sharing | 103 | 75,507 | 665,656 | 660,727 | 666,299 |
 | Rate | 116 | 78,329 | 611,078 | 607,600 | 615,007 |
 
 The reference column uses Solar gas/1, the cheapest single image on each
@@ -91,20 +99,20 @@ A positive delta means the selected auto image costs more gas.
 
 | Contract | Deploy | Successful calls | Rejected calls | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Batches | +1,226 | +15 | −1,925 | −684 |
-| Tranches | +1,238 | −111 | −2,097 | −970 |
-| Sharing | +1,220 | −49 | −6,278 | −5,107 |
+| Batches | +788 | −21 | −1,931 | −1,164 |
+| Tranches | +800 | −147 | −2,103 | −1,450 |
+| Sharing | +788 | −79 | −6,281 | −5,572 |
 | Rate | −1,236 | +114 | −6,285 | −7,407 |
 
 Compared with default auto, the extra check raises the cost of a successful
-write by 22 gas on the first three contracts and by 37 on Rate. Reads cost
+write by 16 gas on the first three contracts and by 37 on Rate. Reads cost
 the same. On Batches and Tranches the one rejection before a cold read saves
-2,108, enough to cover an extra 1,734 on deployment and 176 on the other
+2,108, enough to cover an extra 1,296 on deployment and 134 on the other
 calls. On Sharing three such rejections save 6,324. The planner can keep
 the smaller default image when the profile has fewer oversized inputs.
 
-For Rate, the same search without packing selects a 113-byte image costing
-656,015 including deployment. Packing saves 48,415 on this history. Compared
+For Rate, the same search without packing selects a 107-byte image costing
+654,618 including deployment. Packing saves 47,018 on this history. Compared
 with the lowest individual reference cost per transaction, each getter is
 26 more expensive than a stored price. The first nonzero write costs 17,129
 more than updating an already nonzero packed slot. The biased layout avoids
