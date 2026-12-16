@@ -6,7 +6,7 @@ uses successful updates as a gas heuristic, not a trusted optimality claim.
 from collections import Counter
 from dataclasses import dataclass
 from itertools import permutations
-from .checked import Graph, Iteration, Block, _cost, _op, _width, checked, compile_loop
+from .checked import Graph, Iteration, Block, _cost, _op, _width, checked, compile_loop, fold_constants
 
 
 def _costs(seq):
@@ -153,6 +153,27 @@ def _updates(arity, ast, limit, epsilon, optimize, budget):
                 yield Iteration(arity, steps, limit, epsilon)
 
 
+def batch_graph(arity, seed, fixed, retained, optimize):
+    """Reduce setup and result expressions without changing the loop's ABI.
+
+    Wiring.covers deduplicates syntactically equal fixed arguments. If a
+    reduction would merge two distinct formal arguments, retain the original
+    setup until the layout checker also supports semantic aliasing.
+    """
+    original = Graph(arity, seed, outputs=[*fixed, *retained])
+    if not optimize:
+        return original
+    terms = [seed, *fixed, *retained]
+    folded = [fold_constants(e) for e in terms]
+    if all(x is y for x, y in zip(terms, folded, strict=True)):
+        return original
+    candidate = Graph(arity, folded[0], outputs=folded[1:])
+    stop = 1 + len(fixed)
+    if len(set(candidate.roots[1:stop])) < len(set(original.roots[1:stop])):
+        return original
+    return candidate
+
+
 def compile_prepared(arity, seed, fixed, ast, limit, *, epsilon=1, objective="gas",
                      iterations=None, optimize=True, budget=12000, retained=()):
     """Take nested tuples or JSON arrays. Seed and fixed use ABI indices.
@@ -171,7 +192,7 @@ def compile_prepared(arity, seed, fixed, ast, limit, *, epsilon=1, objective="ga
     if type(iterations) is not int or not 1 <= iterations <= limit:
         raise ValueError("expected a positive iteration count within the source limit")
     Graph(1+len(fixed), ast)
-    graph = Graph(arity, seed, outputs=[*fixed, *retained])
+    graph = batch_graph(arity, seed, fixed, retained, optimize)
     prefixes = _prefixes(graph, optimize, len(retained))
 
     def score(p):

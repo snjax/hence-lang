@@ -5,14 +5,17 @@ Both relocation and scheduling remain untrusted. IR.Checked.Pipeline validates
 the final addresses, including inner returns and carried values.
 """
 from dataclasses import dataclass, replace
-from .checked import Block, Graph, checked, compile_ast, _op
-from .prepared import _costs, _prefixes, compile_prepared
+from .checked import Block, checked, compile_ast, _op
+from .prepared import _costs, _prefixes, batch_graph, compile_prepared
 
 
 def _link(stage, **options):
     """Pick a literal absent from the incoming expressions as a relocation
     marker. This lets the regular scheduler place the return PC itself."""
-    graph = Graph(stage["arity"], stage["seed"], outputs=[*stage["fixed"], *stage["keep"]])
+    # A closed expression can introduce a literal that did not occur in
+    # the source. Reserve the relocation marker after reducing the setup.
+    graph = batch_graph(stage["arity"], stage["seed"], stage["fixed"], stage["keep"],
+                        options.get("optimize", True))
     marker = 255
     while ("lit", marker) in graph.nodes:
         marker += 1
@@ -82,7 +85,7 @@ def compile_pipeline(arity, stages, ast, *, optimize=True, objective="gas", iter
         links.append(_link(stage, optimize=optimize, objective=objective, iterations=updates, budget=budget))
         n = 1 + len(stage["keep"])
     if outputs:
-        graph = Graph(n, ast, outputs=outputs)
+        graph = batch_graph(n, ast, (), outputs, optimize)
         proposals = _prefixes(graph, optimize, len(outputs)).get(())
         if not proposals:
             raise ValueError("result batch exceeds scheduler's stack window")

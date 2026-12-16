@@ -22,6 +22,9 @@ def cases():
     yield f"let w = 7 let z = x * y return iterate(z, 33, z / w, {2**256 - 1})"
     yield "let r = x + y let b = x + 2 let a = y * 4 return iterate(r, 4, r + b / a)"
     yield "let a = x * 100000 let b = y * 100000 return iterate(a, 30, a * 100000 / (b + 100000))"
+    yield "let v = x + (6 * 7) let k = y / (3 + 1) return iterate(v, 2, (v + k) / (1 + 1))"
+    yield "let p = 2 + 1 let q = 3 return iterate(x, 3, (x + p) / q)"
+    yield "let v = x + 0 * (5 / (2 - 2)) return iterate(v, 2, v + y)"
 
 
 def claims():

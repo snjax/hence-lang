@@ -14,11 +14,11 @@ def witness : List Expr → Expr
   | [] => .lit 0
   | e::es => .bin .mul e (witness es)
 
-def accepts (out : List Expr) : List Step → List Expr → Bool
+def acceptsExact (out : List Expr) : List Step → List Expr → Bool
   | [], s => decide (s = out)
   | op::rest, s => match op.symbol (witness out) s with
     | none => false
-    | some t => accepts out rest t
+    | some t => acceptsExact out rest t
 
 variable {a : List Nat} {es fixed s : List Expr}
 
@@ -49,15 +49,15 @@ theorem known {xs : List Nat} (got : gather a es = some xs) : Known a es := by
     · simp [ev]
     · exact ih tail t mem
 
-theorem reflects {steps : List Step} (ok : accepts es steps s = true) (live : Known a s) :
+private theorem exactRun {steps : List Step} (ok : acceptsExact es steps s = true) (live : Known a s) :
     Ops.run (steps.map Step.op) (vals a s) = gather a es := by
   induction steps generalizing s with
   | nil =>
-    simp [accepts] at ok
+    simp [acceptsExact] at ok
     subst s
     exact (values live).1.symm
   | cons o ops ih =>
-    rw [accepts] at ok
+    rw [acceptsExact] at ok
     cases step : o.symbol (witness es) s with
     | none => simp [step] at ok
     | some t =>
@@ -70,6 +70,24 @@ theorem reflects {steps : List Step} (ok : accepts es steps s = true) (live : Kn
         cases ev : gather a es with
         | none => rfl
         | some xs => simp [(values (known ev)).2] at bad
+
+/-- The final symbols may share reduced subexpressions. The original
+    output order, multiplicity and strict failure semantics remain fixed. -/
+def accepts (out : List Expr) (plan : List Step) (stack : List Expr) : Bool :=
+  acceptsExact out plan stack ||
+    (decide (out.map Expr.fold ≠ out) && acceptsExact (out.map Expr.fold) plan stack)
+
+private theorem gather_fold (a : List Nat) (es : List Expr) :
+    gather a (es.map Expr.fold) = gather a es := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => simp only [List.map_cons,gather,Expr.eval_fold,ih]
+
+theorem reflects {steps : List Step} (ok : accepts es steps s = true) (live : Known a s) :
+    Ops.run (steps.map Step.op) (vals a s) = gather a es := by
+  rcases Bool.or_eq_true_iff.mp ok with direct | reduced
+  · exact exactRun direct live
+  · simpa only [gather_fold] using exactRun (Bool.and_eq_true_iff.mp reduced).2 live
 
 theorem length {xs : List Nat} (got : gather a es = some xs) : xs.length = es.length := by
   rw [Option.some.inj (got.symm.trans (values (known got)).1)]

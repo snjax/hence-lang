@@ -4,6 +4,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import checked
+import checked_update
 import pipeline
 
 
@@ -21,6 +22,9 @@ def cases():
            "let b = pick(x, 0, 0, v) return a + b")
     yield ("let m = x * 255 let n = m let v = iterate(x, 2, x + m + n, 15) "
            "let w = iterate(v, 4, v + x + m) let z = iterate(w, 3, w - y) return z / m + v")
+    # 255 is also the first tentative internal return address marker.
+    yield ("let m = x * (256 - 1) let v = iterate(x, 2, x + m) "
+           "let w = iterate(v, 4, v + (2 * 5)) return w / (3 + 1) + m")
 
 
 def claims():
@@ -35,6 +39,9 @@ def test (raw : List Nat) (c : EVM.Bytes) (pc fail : Nat) (p : Pipeline.Plan) : 
     for i, raw in enumerate(tests):
         details = pipeline.describe(raw)
         block = pipeline.compile_ast(details, objective=("gas", "size")[i%2], budget=400)
+        if b"(256 - 1)" in raw:
+            marker, first = block.links[0]
+            assert marker != 255 and ("const", 255) in first.setup
         image = checked.Image()
         image.emit("STOP " * (0, 246, 300)[i % 3] + "fail: DEST 0 0 REVERT")
         block.emit(image, label="test", reject="fail")
@@ -69,6 +76,26 @@ def test (raw : List Nat) (c : EVM.Bytes) (pc fail : Nat) (p : Pipeline.Plan) : 
         yield f"example : (selection.bind (·.eval [{x},{y}])) = {rendered} := by decide +kernel"
 
 
+def check_update():
+    checked_update.build()
+    raw = b"""contract Balances {
+      state x: Nat
+      state y: Nat
+      external checked credit(a: Nat) {
+        let fee = a * (300 + 1) / (8 * 100)
+        x = x + (a - fee)
+        y = y + fee
+        return fee
+      }
+    }"""
+    literal = raw.replace(b"(300 + 1) / (8 * 100)", b"301 / 800")
+    details = checked_update.describe(raw)
+    package = checked_update.propose(details)
+    assert package == checked_update.propose(checked_update.describe(literal))
+    assert len(package["runtime.hex"]) < len(checked_update.propose(details, optimize=False)["runtime.hex"])
+    checked_update.check(raw, package)
+
+
 def main():
     pipeline.build()
     with TemporaryDirectory(dir=checked.WORK) as tmp:
@@ -76,7 +103,8 @@ def main():
         f.write_text("\n".join(claims())+"\n")
         subprocess.run(["lean", "--trust=0", f], cwd=checked.ROOT, check=True,
                        env=checked.verify.environment(tmp))
-    print("Kernel checked pipeline relocation, stale continuations and source edits.")
+    check_update()
+    print("Kernel checked pipeline relocation, stale continuations, source edits and folded updates.")
 
 
 if __name__ == "__main__":
