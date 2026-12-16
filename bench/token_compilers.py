@@ -60,7 +60,7 @@ def references(strict):
     return variants
 
 
-def candidates(path, verify, strict):
+def fixed_image(path, verify):
     source, native, abi, init, rt = package("Token", path, verify, "fixed",
                                            expected_calls=None if verify else 100,
                                            allow_constructor_suffix=True)
@@ -71,9 +71,15 @@ def candidates(path, verify, strict):
     report = dict(source_sha256=source, native_obligations=native, abi=abi, sources={},
                   trust_sha256=digest((path / "trust.json").read_bytes()),
                   assumptions_sha256=digest((path / "assumptions.json").read_bytes()))
+    return init, rt, report
+
+
+def candidates(path, verify, strict):
+    init, rt, report = fixed_image(path, verify)
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
-        ids = {signature(e): rpc.keccak(signature(e).encode())[2:10] for e in abi if e["type"] == "function"}
+        ids = {signature(e): rpc.keccak(signature(e).encode())[2:10]
+               for e in report["abi"] if e["type"] == "function"}
     images = {(init, rt): ["fixed"]}
     add_references("Token", references(strict), ids, check_abi, report, images)
     return images, report
@@ -211,6 +217,49 @@ def tally(rows, costs, history):
     costs.append(costs[0]+costs[-1])
 
 
+def measured_replay(init, rt, abi, strict):
+    with chain.anvil() as rpc:
+        assert rpc.call("eth_blockNumber") == "0x0"
+        rows, costs, history = replay(rpc, init, rt, abi, strict)
+    tally(rows, costs, history)
+    return rows, costs, history
+
+
+def requests_json(history):
+    return json.dumps([{k: tx[k] for k in ("from", "data", "value")}
+                       for tx, *_ in history], indent=2)+"\n"
+
+
+def compare_profiles(first, second):
+    """Compare two verified packages on the strict history, without rerunning the references."""
+    report = dict(tools=toolchain.activate(), hardfork="Cancun", strict_static=True,
+                  supply=str(SUPPLY), images={})
+    with chain.anvil() as rpc:
+        check_gas_schedule(rpc)
+    columns = []
+    for name, path in (("baseline", first), ("candidate", second)):
+        init, rt, meta = fixed_image(path, True)
+        rows, costs, history = measured_replay(init, rt, meta["abi"], True)
+        common = {k: meta[k] for k in ("source_sha256", "abi", "assumptions_sha256")}
+        if not columns:
+            report.update(common)
+            labels, baseline = rows, history
+        else:
+            assert all(report[k] == v for k, v in common.items())
+            assert rows == labels and history == baseline, "profile history mismatch"
+        report["images"][name] = dict(
+            creation_sha256=digest(init), runtime_sha256=digest(rt), init_B=len(init), runtime_B=len(rt),
+            native_obligations=meta["native_obligations"], trust_sha256=meta["trust_sha256"])
+        columns.append(costs)
+    requests = requests_json(baseline).encode()
+    assert requests == (OUT/"strict"/"requests.json").read_bytes(), "strict requests changed"
+    report["requests_sha256"] = digest(requests)
+    report["history_sha256"] = digest(json.dumps(baseline, sort_keys=True).encode())
+    gas = [["case", "method", "status", "baseline", "candidate", "delta"]]
+    gas.extend([*row, a, b, b-a] for row, a, b in zip(labels, *columns, strict=True))
+    return {"inputs.json": json.dumps(report, indent=2, sort_keys=True)+"\n", "gas.tsv": tsv(gas)}
+
+
 def measure(path, verify, strict):
     versions = toolchain.activate()
     images, report = candidates(path, verify, strict)
@@ -222,10 +271,7 @@ def measure(path, verify, strict):
     for index, ((init, rt), labels) in enumerate(images.items()):
         key = f"v{index:02}"
         print(key, ", ".join(labels), flush=True)
-        with chain.anvil() as rpc:
-            assert rpc.call("eth_blockNumber") == "0x0"
-            rows, costs, history = replay(rpc, init, rt, report["abi"], strict or index == 0)
-        tally(rows, costs, history)
+        rows, costs, history = measured_replay(init, rt, report["abi"], strict or index == 0)
         if index == 0:
             gas.extend(rows)
             baseline = history
@@ -238,20 +284,21 @@ def measure(path, verify, strict):
             settings.append([key, label, len(init), len(rt), costs[0], *costs[-4:]])
             best[label.split("/")[0]].append(costs)
     report["history_sha256"] = digest(json.dumps(baseline, sort_keys=True).encode())
-    requests = [{k: tx[k] for k in ("from", "data", "value")} for tx, *_ in baseline]
     minima = [gas[0][:3] + list(TOOLS)]
     for i, row in enumerate(gas[1:]):
         minima.append(row[:3]+[min(v[i] for v in best[t]) for t in TOOLS])
     return {"inputs.json": json.dumps(report, indent=2, sort_keys=True)+"\n",
             "settings.tsv": tsv(settings), "gas.tsv": tsv(gas), "minima.tsv": tsv(minima),
-            "requests.json": json.dumps(requests, indent=2)+"\n"}
+            "requests.json": requests_json(baseline)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="verify an existing Fixed package instead of rebuilding")
+    parser.add_argument("--compare-package", type=Path,
+                        help="compare this second Fixed package with --package on the strict requests")
     parser.add_argument("--output", type=Path, default=OUT,
-                        help="separate results root for --write and --check (uses strict/ or call/)")
+                        help="results root for --write and --check (uses strict/, call/ or profiles/)")
     parser.add_argument("--call-only", action="store_true", help="remove early static traps from references")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
@@ -259,11 +306,18 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
-    out = args.output / ("call" if args.call_only else "strict")
-    with TemporaryDirectory() as tmp:
-        path = args.package.resolve() if args.package else Path(tmp)/"Token"
-        outputs = measure(path, bool(args.package), not args.call_only)
-    print(outputs["minima.tsv"], end="")
+    if args.compare_package:
+        if not args.package or args.call_only:
+            parser.error("--compare-package requires --package and excludes --call-only")
+        out = args.output / "profiles"
+        outputs = compare_profiles(args.package.resolve(), args.compare_package.resolve())
+        print(outputs["gas.tsv"], end="")
+    else:
+        out = args.output / ("call" if args.call_only else "strict")
+        with TemporaryDirectory() as tmp:
+            path = args.package.resolve() if args.package else Path(tmp)/"Token"
+            outputs = measure(path, bool(args.package), not args.call_only)
+        print(outputs["minima.tsv"], end="")
     for name, text in outputs.items():
         if args.write:
             out.mkdir(exist_ok=True, parents=True)

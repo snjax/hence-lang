@@ -1,4 +1,6 @@
 """Negative controls for the six-method ledger and the matched Cancun benchmark."""
+import csv
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -46,6 +48,26 @@ class TokenLedger(unittest.TestCase):
 
 
 class ReplayControls(unittest.TestCase):
+    def test_profiles_match_published_strict_history(self):
+        strict, profiles = (bench.OUT/name for name in ("strict", "profiles"))
+        refs, pair = (json.loads((p/"inputs.json").read_bytes()) for p in (strict, profiles))
+        requests = (strict/"requests.json").read_bytes()
+        self.assertEqual(len(json.loads(requests)), 47)
+        self.assertEqual(bench.digest(requests), pair["requests_sha256"])
+        for key in ("history_sha256", "abi", "assumptions_sha256", "source_sha256", "tools", "strict_static"):
+            self.assertEqual(refs[key], pair[key], key)
+        baseline = pair["images"]["baseline"]
+        self.assertEqual(refs["trust_sha256"], baseline["trust_sha256"])
+        for key, value in refs["images"]["v00"].items():
+            self.assertEqual(baseline[key], value)
+        prices, deltas = (csv.DictReader((p/"gas.tsv").read_text().splitlines(), delimiter="\t")
+                          for p in (strict, profiles))
+        for price, delta in zip(prices, deltas, strict=True):
+            for key in ("case", "method", "status"):
+                self.assertEqual(price[key], delta[key])
+            self.assertEqual(price["v00"], delta["baseline"])
+            self.assertEqual(int(delta["candidate"]) - int(delta["baseline"]), int(delta["delta"]))
+
     def test_static_and_zero_address_mismatch(self):
         """A different static outcome or a zero-address ban must invalidate a comparison."""
         bench.toolchain.activate()
