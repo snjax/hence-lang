@@ -180,6 +180,11 @@ def main():
                 name: "input" if "Input" in name else "output" for name in signatures}
             assert prices["requires"] == ["gasToStaticCall", "decodedPricingReads"]
             assert prices["reasons"] == ["invalidReserves", "arithmeticOverflow"]
+            limit_failures = routes["priceLimitFailures"]
+            assert limit_failures["requires"] == ["decodedPricingReads", "successfulPrice"]
+            assert limit_failures["bySignature"] == {
+                name: ["price >= arg[2]"] if "Input" in name else ["price <= arg[1]", "peerQuote <= arg[2]"]
+                for name in signatures}
             for signature, row in signatures.items():
                 lookup = signature.startswith("tokenToToken")
                 assert row["stage"] == ("afterFactory" if lookup else "afterLock")

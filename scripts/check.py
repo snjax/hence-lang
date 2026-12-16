@@ -242,6 +242,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceRouteSource.Arguments.failedLookup", "IR.Auto.ServiceRouteRefusal.Source.lookupReceipt",
     "IR.Auto.ServiceRouteSource.Arguments.resolution", "IR.Auto.ServiceRouteRefusal.certify",
     "DSL.Exchange.Full.Trade.priceCases", "DSL.Exchange.Full.Trade.priceDenied",
+    "IR.Auto.ServiceFirstRead.resume", "IR.Auto.ServiceRouteModel.limitWords", "IR.Auto.ServiceSourceSteps.limitCases",
     "IR.Auto.ServiceFirstRead.ReserveStop.query", "IR.Auto.ServiceFirstRead.ReserveStop.reads",
     "IR.Auto.ServiceFirstRead.initial.replay", "IR.Auto.ServiceRouteRefusal.reserveDenied",
     "IR.Auto.ServiceFirstRead.Failed.replay", "IR.Auto.ServiceFirstRead.Failed.reads",

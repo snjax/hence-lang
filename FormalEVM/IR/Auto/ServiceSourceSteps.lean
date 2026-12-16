@@ -8,7 +8,6 @@ import FormalEVM.DSL.Exchange.Trade.Price
 namespace FormalEVM.IR.Auto.ServiceSourceSteps
 open DSL.Service DSL.Exchange.Full DSL.Exchange.Full.Liquidity
 open Trade (Eval)
-open ServiceGuardPrefix (Skip skipDemand skipAll)
 open ServiceLimits (Bound)
 variable {c : DSL.Context} {vs : List Nat} {rs : List Answer} {tr : Trace}
   {xs : List Action} {ys : List DSL.Expr} {ts : List DSL.Ty}
@@ -32,15 +31,27 @@ theorem read {f : DSL.Expr} {sig : DSL.Signature} {args : List DSL.Expr}
   rw [run_cons,step]
   simp [init,Execution.invoke,Invocation.amount,fits,live]
 
+/-- Apply every checked bound, or stop at the first failing test.
+    Neither branch consumes an additional external answer. -/
+theorem limitCases {gs : List Bound} {a b : DSL.Expr} {x y : Nat} {i : EVM.Input}
+    (left : Eval c vs a x) (right : Eval c vs b y)
+    (decoded : ∀ g ∈ gs, c.args[g.idx]? = some (Token.arg i (4+32*g.idx))) :
+    run c (live rs tr vs) (gs.map (fun g => Term.demand (g.test a b)) ++ xs) ts ys =
+      if gs.all (·.holds i x y) then run c (live rs tr vs) xs ts ys else done rs tr [] := by
+  induction gs with
+  | nil => rfl
+  | cons g gs ih =>
+    have test := g.semantic left.now right.now (decoded g (List.mem_cons_self ..))
+    rw [List.map_cons,List.cons_append,run_demand,ih (fun h mem => decoded h (List.mem_cons_of_mem _ mem))]
+    simp only [test,List.all_cons,Bool.and_eq_true]
+    split <;> simp_all
+
 theorem limits {gs : List Bound} {a b : DSL.Expr} {x y : Nat} {i : EVM.Input}
     (left : Eval c vs a x) (right : Eval c vs b y)
     (decoded : ∀ g ∈ gs, c.args[g.idx]? = some (Token.arg i (4+32*g.idx)))
     (passed : gs.all (·.holds i x y) = true) :
     run c (live rs tr vs) (gs.map (fun g => Term.demand (g.test a b)) ++ xs) ts ys =
       run c (live rs tr vs) xs ts ys := by
-  apply skipAll
-  intro act member
-  obtain ⟨g,mem,rfl⟩ := List.mem_map.mp member
-  exact skipDemand (((ServiceLimits.tests_iff gs left.now right.now decoded).mpr passed) g mem)
+  rw [limitCases left right decoded,ite_eq_left passed]
 
 end FormalEVM.IR.Auto.ServiceSourceSteps

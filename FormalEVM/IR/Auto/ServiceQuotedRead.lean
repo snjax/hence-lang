@@ -21,7 +21,7 @@ structure Returned (s : Site) (a : Outcome) (n : Nat) : Prop where
   ran : run (StaticRead.entry s.q s.target) (StaticRead.child s.q s.target s.args) = some a
   word : PeerCall.result a.exit = some n
 
-variable {l : Layout} {p : Process} {token peer to : Address}
+variable {g : Limits} {l : Layout} {p : Process} {token peer to : Address}
   {s : Site} {a b : Outcome} {n reject : Nat}
 
 theorem Returned.resume (h : Returned s a n) (j : State) (k : StaticWord.Continuation)
@@ -43,11 +43,11 @@ def afterQuote (l : Layout) (p : Process) (peer to : Address) (a : Outcome) (n :
 /-- The access charge at the second call implies enough gas for both
     the successful first decoder and the jump to the shared read routine. -/
 theorem Returned.reserveFailure (h : Returned (site l p token peer to .output) a n)
-    (fail : ReserveStop (afterQuote l p peer to a n) token b .output (snapshot p).balance n)
-    (j : State) (k : ServiceRoutePrice.Continue) :
-    ServiceRoutePrice.output j p l.query reject l.exit l.gas l.ends token peer to k =
-      Gate.rejected j (Query.finish (afterQuote l p peer to a n) token n
-        (l.ends .output).reserve [peer.val,to.val] b) (charge .output reject l.exit b.exit) := by
+    (fail : ReserveStop g (afterQuote l p peer to a n) token b .output (snapshot p).balance n)
+    (j : State) (budget : Fee) :
+    ServiceRoutePrice.output j p l.query reject l.exit l.gas l.ends token peer to (g.resume budget j) =
+      rejection j budget .output reject l.exit p n b.exit
+        (Query.finish (afterQuote l p peer to a n) token n (l.ends .output).reserve [peer.val,to.val] b) := by
   let s := site l p token peer to .output
   let q := afterQuote l p peer to a n
   have start : 2 ≤ p.env.gas - Peer.Quote.cost p.cpu.memory :=
@@ -60,17 +60,17 @@ theorem Returned.reserveFailure (h : Returned (site l p token peer to .output) a
   have fee : Query.fee q ≤ q.env.gas := by change _ ≤ (s.finish a).env.gas - 27 - 22; omega
   unfold ServiceRoutePrice.output
   refine (ite_eq_right (Nat.not_lt.mpr prepare)).trans <|
-    (h.resume j (ServiceRoutePrice.fromPeer j l.query reject l.exit l.ends token peer to k) decode).trans <|
+    (h.resume j (ServiceRoutePrice.fromPeer j l.query reject l.exit l.ends token peer to (g.resume budget j)) decode).trans <|
     (ite_eq_right (Nat.not_lt.mpr jump)).trans <|
     (ite_eq_right (Nat.not_lt.mpr fee)).trans ?_
   have led : q.journal.ledger = p.journal.ledger := StaticRead.ledger h.ran [peer.val,to.val]
   have cash : (snapshot q).balance = (snapshot p).balance := by
     rw [snapshot,snapshot,led]; rfl
-  simpa only [reduceCtorEq,true_and,↓reduceIte] using! fail.query (reject:=reject) cash j n
-    (l.ends .output).reserve l.exit (l.ends .output).price [peer.val,to.val] (fun b x => k b x n)
+  simpa only [rejection,reduceCtorEq,true_and,↓reduceIte] using! fail.query (reject:=reject) cash j n
+    (l.ends .output).reserve l.exit (l.ends .output).price [peer.val,to.val] budget
 
 theorem Returned.reads (h : Returned (site l p token peer to .output) a n)
-    (fail : ReserveStop (afterQuote l p peer to a n) token b .output (snapshot p).balance n)
+    (fail : ReserveStop g (afterQuote l p peer to a n) token b .output (snapshot p).balance n)
     (gate : Gate.Installed (p.journal.ledger.code p.env.owner) reject)
     (busy : Gate.locked p.journal p.env.owner) :
     let q := afterQuote l p peer to a n
@@ -89,18 +89,18 @@ theorem Returned.reads (h : Returned (site l p token peer to .output) a n)
 
 /-- The exact-output path consumes a peer word before the reserve call.
     The actual child exits determine failures of both decoding and pricing. -/
-inductive Attempt (l : Layout) (p : Process) (token peer to : Address) (e : Exact) :
-    Option Nat → Exit → Process → Bool → Prop where
-  | first {ex fin launched} (paid : (site l p token peer to e).afford)
+inductive Attempt (g : Limits) (l : Layout) (p : Process) (token peer to : Address) :
+    Exact → Option Nat → Nat → Exit → Process → Bool → Prop where
+  | first {e ex fin launched} (paid : (site l p token peer to e).afford)
       (fail : Failed (site l p token peer to e) ex fin launched) :
-      Attempt l p token peer to e none ex fin launched
-  | input {a : Outcome} (side : e = .input) (stop : initial l p token peer to a) :
-      Attempt l p token peer to e none a.exit
+      Attempt g l p token peer to e none (ServiceReplay.arg (snapshot p) 0) ex fin launched
+  | input {a : Outcome} (stop : initial g l p token peer to a) :
+      Attempt g l p token peer to .input none (ServiceReplay.arg (snapshot p) 0) a.exit
         (Query.finish (reserve l p peer to) token peer.val (l.ends .input).reserve [to.val] a) true
-  | next {a b : Outcome} {n : Nat} (side : e = .output)
+  | next {a b : Outcome} {n : Nat}
       (prior : Returned (site l p token peer to .output) a n)
-      (fail : ReserveStop (afterQuote l p peer to a n) token b .output (snapshot p).balance n) :
-      Attempt l p token peer to e (some n) b.exit
+      (fail : ReserveStop g (afterQuote l p peer to a n) token b .output (snapshot p).balance n) :
+      Attempt g l p token peer to .output (some n) n b.exit
         (Query.finish (afterQuote l p peer to a n) token n (l.ends .output).reserve [peer.val,to.val] b) true
 
 def replies (ex : Exit) : Option Nat → List DSL.Service.Answer
@@ -114,47 +114,46 @@ def events (p : Process) (token peer : Address) (e : Exact) (ex : Exit) :
 
 variable {fin : Process} {e : Exact} {ex : Exit} {launched : Bool} {prior : Option Nat}
 
-theorem Attempt.replay (h : Attempt l p token peer to e prior ex fin launched)
-    (j : State) (k : ServiceRoutePrice.Continue) :
-    ServiceRoutePrice.replay j p l.query reject l.exit l.gas l.ends token peer to e k =
-      Gate.rejected j fin (charge e reject l.exit ex) := by
+theorem Attempt.replay (h : Attempt g l p token peer to e prior n ex fin launched)
+    (j : State) (budget : Fee) :
+    ServiceRoutePrice.replay j p l.query reject l.exit l.gas l.ends token peer to e (g.resume budget j) =
+      rejection j budget e reject l.exit p n ex fin := by
   cases h with
   | first paid fail =>
     have bad : PeerCall.result ex = none := by cases fail with
       | depth => rfl
       | child _ _ bad => exact bad
-    simp only [charge,bad]
-    exact fail.replay paid j k
-  | input side stop => rw [side]; exact initial.replay stop j k
-  | next side ret fail => rw [side]; exact ret.reserveFailure fail j k
+    simp only [rejection,charge,bad]
+    exact fail.replay paid j (g.resume budget j)
+  | input stop => exact initial.replay (reject:=reject) stop j budget
+  | next ret fail => exact ret.reserveFailure (reject:=reject) fail j budget
 
 def Prior (e : Exact) : Option Nat → Prop
   | none => True
   | some n => e = .output ∧ n < EVM.modulus
 
-def DeniedAt (p : Process) (e : Exact) (prior : Option Nat) (ex : Exit) :=
+def DeniedAt (g : Limits) (p : Process) (e : Exact) (prior : Option Nat) (ex : Exit) :=
   match prior with
   | none => match e with
-    | .input => denied .input (snapshot p).balance (ServiceReplay.arg (snapshot p) 0) ex
+    | .input => denied g .input (snapshot p).balance (ServiceReplay.arg (snapshot p) 0) ex
     | .output => PeerCall.result ex = none
-  | some n => denied .output (snapshot p).balance n ex
+  | some n => denied g .output (snapshot p).balance n ex
 
-theorem Attempt.reads (h : Attempt l p token peer to e prior ex fin launched)
+theorem Attempt.reads (h : Attempt g l p token peer to e prior n ex fin launched)
     (gate : Gate.Installed (p.journal.ledger.code p.env.owner) reject)
     (busy : Gate.locked p.journal p.env.owner) :
-    Prior e prior ∧ DeniedAt p e prior ex ∧
+    Prior e prior ∧ DeniedAt g p e prior ex ∧
       if launched then ∃ logs, fin.observations = p.observations ++ logs ∧
         Reads p.env.owner (replies ex prior) (events p token peer e ex prior) logs
       else fin.observations = p.observations := by
   cases h with
-  | first _ fail =>
+  | @first e _ _ _ _ fail =>
     obtain ⟨bad,reads⟩ := fail.reads gate busy
     exact ⟨trivial,by cases e <;> simp [DeniedAt,denied,bad],reads⟩
-  | input side stop =>
-    subst e
+  | input stop =>
     exact ⟨trivial,stop.reason,_,rfl,stop.reads gate busy⟩
-  | next side ret fail =>
-    exact ⟨⟨side,of_decide_eq_true (Wire.reply_fits (PeerCall.reply.mp ret.word))⟩,fail.reason,
+  | next ret fail =>
+    exact ⟨⟨rfl,of_decide_eq_true (Wire.reply_fits (PeerCall.reply.mp ret.word))⟩,fail.reason,
       ret.reads fail gate busy⟩
 
 end FormalEVM.IR.Auto.ServiceFirstRead

@@ -117,9 +117,10 @@ def Refusals (j : State) (f : World.Frame) (prog : Program) (limits : ServicePri
     ∀ fee, refusalFee limits call (snapshot b) reject exit a.exit = some fee →
     Receipt j f prog call b q token head s.reserve xs a fee
 
-theorem combine (j : State) (p : Process) (ret : Nat) (ys : List Nat) (fee : Nat) :
-    Market.Exact.low j p 38 (Gate.rejected j (Gate.back p ret ys 38) fee) =
-      Gate.rejected j p (38+fee) := by
+theorem combine (j : State) (p : Process) (ret : Nat) (ys : List Nat) (fee : Nat)
+    (cost : Nat := 38) :
+    Market.Exact.low j p cost (Gate.rejected j (Gate.back p ret ys cost) fee) =
+      Gate.rejected j p (cost + fee) := by
   simp only [Market.Exact.low,Gate.rejected,Gate.back,next,Nat.sub_sub]
   split <;> split <;> first | rfl | omega | split <;> first | rfl | omega
 

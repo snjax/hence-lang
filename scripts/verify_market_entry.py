@@ -76,7 +76,7 @@ example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
 example {p : DSL.Service.Program}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
     let w := Candidate.witness
-    IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas
+    IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
         ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ :=
   Candidate.stages.verify.routedRefusals (Candidate.sources.translation.mp src)
 
@@ -85,7 +85,7 @@ example {p : DSL.Service.Program}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
     ∃ w : Market.Replay.Witness,
       IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body w.early ∧
-      IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas
+      IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
         ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
   obtain ⟨_,w,_,_,early,late⟩ := delivered.routedRefusals src
   exact ⟨w,early,late⟩
@@ -129,6 +129,11 @@ private def routedCondition : IR.Auto.ServiceRoutes.Test → String
   | .nonzero => "peer != 0"
   | .notSelf => "peer != self"
 
+private def routedBound (g : IR.Auto.ServiceLimits.Bound) : String :=
+  let value := if g.second then "peerQuote" else "price"
+  let op := if g.lower then (if g.strict then ">" else ">=") else (if g.strict then "<" else "<=")
+  s!"{value} {op} arg[{g.idx}]"
+
 private def coverageField : Market.Replay.Role → String
   | .getter _ => "views"
   | .update _ => "updates"
@@ -148,7 +153,7 @@ private def coverageField : Market.Replay.Role → String
   let floor := (w.floor.strict, w.floor.amount, w.lpLayout.minimum)
   let lp := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
     ((m.endpoint w.issueName w.burnName).canonical, (w.lpChecks m).length)
-  let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, (r.exact matches .input), r.shared.map routedCondition)
+  let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, (r.exact matches .input), r.shared.map routedCondition, r.limits.map routedBound)
   IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price,floor,lp,routes)).compress)
 """
 
@@ -211,7 +216,8 @@ class MarketAudit(auto_trust.Audit):
         # Lookup routes can run the next checks only after the actual child
         # returns an ABI address. Keep the two phases distinct in the report.
         stages = {name: dict(stage="afterFactory" if lookup else "afterLock", conditions=checks)
-                  for name, (lookup, (_, checks)) in self.routes}
+                  for name, (lookup, (_, (checks, _))) in self.routes}
+        limits = {name: tests for name, (_, (_, (_, tests))) in self.routes}
         first_read = {name: "balanceOf" if exact_input else "getEthToTokenOutputPrice"
                       for name, (_, (exact_input, _)) in self.routes}
         second_read = {name: "balanceOf" for name, (_, (exact_input, _)) in self.routes if not exact_input}
@@ -231,7 +237,8 @@ class MarketAudit(auto_trust.Audit):
                                                    requires=["decodedPeerQuote", "gasToStaticCall",
                                                              "completedChild"], reasons=child_failures),
                       priceFailures=dict(bySignature=pricing, requires=["gasToStaticCall", "decodedPricingReads"],
-                                         reasons=["invalidReserves", "arithmeticOverflow"]))
+                                         reasons=["invalidReserves", "arithmeticOverflow"]),
+                      priceLimitFailures=dict(bySignature=limits, requires=["decodedPricingReads", "successfulPrice"]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        successfulCalls=successes, liquidityTransitions=liquidity,
