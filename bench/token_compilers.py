@@ -250,6 +250,8 @@ def measure(path, verify, strict):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="verify an existing Fixed package instead of rebuilding")
+    parser.add_argument("--output", type=Path, default=OUT,
+                        help="separate results root for --write and --check (uses strict/ or call/)")
     parser.add_argument("--call-only", action="store_true", help="remove early static traps from references")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
@@ -257,7 +259,7 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
-    out = OUT / ("call" if args.call_only else "strict")
+    out = args.output / ("call" if args.call_only else "strict")
     with TemporaryDirectory() as tmp:
         path = args.package.resolve() if args.package else Path(tmp)/"Token"
         outputs = measure(path, bool(args.package), not args.call_only)
