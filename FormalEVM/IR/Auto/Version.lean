@@ -15,7 +15,7 @@ theorem Parameterized.fresh {entry key bits sender addr value gas access c paid 
   obtain ⟨_,_,bound,rfl,rfl⟩ := v.created h
   refine ⟨rfl,(v.initializes sender addr access _ caller bound).2,?_⟩
   intro k free
-  rw [Storage.State.store_other _ _ (show k ≠ key from fun eq => free (eq.symm ▸ v.inBounds))]
+  rw [Storage.State.store_other _ _ (show k ≠ key from fun eq => free (.inl (eq.symm ▸ v.inBounds)))]
   rfl
 
 theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
@@ -25,7 +25,7 @@ theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
   obtain ⟨_,_,bound,rfl,rfl⟩ := v.created h
   refine ⟨rfl,(v.initializes sender addr access _ caller bound).2,?_⟩
   intro k free
-  rw [Batch.untouched (fun h => free (v.inBounds k h))]
+  rw [Batch.untouched (fun h => free (.inl (v.inBounds k h)))]
   rfl
 
 /-- An implementation with either a closed or a parameterized constructor.
@@ -67,9 +67,7 @@ theorem Compatible.migrateVersion {sender addr value gas access c paid data u}
     (caller : sender < 2^160) (suffix : param = false → data = [])
     (created : Deployment.run (init ++ data) sender addr value gas access = .created c s paid)
     (earlier : Transactions c s t) (later : Transactions rt' t u) :
-    Ready d' l' t ∧
-    (∀ k ∈ d'.scalars ++ d'.addresses, state l' t (.scalar k) =
-      if k ∈ d.scalars ++ d.addresses then state l t (.scalar k) else 0) ∧ Ready d' l' u := by
+    Ready d' l' t ∧ Retained d l d' l' t ∧ Ready d' l' u := by
   obtain ⟨rfl,start⟩ := before.fresh caller suffix created
   obtain ⟨a,b⟩ := upgrade.2 t (before.runtime.transactions stable start earlier)
   exact ⟨a,b,after.runtime.transactions stable' a later⟩
