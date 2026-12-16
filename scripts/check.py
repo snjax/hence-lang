@@ -240,6 +240,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.TimedPath.first", "IR.Auto.ServiceReplay.TimedPath.fork",
     "IR.Auto.ServiceReplay.TimedPath.forget", "IR.Auto.ServiceSettlement.Certificate.funded",
     "IR.Auto.ServiceReplay.TimedPath.fundedMax", "IR.Auto.ServiceTradeEntry.timedPrefix",
+    "IR.Auto.ServiceReplay.Admission.timed", "IR.Auto.ServiceRoutes.timedPrefix",
+    "IR.Auto.ServiceRoutes.pricedAt.forget",
     "IR.Auto.ServiceTradeEntry.continuationFunded", "IR.Auto.ServiceTradeEntry.frameFunded",
     "IR.Auto.ServiceQuotes.queryCold", "IR.Auto.ServiceSwapGas.underQuery",
     "IR.Auto.ServicePeerGas.funded", "IR.Auto.ServicePeerGas.policy_bounded",
@@ -955,7 +957,7 @@ MARKET_TESTS = (
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
     "proportion", "liquidity_entry", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
-    "trade_entry", "routes", "route_resolution", "views", "boundaries",
+    "trade_entry", "routes", "route_timing", "route_resolution", "views", "boundaries",
 )
 MARKET_BUNDLE_TESTS = ("denial",)  # Requires the pinned Anvil staged by release.py.
 
