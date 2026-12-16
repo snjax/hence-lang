@@ -895,7 +895,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         if (not any(handlers) and tail["output"] == "unit" and code.endswith(b"\x55\x00")
                 and not any("emit" in r["clause"] for r in tail["body"])):
             code = code[:-1]
-        return link_errors(Image(code, slots, mode, entries, starts, logical, packing), handlers, errors,
+        return link_errors(Image(code, slots, mode, entries, starts, logical, packing, tuple(fields)), handlers, errors,
                            fast_guards=fast_guards)
 
     precheck = router == "precheck"

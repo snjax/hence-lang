@@ -81,7 +81,7 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
     simp only [Method.execute, accepts]
     simp [ctor, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key, Expr.eval,
       List.foldlM, bind, Option.bind, pure] <;> rfl
-  · apply namedEquations
+  · apply namedEquations (l := layout) rfl
     · simp [layout, Update.target]
     · intros; rfl
     · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,

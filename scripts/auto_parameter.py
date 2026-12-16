@@ -87,7 +87,7 @@ theorem verified : Parameterized source spec ctor layout {key} {bits} creation c
   · change ctor.execute {{args := [x], sender := sender}} [] = some _
     simp only [Method.execute, accepts]
     rfl
-  · apply namedEquations
+  · apply namedEquations (l := layout) rfl
     · simp [layout, Update.target]
     · intros; rfl
     · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,

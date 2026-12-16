@@ -167,12 +167,12 @@ theorem combine {d l m r args entries} (good : Good d l s)
   cases inputs
   exact ⟨t,r,complete good settled preserved result.1 result.2⟩
 
-theorem absentState {l : Layout} (k : DSL.Key)
+theorem absentState {l : Layout} (plain : banks l = []) (k : DSL.Key)
     (absent : ∀ x ∈ l.map Prod.fst, k ≠ DSL.Key.scalar x) : state l t k = 0 := by
   cases k with
   | scalar x =>
     have no : x ∉ l.map Prod.fst := fun h => absent _ h rfl
-    clear absent
+    clear absent plain
     induction l with
     | nil => rfl
     | cons p ps ih =>
@@ -180,8 +180,10 @@ theorem absentState {l : Layout} (k : DSL.Key)
       simp only [List.map_cons, List.mem_cons, not_or] at no
       have h : (x == n) = false := by simpa using (show x ≠ n from no.1)
       simpa [state,List.lookup,h] using ih no.2
-  | _ => rfl
+  | field _ _ => simp [state, plain]
+  | relation _ _ _ => rfl
 theorem namedEquations {l : Layout} {writes : List DSL.Update} {a : DSL.State}
+    (plain : banks l = [])
     (declared : ∀ w ∈ writes, ∃ x ∈ l.map Prod.fst, w.target = .scalar x)
     (outside : ∀ k, (∀ x ∈ l.map Prod.fst, k ≠ DSL.Key.scalar x) → a k = 0)
     (inside : ∀ x ∈ l.map Prod.fst,
@@ -198,6 +200,6 @@ theorem namedEquations {l : Layout} {writes : List DSL.Update} {a : DSL.State}
     exact absent x mem (eq.symm.trans a)
   rw [DSL.equation_untouched none,outside k absent]
   simp only [DSL.Equation.holds,Nat.zero_le,true_and,Nat.add_zero]
-  exact absentState _ absent
+  exact absentState plain _ absent
 
 end FormalEVM.IR.Auto

@@ -17,6 +17,9 @@ def seq(xs):
 
 def term(x):
     k, *args = x
+    if k == "scalar" and isinstance(args[0], tuple):
+        _, name, owner = args[0]
+        return f"(.field {quote(name)} {term(owner)})"
     if k == "scalar":
         return f"(.scalar {quote(args[0])})"
     if k == "sender":
@@ -48,10 +51,10 @@ def notice(n):
 def clauses(rs):
     def rule(guards, op, name, x):
         if op == "unknown":
-            t = f".write (.scalar {quote(name)}) .unknown"
+            t = f".write {term(('scalar', name))} .unknown"
         elif op == "constrain":
             caps, predicate = x
-            t = f".write (.scalar {quote(name)}) (.constrain {seq(map(term, caps))} {term(predicate)})"
+            t = f".write {term(('scalar', name))} (.constrain {seq(map(term, caps))} {term(predicate)})"
         elif op == "emit":
             t = f".emit {notice(name)}"
         elif op == "check":
@@ -60,7 +63,7 @@ def clauses(rs):
             reason = "none" if name is None else f"(some {notice(name)})"
             t = f".require {term(x)} {reason}"
         else:
-            t = f".write (.scalar {quote(name)}) (.{op} {term(x)})"
+            t = f".write {term(('scalar', name))} (.{op} {term(x)})"
         return "⟨" + seq(term(expr(g)) for g in guards) + ", " + t + "⟩"
     return seq(rule(row["guards"], *r) for row, r in zip(rs, rules(unconditional(rs)), strict=True))
 
@@ -86,6 +89,8 @@ def model(d, constructor=None, *, closed="decide +kernel"):
     extra = f", errors := {errors}" if d["errors"] else ""
     if d["addresses"]:
         extra += f", addresses := {seq(map(quote, d['addresses']))}"
+    if d["fields"]:
+        extra += f", fields := {seq(map(quote, d['fields']))}"
     if d["events"]:
         extra += f", events := {seq(map(event, d['events']))}"
     yield f"""def spec : Contract :=

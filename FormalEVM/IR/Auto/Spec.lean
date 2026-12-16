@@ -6,6 +6,7 @@ open EVM
 
 inductive Location where
   | direct (index : Nat)
+  | bank (base : Nat)
   /-- A physical word owned by the low field. The upper field is derived
       from the same word, so there is one write authority per pair. -/
   | low (index radix : Nat)
@@ -19,10 +20,21 @@ def occupied (layout : Layout) : List Nat :=
   layout.filterMap fun (_,location) =>
     match location with
     | .direct k | .low k _ => some k
-    | .derived _ => none
+    | .derived _ | .bank _ => none
+
+/-- A field has a separate word for every address. The low 160 bits
+are the caller or decoded address. No hash assumption is needed. -/
+def banks (l : Layout) : List (String × Nat) :=
+  l.filterMap fun (name,loc) =>
+    match loc with
+    | .bank base => some (name,base)
+    | _ => none
+
+def Allocated (l : Layout) (k : Nat) :=
+  k ∈ occupied l ∨ ∃ p ∈ banks l, p.2 ≤ k ∧ k < p.2 + 2^160
 
 def Preserves (l : Layout) (s t : Storage.State) : Prop :=
-  ∀ k, k ∉ occupied l → t.current k = s.current k
+  ∀ k, ¬ Allocated l k → t.current k = s.current k
 
 theorem Preserves.refl {l : Layout} {s : Storage.State} : Preserves l s s :=
   fun _ _ => rfl
@@ -30,19 +42,26 @@ theorem Preserves.refl {l : Layout} {s : Storage.State} : Preserves l s s :=
 theorem Preserves.touch {l : Layout} {s t : Storage.State} {k : Nat}
     (p : Preserves l s t) : Preserves l s (t.touch k) := p
 
-theorem Preserves.store {l : Layout} {s t : Storage.State} {k n : Nat} {e : Storage.Env}
-    (inside : k ∈ occupied l) (p : Preserves l s t) : Preserves l s (t.store e k n) := by
+theorem Preserves.storeAt {l : Layout} {s t : Storage.State} {k n : Nat} {e : Storage.Env}
+    (inside : Allocated l k) (p : Preserves l s t) : Preserves l s (t.store e k n) := by
   intro a ha
   have ne : a ≠ k := fun eq => ha (eq.symm ▸ inside)
   simp [Storage.State.store,ne,p a ha]
 
+theorem Preserves.store {l : Layout} {s t : Storage.State} {k n : Nat} {e : Storage.Env}
+    (inside : k ∈ occupied l) (p : Preserves l s t) : Preserves l s (t.store e k n) :=
+  p.storeAt (.inl inside)
+
 def state (layout : Layout) (s : Storage.State) : DSL.State
   | .scalar field => match layout.lookup field with
-    | none => 0
+    | none | some (.bank _) => 0
     | some (.direct k) => s.current k
     | some (.low k radix) => s.current k % radix
     | some (.derived f) => f s
-  | _ => 0
+  | .field x owner => match (banks layout).lookup x with
+    | some base => if owner < 2^160 then s.current (owner + base) else 0
+    | none => 0
+  | .relation .. => 0
 
 def context (layout : Layout) (s : Storage.State) (e : Storage.Env)
     (m : DSL.Method) (i : Input) : DSL.Context :=

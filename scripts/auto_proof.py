@@ -32,6 +32,8 @@ def header(raw, data, image, closed):
     for k, tree in image.derived.items():
         rhs = decode(formula(tree, fields))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
+    for i, name in enumerate(image.banks, 1):
+        locations.append(f"({quote(name)}, .bank {i << 160})")
     layout = seq(locations)
     if image.mode not in ("linear", "compact", "fused", "local", "grouped"):
         yield "import FormalEVM.IR.Auto.Indexed"
@@ -182,12 +184,16 @@ def binders(lemma, m, proofs, facts):
     return args, actuals, formals
 
 
-def hypotheses(image, facts, proofs):
+def hypotheses(image, facts, proofs, method):
     proofs.append("  have inv := good.2")
     proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Ty.fits, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
     proofs.append(f"  have word : modulus = {2**256} := rfl")
     for slot in image.slots.values():
         proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
+    for i, _ in enumerate(image.banks, 1):
+        owners = ["e.caller", *(argument(n) for n, ty in enumerate(method["inputs"]) if ty == "address")]
+        for j, owner in enumerate(owners):
+            proofs.append(f"  have field{i}_{j} := good.1 ({owner}+{i << 160}) (by omega)")
     for name, pred in facts:
         if name is None:
             proofs.append("  " + pred)
@@ -237,9 +243,12 @@ class Arithmetic:
 
     def emit(self, proofs):
         args, actuals, formals = binders(self.name, self.m, proofs, self.facts)
+        if self.image.banks:
+            actuals.append("env.1")
+            formals.append("(callerBound : e.caller < 2^160)")
         proofs.append("    " + " ".join(formals) + " :")
         proofs.append("    " + " ∧ ".join(f"({t})" for t in self.goals.values()) + " := by")
-        hypotheses(self.image, self.facts, proofs)
+        hypotheses(self.image, self.facts, proofs, self.m)
         names = ", ".join(self.goals)
         call = " ".join([self.name, "s", "e", *args, "good", *actuals])
         if len(self.goals) > 1:
@@ -340,6 +349,14 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
     def scoped(leaf):
         hints = Hints(contract, leaf, image.slots, argument)
         hints.tactics = tactics
+        hints.image = image
+        hints.owners = []
+        for op, key, _ in rules(leaf["body"]):
+            if op in ("assign", "credit", "debit", "unknown", "constrain") and isinstance(key, tuple):
+                owner = key[2]
+                reference = "e.caller" if owner[0] == "sender" else argument(owner[1])
+                if reference not in hints.owners:
+                    hints.owners.append(reference)
         hints.returned = None
         return hints
 
@@ -464,7 +481,15 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 shifted, op = ("tickLeft", 2) if op == 0x1b else ("tickRight", 4)
                 if op == 4:
                     stack[:2] = stack[1::-1]
-        if op == 0x5b and failure is not None:
+        if shifted == "tickLeft" and stack[1].isdigit() and image.banks:
+            # Evaluate the shift from the two actual stack words. It is
+            # checked independently of the expected layout and owner.
+            literal = stack[1]
+            stack[:2] = [str((int(stack[0]) * int(literal)) % (1 << 256))]
+            yield f"  have {hyp} := tickLeft {path} (by rfl) (by decide) (by simp)"
+            yield f"  rw [show ((2:Nat)^{k}*{literal})%modulus = {stack[0]} by {closed}] at {hyp}"
+            cost = None
+        elif op == 0x5b and failure is not None:
             cost = 1  # fall-through to an encoder shared with another guard
         elif 0x5f <= op <= 0x7f:
             nxt += op-0x5f
@@ -830,7 +855,7 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.append(f"    {before_logs or st}.Valid ∧ Meets m{j}")
     proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
     proofs.append(f"      spec (state layout s) (state layout {st}) ({result}){logs} := by")
-    hypotheses(image, facts, proofs)
+    hypotheses(image, facts, proofs, m)
     for n, ty in enumerate(m["inputs"]):
         if ty == "bool" and any(pred.startswith((f"(flag (param{n} = 0)", f"param{n} "))
                                 for name, pred in facts if name is not None):
@@ -862,7 +887,11 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
     for _ in entries:
         yield indent + "apply Preserves.log"
-    if entries:
+    if image.banks and kind == "write":
+        yield indent + "have callerBound := env.1"
+        yield indent + "repeat' first | exact Preserves.refl | apply Preserves.touch | apply Preserves.storeAt"
+        yield indent + "all_goals simp [Allocated, occupied, banks, layout, List.filterMap] <;> omega"
+    elif entries:
         # Peel interleaved SLOADs before the stores they follow. Reads
         # before the first store are definitionally covered by refl.
         for tail in reversed(before_logs.split(".store ")[1:]):
@@ -908,6 +937,34 @@ def coefficients(node, *, additive=False):
             yield from coefficients(item, additive=additive)
 
 
+def field_equations(image, indent, pure="", *, initial=False, owners=()):
+    """Eliminate the universal key by declaration, leaving its owner arbitrary."""
+    extra = (", empty, Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, "
+             "slot, Deployment.initial" if initial else "")
+    yield indent + "all_goals intro key"
+    yield indent + "all_goals cases key with"
+    for variant in ("scalar name", "field name owner", "relation name a b"):
+        yield indent + f"| {variant} =>"
+        if not variant.startswith("relation"):
+            names = (list(image.banks) if variant.startswith("field") else
+                     [*image.slots, *image.derived, *(p.high for p in image.packing), *image.banks])
+            for i, name in enumerate(names):
+                yield indent + f"  all_goals try by_cases name{i} : name = {quote(name)}"
+                yield indent + f"  all_goals first | (have revName{i} := Ne.symm name{i}; have notKey{i} := beq_false_of_ne name{i}) | subst name | skip"
+            if variant.startswith("field") and not initial:
+                yield indent + "  all_goals by_cases inRange : owner < 2^160"
+                for i, owner in enumerate(owners):
+                    yield indent + f"  all_goals try by_cases owner{i} : owner = {owner}"
+                    yield indent + f"  all_goals first | have revOwner{i} := Ne.symm owner{i} | subst owner | skip"
+        # Keep large bank offsets on the left. Kernel reduction of owner + 2^160
+        # can otherwise unfold Nat.add recursively while comparing two stores.
+        yield indent + ("  all_goals simp [-Nat.reduceEqDiff, Nat.add_comm, layout, state, List.lookup, banks, List.filterMap, Update.target, "
+                        "equation, Equation.holds, Storage.State.store, Storage.State.touch, "
+                        f"bne_iff_ne, beq_iff_eq{pure}{extra}, *]")
+        yield indent + "  all_goals try simp [-Nat.reduceEqDiff, *]"
+        yield indent + "  all_goals try omega"
+
+
 def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     if factors:
         # Keep large constants opaque while checking Method.execute. Using
@@ -927,6 +984,8 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             if not d.isdigit() and term[0] == "add" and hints.lookup(d) in term[1:]:
                 keep_div = "-Nat.add_div_left, -Nat.add_div_right, "
                 break
+    if hints.image.banks:
+        wire += "banks, List.filterMap, "
     yield indent + f"""simp [-Nat.add_eq_zero_iff, {keep_div}{wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
@@ -947,7 +1006,7 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         # commuted sums under DIV before matching the debit bound.
         yield indent + f"all_goals try simp (disch := omega) [{keep_div}Nat.add_comm, inv, leYes, leNo, ltYes, ltNo]"
     yield indent + f"all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, {keep_div}leYes, leNo, ltYes, ltNo]"
-    if deferred:
+    if deferred or hints.image.banks:
         yield indent + f"all_goals try simp (disch := omega) [{keep_div}equation, Update.target, ltYes, ltNo]"
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.
@@ -1001,7 +1060,10 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         yield indent + "all_goals repeat' apply And.intro"
         yield indent + "all_goals"
         yield indent + "  first"
-        yield indent + "  | apply namedEquations"
+        if hints.image.banks:
+            yield indent + "  | unfold DSL.Equations"
+        else:
+            yield indent + "  | apply namedEquations (l := layout) rfl"
         # A positive guard can expose a delayed underfunded equation in
         # Frame.close only after ltYes/ltNo discharged the previous guard.
         # Reducing that equation may also expose the returned quotient
@@ -1010,7 +1072,10 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         yield indent + f"  | (simp [equation, Update.target{commute}]; done)"
         yield from solve()
         pure = ", Expr.eval, bind, Option.bind, pure, -Prod.forall, List.forall_mem_cons" if hints.constrained else ""
-        yield indent + f"all_goals first | exact absentState | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch{pure}]"
+        if hints.image.banks:
+            yield from field_equations(hints.image, indent, pure, owners=hints.owners)
+        else:
+            yield indent + f"all_goals first | exact absentState (l := layout) rfl | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch{pure}]"
         if floors:
             yield indent + normalize
         # Constraints become arithmetic goals only after namedEquations
@@ -1063,6 +1128,13 @@ theorem runtime : Runtime spec layout code := by
         fixed = seq(f"({quote(k)}, {v})" for k, v in physical if v is not None)
         callers = seq(quote(k) for k, v in pairs if v is None)
         updates = seq(f".assign (.scalar {quote(k)}) {v if v is not None else 'sender'}" for k, v in pairs)
+        init_equations = "\n".join(field_equations(image, "    ", initial=True))
+        init_equations = "  · unfold DSL.Equations\n" + init_equations if image.banks else """  · apply namedEquations (l := layout) rfl
+    · simp [layout, Update.target]
+    · intros; rfl
+    · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,
+        Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.store, slot, Deployment.initial,
+        Storage.State.touch]"""
         yield f"""def creation : Bytes := {seq(init)}
 def assignments : Genesis := ⟨{callers}, {fixed}⟩
 
@@ -1082,12 +1154,7 @@ theorem verified : Verified source spec layout assignments creation code := by
   refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},
     ?_,rfl,?_,good.2⟩,good⟩
   · rfl
-  · apply namedEquations
-    · simp [layout, Update.target]
-    · intros; rfl
-    · simp [layout, state, List.lookup, equation, Equation.holds, Update.target, empty,
-        Genesis.apply, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, Storage.State.store, slot, Deployment.initial,
-        Storage.State.touch]
+{init_equations}
 
 #print axioms verified"""
     yield "end FormalEVM.Generated"

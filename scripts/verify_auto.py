@@ -79,8 +79,10 @@ def checked_image(package, parsed):
     terminal = entries.index(min(entries))
     starts = [pc + body_offset(mode, tag, m, last=j == terminal)
               for j, (pc, tag, m) in enumerate(zip(entries, parsed["selectors"], methods))]
+    # Bank order comes only from the DSL, never from the proposed plan.
     return Image(rt, {k: slots[k] for k in names if k in slots}, mode, entries,
-                 starts, {k: formula(v, fields) for k, v in derived.items()}, packing)
+                 starts, {k: formula(v, fields) for k, v in derived.items()}, packing,
+                 tuple(spec.get("fields", ())))
 
 
 def deployment(abi, batch):
