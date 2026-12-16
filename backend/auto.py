@@ -662,6 +662,17 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             if early_exits or planned is None or (
                     trial is not None and auto_guards.path_charge(trial) <= auto_guards.path_charge(planned)):
                 planned, heads, edges, checks = trial, warmed, exits, early
+    # Reuse the new balance in the guard and the store. Compare the actual
+    # stack schedules, including rejection exits. Keep ties deterministic.
+    if planned is not None and writes and not (implicit or any(reasons.values())):
+        summed = auto_guards.bounded_sums(checks, writes, prior)
+        if summed != checks:
+            trial, warmed, exits = candidate(summed)
+            if trial is not None and len(trial) <= len(planned):
+                old, new = (tuple(auto_guards.path_charges(c)) for c in (planned, trial))
+                if (len(old) == len(new) and all(x <= y for x, y in zip(new, old))
+                        and (len(trial) < len(planned) or new != old)):
+                    planned, heads, edges = trial, warmed, exits
     # A short bounded addition can avoid an entire mask literal. Keep the
     # direct path available to workloads which prioritize early rejections.
     if (not early_exits and len(checks) == 1 and not reasons[checks[0]]

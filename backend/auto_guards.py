@@ -5,7 +5,7 @@ has to derive each omitted inequality from the source and the path.
 """
 from functools import lru_cache
 
-from backend import auto_stack
+from backend import auto_stack, auto_word
 
 
 def solver(name):
@@ -157,6 +157,40 @@ def preflight(reasons, failures):
     proposal = {**early, **reasons}
     # Stay within the same bounded search used to share guard operands.
     return proposal if len(proposal) <= auto_stack.MAX_TESTS else reasons
+
+
+def bounded_sums(checks, writes, prior):
+    """Propose s + x <= C once the sum fits even on a rejected call.
+
+    Argument bounds must run before the first storage check. The scheduler
+    never joins a calldata predicate with a fresh cold read. Entry facts
+    must independently prove the original subtraction is defined.
+    """
+    prefix = []
+    for test in checks:
+        if (len(test) != 3 or test[0] not in ("le", "lt")
+                or test[1][0] != "arg" or test[2][0] != "lit"):
+            break
+        prefix.append(test)
+    if not prefix or len(prefix) == len(checks):
+        return checks
+    bounds = auto_word.ranges((*prior, *prefix))
+
+    def adjust(test):
+        if len(test) != 3:
+            return test
+        op, x, y = test
+        if (op in ("le", "lt") and x[0] == "arg" and y[0] == "sub"
+                and y[1][0] == "lit" and y[2][0] == "scalar"):
+            _, cap, s = y
+            value = writes.get(s[1])
+            held = auto_word.upper(s, bounds)
+            if (value in (("add", s, x), ("add", x, s)) and held <= cap[1]
+                    and held + auto_word.upper(x, bounds) <= auto_word.MAX):
+                return op, value, cap
+        return test
+
+    return [adjust(t) for t in checks]
 
 
 def short_guard(test, inputs):
