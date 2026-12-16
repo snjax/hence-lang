@@ -108,13 +108,13 @@
         "short": false,
         "suffix": false
       },
-      "creation_sha256": "97913a4fee83ed396fac3c96707d68412a18abfca2c810afc09066f28f83a511",
+      "creation_sha256": "51f79766afbdbe086caf1a710843c4070f9b654eada574dbc3cc59a6973dc2a8",
       "rejected_creation_gas": {
-        "both_max": 62928,
-        "both_zero": 62448,
-        "equal": 62928
+        "both_max": 62258,
+        "both_zero": 61778,
+        "equal": 62258
       },
-      "runtime_sha256": "8fbbe4e8500df593457afb4f72a1da526533aca9248d722adde2ae2f4569c5b2"
+      "runtime_sha256": "f54c77ce6f8c8afac5abc5711703fd0b4d6091a71f34e91f3ffa5f7a491589c9"
     },
     "v01": {
       "checked_quotes": 28,
@@ -670,5 +670,5 @@
     "solar": "0.3.1+a849fe3d",
     "solc": "0.9.0+e1c1dafd"
   },
-  "trust_sha256": "e4117a3867dc0d4d1764f89444856e7f0e8b7df6f15c57f91c4bbb3e091dbf4c"
+  "trust_sha256": "a897099dde3600c74382b1a0a716c4b68354f95e02cfbae16c5e15b4a78d27c5"
 }
