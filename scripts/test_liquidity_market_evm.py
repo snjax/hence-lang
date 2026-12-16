@@ -8,7 +8,7 @@ from allowance_fixture import ROOT, encode, hexfile, signature, standalone, word
 from backend.constructor import creation
 from backend.generate import Image, SUPPLY
 from fixed_token_fixture import TRUE, TokenChain, check_call
-from run import MAX, execute, isolated
+from run import MAX, execute
 from static_forward import create
 from test_quoted_market_evm import payout
 
@@ -201,12 +201,21 @@ def check_abi(f, package, pool, assets, init, data):
         assert not f.send(f.deployer, pool, f.rpc.keccak(internal.encode())[:10]+encode(args), ok=False)
 
 
+def next_creation(rpc, sender):
+    """CREATE uses the last 20 bytes of keccak(RLP([sender, nonce]))."""
+    nonce = int(rpc.call("eth_getTransactionCount", sender, "latest"), 16)
+    raw = nonce.to_bytes(8, "big").lstrip(b"\x00")
+    number = raw if 0 < nonce < 128 else bytes([0x80 + len(raw)]) + raw
+    payload = b"\x94" + bytes.fromhex(sender[2:]) + number
+    return "0x" + rpc.keccak(bytes([0xc0 + len(payload)]) + payload)[-40:]
+
+
 def check_lp_replies(f, deploy, assets, data, log):
     """An ABI-only shares address may point to self or refuse the last transfer."""
     x, y, _ = assets
     rpc, user = f.rpc, f.deployer
-    with isolated(rpc):
-        predicted = deploy(assets)
+    # Reusing a mined nonce just after evm_revert can stall Anvil's transaction pool.
+    predicted = next_creation(rpc, user)
     pool = deploy((x, y, predicted))
     assert pool == predicted
     child, = f.send(user, pool, data("seed", 1, 1), ok=False)
