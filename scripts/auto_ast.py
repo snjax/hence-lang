@@ -12,6 +12,13 @@ def expr(item):
     if item == "sender":
         return "sender", None
     kind, d = node(item)
+    if kind == "field":
+        owner = expr(d["owner"])
+        if owner[0] not in ("sender", "arg"):
+            raise ValueError("expected msg.sender or an address input for the field owner")
+        # Keep the symbolic owner in the identity of the word. This is
+        # never a source identifier, and a different owner may alias it.
+        return "scalar", ("field", d["name"], owner)
     if kind == "addr":
         return kind, d["n"]
     if kind == "boolean":
@@ -54,6 +61,44 @@ class Split:
     on: object
 
 
+def delta_aliases(body, known):
+    """Split unresolved field owners; map equal delta targets to one key.
+
+    The branch predicates are total address comparisons. A require fixes
+    ownership only on the path reaching the writes, so leave that require
+    in place. Preserve all source rules, including debit checks, for replay.
+    Multiple assignments to a shared key need a separate feasibility proof.
+    """
+    groups, facts = {}, {test for test, yes in known.items() if yes}
+    for op, key, term in rules(body):
+        if op == "require":
+            facts.add(term)
+        elif isinstance(key, tuple):
+            groups.setdefault(key[1], []).append((op, key))
+
+    aliases = {}
+    for changes in groups.values():
+        if not all(op in ("credit", "debit") for op, _ in changes):
+            continue
+        # Prefer debit keys so an explicit solvency check stays available
+        # even when an equal credit is written first in the source.
+        representatives = []
+        for _, key in sorted(changes, key=lambda change: change[0] != "debit"):
+            if key in aliases or key in representatives:
+                continue
+            for base in representatives:
+                x, y = base[2], key[2]
+                if ("ne", x, y) in facts or ("ne", y, x) in facts:
+                    continue
+                if ("eq", x, y) not in facts and ("eq", y, x) not in facts:
+                    return ("eq", x, y), {}
+                aliases[key] = base
+                break
+            else:
+                representatives.append(key)
+    return None, aliases
+
+
 def paths(method, leaf, *, limit=128):
     """Finite case split of entry predicates, preserving clause order.
 
@@ -78,12 +123,17 @@ def paths(method, leaf, *, limit=128):
             else:
                 active.append(r)
         if test is None:
+            body = unconditional(active)
+            test, aliases = delta_aliases(body, known)
+        if test is None:
             limit -= 1
             if limit < 0:
                 raise ValueError("too many independent conditional paths")
             # Every passing test and the opposite of each failed one hold
             # on this edge. Keep the source clauses intact for the proof.
-            arm = dict(method, body=unconditional(active))
+            arm = dict(method, body=body)
+            if aliases:
+                arm["aliases"] = aliases
             if known:
                 arm["path_conditions"] = tuple(t for t, holds in known.items() if holds)
             return leaf(arm)
@@ -186,6 +236,7 @@ class Image:
     starts: list
     derived: dict = field(default_factory=dict)
     packing: tuple = ()
+    banks: tuple = ()
 
     @property
     def terminal(self):

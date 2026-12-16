@@ -162,7 +162,7 @@ def project(spec, invariants, pinned):
     return auto_affine.project(invariants, fixed, groups, choices, choices - inexact)
 
 
-def simultaneous(items):
+def simultaneous(items, aliases=None):
     """Plan the Nat equation for each target. A credit never funds a debit.
 
     Compare each debit to the balance left after earlier debits. This works
@@ -174,6 +174,8 @@ def simultaneous(items):
     for op, name, term in items:
         if op not in ("credit", "debit", "assign", "unknown"):
             continue
+        if aliases:
+            name = aliases.get(name, name)
         bases, plus, minus = groups.setdefault(name, ([], [], []))
         if op == "credit":
             plus.append(term)
@@ -306,7 +308,7 @@ def conditions(m, invariants, skip=None):
                     defined(arg)
             elif op != "constrain" and x is not None:
                 defined(x)
-    costs, writes = simultaneous(items)
+    costs, writes = simultaneous(items, m.get("aliases"))
     for cost in costs:
         require(cost)
     if m["output"] != "unit":
