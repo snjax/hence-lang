@@ -182,6 +182,36 @@ inductive Calls.Dialogues (linked : State → σ → Prop)
       (tail : Dialogues linked step w rest o.pending t receipts final last chunks) :
       Dialogues linked step w (i :: rest) j z (o :: receipts) final last (vs :: chunks)
 
+/-- Replay child visits for any linked state and receipt relation. Only
+the per-frame scan and rollback rules depend on the storage profile. -/
+theorem callsWithDialoguesOf {link : State → σ → Prop}
+    {step : State → σ → World.Frame → Outcome → σ → Prop}
+    {w : σ → State → World.Frame → Outcome → List Calls.Visit → Prop}
+    {P : Remote.EffectLaw} {caller : World.Address} {calls : List Invocation}
+    {j final : State} {receipts : List Outcome} {a b : σ} {ns : List Nat}
+    (thread : ∀ ⦃j a f o b⦄, link j a → step j a f o b →
+      Remote.pins j.ledger.code ns codes = true →
+      ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ w a j f o vs)
+    (rollback : ∀ ⦃j a f o b⦄, step j a f o b → o.exit.success = false → o.pending = j)
+    (proof : Explains link step calls j a receipts final b)
+    (direct : ∀ i ∈ calls, Direct caller i.frame)
+    (installed : Remote.pins j.ledger.code ns codes = true) :
+    ∃ chunks, Calls.Timeline P caller calls j receipts final chunks ∧
+      Calls.Dialogues link step w calls j a receipts final b chunks := by
+  induction proof with
+  | nil base => exact ⟨[],.nil,.nil base⟩
+  | @cons i rest j a o t receipts final last pre entry ran receipt _ ih =>
+    have owner := direct i List.mem_cons_self
+    have code : (i.enter j).ledger.code = j.ledger.code := by
+      unfold Invocation.enter
+      split <;> rfl
+    obtain ⟨vs,visits,matched⟩ := thread entry receipt (by rw [code]; exact installed)
+    rw [owner.2] at visits
+    have stable := (watchRun (protect := Executed) (fun _ h => h) code ran).2.2
+    obtain ⟨chunks,more,later⟩ := ih (fun i h => direct i (List.mem_cons_of_mem _ h))
+      (by rw [stable]; exact installed)
+    exact ⟨_,.cons owner ran visits (rollback receipt) more,.cons pre entry receipt matched later⟩
+
 theorem callsWithDialogues {w : σ → State → World.Frame → Outcome → List Calls.Visit → Prop}
     {P : Remote.EffectLaw} {caller : World.Address} {calls : List Invocation}
     {j final : State} {receipts : List Outcome} {a b : σ} {ns : List Nat}
@@ -195,22 +225,12 @@ theorem callsWithDialogues {w : σ → State → World.Frame → Outcome → Lis
     ∃ chunks, Calls.Timeline P caller calls j receipts final chunks ∧
       Calls.Dialogues (Online caller rt (fun z t => ready z t ∧ targets z = ns))
         (StrictStep router ds groups encode) w calls j a receipts final b chunks := by
-  induction proof with
-  | nil base => exact ⟨[],.nil,.nil base⟩
-  | @cons i rest j a o t receipts final last pre entry ran step _ ih =>
-    have owner := direct i List.mem_cons_self
-    have code : (i.enter j).ledger.code = j.ledger.code := by
-      unfold Invocation.enter
-      split <;> rfl
-    have pinned : Remote.pins (i.enter j).ledger.code (targets a) codes = true := by
-      rw [code,entry.2.2]; exact installed
-    obtain ⟨vs,visits,matched⟩ := thread step pinned
-    rw [owner.2] at visits
-    have stable := (watchRun (protect := Executed) (fun _ h => h) code ran).2.2
-    obtain ⟨chunks,more,later⟩ := ih (fun i h => direct i (List.mem_cons_of_mem _ h))
-      (by rw [stable]; exact installed)
-    refine ⟨_,.cons owner ran visits ?_ more,.cons pre entry step matched later⟩
-    intro failed
+  refine callsWithDialoguesOf ?_ ?_ proof direct installed
+  · intro j a f o b entry step pinned
+    apply thread step
+    rw [entry.2.2]
+    exact pinned
+  · intro j a f o b step failed
     cases step.step with
     | abort _ rollback => exact rollback
     | commit _ _ _ _ _ _ _ output =>
