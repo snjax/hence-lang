@@ -4,6 +4,7 @@ import FormalEVM.Market.TotalHistory
 import FormalEVM.IR.Auto.ServiceJournal
 import FormalEVM.World.CodeNetwork
 import FormalEVM.World.CodeDirect
+import FormalEVM.World.CodeReceipts
 import FormalEVM.Market.StateHistory
 import FormalEVM.Market.GetterReplay
 import FormalEVM.Market.UpdateReplay
