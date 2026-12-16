@@ -173,6 +173,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_sends.py")
         run(sys.executable, "-B", "scripts/test_fixed_continuations.py")
         run(sys.executable, "-B", "scripts/test_fixed_sender_link.py")
+        run(sys.executable, "-B", "scripts/test_fixed_local_moves.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
         run(sys.executable, "-B", "scripts/test_fixed_certify.py", "--roles",

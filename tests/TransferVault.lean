@@ -8,7 +8,7 @@ interface Asset {
 
 contract TransferVault (s, msg) {
   state token, manager : address
-  state total : Nat
+  state total, reserve : Nat
   state balances : Nat[address]
   invariant sumsTo s.balances s.total
   event Moved(indexed address, indexed address, uint256)
