@@ -201,6 +201,12 @@ def trusted_profile(bundle, files, pinned):
                 if (json.dumps(client.get("facts"), sort_keys=True) != json.dumps(expected["clientFacts"], sort_keys=True)
                         or json.dumps(market, sort_keys=True) != json.dumps(expected, sort_keys=True)):
                     raise ValueError(f"Mismatched {cfg.name} history, dependencies or images")
+                if version >= 21:
+                    indexed = {k[len(base):]: v for k, v in files.items()
+                               if k.startswith(base + "LiquidityMarket/")}
+                    release.check_liquidity(bundle / base, bundle, cases, indexed)
+                    return (f"trusted v{version} including {cfg.name} and LiquidityMarket, "
+                            "token and dialogue histories, funded swaps and liquidity rounding")
                 if cfg.distinct:
                     extra = ", sender separation on success" if cfg.sender_on_success else ""
                     if cfg.funded:
@@ -321,6 +327,14 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 if checks["format"] >= 20:
                     print(name, market["frameGas"], market["funding"])
                 print("Assumptions", *market["assumptions"], sep="\n  ")
+            if checks["format"] >= 21:
+                pool = checks["composition"]["LiquidityMarket"]
+                print("LiquidityMarket", pool["roles"], pool["frameGas"], pool["funding"])
+                print("LiquidityMarket", pool["facts"], pool["availability"])
+                print("LiquidityMarket successful swaps imply", pool["senderOnSuccess"])
+                for rule in pool["products"] + pool["liquidity"]:
+                    print("LiquidityMarket", rule)
+                print("Assumptions", *pool["assumptions"], sep="\n  ")
             if checks["format"] >= 11:
                 for label, record in (("Collection", token), ("Product", product)):
                     coverage = record["boundTokenEffects"]

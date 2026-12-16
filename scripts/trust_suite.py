@@ -186,6 +186,18 @@ def product(root):
     return product_record(root, ROOT, TRUSTED_FORMAT)
 
 
+def liquidity_market(root):
+    import liquidity_bundle
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "certify",
+                    "examples/fixed/LiquidityMarket.lean", root / "LiquidityMarket",
+                    "--engine", "fixed", "--trust", "native", "--rules",
+                    "examples/fixed/LiquidityMarket.rules", "--expected-calls", "100"],
+                   cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "-B", "scripts/test_liquidity_bundle.py",
+                    root / "LiquidityMarket"], cwd=ROOT, check=True)
+    return liquidity_bundle.record(root, ROOT)
+
+
 def composition(root):
     source = ROOT / "examples/auto/curves/TwoWay.fem"
     bundle = root / "TwoWay-kernel"
@@ -211,6 +223,7 @@ def composition(root):
     cases["Product"] = product(root)
     cases["FixedRoles"] = mixed_roles(root)
     cases[MARKET.name] = measured_market(root)
+    cases["LiquidityMarket"] = liquidity_market(root)
     return cases
 
 

@@ -207,6 +207,7 @@ def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=()
 namespace FormalEVM.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
 def targets (s : {client}.State) : List Nat := [{targets}]
 def addresses (s : {client}.State) :=
   (infer_targets {client}.methods using {base}.slots at s) ++

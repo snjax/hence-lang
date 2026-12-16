@@ -682,6 +682,7 @@ class Bundle(unittest.TestCase):
                 "Compiler certificates including distinct deployed token addresses and two-sided measured product bounds",
                 "Compiler certificates including distinct deployed tokens, product bounds and sender separation on success",
                 "Compiler certificates including both funded measured swaps, ERC20 histories and product bounds",
+                "Compiler certificates including measured swaps and proportional liquidity with three linked tokens",
         )
         self.assertEqual(len(scopes), release.TRUSTED_FORMAT)
         self.assertEqual(set(release.COMPILER_SCOPES), {2, *release.FIXED_BY_VERSION})
@@ -719,6 +720,8 @@ class Bundle(unittest.TestCase):
                 market.update(senderOnSuccess="f.sender ≠ f.owner", assumptions=release.Market(version).assumptions)
             if version >= 20:
                 market.update(frameGas=MARKET_GAS, funding=release.FRAME_FUNDING)
+            if version >= 21:
+                payload["composition"]["LiquidityMarket"] = {"files": {}, "liquidity": [1, 2]}
 
             def suite(cmd, cwd, check):
                 self.assertEqual(cwd, source)
@@ -727,7 +730,8 @@ class Bundle(unittest.TestCase):
                 cmd[-1].mkdir()
                 release.dump(cmd[-1] / "manifest.json", payload)
 
-            with patch.object(release.subprocess, "run", side_effect=suite):
+            with patch.object(release.subprocess, "run", side_effect=suite), \
+                    patch("liquidity_bundle.record", return_value={"files": {}, "liquidity": [1, 2]}) as record:
                 if version >= 17:
                     required = [("dialogue", "dialogue history"), ("products", "product histories")]
                     if version >= 18:
@@ -750,6 +754,10 @@ class Bundle(unittest.TestCase):
                         source.mkdir()
                         (source / "lean-toolchain").write_text("toolchain")
                 release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
+                if version >= 21:
+                    record.assert_called_once_with(source / "artifacts/Trusted", source)
+                else:
+                    record.assert_not_called()
             manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
             self.assertEqual(manifest["scope"], scope)
             self.assertEqual(manifest["trusted"].get("format"), None if version == 1 else version)
@@ -1395,6 +1403,22 @@ theorem delivered : {delivery} := TokenLink.verified
             else:
                 proposal.assert_not_called()
         self.assertIn(f"v{current}", verify())
+        if current == 20:
+            proof_file = root / "LiquidityMarket/RoleLink.lean"
+            proof_file.parent.mkdir()
+            proof_file.write_text("fixture")
+            pool = {"files": {"LiquidityMarket/RoleLink.lean": verifier.digest(proof_file)},
+                    "liquidity": [1, 2]}
+            with patch.dict(profile, format=21), patch("liquidity_bundle.record", return_value=pool) as record:
+                with self.assertRaisesRegex(ValueError, "missing LiquidityMarket"):
+                    verify(21)
+                with patch.dict(cases, LiquidityMarket=pool):
+                    self.assertIn("v21", verify(21))
+                    record.assert_called_once_with(root, self.root)
+                for change, message in [({"files": {}}, "inventory"), ({"liquidity": [True, 2]}, "claims"),
+                                        ({"liquidity": [1]}, "claims")]:
+                    with patch.dict(cases, LiquidityMarket=pool | change), self.assertRaisesRegex(ValueError, message):
+                        verify(21)
         self.assertEqual(market["history"], "Timed.TokenHistory")
         self.assertEqual(market["dialogue"], "Timed.DialogueHistory")
         if current == 19:
