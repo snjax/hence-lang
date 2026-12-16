@@ -80,6 +80,9 @@ def model(d, constructor=None, *, closed="decide +kernel"):
     inv = []
     for item in d["invariants"]:
         kind, fields = node(item)
+        if kind == "sum":
+            inv.append(f".sum {quote(fields['field'])} {term(expr(fields['total']))}")
+            continue
         if kind != "holds":
             raise ValueError("expected scalar invariant")
         inv.append(".holds " + term(expr(fields["predicate"])))

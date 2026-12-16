@@ -1,6 +1,7 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints, wide_coefficient
 from auto_ast import Split, formula, initial, initial_plan, paths, preconditions, rules
+import auto_totals
 import auto_parameter
 import auto_pack
 import auto_probe
@@ -196,10 +197,12 @@ def hypotheses(image, facts, proofs, method):
     proofs.append(f"  have word : modulus = {2**256} := rfl")
     for slot in image.slots.values():
         proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
+    owners = ["e.caller", *(argument(n) for n, ty in enumerate(method["inputs"]) if ty == "address")]
     for i, _ in enumerate(image.banks, 1):
-        owners = ["e.caller", *(argument(n) for n, ty in enumerate(method["inputs"]) if ty == "address")]
         for j, owner in enumerate(owners):
             proofs.append(f"  have field{i}_{j} := good.1 ({i << 160}+{owner}) (by omega)")
+    if image.totals:
+        proofs.extend(auto_totals.entry(image, owners))
     for name, pred in facts:
         if name is None:
             proofs.append("  " + pred)
@@ -872,6 +875,9 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
     proofs.append(f"      spec (state layout s) (state layout {st}) ({result}){logs} := by")
     hypotheses(image, facts, proofs, m)
+    if image.totals and kind in ("view", "write"):
+        extra = ", logOne" if hints.events else ""
+        proofs.extend(auto_totals.preserve(image, st, hints.owners or ["e.caller"], extra))
     # Apply an address alias to all slot reads in both the goal and the
     # guard hypotheses, before unfolding the transition relation.
     if image.banks:
@@ -1086,6 +1092,8 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         yield indent + "all_goals"
         yield indent + "  first"
         if hints.image.banks:
+            if hints.image.totals:
+                yield indent + "  | assumption"
             yield indent + "  | unfold DSL.Equations"
         else:
             yield indent + "  | apply namedEquations (l := layout) rfl"
@@ -1125,7 +1133,12 @@ def generate(raw, data, image, init=None, *, trust=None):
     closed = tactics.closed
     if tactics.solver:
         yield "import FormalEVM.Automation.Solver"
+    image.totals = tuple(i["sum"] for i in data["ast"]["contract"]["invariants"] if "sum" in i)
+    if image.totals:
+        yield "import FormalEVM.DSL.Conservation"
     yield from header(raw, data, image, closed)
+    if image.totals:
+        yield auto_totals.PAIR
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
         proofs = []
         parts = list(execution(j, m, image, proofs, data["ast"]["contract"], data.get("errorTags", []),
@@ -1166,6 +1179,11 @@ theorem runtime : Runtime spec layout code := by
             f"  have bank{tag} : Genesis.Endow.key sender {tag} = {tag << 160} + sender := "
             f"Genesis.Endow.address valid (by {closed})\n"
             for tag, _ in plan["endowed"])
+        if image.totals:
+            extra = (", Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp,"
+                     " Proof.Inventory.Boot.applyAll, assignments, slot, Deployment.initial")
+            genesis = "(Genesis.apply (slot layout) assignments sender (Deployment.initial addr access))"
+            addresses += "\n".join(auto_totals.preserve(image, genesis, ["sender"], extra, initial=True)) + "\n"
         execute = "rfl" if not owners else """simp [spec, Contract.initializer, Method.execute,
       Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key,
       Expr.eval, DSL.Frame.close, underfunded, Equation.underfunded, equation, Update.target,
@@ -1194,7 +1212,7 @@ theorem verified : Verified source spec layout assignments creation code := by
         Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure, valid, *]
       all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]
-      all_goals omega
+      all_goals {"first | assumption | omega" if image.totals else "omega"}
   refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},
     ?_,rfl,?_,good.2⟩,good⟩
   · {execute}
