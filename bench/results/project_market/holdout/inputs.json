@@ -1,0 +1,268 @@
+{
+  "hardfork": "Cancun",
+  "holdout": {
+    "addresses": {
+      "coinX": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "coinY": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "market": "0x663f3ad617193148711d28f5334ee4ed07016602",
+      "shares": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+    },
+    "callsByRole": {
+      "coinX": 154,
+      "coinY": 158,
+      "market": 99,
+      "shares": 15
+    },
+    "nested": 313,
+    "sha256": "3efc56628ee2d71e3df1f4255dbf09bb43d6e37b649d7a20a47f7b41256665bc",
+    "transactions": 117
+  },
+  "images": {
+    "MarketGuided": {
+      "client": {
+        "creation": {
+          "bytes": 1091,
+          "sha256": "944b5310a9039494c2507be2a4454571e6323d7c867f753d474262c00eed46a6"
+        },
+        "runtime": {
+          "bytes": 976,
+          "sha256": "3f03f7c2ccb906d479ea0ec086a4f5702b0f32ef68a489b24a0bf38529da6f68"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 487,
+          "sha256": "f8e7c4a930b2e685fd97e062afe4b035ec6a53c9f77efe6cb1b2659358c715a4"
+        },
+        "runtime": {
+          "bytes": 443,
+          "sha256": "e74c24860cec4cd02dfd00db095149bd66e5a1807ff7f2ee1f4374f154017d8f"
+        }
+      }
+    },
+    "MarketShared": {
+      "client": {
+        "creation": {
+          "bytes": 1091,
+          "sha256": "76006a4f9cf03f351411f09ceeedcef515d05d71214604a2d08cbf95704b21ce"
+        },
+        "runtime": {
+          "bytes": 976,
+          "sha256": "ab032f7c9dcb74b2cc42b4215cf780a504b12f669c715ab64fe234f2162c1247"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 487,
+          "sha256": "cda91e564b213444414ed24a871ea56eeb4abbc48fb6ea3846751717045c6325"
+        },
+        "runtime": {
+          "bytes": 443,
+          "sha256": "3b794cc1baa5adc9bcd6b7076bd7d4183972827bd31bb3c21d8fccc223594541"
+        }
+      }
+    },
+    "m01-t01": {
+      "client": {
+        "creation": {
+          "bytes": 2025,
+          "sha256": "52b383b140d7ccac97eebc664d2c0951ca2af66b18fa367ffa92bd60aaee0e11"
+        },
+        "runtime": {
+          "bytes": 1914,
+          "sha256": "790bb7c9c157381e76b89da7024a41c94daaa55f86d1211bc5037304f894e678"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 552,
+          "sha256": "b237c5e1f184ae8196a6d4e94df0e2476a55d0e7df3ad35d0ad1d3c8d1290549"
+        },
+        "runtime": {
+          "bytes": 481,
+          "sha256": "e9d8cb490028e8ec0d86de8dbdb44a970143dc3739c172a0c900867c8ade0ec6"
+        }
+      }
+    },
+    "m08-t13": {
+      "client": {
+        "creation": {
+          "bytes": 1216,
+          "sha256": "b8ac9dbb417a8c3637acaa241aac7736ff5fd4010ec9be365176755abcbe5ac5"
+        },
+        "runtime": {
+          "bytes": 1096,
+          "sha256": "1a43b1d4473fde14dcb871343cff018520fe64989bb03dffc7a404784e2a0039"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 528,
+          "sha256": "73730df5edad44da8230738a012b81f81434da3d8ec4dec5f402bcf21d40a4fe"
+        },
+        "runtime": {
+          "bytes": 463,
+          "sha256": "b782a21b36b6bcab5d91b9e411192b13b05546b93fe7e47380ec640ccc6c0d8b"
+        }
+      }
+    },
+    "m14-t07": {
+      "client": {
+        "creation": {
+          "bytes": 1143,
+          "sha256": "088262ce686abaac2565411c3880f5f5d77b7a29b87c8483463c8a1937fdfea2"
+        },
+        "runtime": {
+          "bytes": 1023,
+          "sha256": "19f53bd138a82c841150960df6157a27d82596ce66737d9a480ab4ed15485188"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 503,
+          "sha256": "da9401a6f66a128b6d871e3936b413026fcdd8e1d530a9bbcf2551b706d7a917"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "ef5cb5f8a2ec2fec3fe484fba86f94ec2c48ad9ba4de1ce8e6f3906866dd5b2f"
+        }
+      }
+    },
+    "m14-t13": {
+      "client": {
+        "creation": {
+          "bytes": 1143,
+          "sha256": "088262ce686abaac2565411c3880f5f5d77b7a29b87c8483463c8a1937fdfea2"
+        },
+        "runtime": {
+          "bytes": 1023,
+          "sha256": "19f53bd138a82c841150960df6157a27d82596ce66737d9a480ab4ed15485188"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 528,
+          "sha256": "73730df5edad44da8230738a012b81f81434da3d8ec4dec5f402bcf21d40a4fe"
+        },
+        "runtime": {
+          "bytes": 463,
+          "sha256": "b782a21b36b6bcab5d91b9e411192b13b05546b93fe7e47380ec640ccc6c0d8b"
+        }
+      }
+    },
+    "m14-t19": {
+      "client": {
+        "creation": {
+          "bytes": 1143,
+          "sha256": "088262ce686abaac2565411c3880f5f5d77b7a29b87c8483463c8a1937fdfea2"
+        },
+        "runtime": {
+          "bytes": 1023,
+          "sha256": "19f53bd138a82c841150960df6157a27d82596ce66737d9a480ab4ed15485188"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 514,
+          "sha256": "b0429117d823ac1cd1306c8fa521870ed303eb3eba0e023b59b9156df380ea28"
+        },
+        "runtime": {
+          "bytes": 449,
+          "sha256": "906f0401abe60cbeb12ddd1cb0d05db3e528a70d04a70261cd1daef8c9e641d7"
+        }
+      }
+    },
+    "m24-t41": {
+      "client": {
+        "creation": {
+          "bytes": 1781,
+          "sha256": "3cb47c635bd7ec5163080aef7abdff92d4f14ea1e6a579b1e4a1180b79248221"
+        },
+        "runtime": {
+          "bytes": 1499,
+          "sha256": "95b5e2aade9eee7dc08bcc04651c00c3c3e35112bf804ba9e2205b8670b8d924"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 845,
+          "sha256": "da8bbf1e8db9f3e08a0172b87a2ecc41483b13e484de0b8433de1efd1ab5d009"
+        },
+        "runtime": {
+          "bytes": 705,
+          "sha256": "8c7c6aeef18eaf441d2d21e3d3355385420789e5c9b83ca1529127fbeea142a7"
+        }
+      }
+    },
+    "m29-t53": {
+      "client": {
+        "creation": {
+          "bytes": 2098,
+          "sha256": "7805345f5e4a85986454f0764393571ee11d9f030c9fd55c6d86d38478a0ac1d"
+        },
+        "runtime": {
+          "bytes": 1816,
+          "sha256": "109a041c5143cf9345afc8fd545571141a113384458778170686b1c8cf0ebfbe"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 1280,
+          "sha256": "3ee9c1bbdd3f0d5bbfc0978ed0241d216eca4c78e63cb17123eecdab3bd0a8ed"
+        },
+        "runtime": {
+          "bytes": 1140,
+          "sha256": "3ccdb6b4efb43cf6972a97cf553825da37619127bb7d332ff2eae8957d799af2"
+        }
+      }
+    }
+  },
+  "selectionSHA256": "1c3381ec41e6f7c11ca035c298b38402f7aecd0009a41fea055f921113d564e0",
+  "sources": {
+    "LiquidityMarket": {
+      "eager.lithe": "a084054794d6b33e44b860f25b7a8255986441adf59245d152a60730ac7f9c37",
+      "eager.sol": "e1954c8173ead40cdbb64deefb25672d50893047c7593d0deccd3ded176e8737",
+      "slots.sol": "fc3418993861f537b0696bf0fc264558d48e5e5eaefa3575c288753569aa73ea"
+    },
+    "Token": {
+      "mapping.lithe": "85068a1eb28ee136d549b1fdad9fdd3558cf1da8ffd18cc2ba0272fd1ea81e5a",
+      "mapping.sol": "223c8b6670f23d9b019dd8f43752cdfe5269b35dd95f4a103b76cf04d978b755",
+      "tag.sol": "577ce03eaa0e4b83be8ac59bb32ffb2954b903630ded1d0f8b7d8aabc0aac380"
+    },
+    "project": {
+      "LiquidityInterleave.scope.json": "dcac60b88c8a4515e92be021d025eb6eb463431d3823b1dc557e9bbd152c9dd2",
+      "LiquidityMarket.lean": "dc8e3bb7e6ba54a13a5ccaf9d2e0e6af159f6e1b25f1c21fcf5e363d0e7fd5fb",
+      "LiquidityMarket.peers.rules": "640118c47c6064da6c8bac27e3fc2522791363be1bc481f5ef6b3a4819bfdadd",
+      "MarketGuided.json": "ec058870bf8bde27b0608cbed91080e5737acb5d81ce3794f498a5ac3234f42e",
+      "MarketShared.json": "5d2c1f00885a277073ab52b2f22bd56c780773db28064dc72c4f9dee351f9ae0",
+      "Token.lean": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742"
+    }
+  },
+  "stateChecks": {
+    "count": 2499,
+    "sha256": "6f8b126324a71c626d062b2bbbcb8399e4b951638f6801184a6fa88960d5ea33"
+  },
+  "training": {
+    "addresses": {
+      "coinX": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "coinY": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+      "market": "0x663f3ad617193148711d28f5334ee4ed07016602",
+      "shares": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+    },
+    "callsByRole": {
+      "coinX": 60,
+      "coinY": 51,
+      "market": 41,
+      "shares": 19
+    },
+    "nested": 112,
+    "sha256": "6ba11a9d687ced2bebf23caf1ea287fee5a661f007e92b2bcbc5e79d21ccba44",
+    "transactions": 63
+  },
+  "versions": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}
