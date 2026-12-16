@@ -67,8 +67,10 @@ macro "finish_events" : tactic => `(tactic|
    all_goals first | check_payload | decide +kernel | rfl |
     (repeat' first | rfl | apply And.intro | apply Bool.and_eq_true_iff.mpr | apply decide_eq_true | omega)))
 
-macro "normalize_event_terms " "(" ctx:term ")" "[" rules:ident,* "]" : tactic => `(tactic|
-  simp (config := { contextual := $ctx, maxSteps := 600000 }) [FrameProof.Flow.eval, WP.Op.exec,
+/-- Explicit definitional steps keep the kernel from replaying long memory traces
+    while comparing the arguments of a single congruence proof. -/
+macro "normalize_event_steps " "(" ctx:term ", " implicitSteps:term ")" "[" rules:ident,* "]" : tactic => `(tactic|
+  simp (config := { contextual := $ctx, implicitDefEqProofs := $implicitSteps, maxSteps := 600000 }) [FrameProof.Flow.eval, WP.Op.exec,
         Emit.eval, Emit.evalFrom, EmitOp.eval, recordLog, Eventful.accepted, Eventful.reverted,
         Eventful.succeeded, Eventful.encodeLog, Eventful.legal, Eventful.select,
         World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
@@ -76,6 +78,9 @@ macro "normalize_event_terms " "(" ctx:term ")" "[" rules:ident,* "]" : tactic =
         Endpoint.admit, action, Header.accepts, Header.layout, DSL.Fixed.accepts,
         applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
         Surface.params, Surface.message, overlay, *, $[$rules:ident],*])
+
+macro "normalize_event_terms " "(" ctx:term ")" "[" rules:ident,* "]" : tactic =>
+  `(tactic| normalize_event_steps ($ctx, true) [$[$rules:ident],*])
 
 macro "normalize_events" "[" rules:ident,* "]" : tactic =>
   `(tactic| normalize_event_terms (true) [$[$rules:ident],*])
