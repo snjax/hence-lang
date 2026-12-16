@@ -24,6 +24,8 @@ def cases():
     yield "let a = x * 100000 let b = y * 100000 return iterate(a, 30, a * 100000 / (b + 100000))"
     yield "let v = x + (6 * 7) let k = y / (3 + 1) return iterate(v, 2, (v + k) / (1 + 1))"
     yield "let p = 2 + 1 let q = 3 return iterate(x, 3, (x + p) / q)"
+    yield "let p = y * (2 + 1) let q = y * 3 return iterate(x, 3, (x + p) / q)"
+    yield "let p = y * (2 + 2) let q = y * 3 return iterate(x, 3, (x + p) / q)"
     yield "let v = x + 0 * (5 / (2 - 2)) return iterate(v, 2, v + y)"
 
 
@@ -39,8 +41,10 @@ def test (raw : List Nat) (c : EVM.Bytes) (pc fail : Nat) (p : Prepared.Plan) : 
     for i, raw in enumerate(tests):
         details = prepared.describe(raw)
         block = prepared.compile_ast(details, objective=("gas", "size")[i%2], budget=400)
-        if i == 1:
+        if i == 1 or b"2 + 1" in raw:
             assert len(block.layout) == 1 and len(details["fixed"]) == 2
+        if b"2 + 2" in raw:
+            assert len(block.layout) == 2
         image = checked.Image()
         image.emit("STOP " * (0, 246, 300)[i % 3] + "fail: DEST 0 0 REVERT")
         block.emit(image, label="here", reject="fail")

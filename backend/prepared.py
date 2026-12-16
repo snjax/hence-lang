@@ -156,9 +156,8 @@ def _updates(arity, ast, limit, epsilon, optimize, budget):
 def batch_graph(arity, seed, fixed, retained, optimize):
     """Reduce setup and result expressions without changing the loop's ABI.
 
-    Wiring.covers deduplicates syntactically equal fixed arguments. If a
-    reduction would merge two distinct formal arguments, retain the original
-    setup until the layout checker also supports semantic aliasing.
+    Validate the complete input first. Wiring.covers checks every merged
+    fixed argument against the original expressions in Lean.
     """
     original = Graph(arity, seed, outputs=[*fixed, *retained])
     if not optimize:
@@ -167,11 +166,7 @@ def batch_graph(arity, seed, fixed, retained, optimize):
     folded = [fold_constants(e) for e in terms]
     if all(x is y for x, y in zip(terms, folded, strict=True)):
         return original
-    candidate = Graph(arity, folded[0], outputs=folded[1:])
-    stop = 1 + len(fixed)
-    if len(set(candidate.roots[1:stop])) < len(set(original.roots[1:stop])):
-        return original
-    return candidate
+    return Graph(arity, folded[0], outputs=folded[1:])
 
 
 def compile_prepared(arity, seed, fixed, ast, limit, *, epsilon=1, objective="gas",

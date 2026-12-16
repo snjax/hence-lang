@@ -77,7 +77,7 @@ def accepts (out : List Expr) (plan : List Step) (stack : List Expr) : Bool :=
   acceptsExact out plan stack ||
     (decide (out.map Expr.fold ≠ out) && acceptsExact (out.map Expr.fold) plan stack)
 
-private theorem gather_fold (a : List Nat) (es : List Expr) :
+theorem gather_fold (a : List Nat) (es : List Expr) :
     gather a (es.map Expr.fold) = gather a es := by
   induction es with
   | nil => rfl
