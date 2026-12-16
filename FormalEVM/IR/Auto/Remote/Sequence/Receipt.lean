@@ -51,7 +51,7 @@ private partial def receiptTail (e : Expr) : MetaM Expr := do
   let e := e.consumeMData
   if e.isAppOf ``Trace.calc then return e.appArg!
   if e.isAppOf ``Trace.branch then return ← receiptTail e.appFn!.appArg!
-  if e.isAppOf ``Trace.op || e.isAppOf ``Trace.mload then return ← receiptTail e.appArg!
+  if e.isAppOf ``Trace.op || e.isAppOf ``Trace.mload || e.isAppOf ``Trace.boundedLoad then return ← receiptTail e.appArg!
   failure
 
 /-- Hide the continuation while normalizing checked arithmetic. Its equation is

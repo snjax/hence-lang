@@ -89,7 +89,7 @@ class Graph:
                     args = ("." + args[0], args[1])
                 elif name in ("move", "reason", "log") and profile == "Remote.Sequence":
                     pass
-                elif (name == "mload" and profile == "Remote" and bound_loads
+                elif (name == "mload" and bound_loads
                       and op.stack[-1] is None and last_word is not None):
                     name, args = "boundedLoad", (last_word,)
                 elif name in ("mload", "mstore", "mul", "shl") or (name == "reply" and profile == "Remote"):

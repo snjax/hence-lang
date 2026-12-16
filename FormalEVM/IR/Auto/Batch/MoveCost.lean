@@ -118,7 +118,7 @@ def maximum (price : Trace → Option Nat) : List Trace → Option Nat
 
 /-- Bound the recursion by the actual call nesting of the lifted tree. -/
 def levels : Trace → Nat
-  | .op _ t | .self t | .word _ t | .mload t | .mstore t | .log _ t
+  | .op _ t | .self t | .word _ t | .boundedLoad _ t | .mload t | .mstore t | .log _ t
   | .msize t | .mul t | .shl t | .shr t | .calc _ _ t | .kernel _ _ t => levels t
   | .branch _ a b => max (levels a) (levels b)
   | .invoke _ _ t | .direct _ t | .move _ _ _ t => levels t + 1
