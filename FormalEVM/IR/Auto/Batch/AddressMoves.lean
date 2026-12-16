@@ -30,7 +30,10 @@ private def checkState (state post book moved : Expr) : MetaM Unit := do
 
 private def propose (state ctx book : Expr) (events : Array Expr) (d : Expr) : MetaM Expr := do
   let d := d.consumeMData
-  unless d.isAppOfArity ``action 4 do throwError "expected a local action without a return value"
+  -- ackAction adds [1] on success outside the transition. Keep its original
+  -- header so the backend and replay can distinguish both return conventions.
+  unless d.isAppOfArity ``action 4 || d.isAppOfArity ``ackAction 4 do
+    throwError "expected a local action with no output or a bool acknowledgement"
   let signature ← mkListLit (mkConst ``Field)
     [mkApp (mkConst ``Field.scalar) (mkConst ``Atom.address),
      mkApp (mkConst ``Field.scalar) (mkConst ``Atom.uint)]

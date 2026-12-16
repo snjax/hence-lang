@@ -20,7 +20,7 @@ contract MoveVault (s, msg) {
   external deposit(n : uint256) => do
     requireTrue s.asset Collateral.transferFrom(msg.sender, msg.self, n)
     update s { tickets[msg.sender] += n, issued += n }
-  external transfer(dst : address, n : uint256) =>
+  external transfer(dst : address, n : uint256) : bool =>
     update s { tickets[msg.sender] -= n, tickets[dst] += n }
   view balanceOf(holder : address) : uint256 => s.tickets holder
   external configure(operator : address, n : uint256) => do
@@ -35,6 +35,7 @@ def moves := infer_address_moves methods using accountBase with_events events
 #guard moves == [1]
 def plans := infer_move_plans (pick methods moves) using accountBase with_events events
 #guard plans.map (·.header.canonical) == ["transfer(address,uint256)"]
+#guard plans.map (·.header.outputs) == [[.scalar .bool]]
 #guard plans.all (fun r => r.writes.isEmpty && r.tests.isEmpty && r.logs.isEmpty)
 #guard (infer_sends methods using scalarSlots with_book accountBase).map (·.name) == ["deposit"]
 #guard (infer_updates (pick methods [3]) using scalarSlots).map (·.writes) ==
@@ -47,9 +48,9 @@ def runMove (dst n : Nat) :=
   match methods[1].admit s ⟨5,9,0⟩ [dst,n] with
   | .done r => some (r.values, r.state.issued, r.state.tickets 5, r.state.tickets 6, r.state.tickets 7)
   | _ => none
-#guard runMove 5 (2^256 - 2) == some ([], 2^256 - 1, 2^256 - 2, 0, 1)
+#guard runMove 5 (2^256 - 2) == some ([1], 2^256 - 1, 2^256 - 2, 0, 1)
 #guard runMove 5 (2^256 - 1) == none
-#guard runMove 6 (2^256 - 2) == some ([], 2^256 - 1, 0, 2^256 - 2, 1)
+#guard runMove 6 (2^256 - 2) == some ([1], 2^256 - 1, 0, 2^256 - 2, 1)
 #guard runMove (2^160) 0 == none
 end MoveVault
 
@@ -66,28 +67,45 @@ contract CertificateLedger (s, msg) {
       emit Moved(msg.sender, to, amount)
   external give(who : address, x : uint256) =>
     update s { units[msg.sender] -= x, units[who] += x }
+  external pay(to : address, amount : uint256) : bool =>
+    update s { units[to] += amount, units[msg.sender] -= amount }
+      emit Moved(msg.sender, to, amount)
 }
 
 namespace CertificateLedger
 def book := address_field CertificateLedger.State
 def ids := infer_address_moves methods using book with_events events
-#guard ids == [0,1]
+#guard ids == [0,1,2]
 def routes := infer_move_plans (pick methods ids) using book with_events events
-#guard routes.map (·.header.name) == ["send", "give"]
-#guard routes.map (·.logs.map (·.event.name)) == [["Moved"], []]
-#guard routes.map (·.logs.map (·.values)) == [[[.caller, .arg 0, .arg 1]], []]
+#guard routes.map (·.header.name) == ["send", "give", "pay"]
+#guard routes.map (·.header.outputs) == [[], [], [.scalar .bool]]
+#guard routes.map (·.logs.map (·.event.name)) == [["Moved"], [], ["Moved"]]
+#guard routes.map (·.logs.map (·.values)) ==
+  [[[.caller, .arg 0, .arg 1]], [], [[.caller, .arg 0, .arg 1]]]
 #guard (infer_address_moves methods using book with_events []) == [1]
 
+-- Identical moves in one API keep their own ABI success data and events.
+def outcomes (dst n : Nat) :=
+  let s : State := { total := 7, units := fun k => if k = 5 then 7 else 0 }
+  methods.map fun d =>
+    match d.admit s ⟨5,9,0⟩ [dst,n] with
+    | .done r => some (r.values, r.state.units 5, r.state.units 6, r.logs.map DSL.Fixed.Log.values)
+    | _ => none
+#guard outcomes 5 7 == [some ([],7,0,[[5,5,7]]), some ([],7,0,[]), some ([1],7,0,[[5,5,7]])]
+#guard outcomes 6 7 == [some ([],0,7,[[5,6,7]]), some ([],0,7,[]), some ([1],0,7,[[5,6,7]])]
+#guard outcomes 5 8 == [none, none, none]
+
 def invalid : List (Endpoint State) := api (s, msg) {
-  external ack(to : address, n : uint256) : bool =>
-    update s { units[msg.sender] -= n, units[to] += n }
+  external explicitValue(to : address, n : uint256) : bool => do
+    let moved ← transferUnits s.units msg.sender to n
+    return {«state» := {s with units := moved}, values := [0]}
   external backwards(to : address, n : uint256) =>
     update s { units[to] -= n, units[msg.sender] += n }
   external wrongType(to : uint256, n : uint256) =>
     update s { units[msg.sender] -= n, units[to] += n }
   external wrongAmount(to : address, _n : uint256) =>
     update s { units[msg.sender] -= 1, units[to] += 1 }
-  external changed(to : address, n : uint256) =>
+  external changed(to : address, n : uint256) : bool =>
     update s { units[msg.sender] -= n, units[to] += n, total = n }
   external ignored(to : address, n : uint256) => do
     let _ ← transferUnits s.units msg.sender to n
