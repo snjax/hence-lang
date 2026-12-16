@@ -70,6 +70,67 @@ def FuelStep.before : FuelStep → Nat → Nat
   | .read h ret => queryBudget h ret
   | .move _ mode => moveBudget mode
 
+namespace Branch
+variable {α β : Type} [DecidableEq β]
+abbrev Arm (β : Type) := β × List FuelStep
+def cost (xs : List FuelStep) := xs.foldr FuelStep.before 0
+def schedule (xs : List FuelStep) := xs.filter fun
+  | .localPath .. => false
+  | _ => true
+
+/-- Select a real suffix of maximum entry budget. All branches
+    must agree on the response guards and ABI sequence. The selected cost
+    starts at zero after the final return, as in readEstimate and moveEstimate. -/
+def highest (plan : α → Option (Arm β)) : List α → Option (Arm β)
+  | [] => none
+  | [x] => plan x
+  | x::y::ys => do
+    let a ← plan x
+    let b ← highest plan (y::ys)
+    if a.1 = b.1 ∧ schedule a.2 = schedule b.2 then
+      return (a.1, if cost a.2 ≤ cost b.2 then b.2 else a.2)
+    else none
+
+theorem highest_at {plan : α → Option (Arm β)} {edges : List α} {ret : β}
+    {steps : List FuelStep} {e : α} (ok : highest plan edges = some (ret, steps))
+    (mem : e ∈ edges) : ∃ actual, plan e = some (ret, actual) ∧ cost actual ≤ cost steps := by
+  induction edges generalizing ret steps with
+  | nil => contradiction
+  | cons x xs ih =>
+    cases xs with
+    | nil =>
+      obtain rfl := List.mem_singleton.mp mem
+      exact ⟨steps, by simpa [highest] using ok, Nat.le_refl _⟩
+    | cons y ys =>
+      simp only [highest, bind, pure, Option.bind_eq_some_iff] at ok
+      obtain ⟨⟨a,l⟩,one,⟨b,r⟩,more,ok⟩ := ok
+      split at ok <;> try contradiction
+      next eq =>
+        have same : a = b := eq.1
+        subst b
+        obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj ok)
+        rcases List.mem_cons.mp mem with rfl | tail
+        · refine ⟨l,one,?_⟩
+          split
+          · assumption
+          · exact Nat.le_refl _
+        · obtain ⟨actual,branch,le⟩ := ih more tail
+          refine ⟨actual,branch, Nat.le_trans le ?_⟩
+          split
+          · exact Nat.le_refl _
+          · exact Nat.le_of_not_ge (by assumption)
+
+theorem forkPlan_at {edges : List α} {parse : α → Option (β × α)}
+    {suffix : α → Option (List FuelStep)} {edge : α} {ret : β} {steps : List FuelStep}
+    (ok : highest (planAfter parse suffix) edges = some (ret, steps)) (mem : edge ∈ edges) :
+    ∃ more actual, parse edge = some (ret, more) ∧ suffix more = some actual ∧
+      actual.foldr FuelStep.before 0 ≤ steps.foldr FuelStep.before 0 := by
+  obtain ⟨actual,one,le⟩ := highest_at ok mem
+  obtain ⟨more,h,k⟩ := planAfter_eq one
+  exact ⟨more,actual,h,k,le⟩
+
+end Branch
+
 def estimate (steps : List FuelStep) (tail : Nat := 0) : Option Nat :=
   if steps.all FuelStep.valid then some (steps.foldr FuelStep.before tail) else none
 

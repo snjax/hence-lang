@@ -40,7 +40,7 @@ def readPlan : List Header → Trace → Option (List FuelStep)
     return [.localPath (n+k) (n+k)]
   | h::hs, tr => do
     let n ← tr.localLimit
-    let (ret,rest) ← commonPlan (boundaries tr) (planAfter nextRead (readPlan hs))
+    let (ret,rest) ← Branch.highest (planAfter nextRead (readPlan hs)) (boundaries tr)
     return .localPath n n :: .read h ret :: rest
 
 def readEstimate (methods : List Header) (tr : Trace) :=
@@ -185,7 +185,7 @@ private theorem runPlan {steps : List FuelStep}
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
     have mem := memberOfBoundary mem body (fun h => nomatch h)
-    obtain ⟨more,call,tailPlan⟩ := planAfter_eq (commonPlan_at shared mem)
+    obtain ⟨more,actual,call,tailPlan,limit⟩ := Branch.forkPlan_at shared mem
     unfold nextRead at call
     split at call <;> try contradiction
     · next d ret suffix eq =>
@@ -198,7 +198,7 @@ private theorem runPlan {steps : List FuelStep}
         exact atRead (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check True.intro room
-          (fun small warm _ subPt subStage => ih last (cont n small warm) subPt subStage tailPlan)
+          (fun small warm _ subPt subStage => (ih last (cont n small warm) subPt subStage tailPlan).weaken limit)
     · next d short suffix eq =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
@@ -211,7 +211,7 @@ private theorem runPlan {steps : List FuelStep}
           (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check small room
-          (fun small warm _ subPt subStage => ih last (cont n small warm) subPt subStage tailPlan)
+          (fun small warm _ subPt subStage => (ih last (cont n small warm) subPt subStage tailPlan).weaken limit)
 
 /-- A computed price covers all local work from the given lifted entry,
     all read calls (including EIP-150), and the successful terminal.

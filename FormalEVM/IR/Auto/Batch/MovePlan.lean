@@ -40,10 +40,10 @@ def movePlan : List Header → Trace → Option (List FuelStep)
   | h::hs, tr => do
     let n ← tr.localLimit
     if h.view then
-      let (resume,rest) ← commonPlan (exits tr) (planAfter nextQuery (movePlan hs))
+      let (resume,rest) ← Branch.highest (planAfter nextQuery (movePlan hs)) (exits tr)
       return .localPath n n :: .read h resume :: rest
     else
-      let (mode,rest) ← commonPlan (exits tr) (planAfter nextMove (movePlan hs))
+      let (mode,rest) ← Branch.highest (planAfter nextMove (movePlan hs)) (exits tr)
       return .localPath n n :: .move h mode :: rest
 
 def moveEstimate (methods : List Header) (tr : Trace) :=
@@ -211,7 +211,7 @@ private theorem runMoves {steps : List FuelStep}
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
     have mem := liveExit mem body (fun h => nomatch h)
-    obtain ⟨more,call,tailPlan⟩ := planAfter_eq (commonPlan_at shared mem)
+    obtain ⟨more,actual,call,tailPlan,limit⟩ := Branch.forkPlan_at shared mem
     unfold nextQuery at call
     split at call <;> try contradiction
     · next d ret suffix eq =>
@@ -224,7 +224,7 @@ private theorem runMoves {steps : List FuelStep}
         exact atRead (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check True.intro room
-          (fun small warm _ subPt _ => ih ready initial depth last (cont n small warm) subPt tailPlan)
+          (fun small warm _ subPt _ => (ih ready initial depth last (cont n small warm) subPt tailPlan).weaken limit)
     · next d suffix eq =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
@@ -236,7 +236,7 @@ private theorem runMoves {steps : List FuelStep}
           (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check (by simp [StaticRead.Resume.fits]) room
-          (fun small warm _ subPt _ => ih ready initial depth last (cont n small warm) subPt tailPlan)
+          (fun small warm _ subPt _ => (ih ready initial depth last (cont n small warm) subPt tailPlan).weaken limit)
 
   | @send book req target m post k headers step tail ih =>
     have isView : req.method.view = false := by
@@ -250,7 +250,7 @@ private theorem runMoves {steps : List FuelStep}
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,t,guard,body,point,_⟩ := edge
     have mem := liveExit mem body (fun h => nomatch h)
-    obtain ⟨more,call,tailPlan⟩ := planAfter_eq (commonPlan_at shared mem)
+    obtain ⟨more,actual,call,tailPlan,limit⟩ := Branch.forkPlan_at shared mem
     unfold nextMove at call
     split at call <;> try contradiction
     next mode d ret suffix eq =>
@@ -264,7 +264,7 @@ private theorem runMoves {steps : List FuelStep}
       refine atMove (mode:=mode) (d:=d) (ret:=ret) (xs:=stack.drop mode.consumed)
         (scratch:=memory.drop (req.args.length+1)) ready initial depth sender step point abi check room ?_
       intro j' ready' tokens fits img ctx v u cur logs _ point'
-      refine ih ready' tokens fits (by rw [img]; exact last) ?_ point' tailPlan
+      refine (ih ready' tokens fits (by rw [img]; exact last) ?_ point' tailPlan).weaken limit
       unfold Remote.Sequence.Models
       rw [ctx,←logs]
       have eq : {t with warm:=u.warm,refund:=u.refund,logs:=u.logs} = u := by

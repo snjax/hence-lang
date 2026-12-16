@@ -56,6 +56,16 @@ example : Calls.readEstimate [getter] (.branch 0 view two) = none := by decide +
 example : Calls.readEstimate [getter,getter] (.branch 0 two two) = some (2133 +
     Calls.queryBudget getter (.direct 0 true) (2123 +
       Calls.queryBudget getter (.direct 0 true) (22110 + 104))) := by decide +kernel
+
+-- Both branches make two reads. Check the second guard too, including
+-- when the cheaper suffix would otherwise be discarded by the maximum.
+private def changedGuard := prepare (.direct 58 true (prepare (.direct 58 false store)))
+private def slow := prepare (.direct 58 true (prepare (.direct 58 true (.op (.next .label) store))))
+example : Calls.readEstimate [getter,getter] (.branch 0 two slow) = some (2133 +
+    Calls.queryBudget getter (.direct 0 true) (2123 +
+      Calls.queryBudget getter (.direct 0 true) (22111 + 104))) := by decide +kernel
+example : Calls.readEstimate [getter,getter] (.branch 0 changedGuard slow) = none := by decide +kernel
+example : Calls.readEstimate [getter,getter] (.branch 0 slow changedGuard) = none := by decide +kernel
 example : Calls.readEstimate [getter,getter] view = none := by decide +kernel
 example : Calls.readEstimate [TokenPeer.interface .transfer] view = none := by decide +kernel
 

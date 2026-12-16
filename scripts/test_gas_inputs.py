@@ -79,6 +79,46 @@ end
     yield f"end {sample}"
 
 
+def fork_window(move, longer_first):
+    """Lift two real call sites. Only one continuation pays for an extra label."""
+    if move:
+        lock = lift.ACQUIRE
+        invoke = bytes.fromhex("63a9059cbb5f5260043560205260243560405260205f6044601c5f5f54"
+                               "5af15f51600114163d602014161560")
+        finish = bytes.fromhex("602435600155") + lift.RELEASE
+        method = ".transfer"
+        kind, typ = "move", "Remote.Sequence.Trace"
+        expected = "2185 + Calls.moveBudget .direct (22109 + 104 + 1)"
+    else:
+        lock = b""
+        invoke = bytes.fromhex("6318160ddd5f52595f6004601c5f545afa3d5914161560")
+        finish = bytes.fromhex("595ff3")
+        method = ".totalSupply"
+        kind, typ = "read", "Remote.Trace"
+        expected = "2143 + Calls.queryBudget (TokenPeer.interface .totalSupply) (.direct 0 true) 5"
+    size = len(invoke) + 2 + len(finish)
+    target = len(lock) + 6 + size + int(longer_first)
+    reject = len(lock) + 6 + 2 * size + 2
+    entry = lock + bytes([96, 4, 53, 96, target, 87])
+    call = invoke + bytes([reject, 87])
+    short, long = call + finish, call + b"\x5b" + finish
+    first, second = (long, short) if longer_first else (short, long)
+    runtime = entry + first + b"\x5b" + second + lift.REJECT
+    trace = lift_remote.trace(runtime, 0, effects=move, mixed=move)
+    changed = target + 1 + len(invoke)
+    return f"""
+namespace Fork{kind}{int(longer_first)}
+private def image : EVM.Bytes := {list(runtime)}
+private def lifted : {typ} := {trace}
+private def broken := image.set {changed} 0
+example : lifted.check image (EVM.jumpdests image) {len(lock)} = true := by decide +kernel
+example : lifted.check broken (EVM.jumpdests broken) {len(lock)} = false := by decide +kernel
+example : Calls.{kind}Estimate [TokenPeer.interface {method}] lifted = some ({expected}) :=
+  by decide +kernel
+end Fork{kind}{int(longer_first)}
+"""
+
+
 def main():
     fixed_views.build_modules("IR.Auto.Batch.MovePlan")
     for test in ("TestRemoteLocal.lean", "TestMoveLocal.lean"):
@@ -95,6 +135,7 @@ example : Calls.moveEstimate [] (.calc .add 1 (.calc .mul 1 .done)) =
     some (28 + 53 + 104) := by decide +kernel
 example : Calls.moveEstimate [] (.calc .add 1 .revert) = none := by decide +kernel
 """
+    source += "".join(fork_window(move, first) for move in (False, True) for first in (False, True))
     source += "\n".join(line for sample in EXAMPLES for line in fixture(sample))
     out = fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
     found = set()
