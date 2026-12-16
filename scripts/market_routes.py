@@ -5,6 +5,7 @@ import market_trades
 from market_trades import bounds
 
 MODULE = "FormalEVM.IR.Auto.ServiceRouteEntry"
+TIMED = "FormalEVM.IR.Auto.ServiceRouteTiming"
 
 
 def claim(labels, *, execution=False):
@@ -35,11 +36,14 @@ theorem reserveHop : reservePath code {start} {labels['query']} {labels['riReser
 """
 
 
-def generate(plan, code, labels, ops, entry_steps):
+def generate(plan, code, labels, ops, entry_steps, *, timed=False):
+    """With timed=True, consume decoding(..., timed_routes=True) from market_replay.
+    The two priced spans are separated by the lock and optional registry lookup.
+    """
     indexes = {r["name"]: i for i, r in enumerate(plan["surface"]["abi"])}
-    proof = ["""section
+    proof = [f"""section
 open IR.Auto.ServiceRoutes IR.Auto.ServiceReplay World.Execution
-attribute [local irreducible] CheckedPath
+attribute [local irreducible] CheckedPath{" TimedPath" if timed else ""}
 set_option linter.unusedSimpArgs false"""]
     proof.append(reserve(labels, code, ops, entry_steps))
     proof.append(f"""def settlements : IR.Auto.ServiceRoutes.Settlements
@@ -49,8 +53,8 @@ set_option linter.unusedSimpArgs false"""]
     # Reuse the closed byte check, but replay the ordered predicates separately.
     blocks = {}
 
-    def guarded(title, start, stop=None, prefix=None):
-        span = prefix, start, stop
+    def guarded(title, start, stop=None, prefix=None, *, meter=False):
+        span = prefix, start, stop, meter
         if span not in blocks:
             parts = []
             if prefix is not None:
@@ -61,11 +65,13 @@ set_option linter.unusedSimpArgs false"""]
                     extra = extra[:extra.index("jump") + 1]
                 parts.append((prefix, extra))
             parts.append((start, market_trades.block(code, start, ops, stop)))
-            checks, blocks[span] = market_trades.guarded_steps(title, parts, entry_steps)
+            checks, *trace = market_trades.guarded_steps(title, parts, entry_steps, timed=meter)
+            blocks[span] = trace
             proof.append(checks)
         return blocks[span]
 
     names, readers, shared, priced, post = [], [], {}, {}, []
+    decoders, resumed, shared_costs = [], [], {}
     for row in plan["routes"]:
         key = f"hop{len(names)}"
         names.append(key)
@@ -82,11 +88,22 @@ set_option linter.unusedSimpArgs false"""]
         if path not in shared:
             title = f"peerTests{len(shared)}"
             shared[path] = title
-            body = guarded(title, common, pricing, prefix)
-            proof.append(f"""theorem {title} : sharedPath code {resume} {pricing} reject {demands} := by
+            body, *fees = guarded(title, common, pricing, prefix, meter=timed)
+            claim_path = f"sharedPath code {resume} {pricing} reject {demands}"
+            if timed:
+                gas, = fees
+                if shared_costs.setdefault(resume, gas) != gas:
+                    raise ValueError("inconsistent cost for shared peer guards")
+                claim_path = f"timedShared code {resume} {pricing} reject {demands} {gas}"
+            proof.append(f"""theorem {title} : {claim_path} := by
   intro d peer recipient m
   simp only [passesAt, Guard.holds, arg]
 {body}""")
+        guard = shared[path]
+        if timed:
+            decoders.append(f"decode{index}")
+            resumed.append(guard)
+            guard = f"fun d peer to m => ({guard} d peer to m).forget"
         pc = lock + 4
         _, span, steps = entry_steps(pc, market_trades.block(code, pc, ops))
         proof.append(f"""def {key} : Hop := ⟨decode{index}, {lookup}, .{side.lower()}, {transfer},
@@ -108,7 +125,7 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
   positive := by
 {indent(market_trades.positive_amount(key, f"decode{index}"), "    ")}
   resume := by rw [destinations]; decide
-  guard := {shared[path]}
+  guard := {guard}
 """)
         price = labels["riPrice" if side == "Input" else "roPrice"]
         start = labels.get(row["name"] + ".limits", price)
@@ -117,7 +134,7 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
         if settle not in priced:
             title = f"routedLimit{len(priced)}"
             priced[settle] = title
-            body = guarded(title, start)
+            body, = guarded(title, start)
             proof.append(f"""theorem {title} : ∀ d, Hop.limitPath {key} {params} {start} d := by
   intro d price quote peer to m
   simp only [{key}, settlements, IR.Auto.ServiceLimits.Bound.holds, Token.arg, arg, List.all,
@@ -153,11 +170,26 @@ theorem {key}_priced : Hop.priced {key} {params} := by
     members = "\n".join(f"    · exact {reader}" for reader in readers)
     paths = "\n".join(f"    · exact {key}_entry" for key in names)
     post = "\n".join(post)
+    timing = ""
+    if timed:
+        costs = [f"{key}_cost" for key in decoders]
+        costs.extend(f"({pc}, {gas})" for pc, gas in shared_costs.items())
+        before = "\n".join(f"    · exact {key}_timed" for key in decoders)
+        after = "\n".join(f"    · exact {key}" for key in resumed)
+        timing = f"""def routeCosts : IR.Auto.ServiceTrades.GuardCosts := [{', '.join(costs)}]
+theorem routeTiming : Priced code reject hops routeCosts where
+  paths := by
+{intro}
+{before}
+  shared := by
+{intro}
+{after}
+"""
     proof.append(f"""def peerSites : IR.Auto.ServiceRoutes.Sites
   | .input => ({labels['routeInput']}, {labels['routeInputPricing']})
   | .output => ({labels['routeOutput']}, {labels['routeOutputPricing']})
 def hops := [{', '.join(names)}]
-theorem routed : {claim(labels)} where
+{timing}theorem routed : {claim(labels)} where
   decoded := decoding
   parsed := by native_decide
   connected := by native_decide
