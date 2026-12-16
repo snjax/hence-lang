@@ -54,15 +54,20 @@ def calculation(code, pc):
             return name, dest, end + 1
 
 
-def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, arithmetic=False):
+def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, arithmetic=False,
+          memory_arithmetic=False):
     """Follow constant jumps, including chained return addresses on stack.
 
     In a World action or query, kernels maps an entry PC to (Lean name, arity).
     This is a cut point, not an allowlist. Lean requires a proof of the entire
     body and checks the stack, concrete linked image and actual return address.
+    memory_arithmetic opts into folding checked blocks after the first MSTORE,
+    independently of arithmetic, to keep older linked traces reproducible.
     """
     if arithmetic and not (effects or query):
         raise ValueError("checked rollback requires a World action or query")
+    if memory_arithmetic and not effects:
+        raise ValueError("checked memory rollback requires a World action")
     if effects and query:
         raise ValueError("a query cannot acquire the transient lock")
     if kernels and not (effects or query):
@@ -116,7 +121,8 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             return f"({step} {walk(pc + 1, tuple(out), seen)})"
         if effects and (op == 0x52 or 0xa0 <= op <= 0xa4):
             hint, used = lift_emit.scan(code, pc, stack, visited=() if kernels else visited, fuel=left + 1,
-                                        terminal=terminal, ops=OPS, effects=EFFECTS, reject=REJECT)
+                                        terminal=terminal, ops=OPS, effects=EFFECTS, reject=REJECT,
+                                        calculation=calculation if memory_arithmetic else None)
             left -= used - 1
             return hint
         if 0x60 <= op <= 0x7f:
@@ -194,7 +200,7 @@ def read_memory(code, start):
                           ops=OPS, effects={}, query=True)[0]
 
 
-def guarded(code, start, *, arithmetic=False):
+def guarded(code, start, *, arithmetic=False, memory_arithmetic=False):
     """Read fixed-width calldata checks up to the static guard or acquisition.
 
     Both the jump targets and equivalence with the contract's own ABI are
@@ -208,11 +214,13 @@ def guarded(code, start, *, arithmetic=False):
             raise ValueError(f"unsupported width check at pc {pc}")
         tests.append(f"⟨{raw[1]},{raw[4]}⟩")
         pc += 9
-    return f"⟨[{','.join(tests)}], {trace(code, pc, effects=True, arithmetic=arithmetic)}⟩"
+    path = trace(code, pc, effects=True, arithmetic=arithmetic, memory_arithmetic=memory_arithmetic)
+    return f"⟨[{','.join(tests)}], {path}⟩"
 
 
-def guarded_module(namespace, code, starts, *, name, arithmetic=False):
-    paths = ",\n   ".join(guarded(code, pc, arithmetic=arithmetic) for pc in starts)
+def guarded_module(namespace, code, starts, *, name, arithmetic=False, memory_arithmetic=False):
+    paths = ",\n   ".join(guarded(code, pc, arithmetic=arithmetic, memory_arithmetic=memory_arithmetic)
+                           for pc in starts)
     return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
 import FormalEVM.IR.Auto.Narrow
 

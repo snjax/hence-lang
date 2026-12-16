@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Emit
+import FormalEVM.IR.Auto.Arithmetic
 
 /-! A memory path with checked side exits. Both the fall-through and
 the revert destination are checked on the actual image. The success
@@ -10,6 +11,7 @@ set_option maxHeartbeats 1200000
 inductive MemoryOp where
   | step (op : EmitOp)
   | deny (dest : Nat)
+  | calc (op : Checked.Bin) (reject : Nat)
   deriving Repr
 
 abbrev MemoryPath := List MemoryOp
@@ -18,6 +20,8 @@ namespace MemoryPath
 def check (c : Bytes) (labels : List Nat) (held ack : Bool) : MemoryPath → Nat → Bool
   | [], pc => Region.sees c pc (finishOps held ack)
   | .step op :: ops, pc => op.check c labels pc && check c labels held ack ops (op.after pc)
+  | .calc op reject :: ops, pc =>
+    Arithmetic.check c labels pc reject op && check c labels held ack ops (Arithmetic.nextPC pc reject op)
   | .deny d :: ops, pc =>
     Region.sees c pc [.op 87] && decide (d ∈ labels) &&
       Region.sees c d [.op 91,.op 95,.op 95,.op 253] && check c labels held ack ops (pc+1)
@@ -28,6 +32,8 @@ def eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
   | [], xs, t, _ => if xs.length ≤ 1022 then Q false t else False
   | .step op :: ops, xs, t, ws =>
     op.eval data i e time (eval data i e time s Q ops) xs t ws
+  | .calc op _ :: ops, x::y::xs, t, ws =>
+    Arithmetic.eval op x y xs (Q true s) (fun ys => eval data i e time s Q ops ys t ws)
   | .deny d :: ops, k::v::xs, t, ws =>
     if k = d ∧ xs.length ≤ 1022 then
       (v = 0 → eval data i e time s Q ops xs t ws) ∧ (v ≠ 0 → Q true s)
@@ -52,6 +58,15 @@ theorem sound {ops : MemoryPath} {held ack : Bool} {j : State} {f : World.Frame}
     | step op =>
       obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
       exact EmitOp.sound (op := op) rw first proof (fun _ _ _ h => ih last h)
+    | «calc» op reject =>
+      rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+      obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+      rw [eval] at proof
+      apply Arithmetic.paths (World.Pure.input f) (payload ws) first proof
+      · intro paid ys path guard limit refused
+        exact Suffix.pure (j := inside held j f t) (f := f) (AtMem.revert (ws := ws) guard limit refused) path
+      · intro paid ys path value
+        exact Suffix.pure (j := inside held j f t) (f := f) (ih last value) path
     | deny d =>
       obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
       rcases xs with _|⟨k,_|⟨v,xs⟩⟩ <;> try contradiction

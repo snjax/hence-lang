@@ -32,6 +32,8 @@ def memory (c : Bytes) (labels : List Nat) (held ack : Bool) : MemoryPath → Na
   | [], pc => test c pc (finishOps held ack)
   | .step op :: ops, pc =>
     emitOp c labels pc op && memory c labels held ack ops (op.after pc)
+  | .calc op reject :: ops, pc =>
+    calculation c labels pc reject op && memory c labels held ack ops (Arithmetic.nextPC pc reject op)
   | .deny d :: ops, pc =>
     test c pc [.op 87] && decide (d ∈ labels) &&
       test c d [.op 91,.op 95,.op 95,.op 253] && memory c labels held ack ops (pc+1)
@@ -41,7 +43,7 @@ theorem memory_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (ops : Memor
   induction ops generalizing pc with
   | nil => exact test_eq _ _ _
   | cons op ops ih =>
-    cases op <;> simp only [MemoryPath.check, memory, emitOp_eq, test_eq, ih]
+    cases op <;> simp only [MemoryPath.check, memory, emitOp_eq, calculation_eq, test_eq, ih]
 
 def readMemory (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
   | [], pc => test c pc [.op 95,.op 82,.lit 1 32,.op 95,.op 243]

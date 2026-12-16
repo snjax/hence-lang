@@ -23,7 +23,8 @@ def shuffle(stack, op, pc):
     return f".swap {n}"
 
 
-def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False, reject=None):
+def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False, reject=None,
+         calculation=None):
     """Lift a word-returning query or a Flow.emit suffix, including its exit."""
     stack = list(stack)
     visited = set(visited)
@@ -39,13 +40,20 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False,
             if len(stack) > 1022:
                 raise ValueError(f"event exit exceeds stack limit at pc {pc}")
             if guarded:
-                steps = [h if h.startswith(".deny ") else f".step ({h})" for h in hints]
+                steps = [h if h.startswith((".deny ", ".calc ")) else f".step ({h})" for h in hints]
                 return "(.memory [" + ", ".join(steps) + "])", len(hints) + 1
             trace = "[" + ", ".join(hints) + "]"
             return (trace if query else f"(.emit {trace})"), len(hints) + 1
 
         op, nxt = code[pc], pc + 1
-        if 0x60 <= op <= 0x7f:
+        if calculation and not query and (match := calculation(code, pc)):
+            if len(stack) < 2:
+                raise ValueError(f"underflow at pc {pc}")
+            operator, dest, nxt = match
+            stack[-2:] = [None]
+            guarded = True
+            hint = f".calc .{operator} {dest}"
+        elif 0x60 <= op <= 0x7f:
             width = op - 0x5f
             nxt += width
             if nxt > len(code):

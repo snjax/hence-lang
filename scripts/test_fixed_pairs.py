@@ -53,6 +53,23 @@ class Pairs(unittest.TestCase):
             self.assertEqual(spend.count(".deny "), 3)
             self.assertEqual(spend.count(".store"), 3)
             self.assertIn(".logFrom 3 2", spend)
+            compact = lift.guarded(code, pcs[4], arithmetic=True, memory_arithmetic=True)
+            self.assertEqual(compact.count(".calc .sub "), 2)
+            self.assertEqual(compact.count(".calc .add "), 1)
+            self.assertNotIn(".deny ", compact)
+            self.assertEqual(compact.count(".store"), 3)
+            self.assertIn(".logFrom 3 2", compact)
+            self.assertLess(len(compact), len(spend))
+            # Mutate an instruction in only the first SUB! block. The remaining
+            # two guards still fold, while this one needs an explicit branch.
+            altered = bytearray(code)
+            guard = dict(lift.ARITHMETIC)["sub"]
+            at = altered.index(guard, pcs[4])
+            altered[at] = 0x81  # DUP2 in place of DUP1
+            mixed_path = lift.guarded(altered, pcs[4], arithmetic=True, memory_arithmetic=True)
+            self.assertEqual(mixed_path.count(".deny "), 1)
+            self.assertEqual(mixed_path.count(".calc .sub "), 1)
+            self.assertEqual(mixed_path.count(".calc .add "), 1)
             self.assertIn(".log 3", local)
             self.assertIn(lift.LOCAL, code)
 
