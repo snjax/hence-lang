@@ -1,0 +1,49 @@
+import "std/evm";
+import "std/abi";
+import "std/uint";
+
+interface Asset is {
+  view function balanceOf(owner : address) : uint;
+}
+
+transient storage guard is record { locked : bool; }
+storage is record { coinX : address; coinY : address; }
+
+deploy(const first : address; const second : address) is {
+  storage.coinX := first;
+  storage.coinY := second;
+}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+view function balance(const asset : address) : uint raises forwarded is {
+  var result : uint := 0;
+  case query Evm.staticCall(asset, Abi.encodeCall(Asset.balanceOf, Evm.self())) of {
+  | Ok(data) -> {
+      check(data.length = 32);
+      result := Abi.decode(data, uint);
+    }
+  | Error(_) -> { check(false); }
+  };
+  check(result > 0);
+} with result
+
+view function quoteIn(const input : address; const output : address; const n : uint) : uint raises forwarded is {
+  check(not transient.guard.locked);
+  check(n <> 0);
+  const x : uint := balance(input);
+  const y : uint := balance(output);
+  check(n <= Uint.max / 997);
+  const net : uint := Uint.wrappingMul(n, 997);
+  check(net <= Uint.max / y);
+  check(x <= Uint.wrappingSub(Uint.max, net) / 1000);
+  const denominator : uint := Uint.wrappingAdd(Uint.wrappingMul(x, 1000), net);
+} with Uint.wrappingMul(net, y) / denominator
+
+external view function sellX(const n : uint) : uint raises forwarded is {
+} with quoteIn(storage.coinX, storage.coinY, n)
+
+external view function sellY(const n : uint) : uint raises forwarded is {
+} with quoteIn(storage.coinY, storage.coinX, n)
