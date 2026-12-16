@@ -217,9 +217,11 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only the optional --trust, --expected-calls, --call-weight and --gas flags")
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --gas "
+                             "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
+                               allow_constructor_suffix=getattr(args, "allow_constructor_suffix", False),
                                gas=getattr(args, "gas", False))
     candidate = None
     views = None
@@ -335,7 +337,10 @@ def main():
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
 
-    def expected_calls(cmd):
+    def build_options(cmd):
+        cmd.add_argument("--allow-constructor-suffix", action="store_true",
+                         help="Fixed only: accept extra deployment bytes after all required ABI words. "
+                              "Default: require the exact argument length.")
         cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
                          help="Fixed or accounts with 1–22 methods: use a method name for known selectors "
                               "(including reverts) or 0x1234abcd=N for an unknown selector. Right-pad short "
@@ -370,7 +375,7 @@ def main():
             cmd.add_argument("--peer-package", type=Path,
                              help="pin the exact peer package, required for scalar peers")
         if name == "build":
-            expected_calls(cmd)
+            build_options(cmd)
             cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots and entity banks from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),
@@ -384,7 +389,7 @@ def main():
     prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",
                       help="fixed executes a trusted local Lean source")
     certify = actions.add_parser("certify", help="build a Fixed package and certify additional claims in one run")
-    expected_calls(certify)
+    build_options(certify)
     certify.add_argument("source", type=Path, help="trusted local Fixed source")
     certify.add_argument("directory", type=Path, help="new output directory")
     certify.add_argument("--engine", choices=("fixed",), required=True)
@@ -475,6 +480,8 @@ def main():
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
+    if getattr(args, "allow_constructor_suffix", False) and args.engine != "fixed":
+        parser.error("--allow-constructor-suffix requires --engine fixed")
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
         parser.error("--expected-calls must be nonnegative")
     try:
@@ -502,6 +509,7 @@ def main():
                                          trust=args.trust, link_token=args.link_token, funded=args.funded,
                                          tokens=args.token, products=args.product, distinct=args.distinct,
                                          liquidity=liquidity, creation=args.creation, runtime=args.runtime,
+                                         allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          call_weights=method_weights(args.call_weight))
         if args.command == "link-token":

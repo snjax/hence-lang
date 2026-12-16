@@ -136,7 +136,8 @@ class SharedFiles(dict):
         self.group = group
 
 
-def package(action, path, directory, trust, source, *, expected_calls, call_weights, arithmetic=False):
+def package(action, path, directory, trust, source, *, expected_calls, call_weights, arithmetic=False,
+            allow_constructor_suffix=False):
     ns = path.stem
     group, plan, abi, order, getters, updates, methods = propose(source, ns, arithmetic=arithmetic)
     if action == "explain":
@@ -156,6 +157,7 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
             print(f"  {row['name']} 0x{row['selector']:08x} {len(row['writes'])} writes, "
                   f"{len(row['logs'])} events")
         return
+    plan = dict(plan, allow_suffix=allow_constructor_suffix)
     match = views._image(directory, "runtime") if action in ("verify", "renew") else None
     options = dict(expected_calls=expected_calls, call_weights=call_weights, match_code=match,
                    creation_plan=plan, order=order, methods=methods)
@@ -174,7 +176,8 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
     parts = dict(plan)
     del parts["width"]
     boot = constructor.creation(out.code, **parts)
-    expected, binding = views.obligations(source, ns, boot, out.code)
+    expected, binding = views.obligations(source, ns, boot, out.code,
+                                          allow_constructor_suffix=allow_constructor_suffix)
     proof = "import Expected\n"
     proof += image.certificate(out, group, None if arithmetic else image.ramp, namespace="FormalEVM.FixedRequest.Image",
                                methods=f"_root_.{ns}.methods", storage="slots", events="events")

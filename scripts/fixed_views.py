@@ -461,7 +461,11 @@ end FormalEVM.FixedRequest
     return boot, proof.replace("decide +kernel", tactics.closed)
 
 
-def obligations(source, ns, boot, code, *, remote=False):
+def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffix=False):
+    # The trusted proposition pins the opt-in separately from the compiler's
+    # proposed plan. Exact packages retain their original obligation and bytes.
+    mode = "    p.allowSuffix = true ∧\n" if allow_constructor_suffix else ""
+    witness = " rfl," if allow_constructor_suffix else ""
     dsl = "_root_." + ns
     goal = "TotalWithPeers" if remote else "Total"
     imports = "".join(f"import FormalEVM.{m}\n" for m in MIXED) if remote else ""
@@ -475,18 +479,18 @@ def Delivery : Prop :=
       {dsl}.methods gs ready ∧
     Timed.{goal} {list(boot)} {list(code)} p {dsl}.init slots inv router
       {dsl}.methods gs ready ∧
-    (∀ s, inv s → condition s) ∧
+{mode}    (∀ s, inv s → condition s) ∧
     (∀ a s, ready a s → condition a)
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 import Certificate
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem delivered : Delivery :=
-  ⟨_, _, _, _, _, FixedRequest.certified, FixedRequest.total, fun _ h => h.2, fun _ _ h => h.2.2.2⟩
+  ⟨_, _, _, _, _, FixedRequest.certified, FixedRequest.total,{witness} fun _ h => h.2, fun _ _ h => h.2.2.2⟩
 #print axioms delivered
 end FormalEVM.Request
 """
@@ -574,14 +578,27 @@ def explain_checks(tests, index=0):
     return index
 
 
+def _suffix_hint(boot):
+    """PUSH2 <required> CODESIZE LT. Never a substitute for image and proof replay."""
+    return boot[:1] == b"\x61" and boot[3:5] == b"\x38\x10"
+
+
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
-                     expected_calls=None, call_weights=None):
+                     expected_calls=None, call_weights=None, allow_constructor_suffix=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
+    if allow_constructor_suffix and action != "build":
+        raise ValueError("constructor mode can only be selected when building a Fixed package")
+    if action in ("verify", "renew"):
+        try:
+            allow_constructor_suffix = _suffix_hint(_image(directory, "creation"))
+        except ValueError:
+            raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
     if shared := shared_modules(program):
         import fixed_shared
         return fixed_shared.package(action, path, directory, trust, source,
                                     arithmetic="DSL.Fixed.Arithmetic" in shared,
+                                    allow_constructor_suffix=allow_constructor_suffix,
                                     expected_calls=expected_calls, call_weights=call_weights)
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
     if action == "explain":
@@ -627,6 +644,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         return
     if (remotes or sends) and not mixed_built:
         fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp", *("FormalEVM." + m for m in MIXED))
+    plan = dict(plan, allow_suffix=allow_constructor_suffix)
     reads = list(fixed_remote.plans(remotes))
     match_code = None
     if action in ("verify", "renew") and (updates.rows or sends or fixed_dispatch.supported(len(methods))):
@@ -652,7 +670,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     # Funding renews inline-only packages using the original named form.
     boot, proof = certificate(*args, split=action != "renew")
     code = out.code
-    expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes or sends))
+    expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes or sends),
+                                    allow_constructor_suffix=allow_constructor_suffix)
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": code.hex()+"\n",
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
              "Expected.lean": expected, "Request.lean": binding}
@@ -696,6 +715,8 @@ def finish(action, path, directory, trust, files, report):
                 f.write(data)
     count = sum(e.get("type") == "function" for e in json.loads(files["abi.json"]))
     boot, code = (bytes.fromhex(files[key+".hex"]) for key in ("creation", "runtime"))
+    mode = "allow suffix" if _suffix_hint(boot) else "exact length"
+    print(f"{path.stem} constructor arguments: {mode}")
     print(f"{path.stem} {count} methods, creation {len(boot)}, runtime {len(code)} bytes, "
           f"trust {trust or 'kernel'}")
     return files
@@ -713,7 +734,7 @@ def _image(directory, key):
 def _verify(path, directory, trust, program, *, gas=False):
     """Overlap reconstructing the image and elaborating its independent goal.
 
-    Only literal bytes and the choice of Total/TotalWithPeers are speculative.
+    Only literal bytes, the constructor mode and the choice of totality are speculative.
     The locally generated obligation must match before any proof is consumed.
     """
     try:
@@ -723,7 +744,7 @@ def _verify(path, directory, trust, program, *, gas=False):
     remote = (directory / "assumptions.json").is_file()
     build_modules(*(MIXED if remote else ()), *shared_modules(program), *address_modules(program), gas=gas)
     expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
-                                    remote=remote)
+                                    remote=remote, allow_constructor_suffix=_suffix_hint(boot))
 
     def regenerate():
         files = generate_package("verify", path, directory, trust, program, mixed_built=True)
@@ -743,12 +764,18 @@ def _deliver(action, path, directory, trust, files, report, folder, gas, program
         prices = fixed_gas.evaluate(folder, path.stem, files, report, shared=bool(shared_modules(program)))
     result = finish(action, path, directory, trust, files, report)
     if gas:
-        print(json.dumps(dict(gas=prices, trust=report or {"policy": "kernel"}), sort_keys=True))
+        response = dict(gas=prices, trust=report or {"policy": "kernel"})
+        if _suffix_hint(bytes.fromhex(files["creation.hex"])):
+            response["allowConstructorSuffix"] = True
+        print(json.dumps(response, sort_keys=True))
     return result
 
 
-def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False):
+def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
+        allow_constructor_suffix=False):
     validate(action, path, directory, trust)
+    if allow_constructor_suffix and action != "build":
+        raise ValueError("constructor mode can only be selected when building a Fixed package")
     program = path.read_text()
     if action == "verify" and workers() >= 2:
         verified = _verify(path, directory, trust, program, gas=gas)
@@ -756,7 +783,7 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
             return verified
     build_modules(*shared_modules(program), *address_modules(program), gas=gas)
     files = generate_package(action, path, directory, trust, program, expected_calls=expected_calls,
-                             call_weights=call_weights)
+                             call_weights=call_weights, allow_constructor_suffix=allow_constructor_suffix)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))
