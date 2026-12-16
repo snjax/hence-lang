@@ -30,12 +30,12 @@ def remote_only(reads, methods=METHODS):
     return compile_runtime(fixed_updates.Updates([]), methods=methods, remotes=reads)
 
 
-def send_image(count, slots, sizes, *, separate=False, record=False, **kwargs):
+def send_image(count, slots, sizes, *, separate=False, record=False, distinct=False, **kwargs):
     # Both changing and constant operands. The first argument can stay in
     # memory throughout a sequence even though CALL overwrites word zero.
     steps = [dict(target=i % slots, tag=0xAABBCC00+i,
                   args=["sender"] + ["self"] * (i % sizes)) for i in range(count)]
-    rows = [dict(step, name=f"call{i}", types=[], writes=[[7, "sender"]] if record else [])
+    rows = [dict(step, name=f"call{i}", types=[], writes=[[7 + (i if distinct else 0), "sender"]] if record else [])
             for i, step in enumerate(steps if separate else steps[:1])]
     if not separate:
         rows[0]["following"] = steps[1:]
@@ -693,14 +693,23 @@ class RemoteImage(unittest.TestCase):
                 self.assertEqual(unchanged.code.count(lift.RELEASE[:-1]), 1)
                 for pc in unchanged.body_pc:
                     self.assertIn(".done", lift_remote.trace(unchanged.code, pc, effects=True, mixed=True))
-                # Each caller has its own post-call effects, so their return
-                # addresses must remain distinct at this cutoff.
-                out = send_image(n, 1, 1, separate=True, record=True)
+                common = send_image(n, 1, 1, separate=True, record=True)
+                self.assertEqual(common.code.count(lift.RELEASE[:-1]), 1)
+                for pc in common.body_pc:
+                    trace = lift_remote.trace(common.code, pc, effects=True, mixed=True)
+                    self.assertEqual(trace.count(".op .store "), 1)
+                    self.assertIn(".done", trace)
+                # Distinct destinations require distinct writes even if the
+                # release itself can be shared above the size cutoff.
+                out = send_image(n, 1, 1, separate=True, record=True, distinct=True)
+                if n > 1:
+                    self.assertLess(len(common.code), len(out.code))
                 inline = n <= 6
                 self.assertEqual(out.code.count(lift.RELEASE), n - 1 if inline else 1)
                 self.assertEqual(out.code.endswith(lift.RELEASE[:-1]), inline)
                 for pc in out.body_pc:
                     trace = lift_remote.trace(out.code, pc, effects=True, mixed=True)
+                    self.assertEqual(trace.count(".op .store "), 1)
                     self.assertIn(".done", trace)
 
     def test_reply_cutoff(self):
