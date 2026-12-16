@@ -20,7 +20,7 @@ ENGINES = {
     "ledger": "balances and allowances indexed by account",
     "accounts": "trusted Lean Fixed DSL with indexed balances and automatic supply conservation",
     "static": "views forwarded to a fixed external address",
-    "auto": "general DSL candidate for scalar compilation",
+    "auto": "general DSL candidate for scalar and entity state",
     "bundle": "explicit CREATE plan and linked calls",
     "fixed": "trusted Lean Fixed DSL, flat Nat records, views, updates, events and external word reads",
 }
