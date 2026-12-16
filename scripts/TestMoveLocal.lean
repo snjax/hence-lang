@@ -93,7 +93,10 @@ example : Calls.moveTreeEstimate (.branch 0 single (.move .direct 0 0 (.mload .d
 example : Calls.moveTreeEstimate (.branch 0 (.invoke 0 0 (.mload .done)) single) = none :=
   by decide +kernel
 example : Calls.moveTreeEstimate .revert = none := by decide +kernel
-example : Calls.moveTreeEstimate (.branch 0 .reason single) = none := by decide +kernel
+example : Calls.moveTreeEstimate .reason = none := by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 .reason single) =
+    (Calls.moveEstimate [send] single).map (· + 10) := by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 .reason (.mload .done)) = none := by decide +kernel
 
 #print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.moveEstimateRuns
 #print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.optionalMoves
