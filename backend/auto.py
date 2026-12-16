@@ -188,19 +188,19 @@ def simultaneous(items, aliases=None):
         if len(bases) > 1:
             raise ValueError(f"multiple bases for {name}")
         base = bases[0] if bases else ("scalar", name)
-        if base is None:
-            # An unknown indexed base can coincide with the other side of
-            # a transfer. Solve for the final balance once per distinct key.
-            # Equation.underfunded is false for an unknown base. Lean checks
-            # the witness for its deltas and all explicit guards on this path.
-            if (plus or minus) and not isinstance(name, tuple):
-                raise ValueError(f"cannot mix an inferred base and deltas for {name}")
-            writes[name] = None
-            continue
-        remaining = result = base
+        if base is None and (plus or minus) and not isinstance(name, tuple):
+            raise ValueError(f"cannot mix an inferred base and deltas for {name}")
+        # Solvency uses the entry balance even when the other side of a
+        # transfer aliases this key and its final value is inferred.
+        remaining = ("scalar", name) if base is None else base
         for debit in minus:
             costs.append(("le", debit, remaining))
             remaining = ("sub", remaining, debit)
+        if base is None:
+            writes[name] = None
+            continue
+        result = base
+        for debit in minus:
             if debit in plus:
                 plus.remove(debit)
             else:

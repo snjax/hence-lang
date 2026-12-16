@@ -50,7 +50,8 @@ def Equations (writes : List Update) (a b : State) : Prop :=
 
 def Equation.underfunded (eq : Equation) (start : Nat) : Bool :=
   match eq.bases with
-  | [] => decide (start < eq.minus)
+  -- An inferred base cannot fund a debit, even if both owners coincide.
+  | [] | [none] => decide (start < eq.minus)
   | [some v] => decide (v < eq.minus)
   | _ => false
 
