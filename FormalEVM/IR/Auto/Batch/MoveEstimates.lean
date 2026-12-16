@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.EstimateRows
 import FormalEVM.IR.Auto.Batch.Funded
 
 /-! Branch-sensitive gas certificates for sequences. A table can only be
@@ -24,22 +25,6 @@ variable {σ : Type} {pre : σ → Storage.State → Prop} {encode : σ → List
 def MoveEstimate.Checked (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
     (encode : σ → List Nat) (d : Endpoint σ) (b : MoveEstimate) :=
   ∃ tr, MoveFunded c p pre encode d tr optionalMoves ∧ priceMove p d.header tr = some b
-
-/-- A table retains both the generator's exact trace and the corresponding
-    proof. The two lists must match, and every trace must have a price. -/
-def estimateRows {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
-    {meaning : Endpoint σ → Remote.Sequence.Trace → Prop}
-    (price : Header → Remote.Sequence.Trace → Option MoveEstimate)
-    (proof : obligations meaning ds ts) :
-    Option {bs : List MoveEstimate // obligations (fun d b => ∃ tr, meaning d tr ∧
-      price d.header tr = some b) ds bs} :=
-  match ds, ts with
-  | [], [] => some ⟨[],True.intro⟩
-  | d::rest, tr::tail =>
-    match eq : price d.header tr, estimateRows (ds:=rest) (ts:=tail) price proof.2 with
-    | some b, some bs => some ⟨b::bs.val,⟨⟨tr,proof.1,eq⟩,bs.property⟩⟩
-    | _, _ => none
-  | _, _ => none
 
 def moveEstimates {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
     (proof : moveRows c p pre encode ds ts optionalMoves) :
