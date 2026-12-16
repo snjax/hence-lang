@@ -15,6 +15,7 @@ from allowance_fixture import encode, word
 from fixed_token_fixture import TokenChain, check_call
 import test_liquidity_market_evm as market
 import test_pool_shares_evm as pool
+import share_pool as share
 
 
 @dataclass(frozen=True)
@@ -23,10 +24,13 @@ class Profile:
     scenario: ModuleType
     peers: int
     out: Path
+    strict: bool = False
 
 
 MARKET = Profile("LiquidityMarket", market, 3, RESULTS / "liquidity_compilers")
 POOL = Profile("PoolShares", pool, 2, RESULTS / "pool_shares_compilers")
+SHARE = Profile("SharePool", share, 2, RESULTS / "share_pool_compilers" / "strict", True)
+CALL = Profile("SharePool", share, 2, RESULTS / "share_pool_compilers" / "call")
 
 
 def surface(abi, profile):
@@ -38,46 +42,69 @@ def surface(abi, profile):
         params = sig.partition("(")[2][:-1]
         inputs = tuple((kind, None) for kind in params.split(",") if kind)
         outputs, mode = (("uint256",), "view") if name in profile.scenario.VIEWS else ((), "nonpayable")
+        if profile.scenario is share and name in share.MOVES:
+            outputs = ("bool",)
         expected.append(("function", name, inputs, outputs, mode, None))
+    if profile.scenario is share:
+        fields = (("address", True), ("address", True), ("uint256", False))
+        expected.extend(("event", event, fields, (), None, False) for event in ("Approval", "Transfer"))
     assert canonical([x for x in abi if x != ctor]) == sorted(expected)
 
 
-def candidates(path, verify, profile):
+def checked_image(path, verify, profile):
     source, native, abi, init, rt = package(profile.name, path, verify, "fixed",
-                                            expected_calls=None if verify else 100)
-    surface(abi, profile)
+                                            expected_calls=None if verify else 100,
+                                            allow_constructor_suffix=profile.scenario is share)
     assumptions = json.loads((path / "assumptions.json").read_bytes())
     assert assumptions["profile"] == "abi-only" and assumptions["acknowledgement"] == "true-only"
-    assert assumptions["requires"] == "Coverage.SupportedSeries"
+    if profile.scenario is share:
+        assert assumptions["totality"] == "PairHistory.Total"
+        assert assumptions["requires"] == ["LP.Separate", "PairHistory.Covers", "Coverage.SupportedSeries"]
+    else:
+        assert assumptions["requires"] == "Coverage.SupportedSeries"
     info = dict(source_sha256=source, native_obligations=native, abi=abi,
                 trust_sha256=digest((path / "trust.json").read_bytes()),
-                assumptions_sha256=digest((path / "assumptions.json").read_bytes()),
-                sources={}, token={})
+                assumptions_sha256=digest((path / "assumptions.json").read_bytes()))
+    return init, rt, info
+
+
+def candidates(path, verify, profile):
+    init, rt, info = checked_image(path, verify, profile)
+    surface(info["abi"], profile)
+    info.update(sources={}, token={})
     for part in ("creation", "runtime"):
         info["token"][part] = digest(hexfile(ROOT / f"backend/token.{part}.hex"))
     images = {(init, rt): ["fixed"]}
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         tags = {sig: rpc.keccak(sig.encode())[2:10] for sig in profile.scenario.PUBLIC.values()}
-    refs = {ext: alternatives((SOURCES/f"{profile.name}.{ext}").read_text(), ext == "sol", True)
-            for ext in ("sol", "lithe")}
-    if profile == POOL:
+    refs = {}
+    for ext in ("sol", "lithe"):
+        text = (share.reference(SOURCES, ext, strict=profile.strict) if profile.scenario is share
+                else (SOURCES/f"{profile.name}.{ext}").read_text())
+        refs[ext] = alternatives(text, ext == "sol", True)
+    if profile.peers == 2:
         # Also give both Solidity compilers the same direct slots as Fixed.
-        # The only indices are the validated owner and the caller.
+        # Indices are validated addresses or the caller.
         direct = refs["sol"]["eager"]
-        assert direct.count("mapping(address => uint256)") == 1
-        direct = direct.replace("mapping(address => uint256)", "uint256[2**160]")
-        for owner in ("msg.sender", "owner"):
+        balances = "mapping(address => uint256) private shares"
+        assert direct.count(balances) == 1
+        direct = direct.replace(balances, "uint256[2**160] private shares")
+        for owner in (("msg.sender", "owner", "dst") if profile.scenario is share else ("msg.sender", "owner")):
             assert f"shares[{owner}]" in direct
             direct = direct.replace(f"shares[{owner}]", f"shares[uint160({owner})]")
         refs["sol"].update({f"{key}-array": text for key, text in alternatives(direct, True, True).items()})
+        if profile.scenario is share:
+            tagged = share.direct_limits(SOURCES, direct)
+            refs["sol"].update({f"{key}-tag": text for key, text in alternatives(tagged, True, True).items()})
     add_references(profile.name, refs, tags, lambda abi: surface(abi, profile), info, images)
     return images, info
 
 
 class History:
     """Compare the full receipt history and all child calls, ignoring only forwarded gas."""
-    def __init__(self, rpc, init, profile):
+    def __init__(self, rpc, init, profile, *, strict=False):
+        self.strict = strict
         self.profile = profile
         self.rpc = rpc
         self.prefix = "0x"+init.hex()
@@ -107,12 +134,18 @@ class History:
             kinds = [c["type"] for c in children]
             view = method in self.profile.scenario.VIEWS
             expected = ["TLOAD", *kinds] if view else ["TLOAD", "TSTORE", *kinds, "TSTORE"]
+            local = self.profile.scenario is share and method in share.MOVES
+            if local:
+                # Early TSTORE enforces an exception in a static frame.
+                assert not kinds
+                expected = ["TLOAD", "TSTORE"] if self.strict else ["TLOAD"]
             assert [g["op"] for g in gates] == expected, (method, [g["op"] for g in gates], expected)
             if self.lock is None:
                 self.lock = gates[0]["stack"][-1]
             assert gates[0]["stack"][-1] == self.lock
             if not view:
-                for gate, flag in [(gates[1], 1), (gates[-1], 0)]:
+                flags = [0]*(len(gates)-1) if local else [1, 0]
+                for gate, flag in zip((g for g in gates if g["op"] == "TSTORE"), flags, strict=True):
                     assert gate["stack"][-1] == self.lock and int(gate["stack"][-2], 16) == flag
             # Gross pool execution only. Split just after each CALL/STATICCALL,
             # removing the ERC-20 gas. Refunds affect the receipt separately.
@@ -201,7 +234,9 @@ def controls(record, init, rt):
 
     if scenario is market:
         market.check_lp_replies(env, deploy, assets, data, log)
-    market.callbacks(env, deploy, data, local_shares=scenario is pool)
+    if scenario is share:
+        share.local_controls(env, deploy, data, record.market, strict=record.strict)
+    market.callbacks(env, deploy, data, local_shares=scenario in (pool, share))
     return {"constructor_suffix": suffix}
 
 
@@ -221,6 +256,8 @@ def tally(record):
     assert rows[0][0] == "create" and set(r[0] for r in rows[1:] if r[-1] == "ok") == scenario.METHODS.keys()
     groups = {"liquidity": ("seed", "addLiquidity", "removeLiquidity"),
               "trades": ("sellX", "sellY"), "views": scenario.VIEWS}
+    if scenario is share:
+        groups["lp"] = share.MOVES
     totals = [sum(g for g, r in zip(costs, rows, strict=True) if r[0] in group) for group in groups.values()]
     assert sum(totals) == sum(costs[1:])
     totals += [sum(g for g, r in zip(costs[1:], rows[1:], strict=True) if r[-1] == result)
@@ -238,7 +275,7 @@ def measure(path, verify, profile=MARKET):
     settings = [["image", "setting", "init_B", "runtime_B", "deploy", "success", "revert", "calls", "total"]]
     phase_rows = [["image", "method", "toCall1", "toCall2", "toCall3", "toCall4", "toCall5",
                    "finish", "marketExecution", "erc20Execution", "refund"]]
-    if profile == POOL:
+    if profile.peers == 2:
         phase_rows[0].extend(["sloads", "repeatedSloads", "sloadsAfterLastCall"])
     receipt_rows = [["method", "arg1", "arg2", "arg3", "status"]]
     best = {t: [] for t in TOOLS}
@@ -250,7 +287,8 @@ def measure(path, verify, profile=MARKET):
             assert rpc.call("eth_blockNumber") == "0x0"
             for part, code in (("creation", init), ("runtime", rt)):
                 (Path(tmp)/f"{part}.hex").write_text(code.hex())
-            record = History(rpc, init, profile)
+            strict = profile.strict or k == 0
+            record = History(rpc, init, profile, strict=strict)
             profile.scenario.exercise(record, Path(tmp), history_only=True)
             if baseline is None:
                 baseline = record.history
@@ -271,20 +309,26 @@ def measure(path, verify, profile=MARKET):
             assert len(parts) <= 6
             phase_rows.append([name, method, *parts[:-1], *(["-"]*(6-len(parts))), parts[-1],
                                sum(parts), peer_cost, refund])
-            if profile == POOL:
+            if profile.peers == 2:
                 phase_rows[-1].extend(reads)
     report["history_sha256"] = digest(json.dumps(baseline, sort_keys=True).encode())
     minima = [receipt_rows[0][:5] + list(TOOLS)]
     for i, row in enumerate(receipt_rows[1:]):
         minima.append(row[:5]+[min(v[i] for v in best[t]) for t in TOOLS])
-    return {"inputs.json": json.dumps(report, indent=2, sort_keys=True)+"\n",
-            "settings.tsv": tsv(settings), "gas.tsv": tsv(receipt_rows),
-            "minima.tsv": tsv(minima), "phases.tsv": tsv(phase_rows)}
+    outputs = {"inputs.json": json.dumps(report, indent=2, sort_keys=True)+"\n",
+               "settings.tsv": tsv(settings), "gas.tsv": tsv(receipt_rows),
+               "minima.tsv": tsv(minima), "phases.tsv": tsv(phase_rows)}
+    if profile == SHARE:
+        outputs["requests.json"] = share.requests(baseline)
+    return outputs
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pool-shares", action="store_true", help="benchmark PoolShares with internal LP balances")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--pool-shares", action="store_true", help="benchmark PoolShares with internal LP balances")
+    choice.add_argument("--share-pool", action="store_true", help="benchmark transferable LP shares with a scoped history proof")
+    parser.add_argument("--call-only", action="store_true", help="SharePool references without early static traps")
     parser.add_argument("--package", type=Path, help="verify this Fixed package instead of building one")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
@@ -292,7 +336,11 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
+    if args.call_only and not args.share_pool:
+        parser.error("--call-only requires --share-pool")
     profile = POOL if args.pool_shares else MARKET
+    if args.share_pool:
+        profile = CALL if args.call_only else SHARE
     with TemporaryDirectory() as tmp:
         path = args.package.resolve() if args.package else Path(tmp)/profile.name
         outputs = measure(path, bool(args.package), profile)

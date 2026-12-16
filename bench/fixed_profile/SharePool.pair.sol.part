@@ -1,0 +1,9 @@
+    struct Permit { uint256 amount; }
+
+    function limit(address owner, address spender) private pure returns (Permit storage slot) {
+        assembly ("memory-safe") {
+            mstore(0, owner)
+            mstore(32, spender)
+            slot.slot := or(keccak256(0, 64), shl(161, 1))
+        }
+    }

@@ -1,0 +1,37 @@
+event Transfer of record { indexed from : address; indexed to : address; value : uint; }
+event Approval of record { indexed owner : address; indexed spender : address; value : uint; }
+
+external view function allowance(const owner : address; const spender : address) : uint raises forwarded is {
+  check(not transient.guard.locked);
+} with storage.limits[owner][spender]
+
+external function approve(const spender : address; const value : uint) : bool raises forwarded is {
+  check(not transient.guard.locked);
+  const owner : address := Evm.sender();
+  storage.limits[owner][spender] := value;
+  emit Approval { owner = owner; spender = spender; value = value; };
+} with true
+
+function move(const owner : address; const dst : address; const value : uint) raises forwarded is {
+  const funds : uint := storage.shares[owner];
+  check(funds >= value);
+  storage.shares[owner] := Uint.wrappingSub(funds, value);
+  storage.shares[dst] := Uint.wrappingAdd(storage.shares[dst], value);
+  emit Transfer { from = owner; to = dst; value = value; };
+}
+
+external function transfer(const dst : address; const value : uint) : bool raises forwarded is {
+  check(not transient.guard.locked);
+  move(Evm.sender(), dst, value);
+} with true
+
+external function transferFrom(const owner : address; const dst : address; const value : uint) : bool raises forwarded is {
+  check(not transient.guard.locked);
+  const spender : address := Evm.sender();
+  const permitted : uint := storage.limits[owner][spender];
+  check(permitted >= value);
+  if permitted <> Uint.max then {
+    storage.limits[owner][spender] := Uint.wrappingSub(permitted, value);
+  }
+  move(owner, dst, value);
+} with true
