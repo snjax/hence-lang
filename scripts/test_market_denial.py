@@ -1,10 +1,11 @@
 """Run python3 -B scripts/test_market_denial.py from the repository root.
 
-Requires the pinned tools from python3 bench/toolchain.py and the Lean
+Requires the pinned Anvil from python3 bench/toolchain.py and the Lean
 toolchain. Each DSL variant runs on a fresh local Cancun Anvil. Token faults
 change only how the deployed balanceOf returns after reading pool storage.
 """
 from contextlib import ExitStack
+import os
 import sys
 
 from test_market_boundaries import DEFAULT, market, split_prices
@@ -143,7 +144,9 @@ def exercise(plan, strict):
 
 
 if __name__ == "__main__":
-    v1.toolchain.activate()
+    tools = v1.toolchain
+    tools.verify(tools.BIN / "anvil", tools.TOOLS["anvil"][1])
+    os.environ["PATH"] = str(tools.BIN) + os.pathsep + os.environ["PATH"]
     source = DEFAULT.read_text()
     variants = [source, split_prices(source), split_prices(source, False, False)]
     policies = [None, "ethToTokenTransferInput", "ethToTokenSwapInput"]

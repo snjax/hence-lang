@@ -65,7 +65,8 @@ class LeanBatch(unittest.TestCase):
     def test_market_inventory(self):
         paths = {p.stem.removeprefix("test_market_")
                  for p in Path(__file__).parent.glob("test_market_*.py")}
-        self.assertCountEqual(check.MARKET_TESTS, paths)
+        self.assertCountEqual(check.market_cases(True), paths)
+        self.assertCountEqual(check.market_cases(False), paths - {"denial"})
 
     def test_prebuilt_imports(self):
         with TemporaryDirectory() as folder:
