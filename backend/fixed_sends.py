@@ -529,27 +529,39 @@ def _mixed_slots(call, budget):
     return {key for key, n in reads.most_common(budget) if n > 1}
 
 
+def retained_arguments(call, budget, calls=()):
+    """Keep calldata after the first arithmetic use, never across a prior failure edge."""
+    # A stack-relative argument in place of CALLDATALOAD could otherwise
+    # split a shared commit into separate post-CALL continuations.
+    if any(c is not call and c.effect and c.effect["tests"] == call.effect["tests"] for c in calls):
+        return set()
+    counts = Counter()
+    previous = ()
+    for step in (call, *call.following):
+        counts.update(tuple(v) for op, a, b in step.before if op in fixed_updates.ARITHMETIC
+                      for v in (a, b) if v[0] == "arg")
+        # A word reused unchanged in request memory has no load to save.
+        for i, src in enumerate(step.args):
+            if src.startswith("arg") and (i >= len(previous) or previous[i] != src):
+                key = ("arg", int(src[3:]))
+                if key in counts:
+                    counts[key] += 1
+        previous = step.args
+    final = [tuple(v) for _, a, b in call.effect["tests"] for v in (a, b) if tuple(v) in counts]
+    # Fused guards and paired effects can duplicate an operand. Count
+    # only one final use on mixed paths. Preserve ordinary call layouts.
+    counts.update(set(final) if call.reads else final)
+    # One 6-gas load and N 3-gas DUPs beat N loads from the third use.
+    return {k for k, count in counts.most_common(budget) if count >= 3}
+
+
 def _cache(call, budget, reuse):
     """Prioritize repeated SLOADs. A calldata load costs 6, a DUP costs 3."""
     reads = Counter(tuple(v) for _, a, b in call.before for v in (a, b) if v[0] == "slot")
     reads.update(tuple(v) for _, a, b in call.effect["tests"] for v in (a, b) if tuple(v) in reads)
     keep = {k for k, count in reads.most_common(budget) if count > 1}
     if reuse and budget > len(keep):
-        # Only cache at the first arithmetic use. No load may move over
-        # an earlier check or a call. Count actual arguments written to
-        # memory, excluding words reused unchanged by the next request.
-        args = Counter(tuple(v) for op, a, b in call.before if op in fixed_updates.ARITHMETIC
-                       for v in (a, b) if v[0] == "arg")
-        args.update(tuple(v) for _, a, b in call.effect["tests"] for v in (a, b) if tuple(v) in args)
-        prev = ()
-        for step in (call, *call.following):
-            for i, src in enumerate(step.args):
-                if src.startswith("arg") and (i >= len(prev) or prev[i] != src):
-                    key = ("arg", int(src[3:]))
-                    if key in args:
-                        args[key] += 1
-            prev = step.args
-        keep.update(k for k, count in args.most_common(budget - len(keep)) if count >= 3)
+        keep.update(retained_arguments(call, budget - len(keep)))
     return keep
 
 
@@ -583,7 +595,7 @@ def _paired_effect(effect, saved, resolve, depth, reject):
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
          exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
-         reuse_checks=True, cache_books=True, pair_effects=True):
+         reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -626,6 +638,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         elif mixed_slots and call.reads and call.effect and budget > len(cached):
             # Reserve room for every retained destination.
             pending = _mixed_slots(call, budget - len(cached))
+            if cache_args and budget > len(cached) + len(pending):
+                pending.update(retained_arguments(call, budget - len(cached) - len(pending), calls))
             budget -= len(pending)
 
         # A retired binding stays in DSL numbering (including nonzero

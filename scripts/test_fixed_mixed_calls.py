@@ -154,6 +154,36 @@ def settlement(*, late=False, padding=0, after=False):
     return old, current
 
 
+def repeated_argument():
+    # Only arithmetic, CALL arguments and the final checked debit count.
+    # The earlier guard must not force the cache across a failed read.
+    n = ["arg", 0]
+    pay = dict(target=1, tag=0xabc12345, args=["arg0", "temp1"], before=[["add", n, ["temp", 0]]])
+    effect = dict(tests=[["sub", ["slot", 2], n]], writes=[[2, ["temp", 2]]], logs=[])
+    row = dict(name="settle", types=["uint256"], reads=[0], writes=[], target=0,
+               tag=0xe1e2e3e4, args=["self"], before=[["lt", ["lit", 0], n]], following=[pay], effect=effect)
+
+    def build(**kw):
+        return fixed_update_image.compile_runtime(fixed_updates.Updates([]), methods={"settle": (0xb3d55660, 1, False)},
+                                                  sends=[row], **kw)
+
+    with patch.object(fixed_sends, "retained_arguments", return_value=set()):
+        old = build()
+    current = build()
+    assert len(current.code) == len(old.code) - 3
+    for image in (old, current):
+        assert build(match_code=image.code) == image
+        trace = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True, arithmetic=True)
+        assert trace.count(".next .input") == (2 if image == current else 4)
+        assert trace.split("(.direct ")[0].count(".next .input") == 1
+    # Leaving this argument in the common continuation must take priority.
+    call = fixed_sends.Send.parse(row)
+    assert not fixed_sends.retained_arguments(call, 1, [call, replace(call, name="second")])
+    # Only two uses after the guard no longer justify caching.
+    pay["args"] = ["temp1"]
+    assert not fixed_sends.retained_arguments(fixed_sends.Send.parse(row), 1)
+
+
 def caller_snapshot(first="add", second="add", *, reverse=False):
     # The caller's entry and the scalar supply are staged simultaneously.
     # The quota and the peer should each be loaded only once.
@@ -411,6 +441,7 @@ if __name__ == "__main__":
     read_pair(context="sender")
     read_pair(different=True)
     snapshot_facts()
+    repeated_argument()
     caller_snapshot()
     caller_snapshot("sub", "sub")
     caller_snapshot("sub", "add")

@@ -214,7 +214,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
           live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
           join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
-          reuse_checks=True, cache_books=True, pair_effects=True):
+          reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -280,7 +280,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                      live_targets=live_targets, last_use=last_use, exit_owner=exit_owner, batch=batch,
                      prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                      read_helpers=read_helpers, reuse_checks=reuse_checks,
-                     cache_books=cache_books, pair_effects=pair_effects)
+                     cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -337,7 +337,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
-                  reuse_checks=False, cache_books=False, pair_effects=False):
+                  reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -346,7 +346,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              getter_layout=getter_layout, join_reads=join_reads, reuse_args=reuse_args,
                              prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                              read_helpers=read_helpers, reuse_checks=reuse_checks,
-                             cache_books=cache_books, pair_effects=pair_effects)
+                             cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args)
 
         def link(body):
             return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
@@ -492,8 +492,12 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             layouts = latest + (layouts if match_code is not None else [])
 
     if any(c.sender_base is not None and c.effect and len(c.effect["writes"]) == 2 for c in calls):
-        paired = [(dict(opts, pair_effects=True), gains) for opts, gains in latest]
-        layouts = paired + (layouts if match_code is not None else [])
+        latest = [(dict(opts, pair_effects=True), gains) for opts, gains in latest]
+        layouts = latest + (layouts if match_code is not None else [])
+
+    if any(c.reads and c.effect and fixed_sends.retained_arguments(c, 1, calls) for c in calls):
+        cached = [(dict(opts, cache_args=True), gains) for opts, gains in latest]
+        layouts = cached + (layouts if match_code is not None else [])
 
     # Compare whole linked candidates, including PUSH widths and router
     # changes. Savings are relative to the same pair of shared helpers.
