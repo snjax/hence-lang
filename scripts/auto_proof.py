@@ -1,6 +1,6 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints, wide_coefficient
-from auto_ast import Split, formula, initial, initial_plan, paths, preconditions, rules
+from auto_ast import Split, expr, formula, initial, initial_plan, paths, preconditions, rules
 import auto_totals
 import auto_parameter
 import auto_pack
@@ -12,7 +12,10 @@ from auto_spec import quote, seq, model, error, event
 from auto_trust import Tactics
 
 
-def header(raw, data, image, closed):
+LEAF_IMPORT = "import FormalEVM.IR.Auto.Leaf"
+
+
+def header(raw, data, image, closed, *, leaves=True):
     d = data["ast"]["contract"]
     ms = d["methods"]
     def decode(t):
@@ -52,6 +55,8 @@ def header(raw, data, image, closed):
         yield "import FormalEVM.IR.Auto.Events"
     else:
         yield "import FormalEVM.IR.Auto.Payload"
+    if leaves:
+        yield LEAF_IMPORT
     yield """import FormalEVM.IR.Auto.Deploy
 import FormalEVM.IR.Auto.Compact
 import FormalEVM.IR.Auto.Arguments
@@ -160,7 +165,9 @@ def selected : KeyId → Method
   checked := by {closed}
   bounded := by {closed}
   reject := by {closed}"""
-    if image.mode != "grouped":
+    if leaves and image.mode not in ("compact", "fused", "local", "grouped"):
+        yield f"  gates := by intro k; cases k <;> apply Leaf.checkGate <;> {closed}"
+    elif image.mode != "grouped":
         yield f"  gates := by intro k; cases k <;> {closed}"
     yield f"""  valid := by {closed}
   methods := rfl
@@ -344,7 +351,44 @@ def guard_cases(guards, image, code):
     return cases[::-1]
 
 
-def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None):
+def simple_return(j, m, image, pc, closed):
+    """Propose the shared replay lemma only for a minimal PUSH[n], optional
+    SLOAD and exact word return. Lean checks the region against the original
+    image, and the result against the original method in the full layout.
+    """
+    code = image.runtime
+    if m["body"] or m["output"] == "unit" or pc >= len(code):
+        return
+    width = code[pc] - 0x5f
+    if not 0 <= width <= 32:
+        return
+    end = pc + width + 1
+    n = int.from_bytes(code[pc+1:end], "big")
+    if (n.bit_length()+7)//8 != width:
+        return
+    term = expr(m["result"])
+    suffix = b"\x5f\x52\x59\x5f\xf3"
+    constant = term[0] in ("lit", "addr", "boolean") or auto_probe.value(term, ()) is not None
+    if constant and code.startswith(suffix, end):
+        lemma, value, state, match = "value", n, "s", "rfl rfl"
+    elif (term[0] == "scalar" and isinstance(term[1], str) and m["output"] == "uint"
+          and not image.packing and not image.derived and code.startswith(b"\x54" + suffix, end)):
+        lemma, value, state = "slot", f"(s.current {n})", f"(s.touch {n})"
+        match = (f"(Leaf.direct {n} {quote(term[1])} good.1 (by decide) rfl rfl rfl) "
+                 "(Durable.same (by trivial) rfl)")
+    else:
+        return
+    proof = [f"  have paid := Leaf.{lemma} {n} start (by {closed}) (by simp)",
+             f"  have receipt : Settles code i e s m{j} (.success {value}) {state} spec.errors := "
+             "⟨rfl,fun _ => rfl,_,paid⟩"]
+    if image.fees:
+        proof.append(f"  refine namedPaid dispatch.valid (dispatch.names .k{j}) env good ?_ "
+                     "(.done paid (by decide +kernel))")
+    proof.append(f"  exact Leaf.readOnly good accepted receipt rfl {match} rfl")
+    return proof
+
+
+def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None, leaves=True):
     closed = tactics.closed
     facts = []
     pc = image.starts[j]
@@ -386,12 +430,17 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
     yield f"""theorem arm{j} : {spec} := by
   intro i e s env good accepted start
   change Reached code i e s 235 ⟨{pc},{seq(stack)},[]⟩ s at start
-  change {result}
-  have inputs : StaticABI.args m{j} i = {inputs} := rfl"""
+  change {result}"""
+    short = leaves and simple_return(j, m, image, pc + 9*len(tests), closed)
+    if not short:
+        yield f"  have inputs : StaticABI.args m{j} i = {inputs} := rfl"
     if tests:
         yield f"  obtain ⟨ranges,start⟩ := screen{j}.clean accepted start (by simp)"
         pc += 9*len(tests)
         yield f"  change Reached code i e s {235+25*len(tests)} ⟨{pc},{seq(stack)},[]⟩ s at start"
+    if short:
+        yield from short
+        return
     prev = 0
     for n, ty in enumerate(m["inputs"]):
         if ty == "uint":
@@ -1266,7 +1315,7 @@ def constructor_update(key, value):
     return f".assign (.scalar {quote(key)}) {value if value is not None else 'sender'}"
 
 
-def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_limit=None):
+def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_limit=None, leaves=True):
     tactics = Tactics(trust)
     closed = tactics.closed
     if fees is not None:
@@ -1288,7 +1337,7 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
     image.totals = tuple(i["sum"] for i in data["ast"]["contract"]["invariants"] if "sum" in i)
     if image.totals:
         yield "import FormalEVM.DSL.Conservation"
-    yield from header(raw, data, image, closed)
+    yield from header(raw, data, image, closed, leaves=leaves)
     if image.fees:
         entries = seq(f"({quote(m['name'])}, {limit})" for m, limit in
                       zip(data["ast"]["contract"]["methods"], image.fees))
@@ -1298,7 +1347,7 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
     for j, m in enumerate(data["ast"]["contract"]["methods"]):
         proofs = []
         parts = list(execution(j, m, image, proofs, data["ast"]["contract"], data.get("errorTags", []),
-                               tactics, source=raw))
+                               tactics, source=raw, leaves=leaves))
         body = [part.emit(proofs) if isinstance(part, Arithmetic) else part for part in parts]
         yield from proofs
         yield from body

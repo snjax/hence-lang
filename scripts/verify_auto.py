@@ -10,7 +10,7 @@ import auto_trust
 import auto_pack
 import lake_build
 from auto_ast import Image, body_offset, formula
-from auto_proof import generate
+from auto_proof import LEAF_IMPORT, generate
 from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, obj
 
@@ -18,7 +18,7 @@ FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "
 
 SUPPORT = ("FormalEVM.DSL.Conservation", "FormalEVM.IR.Auto.World", "FormalEVM.IR.Auto.Word", "FormalEVM.IR.Auto.Power", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
            "FormalEVM.IR.Auto.Grouped", "FormalEVM.IR.Auto.Indexed",
-           "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments")
+           "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.IR.Auto.Leaf")
 
 
 def require_source(raw):
@@ -195,7 +195,8 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False):
     stored = gas if create else supplied.startswith(b"import FormalEVM.IR.Auto.FrameGas\n")
     prices = _prices(parsed, image, init) if stored else None
     try:
-        parts = generate(raw, parsed, image, init, trust=trust, **(prices or {}))
+        leaves = create or (LEAF_IMPORT + "\n").encode() in supplied
+        parts = generate(raw, parsed, image, init, trust=trust, leaves=leaves, **(prices or {}))
         proof = ("\n".join(parts) + "\n").encode()
     except (IndexError, KeyError, UnboundLocalError) as ex:
         raise ValueError("unsupported code path in candidate") from ex
