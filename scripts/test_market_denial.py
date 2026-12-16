@@ -409,8 +409,11 @@ def interaction_denials(rpc, m, tx, plan):
     # exact-output request obtains a valid quote before reading balanceOf.
     target, exchange = v1.address(m.t[0]), v1.address(peer)
     original = rpc.call("eth_getCode", exchange, "latest")
+    reply = bytes.fromhex("60015f5260205ff3")
+    blocked_peer = ("STATICCALL", exchange, pool, view, 0, "execution reverted", "0x")
+    interrupted = nested = 0
     try:
-        rpc.call("anvil_setCode", exchange, "0x60015f5260205ff3")
+        rpc.call("anvil_setCode", exchange, "0x" + reply.hex())
         for row in routes:
             method, exact_in = row["name"], row["path"] == "Input"
             args = ([10, 1, 1] if exact_in else [1, 10, 3]) + [v1.FUTURE]
@@ -434,8 +437,23 @@ def interaction_denials(rpc, m, tx, plan):
             transfer = v1.calldata(m.s, selector, [1, v1.FUTURE, receiver])
             fee = v1.quote(False, 2 * eth, eth, 10) if exact_in else 1
             check(exchange, transfer, previous, failures, peer_value=fee)
+            # A peer can call back both during a static quote and when
+            # receiving ETH. Exhaust the parent after the last payment.
+            rpc.call("anvil_setCode", exchange, "0x" + (view_call + reply).hex())
+            children = previous.copy()
+            if not exact_in:
+                children.insert(int(row["lookup"]) + 1, blocked_peer)
+            children.extend([("CALL", pool, exchange, transfer, fee, None, v1.result(1)[1]), blocked_peer])
+            trace = rpc.call("debug_traceCall", request, "latest", {"tracer": "callTracer"})
+            assert not trace.get("error") and list(v1.children(trace)) == children, trace
+            assert exhaust(rpc, request) == children, method
+            interrupted += 1
+            nested += children.count(blocked_peer)
+            rpc.call("anvil_setCode", exchange, "0x" + reply.hex())
     finally:
         rpc.call("anvil_setCode", exchange, original)
+    assert interrupted == 8 and nested == 12
+    print("Verified 8 routed parent exceptions and 12 blocked nested views during peer quotes and payments")
     assert strict_quotes in (0, 4)
     limits = 4 + 4 * 2 + strict_quotes
     reads, prices = 4 * 5 + 8 * 4 + 4 * 4, 4 * 3 + 4 * 4

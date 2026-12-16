@@ -34,8 +34,8 @@ def Role.protection : Role → Protection
 /-- These roles have a certificate for every exit, even when gas runs
     out after a nested call. The evaluator also drives the coverage report. -/
 def Role.allExits : Role → Bool
-  | .getter _ | .update _ | .quote _ | .direct _ => true
-  | .routed _ | .liquidity _ => false
+  | .getter _ | .update _ | .quote _ | .direct _ | .routed _ => true
+  | .liquidity _ => false
 
 def Witness.selected (w : Witness) : World.Frame → Option Role :=
   Protection.dispatch w.roles w.describe some none

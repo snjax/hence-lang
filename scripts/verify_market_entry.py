@@ -277,7 +277,7 @@ class MarketAudit(auto_trust.Audit):
         protection = dict(blocked=gated, sameEntryLedger=snapshot)
         successes = dict(returnBytes=returns, programAdmits=admitted, liquiditySettlement=liquidity,
                          reentry=protection)
-        if Counter(self.all_exits) != Counter(groups["views"] + groups["updates"] + groups["swap"] + snapshot):
+        if Counter(self.all_exits) != Counter(groups["views"] + groups["updates"] + groups["swap"] + groups["routedResult"] + snapshot):
             raise ValueError("Market all-exit coverage differs from the checked method roles")
         strict, (amount, minimum) = self.floor
         if minimum != (amount + 1 if strict else max(1, amount)):

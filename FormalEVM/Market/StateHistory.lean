@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceRevertHistory
-import FormalEVM.IR.Auto.ServiceGatedObservations
+import FormalEVM.IR.Auto.ServiceRouteObservations
 import FormalEVM.IR.Auto.ServiceTradeRevert
 import FormalEVM.DSL.Exchange.Sources
 import FormalEVM.Market.Selection
@@ -417,7 +417,26 @@ theorem Checked.allOutcomes (h : Checked actions boot body base total w)
       st.represented.token fit.1.balance] at ran
     exact ServiceQuotes.receipt_protected ran
   | direct r => exact direct (some r) ⟨Witness.member mem,c.hit⟩
-  | routed _ | liquidity _ => contradiction
+  | routed r =>
+    let token : Address := ⟨DSL.Exchange.token s,st.valid.metadata.token⟩
+    let factory : Address := ⟨DSL.Exchange.factory s,st.valid.metadata.factory⟩
+    obtain ⟨fee,_,cert⟩ := h.routedSwap r (Witness.member mem)
+    obtain ⟨_,_,_,_,entry⟩ := cert src j f token factory img.image img.native c.hit
+      img.direct fit.1.balance st.represented.token (fun _ => st.represented.factory)
+    refine Observations.entered entry ran ?_
+    intro g eq
+    let b := ServiceReplay.atEntry j f g r.reader.finish (r.stack (snapshot (start j f)))
+    refine Observations.route (p:=b) h.settlement.tokens.shared ?_ img.image img.direct
+      (Protection.noCalls .gated j f.owner) eq
+    intro q peer to
+    unfold Witness.routedSwap
+    dsimp only
+    cases r.exact
+    · exact Observations.input h.settlement.tokens.shared
+        (fun _ _ _ => Observations.routedSettlement h.settlement.tokens.shared)
+    · exact Observations.output h.settlement.tokens.shared
+        (fun _ _ _ => Observations.routedSettlement h.settlement.tokens.shared)
+  | liquidity _ => contradiction
 
 /-- The history and the rejection classifier use the same generated
     selectors, translated imports and representation of persistent state. -/
