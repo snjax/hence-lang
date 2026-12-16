@@ -5,6 +5,7 @@ import auto_parameter
 import auto_pack
 import auto_probe
 from copy import deepcopy
+import re
 from auto_spec import quote, seq, model, error, event
 from auto_trust import Tactics
 
@@ -184,6 +185,11 @@ def binders(lemma, m, proofs, facts):
     return args, actuals, formals
 
 
+def owner_comparison(pred):
+    # The two operands can occur in either order after stack scheduling.
+    return re.search(r"flag \((e\.caller|param\d+) = (e\.caller|param\d+)\)", pred)
+
+
 def hypotheses(image, facts, proofs, method):
     proofs.append("  have inv := good.2")
     proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Ty.fits, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
@@ -211,7 +217,11 @@ def hypotheses(image, facts, proofs, method):
             arithmetic_eq = ("flag" in pred and " = " in pred.replace(" = 0", "")
                              and any(c in pred for c in "+-*/"))
             arithmetic_eq |= modular
-            if pred.endswith(" = 0)) = 0") or arithmetic_eq:
+            # An owner comparison can appear as EQ, ISZERO EQ, or a
+            # negated jump. Underfunding inspects every pair of updates
+            # in both directions, regardless of the stack operand order.
+            owner_eq = image.banks and owner_comparison(pred)
+            if pred.endswith(" = 0)) = 0") or arithmetic_eq or owner_eq:
                 # EQ can put either operand first. Keep both orientations of
                 # the test and preserve arithmetic information for omega
                 # without simp rewriting x indefinitely in x = (x / d) * d.
@@ -862,6 +872,14 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
     proofs.append(f"      spec (state layout s) (state layout {st}) ({result}){logs} := by")
     hypotheses(image, facts, proofs, m)
+    # Apply an address alias to all slot reads in both the goal and the
+    # guard hypotheses, before unfolding the transition relation.
+    if image.banks:
+        refs = {v for name, pred in facts if name and (cmp := owner_comparison(pred))
+                for v in cmp.groups()}
+        for n, ty in enumerate(m["inputs"]):
+            if ty == "address" and argument(n) in refs:
+                proofs.append(f"  try subst {argument(n)}")
     for n, ty in enumerate(m["inputs"]):
         if ty == "bool" and any(pred.startswith((f"(flag (param{n} = 0)", f"param{n} "))
                                 for name, pred in facts if name is not None):
@@ -968,7 +986,7 @@ def field_equations(image, indent, pure="", *, initial=False, owners=()):
                         "equation, Equation.holds, Storage.State.store, Storage.State.touch, "
                         f"bne_iff_ne, beq_iff_eq{pure}{extra}, *]")
         yield indent + "  all_goals try simp [-Nat.reduceEqDiff, *]"
-        yield indent + "  all_goals try simp (disch := omega) only [if_neg, if_pos]"
+        yield indent + "  all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
         yield indent + "  all_goals try omega"
 
 
