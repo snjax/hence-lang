@@ -113,6 +113,9 @@ end FormalEVM.FixedRequest
 def check_delivery(out):
     statement = out.read_text().split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
     assert statement.count("Batch.PairHistory.Flow ") == 5
+    assert statement.count("Batch.Asset.History ") == 5
+    assert statement.count("(provider1 rd1 wr1) (provider2 rd2 wr2)") == 4
+    assert statement.count("(provider2 rd2 wr2) (provider1 rd1 wr1)") == 1
     for i, name in enumerate((TOKEN.stem, CREDITS.stem), 1):
         v = f"Provider{i}"
         ns = f"_root_.{v}DSL.{name}"

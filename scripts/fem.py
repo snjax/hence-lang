@@ -471,7 +471,7 @@ def main():
     roles.add_argument("--peer-scope", type=Path, metavar="PROVIDERS.json",
                        help="prove key separation for setup and child calls at each mixed-table --peer")
     roles.add_argument("--flow-rules", type=Path, metavar="FILE", action="append",
-                       help="prove swap and liquidity rules over observed calls and client storage with --peer")
+                       help="prove swap and liquidity rules against client storage and verified --peer token balances")
     roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
                        default=[], help="bind reads and bool-returning calls to a verified Accounts provider")
     for command in (roles, certify):

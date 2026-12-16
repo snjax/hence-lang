@@ -198,6 +198,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_flows.py")
+        run(sys.executable, "-B", "scripts/test_pair_reserve.py")
         run(sys.executable, "-B", "scripts/test_fixed_local_entry.py")
         run(sys.executable, "-B", "scripts/test_fixed_direct_entry.py")
         subprocess.run([sys.executable, "-B", "scripts/test_fixed_mixed_jumps.py"],
