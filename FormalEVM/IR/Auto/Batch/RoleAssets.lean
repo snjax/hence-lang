@@ -123,7 +123,7 @@ def Included (peers : Peers) (keys : Keys) (caller : World.Address) (v : Visit) 
 theorem assetRules (stable : p.Persistent) (distinct : p.code ≠ Token.code) :
     BookRules (ordinary (assets p)) caller images (Backed p live images peers keys caller)
       (Movement p live keys caller) (Included peers keys caller) := by
-  refine ⟨fun _ _ _ h off => h.frame stable off,?_⟩
+  refine ⟨fun _ _ _ h off _ => h.frame stable off,?_⟩
   intro req j f o b child valid ran mode start included
   obtain ⟨native,law⟩ := mode
   have pre := (start f.owner included.1).2

@@ -97,12 +97,13 @@ theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
   · exact .exhausted
   next enough =>
     have sent : Sent j f held p.observations req p target := by
-      refine ⟨abi.1,abi.2.1,abi.2.2.1,rfl,h.owner,h.depth,?_,rfl,Nat.le_of_not_lt enough,⟨_,site⟩,?_,?_⟩
+      refine ⟨abi.1,abi.2.1,abi.2.2.1,rfl,h.owner,h.depth,?_,rfl,Nat.le_of_not_lt enough,⟨_,site⟩,?_,?_,?_⟩
       · rw [h.ledger]; cases held <;> rfl
       · split
         next busy => rw [←h.owner];exact (h.protected ready busy).1
         next free => exact staged (Bool.eq_false_iff.mpr free)
-      · intro token diff
+      all_goals
+        intro token diff
         rw [h.ledger]
         cases held <;> simp [patch,base,writeTransient,diff]
     split

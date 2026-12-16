@@ -44,6 +44,8 @@ structure Sent (j : State) (f : World.Frame) (held : Bool) (obs : List Observati
   state : if held then Gate.locked p.journal f.owner else p.journal.ledger = j.ledger
   others : ∀ token, token ≠ f.owner →
     p.journal.ledger.state.current token = j.ledger.state.current token
+  gates : ∀ token, token ≠ f.owner →
+    p.journal.ledger.state.transient token 0 = j.ledger.state.transient token 0
 
 def decode (e : Exit) : Reply :=
   if e.success then

@@ -16,7 +16,9 @@ variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor
 
 namespace PairHistory
 
-def Responds (code : Bytes) (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
+/-- A direct-entry service needs a free gate at the actual child entry.
+    The history proof supplies this fact, including after earlier callbacks. -/
+def RespondsAt (guarded : Bool) (code : Bytes) (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
     (safe : σ → Prop) (p : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ))
     (gs : List (Group σ)) (r w : List Nat) : Remote.EffectLaw :=
   fun caller req j f o =>
@@ -25,8 +27,11 @@ def Responds (code : Bytes) (slots : σ → List Nat) (pairs : σ → Nat → Na
       Surface.params d.header (World.Pure.input f) = req.args) ∧
     ∀ live a, LP.Separate live → Covers ds r w live f →
       Ready live slots pairs safe a (project j f.owner) →
-      ∃ b, Receipt p events slots pairs ds (groups gs r w) j a f o b ∧
+      (guarded = false → j.ledger.state.transient f.owner 0 = 0) →
+      ∃ b, ReceiptAt guarded p events slots pairs ds (groups gs r w) j a f o b ∧
         Ready live slots pairs safe b (project o.pending f.owner)
+
+abbrev Responds {σ : Type} := @RespondsAt σ true
 
 open Timed in
 def WithServices (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
@@ -53,10 +58,11 @@ def WithServices (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
 
 end PairHistory
 
-theorem PairCertificate.service {hs : List Header}
-    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
-    (abi : hs.all (fun h => decide (h ∈ ds.map Endpoint.header)) = true) :
-    Remote.Service (PairHistory.Responds code slots pairs safe p events ds gs r w) hs code := by
+theorem PairCertificate.service {guarded : Bool} {hs : List Header}
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (abi : hs.all (fun h => decide (h ∈ ds.map Endpoint.header)) = true)
+    (policy : guarded = false → localRows gs = true := by intro h; contradiction) :
+    Remote.Service (PairHistory.RespondsAt guarded code slots pairs safe p events ds gs r w) hs code := by
   intro images caller req j f o mem child native installed valid ran
   have image : j.ledger.code f.codeAt = code := by rw [child.imagesEq,installed]
   obtain ⟨d,here,header⟩ := List.mem_map.mp (of_decide_eq_true (List.all_eq_true.mp abi _ mem))
@@ -64,8 +70,9 @@ theorem PairCertificate.service {hs : List Header}
   · simp only [Hit,header,FixedEntry.tag,Region.sig,World.Pure.input,child.abi,Remote.calldata,
       Proof.Inline.read_prefix,read_write]
     exact Nat.mod_eq_of_lt (methodID_lt _)
-  intro live a sep scope pre
-  obtain ⟨classified,effect⟩ := PairHistory.dispatch cert (by simp) (by simp) image native child.direct pre scope
+  intro live a sep scope pre free
+  obtain ⟨classified,effect⟩ := PairHistory.dispatch cert policy (fun h busy => busy (free h))
+    image native child.direct pre scope
   obtain ⟨b,step,post⟩ := PairHistory.close cert sep pre (effect o ran)
   exact ⟨b,⟨ran,classified,step⟩,post⟩
 

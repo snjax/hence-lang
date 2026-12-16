@@ -192,7 +192,7 @@ inductive MixedStep (rt : Bytes) (cols : Accounts.Columns σ) (ds : List (Endpoi
       MixedStep rt cols ds keys caller v book
         (book.1, fun x => if x = v.frame.owner then b else book.2 x)
 
-def Observed (rt : Bytes) (access : World.Address → LP.Scope)
+def AccountObserved (rt : Bytes) (access : World.Address → LP.Scope)
     (peers : Peers) (keys : Keys) (caller : World.Address) (v : Visit) : Prop :=
   Included peers keys caller v ∧
   (v.entry.ledger.code v.frame.codeAt = rt →
@@ -202,8 +202,8 @@ theorem accountRules (distinct : rt ≠ Token.code)
     (separate : ∀ x, LP.Separate (access x)) :
     BookRules (accountOrToken rt cols ds) caller images
       (SupportedBooks rt cols access images peers keys caller)
-      (MixedStep rt cols ds keys caller) (Observed rt access peers keys caller) := by
-  refine ⟨fun _ _ _ h eq => h.reframe eq,?_⟩
+      (MixedStep rt cols ds keys caller) (AccountObserved rt access peers keys caller) := by
+  refine ⟨fun _ _ _ h eq _ => h.reframe eq,?_⟩
   intro req j f o b child valid ran mode start included
   have installed : images f.owner = j.ledger.code f.codeAt := by rw [child.imagesEq,child.direct]
   rcases mode with ⟨code,d,mem,tag,proof⟩ | ⟨kind,choice⟩

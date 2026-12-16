@@ -154,7 +154,9 @@ abbrev Replay (peers : Peers) (keys : Keys) (caller : World.Address) :=
 structure BookRules {β : Type} (P : Remote.EffectLaw) (caller : World.Address) (images : Remote.Images)
     (ready : State → β → Prop) (effect : Visit → β → β → Prop)
     (includeVisit : Visit → Prop) : Prop where
-  reframe : ∀ ⦃j k b⦄, ready j b → Remote.Off caller j k → ready k b
+  reframe : ∀ ⦃j k b⦄, ready j b → Remote.Off caller j k →
+    (∀ x, x ≠ caller → j.ledger.state.transient x 0 = 0 → k.ledger.state.transient x 0 = 0) →
+    ready k b
   step : ∀ ⦃req j f o b⦄, Remote.Child images caller req j f →
     req.method.accepts req.args = true → World.Execution.run j f = some o → P caller req j f o →
     ready j b → includeVisit ⟨req,j,f,o⟩ →
@@ -168,9 +170,10 @@ theorem Scan.replayBy {β : Type} {book : β} {P} {ready : State → β → Prop
       (final.observed ≠ [] → final.exit.success = true → ready final.pending last) := by
   induction path generalizing book with
   | done endSlots =>
-    exact ⟨book,.done,fun seen ok => rules.reframe entry (endSlots seen ok)⟩
+    exact ⟨book,.done,fun seen ok => rules.reframe entry (endSlots seen ok).storage
+      (endSlots seen ok).free⟩
   | step current child valid ran kind _ ih =>
-    have start := rules.reframe entry current
+    have start := rules.reframe entry current.storage current.free
     obtain ⟨next,change,atEnd⟩ :=
       rules.step child valid ran kind start (covered _ List.mem_cons_self)
     obtain ⟨last,replay,commit⟩ := ih atEnd (fun v h => covered v (List.mem_cons_of_mem _ h))
@@ -290,7 +293,7 @@ theorem oneStep (child : Remote.Child images caller req j f)
 
 theorem tokenRules : BookRules readOrToken caller images (Aligned peers keys caller) (Change keys)
     (fun v => Enough peers keys caller (tokenCalls [v])) := by
-  refine ⟨fun _ _ _ h eq => h.reframe eq,?_⟩
+  refine ⟨fun _ _ _ h eq _ => h.reframe eq,?_⟩
   intro req j f o b child valid ran kind start covered
   obtain ⟨next,change,atEnd,_⟩ := oneStep child valid ran kind start covered
   exact ⟨next,change,atEnd⟩

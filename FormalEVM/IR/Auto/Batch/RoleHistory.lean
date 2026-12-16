@@ -10,30 +10,35 @@ invocation sees the book from before that frame.
 namespace FormalEVM.IR.Auto.FrameProof.Remote
 open World.Execution
 
-/-- Local execution cannot write any other owner's persistent slots.
+/-- Local execution preserves other owners’ storage and transient gates.
 This covers successful methods with no calls and unsuccessful call attempts
 that did not enter a child. -/
 private theorem quiet {j : State} {p : Process} {o : Outcome}
     (tree : Watched (fun _ _ _ => False) j p o)
-    (prior : Off p.env.owner j p.journal) : Off p.env.owner j o.pending := by
+    (prior : Between p.env.owner j p.journal) : Between p.env.owner j o.pending := by
   induction tree with
   | next move _ ih =>
     have step := Gate.localStep move
     rw [← step.owner]
     apply ih
     rw [step.owner]
-    exact prior.trans fun a ne => (step.foreign a ne).persistent
+    exact prior.trans ⟨fun a ne => (step.foreign a ne).persistent,
+      fun a ne => congrFun (step.foreign a ne).transient 0⟩
   | halt stop =>
     simp only [close]
     split
     · exact prior
-    · exact fun _ _ => rfl
+    · exact ⟨fun _ _ => rfl,fun _ _ => rfl⟩
   | enter _ _ impossible => contradiction
 
-theorem Off.unobserved {j : State} {f : World.Frame} {o : Outcome}
-    (ran : run j f = some o) (empty : o.observed = []) : Off f.owner j o.pending := by
+theorem Between.unobserved {j : State} {f : World.Frame} {o : Outcome}
+    (ran : run j f = some o) (empty : o.observed = []) : Between f.owner j o.pending := by
   have tree := (watchRun (protect := Executed) (fun _ h => h) rfl ran).2.1
-  exact quiet (Gate.noCalls tree empty) (fun _ _ => rfl)
+  exact quiet (Gate.noCalls tree empty) ⟨fun _ _ => rfl,fun _ _ => rfl⟩
+
+theorem Off.unobserved {j : State} {f : World.Frame} {o : Outcome}
+    (ran : run j f = some o) (empty : o.observed = []) : Off f.owner j o.pending :=
+  (Between.unobserved ran empty).storage
 
 theorem Off.opening (caller : World.Address) (j : State) (i : Invocation) :
     Off caller j (i.enter j) := by
@@ -104,7 +109,10 @@ theorem Timeline.replayBy {β : Type} {book : β} {P images} {ready : State → 
   induction history generalizing book with
   | nil => exact ⟨book,.nil,start⟩
   | @cons i rest j o outs final vs chunks direct ran visits rollback _ ih =>
-    have entry := rules.reframe start (Remote.Off.opening _ _ i)
+    have entry := rules.reframe start (Remote.Off.opening _ _ i) (by
+      intro x _ zero
+      unfold Invocation.enter
+      split <;> first | exact zero | rfl)
     have entered : (i.enter j).ledger.code = images := by
       unfold Invocation.enter
       split <;> exact code
@@ -116,11 +124,11 @@ theorem Timeline.replayBy {β : Type} {book : β} {P images} {ready : State → 
       | false => rw [rollback succ]; exact entry
       | true =>
         by_cases empty : o.observed = []
-        · have localOnly := Remote.Off.unobserved ran empty
+        · have localOnly := Remote.Between.unobserved ran empty
           rw [direct.2] at localOnly
           cases (visits.empty empty).2
           cases within
-          exact rules.reframe entry localOnly
+          exact rules.reframe entry localOnly.storage localOnly.free
         · exact commit empty succ
     have stable := (watchRun (protect := Executed) (fun _ h => h) entered ran).2.2
     obtain ⟨last,further,aligned⟩ := ih post stable (fun ws h => used ws (List.mem_cons_of_mem _ h))

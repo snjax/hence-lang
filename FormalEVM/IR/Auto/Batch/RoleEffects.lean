@@ -131,23 +131,48 @@ theorem Off.token {addr : World.Address} {keys : Token.Scope} {s : DSL.State}
   rw [h addr ne]
   exact rep k hk
 
+/-- The local intervals *between* direct calls preserve foreign gates too.
+    Across the child itself this needs a separate local execution proof. -/
+structure Between (caller : World.Address) (before after : State) : Prop where
+  storage : Off caller before after
+  gates : ∀ addr, addr ≠ caller →
+    after.ledger.state.transient addr 0 = before.ledger.state.transient addr 0
+
+theorem Between.trans (h : Between caller before j) (k : Between caller j next) :
+    Between caller before next :=
+  ⟨h.storage.trans k.storage,fun addr ne => (k.gates addr ne).trans (h.gates addr ne)⟩
+
+theorem Between.free (h : Between caller before j) (x : World.Address) (ne : x ≠ caller)
+    (zero : before.ledger.state.transient x 0 = 0) : j.ledger.state.transient x 0 = 0 :=
+  (h.gates x ne).trans zero
+
+theorem Between.patched {t : Storage.State}
+    (eq : next.ledger = (patch j caller t).ledger) : Between caller j next :=
+  ⟨Off.patched eq,by intro addr _; rw [eq]; rfl⟩
+
+theorem Between.static (h : Between caller before j) (actual : World.Execution.run j f = some o)
+    (ro : f.readOnly = true) : Between caller o.pending before := by
+  refine ⟨h.storage.static actual ro,?_⟩
+  intro addr ne
+  rw [(World.Execution.readOnly actual ro).1,h.gates addr ne]
+
 /-- Each direct child starts from the previous pending storage of every
     peer. A successful parent with child observations commits the last such
     storage. No commit is claimed after a parent rollback. -/
 inductive Threaded (P : EffectLaw) (images : Images) (caller : World.Address)
     (final : Outcome) : State → List Observation → Prop
   | done {anchor}
-      (commit : final.observed ≠ [] → final.exit.success = true → Off caller anchor final.pending) :
+      (commit : final.observed ≠ [] → final.exit.success = true → Between caller anchor final.pending) :
       Threaded P images caller final anchor final.observed
   | answered {anchor obs req j f o}
-      (current : Off caller anchor j)
+      (current : Between caller anchor j)
       (child : Child images caller req j f) (valid : req.method.accepts req.args = true)
       (ran : World.Execution.run j f = some o) (response : P caller req j f o)
       (tail : Threaded P images caller final o.pending (obs ++ segment req f o)) :
       Threaded P images caller final anchor obs
 
 theorem Threaded.rebase (h : Threaded P images caller final j front)
-    (eq : Off caller before j) : Threaded P images caller final before front := by
+    (eq : Between caller before j) : Threaded P images caller final before front := by
   cases h with
   | done commit => exact .done (fun seen ok => eq.trans (commit seen ok))
   | answered current child valid ran response tail =>
@@ -164,7 +189,7 @@ theorem Threaded.delivered (h : Threaded P images caller final j front) :
 theorem Threaded.firstChild {x : Observation} {xs : List Observation}
     (h : Threaded P images caller final before front)
     (nextObs : final.observed = front ++ x :: xs) :
-    ∃ req j o ys, Off caller before j ∧ Child images caller req j x.frame ∧
+    ∃ req j o ys, Between caller before j ∧ Child images caller req j x.frame ∧
       req.method.accepts req.args = true ∧ World.Execution.run j x.frame = some o ∧
       P caller req j x.frame o ∧ x.kind = (if req.method.view then .staticCall else .call 0) ∧
       x.exit = o.exit ∧ x.gasLeft = o.gasLeft ∧ xs = o.observed ++ ys ∧
@@ -183,7 +208,7 @@ theorem Threaded.firstChild {x : Observation} {xs : List Observation}
 
 theorem Threaded.commit (h : Threaded P images caller final before final.observed)
     (seen : final.observed ≠ []) (ok : final.exit.success = true) :
-    Off caller before final.pending := by
+    Between caller before final.pending := by
   cases h with
   | done commit => exact commit seen ok
   | answered _ _ _ _ _ tail =>
@@ -213,10 +238,10 @@ over representations or separation. Internal descendants stay in segment. -/
 inductive Scan (P : Remote.EffectLaw) (images : Remote.Images) (caller : World.Address) (final : Outcome) :
     State → List Observation → List Visit → Prop
   | done {j} (endSlots : final.observed ≠ [] → final.exit.success = true →
-        Remote.Off caller j final.pending) :
+        Remote.Between caller j final.pending) :
       Scan P images caller final j final.observed []
   | step {anchor obs req j f o more}
-      (current : Remote.Off caller anchor j)
+      (current : Remote.Between caller anchor j)
       (child : Remote.Child images caller req j f)
       (valid : req.method.accepts req.args = true)
       (ran : World.Execution.run j f = some o)
@@ -225,7 +250,7 @@ inductive Scan (P : Remote.EffectLaw) (images : Remote.Images) (caller : World.A
       Scan P images caller final anchor obs (⟨req,j,f,o⟩ :: more)
 
 theorem Scan.rebase {P images caller final j obs vs before} (h : Scan P images caller final j obs vs)
-    (eq : Remote.Off caller before j) : Scan P images caller final before obs vs := by
+    (eq : Remote.Between caller before j) : Scan P images caller final before obs vs := by
   cases h with
   | done commit => exact .done (fun seen ok => eq.trans (commit seen ok))
   | step current child valid ran response tail =>
@@ -295,7 +320,7 @@ theorem Handles.scan (h : Handles j f held post obs prog (some o))
   | exhausted | denied => cases he; exact ⟨[],.done (by intro _ ok; contradiction),by intro ok; contradiction⟩
   | returned _ ledger result =>
     cases he
-    exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl,recorded ledger rfl result⟩⟩
+    exact ⟨[],.done (fun _ _ => Between.patched ledger), fun _ _ => ⟨_,rfl,recorded ledger rfl result⟩⟩
   | unsupported => contradiction
   | deep _ _ _ ih =>
     obtain ⟨vs,path,ok⟩ := ih (requests.2 _) he
@@ -306,9 +331,11 @@ theorem Handles.scan (h : Handles j f held post obs prog (some o))
     refine ⟨_, .step ?_ child site.inputs actual
       (services.routed pinned requests.1 child site.inputs actual) ?_,
       .cons (by simp [Visit.entryValue,site.view]) ok⟩
-    · exact site.others
+    · exact ⟨site.others,site.gates⟩
     rw [segment,site.view]
-    exact path.rebase (Off.static (by exact site.others) actual (child.static site.view))
+    apply path.rebase
+    apply Between.static _ actual (child.static site.view)
+    exact ⟨site.others,site.gates⟩
 
 theorem Handles.delivered (h : Handles j f held post obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
@@ -346,19 +373,23 @@ private theorem Sent.entryValue {p : Process} {target : World.Address} {kind : K
     simp [Visit.entryValue,ok.1.1.1.1,Kind.reply]
 
 private theorem Sent.current {p : Process} {target : World.Address} {kind : Kind}
-    (site : Sent j f obs req p target kind) : Off f.owner j (kind.entry p target) := by
+    (site : Sent j f obs req p target kind) : Between f.owner j (kind.entry p target) := by
   obtain ⟨_,_,_,_,point,_⟩ := site.before
+  constructor
+  · intro addr ne
+    cases kind <;> change p.journal.ledger.state.current addr = _
+    all_goals rw [point.ledger]; exact ite_eq_right ne
   intro addr ne
-  cases kind <;> change p.journal.ledger.state.current addr = _
-  all_goals rw [point.ledger]; exact ite_eq_right ne
+  cases kind <;> change p.journal.ledger.state.transient addr 0 = _
+  all_goals simp [point.ledger,patch,base,writeTransient,ne]
 
 private theorem Sent.resume {p : Process} {target : World.Address} {kind : Kind}
     (site : Sent j f obs req p target kind)
     (actual : World.Execution.run (kind.entry p target) (kind.child p target req) = some o) :
-    Off f.owner o.pending (kind.after j f o) := by
+    Between f.owner o.pending (kind.after j f o) := by
   cases kind with
   | read => exact site.current.static actual rfl
-  | move => exact fun _ _ => rfl
+  | move => exact ⟨fun _ _ => rfl,by intro addr ne; simp [Kind.after,writeTransient,ne]⟩
 
 theorem Handles.scan {entry : State}
     (h : Handles entry f post j obs prog (some o))
@@ -370,7 +401,7 @@ theorem Handles.scan {entry : State}
   | exhausted | denied | explained => cases he; exact ⟨[],.done (by intro _ ok; contradiction),by intro ok; contradiction⟩
   | returned _ ledger _ result =>
     cases he
-    exact ⟨[],.done (fun _ _ => Off.patched ledger), fun _ _ => ⟨_,rfl,recorded ledger rfl result⟩⟩
+    exact ⟨[],.done (fun _ _ => Between.patched ledger), fun _ _ => ⟨_,rfl,recorded ledger rfl result⟩⟩
   | unsupported => contradiction
   | deep _ _ _ ih =>
     obtain ⟨vs,path,ok⟩ := ih pinned (requests.2 _) he
