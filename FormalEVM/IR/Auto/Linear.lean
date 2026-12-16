@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Routing
 import FormalEVM.IR.Auto.Steps
 
 namespace FormalEVM.IR.Auto
@@ -65,13 +66,13 @@ private theorem fee {α : Type} (tag : α → Nat) (x : Nat) (ms : List α) :
   | nil => simp [charge]
   | cons m ms ih => rw [charge,List.length_cons]; split <;> omega
 
-theorem GuardedArms.runtime {α d c l} (r : GuardedArms α d c)
+theorem GuardedArms.routePost {α d c l} (post : Postcondition) (r : GuardedArms α d c)
     (first : ∀ i, ∃ g ≤ 206, Path c i {} g
       ⟨((lookup (fun k => (r.entry k).tag) (sig i) r.rows).map (fun k => (r.entry k).pc)).getD
         r.fail,[sig i],[]⟩)
-    (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k))))
+    (handlers : ∀ k, Handles d c l post (r.method k) (bodyPC (r.entry k) (size (r.method k))) (fun _ => []))
     (types : ∀ k, RejectsDirty c (r.method k) (bodyPC (r.entry k) (size (r.method k))) false) :
-    Runtime d l c := by
+    Auto.Routed d l c post := by
   intro i e s env good
   let tag := fun k => (r.entry k).tag
   obtain ⟨_,bound,p⟩ := first i
@@ -108,8 +109,8 @@ theorem GuardedArms.runtime {α d c l} (r : GuardedArms α d c)
         · exact types k i e s typed q
       have dec : Decodes (r.method k) i :=
         ⟨eq.trans (r.selectors k).symm, ok, typed⟩
-      obtain ⟨t,result,h⟩ := handlers k i e s env good dec q
-      refine .inr ⟨r.method k,?_,dec,only,h.named r.valid (r.names k) env good⟩
+      have h := handlers k i e s env good dec q
+      refine .inr ⟨r.method k,?_,dec,only,h⟩
       rw [r.methods]
       exact List.mem_map_of_mem (List.mem_of_find?_eq_some chosen)
     · simp only [ok,↓reduceIte] at q
@@ -118,16 +119,35 @@ theorem GuardedArms.runtime {α d c l} (r : GuardedArms α d c)
       cases only m mem h
       exact ok h.2.1
 
-theorem Linear.runtime {α d c l} (r : Linear α d c)
+theorem GuardedArms.runtime {α d c l} (r : GuardedArms α d c)
+    (first : ∀ i, ∃ g ≤ 206, Path c i {} g
+      ⟨((lookup (fun k => (r.entry k).tag) (sig i) r.rows).map (fun k => (r.entry k).pc)).getD
+        r.fail,[sig i],[]⟩)
     (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k))))
     (types : ∀ k, RejectsDirty c (r.method k) (bodyPC (r.entry k) (size (r.method k))) false) :
     Runtime d l c := by
-  refine r.toGuardedArms.runtime ?_ handlers types
+  refine r.routePost (Named d l c) first ?_ types
+  intro k
+  exact Handles.named r.valid (r.names k) (handlers k)
+
+theorem Linear.routePost {α d c l} (post : Postcondition) (r : Linear α d c)
+    (handlers : ∀ k, Handles d c l post (r.method k) (bodyPC (r.entry k) (size (r.method k))) (fun _ => []))
+    (types : ∀ k, RejectsDirty c (r.method k) (bodyPC (r.entry k) (size (r.method k))) false) :
+    Auto.Routed d l c post := by
+  refine r.toGuardedArms.routePost post ?_ handlers types
   intro i
   let tag := fun k => (r.entry k).tag
   refine ⟨_,?_,Region.start (i := i) tag (fun k => (r.entry k).pc) r.rows r.header r.checked⟩
   have := fee tag (sig i) r.rows
   have := r.bounded
   omega
+
+theorem Linear.runtime {α d c l} (r : Linear α d c)
+    (handlers : ∀ k, Handler d c l (r.method k) (bodyPC (r.entry k) (size (r.method k))))
+    (types : ∀ k, RejectsDirty c (r.method k) (bodyPC (r.entry k) (size (r.method k))) false) :
+    Runtime d l c := by
+  refine r.routePost (Named d l c) ?_ types
+  intro k
+  exact Handles.named r.valid (r.names k) (handlers k)
 
 end FormalEVM.IR.Auto

@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Routing
 import FormalEVM.IR.Auto.Mask
 import FormalEVM.IR.Auto.StaticFailure
 
@@ -310,12 +311,12 @@ private theorem Compact.denyPaid {α d c} (r : Compact α d c) {i : Input} (no :
   have q := Reached.start (e := e) (s := s) (Storage.Path.ofPure (p.trans path)) bound
   exact q.abort r.reject (by omega) (by decide)
 
-theorem Compact.runtime {α d c l} (r : Compact α d c)
-    (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
-      else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay))
+theorem Compact.routePost {α d c l} (post : Postcondition) (r : Compact α d c)
+    (handlers : ∀ k, if r.consume k then Handles d c l post (r.method k) (r.entry k).pc (fun _ => [])
+      else Handles d c l post (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay) (fun i => [sig i]))
     (types : ∀ k, if r.consume k then RejectsDirty c (r.method k) (r.entry k).pc false
       else RejectsDirty c (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay) true) :
-    Runtime d l c := by
+    Auto.Routed d l c post := by
   intro i e s env good
   by_cases free : r.pay = false → i.value = 0
   · let tag := fun k => (r.entry k).tag
@@ -360,12 +361,11 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
               exact handle i e s typed q
         have dec : Decodes (r.method k) i :=
           ⟨eq.trans (r.selectors k).symm,ok,typed⟩
-        have run : ∃ t result, Refines d l c (r.method k) i e s t result := by
+        have h : post (r.method k) i e s := by
           have handle := handlers k
           split at handle <;> rename_i consumed <;> simp only [consumed,↓reduceIte] at q <;>
             exact handle i e s env good dec q
-        obtain ⟨t,result,h⟩ := run
-        refine .inr ⟨r.method k,?_,dec,only,h.named r.valid (r.names k) env good⟩
+        refine .inr ⟨r.method k,?_,dec,only,h⟩
         rw [r.methods]
         exact List.mem_map_of_mem ((r.same k).mp (List.mem_of_find?_eq_some chosen))
       · simp only [ok,↓reduceIte] at q
@@ -379,5 +379,17 @@ theorem Compact.runtime {α d c l} (r : Compact α d c)
       · exact (free (by simp [h])).elim
     have paid : i.value ≠ 0 := fun h => free (fun _ => h)
     exact .inl ⟨fun _ _ h => paid h.2.1.1,r.denyPaid no paid e s⟩
+
+theorem Compact.runtime {α d c l} (r : Compact α d c)
+    (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
+      else Compact.Handler d c l (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay))
+    (types : ∀ k, if r.consume k then RejectsDirty c (r.method k) (r.entry k).pc false
+      else RejectsDirty c (r.method k) (Compact.body (r.entry k).pc (size (r.method k)) r.pay) true) :
+    Runtime d l c := by
+  refine r.routePost (Named d l c) ?_ types
+  intro k
+  have h := handlers k
+  split <;> rename_i h₁ <;> simp only [h₁,↓reduceIte] at h <;>
+    exact Handles.named r.valid (r.names k) h
 
 end FormalEVM.IR.Auto

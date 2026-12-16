@@ -211,12 +211,12 @@ private theorem Grouped.deny {α d c} (r : Grouped α d c) {i : Input}
     (show 24 + r.rule.cost + cost ≤ 235 by omega)
   exact q.abort r.reject (by omega) (by decide)
 
-theorem Grouped.runtime {α d c l} (r : Grouped α d c)
-    (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
-      else Compact.Handler d c l (r.method k) (r.entry k).pc)
+theorem Grouped.routePost {α d c l} (post : Postcondition) (r : Grouped α d c)
+    (handlers : ∀ k, if r.consume k then Handles d c l post (r.method k) (r.entry k).pc (fun _ => [])
+      else Handles d c l post (r.method k) (r.entry k).pc (fun i => [sig i]))
     (types : ∀ k, if r.consume k then RejectsDirty c (r.method k) (r.entry k).pc false
       else RejectsDirty c (r.method k) (r.entry k).pc true) :
-    Runtime d l c := by
+    Auto.Routed d l c post := by
   intro i e s env good
   by_cases openGate : allowed r.floor i
   case neg =>
@@ -257,13 +257,24 @@ theorem Grouped.runtime {α d c l} (r : Grouped α d c)
       exact handle i e s typed q
   have dec : Decodes (r.method k) i :=
     ⟨eq.trans (r.selectors k).symm,(Grouped.align eq).mp accepted,typed⟩
-  have run : ∃ t result, Refines d l c (r.method k) i e s t result := by
+  have h : post (r.method k) i e s := by
     have handle := handlers k
     split at handle <;> rename_i consumed <;> simp only [consumed,↓reduceIte] at q <;>
       exact handle i e s env good dec q
-  obtain ⟨t,result,h⟩ := run
-  refine .inr ⟨r.method k,?_,dec,only,h.named r.valid (r.names k) env good⟩
+  refine .inr ⟨r.method k,?_,dec,only,h⟩
   rw [r.methods]
   exact List.mem_map_of_mem ((r.same k).mp mem)
+
+theorem Grouped.runtime {α d c l} (r : Grouped α d c)
+    (handlers : ∀ k, if r.consume k then Auto.Handler d c l (r.method k) (r.entry k).pc
+      else Compact.Handler d c l (r.method k) (r.entry k).pc)
+    (types : ∀ k, if r.consume k then RejectsDirty c (r.method k) (r.entry k).pc false
+      else RejectsDirty c (r.method k) (r.entry k).pc true) :
+    Runtime d l c := by
+  refine r.routePost (Named d l c) ?_ types
+  intro k
+  have h := handlers k
+  split <;> rename_i h₁ <;> simp only [h₁,↓reduceIte] at h <;>
+    exact Handles.named r.valid (r.names k) h
 
 end FormalEVM.IR.Auto

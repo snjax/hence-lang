@@ -198,10 +198,11 @@ def Preload.Handler (d : DSL.Contract) (c : Bytes) (l : Layout) (m : DSL.Method)
       ⟨pc,if consume then cache.words i else sig i :: cache.words i,[]⟩ s →
     ∃ t r, Refines d l c m i e s t r
 
-theorem Preload.runtime {α d c l} (r : Preload α d c)
-    (handlers : ∀ k, Handler d c l (r.method k) (r.entry k).pc r.cache (r.consume k))
+theorem Preload.routePost {α d c l} (post : Postcondition) (r : Preload α d c)
+    (handlers : ∀ k, Handles d c l post (r.method k) (r.entry k).pc
+      (fun i => if r.consume k then r.cache.words i else sig i :: r.cache.words i))
     (types : ∀ k, ∀ ty ∈ (r.method k).inputs, ty = .uint) :
-    Runtime d l c := by
+    Auto.Routed d l c post := by
   intro i e s env good
   have h := r.header
   simp only [Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at h
@@ -242,9 +243,17 @@ theorem Preload.runtime {α d c l} (r : Preload α d c)
     rw [r.unique k j (eq.symm.trans (dec.1.trans (r.selectors j)))]
   have dec : Decodes (r.method k) i :=
     ⟨eq.trans (r.selectors k).symm,by rw [wide]; exact gate,uintOnly _ (types k) i⟩
-  obtain ⟨t,result,h⟩ := handlers k i e s env good dec q
-  refine .inr ⟨r.method k,?_,dec,only,h.named r.valid (r.names k) env good⟩
+  have h := handlers k i e s env good dec q
+  refine .inr ⟨r.method k,?_,dec,only,h⟩
   rw [r.methods]
   exact List.mem_map_of_mem ((r.same k).mp mem)
+
+theorem Preload.runtime {α d c l} (r : Preload α d c)
+    (handlers : ∀ k, Handler d c l (r.method k) (r.entry k).pc r.cache (r.consume k))
+    (types : ∀ k, ∀ ty ∈ (r.method k).inputs, ty = .uint) :
+    Runtime d l c := by
+  refine r.routePost (Named d l c) ?_ types
+  intro k
+  exact Handles.named r.valid (r.names k) (handlers k)
 
 end FormalEVM.IR.Auto
