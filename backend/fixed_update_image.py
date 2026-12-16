@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_dispatch, fixed_prefix, fixed_remote, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_dispatch, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ class Runtime:
     encoding: str = "indexed"
     send_indices: tuple[int, ...] = ()
     dispatch_tags: tuple[int, ...] = ()
+    round_up: bool = False
 
     @property
     def route_arms(self):
@@ -305,6 +306,24 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     methods = _catalogue(updates, getters, methods, order, reads, calls)
+    # A different number of stack temporaries can change the prefix plan,
+    # cached slots and layout choices. Search the original plans on replay.
+    optimized = calls
+    if all("address" not in c.types and not (c.effect and c.effect["logs"]) for c in calls):
+        optimized = tuple(map(fixed_rounding.compact, calls))
+    batches = [optimized]
+    if match_code is not None and optimized != calls:
+        batches.append(calls)
+    for batch in batches:
+        out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
+                      creation_plan, call_weights, batch != calls)
+        if out:
+            return out
+    raise ValueError("runtime.hex differs from local compilation")
+
+
+def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
+            creation_plan, call_weights, round_up):
 
     def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -461,7 +480,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         # the whole previous layout, including shared releases and jump widths.
         linked = candidate(True, reuse=False, compact=False)
     if linked is None or (match_code is not None and linked[0] != match_code):
-        raise ValueError("runtime.hex differs from local compilation")
+        return None
     code, mode, arms, encoding, dispatch_tags = linked
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}
@@ -473,7 +492,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                   for r in updates.rows.values())
     send_names = {r.name for r in calls}
     send_indices = tuple(i for i, name in enumerate(methods) if name in send_names)
-    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding, send_indices, dispatch_tags)
+    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding, send_indices, dispatch_tags, round_up)
 
 
 def infer(module, methods, storage, *, indices=None):

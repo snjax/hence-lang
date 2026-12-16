@@ -59,7 +59,7 @@ ARITHMETIC = ("add", "sub", "mul", "div")
 
 
 def results(tests):
-    return sum(t[0] in ARITHMETIC for t in tests)
+    return sum(t[0] in ARITHMETIC or t[0] == "divUp" for t in tests)
 
 
 def scale_word(x, k, depth, resolve=source_word):
@@ -110,6 +110,14 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
                 yield f"{operands(b, a)} DIV"
                 depth += 1
                 continue
+        if op == "divUp":
+            # Stack, top first: n d -> q n d -> d q n q -> (d*q < n) q.
+            # Neither product nor sum can overflow. The ordinary DIV!
+            # guard rejects zero even for a zero numerator.
+            divide = checked.GUARDS["DIV!"]
+            yield f"{operands(b, a)} DUP2 DUP2 {divide} {reject} DUP1 SWAP3 MUL LT ADD"
+            depth += 1
+            continue
         if op in ARITHMETIC:
             # The EVM pops the left operand first. Keep one result per
             # source bind on the stack until the transition is committed.

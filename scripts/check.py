@@ -1144,6 +1144,8 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_shared.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_queries.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_mixed_queries.py", "--linked")
+    run(sys.executable, "-B", "scripts/test_fixed_mixed_calls.py")
+    run(sys.executable, "-B", "scripts/test_fixed_rounding.py")
     run(sys.executable, "-B", "scripts/test_fixed_choice_queries.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_indexed_pair.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_indexed_payout.py", "--linked")

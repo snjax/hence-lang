@@ -212,6 +212,8 @@ def call_methods(dsl, out, sends):
                 replay = replay[:-1] + ", DSL.Checked.add, modulus]"
         elif tactic == "replay_sequence":
             replay = replay.replace(tactic, "replay_sequence_math") + " model []"
+            if out.round_up:
+                local_rules = "attribute [local simp ↓ high] Remote.Sequence.foldRoundUp Remote.Sequence.roundUpFlow in\n"
         else:
             replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
     if intermediate or any(row.get("before") for row in sends):
@@ -314,6 +316,8 @@ theorem total : Timed.{goal} boot code creationPlan {dsl}.init slots Safe router
   {result}
 end FormalEVM.FixedRequest
 """
+    if out.round_up:
+        proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
     return boot, proof.replace("decide +kernel", tactics.closed)
 
 
@@ -394,7 +398,7 @@ def build_modules(*extra, gas=False):
         arithmetic = "DSL.Fixed.Arithmetic" in extra
         extra = (*extra, *fixed_gas.modules("DSL.Fixed.Ramp" in extra or arithmetic, arithmetic))
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends",
-                             "DSL.Fixed.CheckedMax", *MODULES, *extra))
+                             "DSL.Fixed.CheckedMax", "IR.Auto.Remote.Sequence.RoundUp", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
 
 
@@ -479,7 +483,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                 print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
         return
     if (remotes or sends) and not mixed_built:
-        fixed._lake("build", *("FormalEVM." + m for m in MIXED))
+        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp", *("FormalEVM." + m for m in MIXED))
     reads = list(fixed_remote.plans(remotes))
     match_code = None
     if action in ("verify", "renew") and (updates.rows or sends or fixed_dispatch.supported(len(methods))):
