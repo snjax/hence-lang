@@ -1,0 +1,89 @@
+{
+  "addresses": {
+    "poolA": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+    "poolB": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+    "registry": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+    "tokenA": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "tokenB": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
+  },
+  "anvil": "1.4.4+05794498",
+  "closingBalances": {
+    "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": 10000001008779344300817,
+    "0x5fbdb2315678afecb367f032d93f642f64180aa3": 0,
+    "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": 9999998023088051757333,
+    "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0": 5000708819758688964,
+    "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9": 1000000000,
+    "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9": 0,
+    "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512": 0,
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": 9994996211212310734195
+  },
+  "column": "V1",
+  "deployOrder": [
+    "tokenA",
+    "tokenB",
+    "poolA",
+    "poolB",
+    "registry"
+  ],
+  "gasSha256": "b0fb05cfca0c9a835aa971c05a08dbbc0774e405aaf7340997a85ddc4c4a050a",
+  "gasUsed": 12538870,
+  "hardfork": "Cancun",
+  "images": [
+    {
+      "creation": {
+        "bytes": 12468,
+        "path": "experiment/uniswap/upstream/exchange.txt",
+        "sha256": "99f2c15063b7935eaf5e0482b3ed8205a94f72fd7d1980cbd5636d254b63ab2f"
+      },
+      "runtime": {
+        "bytes": 12440,
+        "path": "experiment/uniswap/original.hex",
+        "sha256": "2508d866627fd7f9b87427443f451a9e7e57c58ff0cf296f7e2a3769dbf222d6"
+      }
+    },
+    {
+      "creation": {
+        "bytes": 806,
+        "path": "backend/token.creation.hex",
+        "sha256": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf"
+      },
+      "runtime": {
+        "bytes": 709,
+        "path": "backend/token.runtime.hex",
+        "sha256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+      }
+    },
+    {
+      "creation": {
+        "bytes": 184,
+        "path": "bench/results/v1-market/replay/registry.creation.hex",
+        "sha256": "0d06c81a5d7a7fcf99ad21872d374ecdcea0482111b764b07ec74a1bbc726081"
+      },
+      "runtime": {
+        "bytes": 167,
+        "path": "bench/results/v1-market/replay/registry.runtime.hex",
+        "sha256": "9b5402bb5541ce35b6cc64e07f29f3a1bc50fc5b679043ab9c3899044265d816"
+      }
+    }
+  ],
+  "indices": {
+    "poolA": 0,
+    "poolB": 0,
+    "registry": 2,
+    "tokenA": 1,
+    "tokenB": 1
+  },
+  "initialBalances": {
+    "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc": 10000000000000000000000,
+    "0x5fbdb2315678afecb367f032d93f642f64180aa3": 0,
+    "0x70997970c51812dc3a010c7d01b50e0d17dc79c8": 10000000000000000000000,
+    "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0": 0,
+    "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9": 0,
+    "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9": 0,
+    "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512": 0,
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": 10000000000000000000000
+  },
+  "nested": 190,
+  "sha256": "5a61c9ccb4c0de21801c5398c1ffe0ec32785b5ef041d8b16fa1d0dd427fb131",
+  "transactions": 173
+}

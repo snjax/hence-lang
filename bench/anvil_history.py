@@ -4,22 +4,32 @@ import io
 import json
 
 
-def frame(call):
+def frame(call, detailed=False, *, child=False):
     row = {k: call[k] for k in ("type", "from", "to", "input")}
     row.update(value=int(call.get("value", "0x0"), 16), output=call.get("output", "0x"),
                error=call.get("error"))
-    if call.get("calls"):
-        row["children"] = [frame(child) for child in call["calls"]]
+    if detailed and child:
+        row.update(gas=int(call["gas"], 16), gasUsed=int(call["gasUsed"], 16))
+    if detailed or call.get("calls"):
+        row["children"] = [frame(sub, detailed, child=True) for sub in call.get("calls", [])]
     return row
 
 
-def record(rpc, roles, codes, methods):
-    """Read a fresh chain. The last deployment is the client.
+def balances(rpc, accounts, block):
+    return {addr: int(rpc("eth_getBalance", addr, block), 16) for addr in accounts}
+
+
+def record(rpc, roles, codes, methods, *, accounts=(), clients=None):
+    """Read a fresh chain. The last deployment is the default client.
 
     codes maps roles to (initcode, runtime). Constructors must succeed. All
     top-level calls target declared deployments. methods maps selectors to
-    labels for the human-readable gas table only.
+    labels for the human-readable gas table only. Pass accounts to capture
+    ETH settlement after every transaction and gas on all nested frames.
+    This requires one transaction per block.
     """
+    if clients is None:
+        clients = (roles[-1],)
     rows, gas, deployed = [], [], {}
     for number in range(1, int(rpc("eth_blockNumber"), 16)+1):
         block = rpc("eth_getBlockByNumber", hex(number), True)
@@ -28,7 +38,13 @@ def record(rpc, roles, codes, methods):
             h = tx["hash"]
             receipt = rpc("eth_getTransactionReceipt", h)
             assert receipt["blockHash"] == block["hash"]
-            row = frame(rpc("debug_traceTransaction", h, {"tracer": "callTracer"}))
+            trace = rpc("debug_traceTransaction", h, {"tracer": "callTracer"})
+            row = frame(trace, bool(accounts))
+            if accounts:
+                assert len(block["transactions"]) == 1 and block["miner"] not in accounts
+                assert int(trace["gasUsed"], 16) == int(receipt["gasUsed"], 16)
+                row.update(effectiveGasPrice=int(receipt["effectiveGasPrice"], 16),
+                           balances=balances(rpc, accounts, hex(number)))
             assert (row["from"], row["input"], row["value"]) == (tx["from"], tx["input"], int(tx["value"], 16))
             if tx.get("to") is None:
                 role = roles[len(deployed)]
@@ -39,12 +55,12 @@ def record(rpc, roles, codes, methods):
                 deployed[row["to"]] = role
                 row.update(input="0x"+row["input"][2+2*len(init):], output="runtime")
                 method = "constructor"
-                group = "deployMarket" if role == roles[-1] else "deployToken"
+                group = "deployMarket" if role in clients else "deployToken"
             else:
                 assert row["type"] == "CALL" and row["to"] == tx["to"]
                 role = deployed[tx["to"]]
                 method = methods[row["input"][:10]]
-                group = "market" if role == roles[-1] else "direct"
+                group = "market" if role in clients else "direct"
             ok = receipt["status"] == "0x1"
             assert ok == (row["error"] is None)
             logs = [{k: log[k] for k in ("address", "topics", "data")} for log in receipt["logs"]]
@@ -57,12 +73,18 @@ def record(rpc, roles, codes, methods):
     return rows, gas
 
 
+def descendants(row):
+    for child in row.get("children", []):
+        yield child
+        yield from descendants(child)
+
+
 def serialize(rows, gas, name):
     f = io.StringIO()
     writer = csv.writer(f, delimiter="\t", lineterminator="\n")
     keys = ("index", "group", "role", "method", "ok")
     writer.writerow([*keys, "children", "logs", name])
     for row, cost in zip(rows, gas, strict=True):
-        writer.writerow([*(row[k] for k in keys), len(row["children"]), len(row["logs"]), cost])
+        writer.writerow([*(row[k] for k in keys), sum(1 for _ in descendants(row)), len(row["logs"]), cost])
     return {"history.jsonl": "".join(json.dumps(row, sort_keys=True, separators=(",", ":"))+"\n" for row in rows),
             "gas.tsv": f.getvalue()}
