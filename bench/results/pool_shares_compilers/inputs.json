@@ -172,8 +172,8 @@
   "images": {
     "v00": {
       "constructor_suffix": false,
-      "creation_sha256": "6770d9b3b6ee60c7cc89f980db018e90411d4243e5e36d9c063461aa622d9e04",
-      "runtime_sha256": "61b599f84caad2d3aec08addaeb6741eb4b17248d970e54b2fa9a758c8a2c332"
+      "creation_sha256": "925ae5ac6a56a9b72f26e0cd2813cdaa0d257f08c9d1658a822e9b04b4ea38a8",
+      "runtime_sha256": "c3a98756883016f2d6197f6bf270d78a9cdc27ad32c705123398f4f967851116"
     },
     "v01": {
       "constructor_suffix": true,
@@ -508,5 +508,5 @@
     "solar": "0.3.1+a849fe3d",
     "solc": "0.9.0+e1c1dafd"
   },
-  "trust_sha256": "3c66f6c86ea861e4cf3fb0edf776dafb0020ca6adda0bd084511ae49ebf8b936"
+  "trust_sha256": "a72e9b753f7852552a8d80573e0011c403b516cfb49ad10c4e7bee2c2a2c9cc1"
 }
