@@ -39,3 +39,24 @@ example (v : Nat) (c : Context) (rs : List Service.Answer) :
 #guard !agrees (.finish [typed,fail] []) (.finish [fail,typed] [])
 #guard !agrees (.finish [checkX,pay,fail] []) (.finish [fail,pay,checkX] [])
 #guard !agrees (.branch [fail] (.lit 0) left left) (.branch [] (.lit 0) blocked blocked)
+
+private def query : Service.Action := .rule ⟨[],.call {
+    target := .addr 1, method := ⟨"ready",[],.uint,.view⟩, args := [], dependency := .abi }⟩
+private def answer : Service.Action := .rule ⟨[],.require (.response 0) none⟩
+private def writeX : Service.Action := .rule ⟨[],.write (.scalar "x") (.assign (.arg 0))⟩
+private def record : Service.Action := .rule ⟨[],.emit ⟨"seen",[],[]⟩⟩
+private def staged : Body :=
+  .finish [query,answer,checkX,answer,writeX,demandX,checkX,record,fail,fail] []
+
+-- Start each run with the actual frame and previously received answers.
+example (ts : List Ty) (c : Context) (f : Execution) :
+    staged.run ts c f =
+    (Body.finish [query,checkX,answer,writeX,checkX,demandX,record,fail] []).run ts c f := by
+  exact PrefixEquiv.finish (by native_decide) _ _ _ _
+
+#guard !agrees staged (.finish [query,checkX,writeX,checkX,demandX,record,fail] [])
+#guard !agrees staged (.finish [query,checkX,answer,writeX,demandX,record,checkX,fail] [])
+#guard !agrees staged (.finish [query,checkX,answer,record,checkX,demandX,writeX,fail] [])
+#guard !agrees (.finish [query,answer,typed] []) (.finish [query,typed,answer] [])
+#guard !agrees (.finish [checkX,query,checkX] []) (.finish [checkX,query] [])
+#guard !agrees (.finish [pay,pay] []) (.finish [pay] [])

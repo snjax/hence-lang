@@ -98,8 +98,14 @@ structure Layout where
 section
 open DSL.Exchange.Full.Liquidity.Term
 
-/-- Bind the initial guards to the source. In the empty-pool branch keep
-    the complete continuation from the first observable operation onwards. -/
+/-- Compare the first run of checks and require a reserve read as
+    the very next action. The rest belongs to the settlement check. -/
+private def beforeReserve (xs checks : List DSL.Service.Action) : Bool :=
+  Conjunction.sameBlock (xs.takeWhile Conjunction.plain) checks &&
+    (xs.dropWhile Conjunction.plain).head? == some readReserve
+
+/-- Bind the initial guards to the source and compare the complete
+    empty-pool branch, keeping each interaction in its original place. -/
 def Layout.source (l : Layout) (p : Program) (issueName burnName : String) : Bool := Id.run do
   let some add := p.method issueName | return false
   let some remove := p.method burnName | return false
@@ -120,10 +126,10 @@ def Layout.source (l : Layout) (p : Program) (issueName burnName : String) : Boo
     remove.inputs = redemption.inputs ∧ remove.outputs = redemption.outputs ∧ remove.payable = false ∧
     (actual ⊆ scheduled ∧ scheduled ⊆ actual) ∧
     Guard.value ∈ l.common ∧ test = (DSL.Expr.lit 0).lt shares ∧
-    (clean add.inputs.length yes).take (l.funded.length+2) =
-      l.funded.map Guard.demand ++ [check (cash.sub value),readReserve] ∧
-    (clean remove.inputs.length withdrawal).take (l.redeemed.length+2) =
-      l.redeemed.map Guard.demand ++ [demand ((DSL.Expr.lit 0).lt shares),readReserve])
+    beforeReserve (clean add.inputs.length yes)
+      (l.funded.map Guard.demand ++ [check (cash.sub value)]) = true ∧
+    beforeReserve (clean remove.inputs.length withdrawal)
+      (l.redeemed.map Guard.demand ++ [demand ((DSL.Expr.lit 0).lt shares)]) = true)
 end
 
 def linked (raw : List Nat) (deps : Imports) (l : Layout) (issueName burnName : String) : Bool :=

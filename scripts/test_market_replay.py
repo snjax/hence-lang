@@ -37,10 +37,16 @@ def main():
     changed = changed.replace(remove, "tokens > minTokens")
     changed = changed.replace("factory != zero && token != zero && msg.value >= 1000000000",
                               "msg.value > 255 && token != zero && factory != zero && msg.value > 255")
+    changed = changed.replace("require registered == self", "require registered == self && registered == self")
+    changed = changed.replace("msg.value * reserve < 2^256 && msg.value * shares < 2^256",
+                              "msg.value * shares < 2^256 && msg.value * reserve < 2^256")
+    changed = changed.replace("minted > minLiquidity", "minted > minLiquidity && minted > minLiquidity")
     changed = changed.replace("deadline > block.timestamp && maxTokens > 0 && msg.value > 0",
                               "msg.value > 0 && deadline > block.timestamp && maxTokens > 0 && deadline > block.timestamp")
     changed = changed.replace("amount > 0 && deadline > block.timestamp && minEth > 0 && minTokens > 0",
                               "minTokens > 0 && amount > 0 && minEth > 0 && deadline > block.timestamp")
+    changed = changed.replace("deadline > block.timestamp && shares > 0",
+                              "shares > 0 && deadline > block.timestamp && shares > 0")
     ret = "return tokenInput(sold, minEth, deadline, recipient)"
     changed = changed.replace(ret, "require deadline > block.timestamp\n    " + ret)
     changed = changed.replace("tokenToEthSwapOutput", "exitExactly")

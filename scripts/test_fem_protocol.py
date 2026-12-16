@@ -36,6 +36,10 @@ def main():
                 data = data.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
                 data = data.replace(b"factory != zero && token != zero && msg.value >= 1000000000",
                                     b"msg.value > 255 && token != zero && factory != zero && token != zero")
+                # Check optimized runs after registry, reserve and price reads.
+                for test in (b"registered == self", b"tokens >= minTokens", b"amount <= maxTokens"):
+                    assert b"require " + test in data
+                    data = data.replace(b"require " + test, b"require " + test + b" && " + test)
             (edited / name).write_bytes(data)
         cases = {"market": (original, 34, "Market.Delivery"),
                  "three-pool-linked": (pool, 38, "ThreePool.Linked+Lifetime+TotalWithChecks"),

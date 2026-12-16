@@ -149,6 +149,25 @@ def main():
     shuffled = [source.replace(guards, " && ".join(order) + "\n      require " + " && ".join(order[::-1]))
                 for order in permutations(initial)]
 
+    # Each run is independent, including those observing a call result.
+    # Resolve LP operands by use, irrespective of declaration order.
+    for a, b in [
+        ("require registered == self", "require registered == self && registered == self"),
+        ("require tokens >= minTokens", "require tokens >= minTokens && tokens >= minTokens"),
+        ("msg.value * reserve < 2^256 && msg.value * shares < 2^256",
+         "msg.value * shares < 2^256 && msg.value * reserve < 2^256"),
+        ("let amount = msg.value * reserve / eth + 1\n      let minted = msg.value * shares / eth",
+         "let minted = msg.value * shares / eth\n      let amount = msg.value * reserve / eth + 1"),
+        ("amount <= maxTokens && minted >= minLiquidity && shares + minted < 2^256",
+         "shares + minted < 2^256 && amount <= maxTokens && minted >= minLiquidity && amount <= maxTokens"),
+        ("let eth = amount * self.balance / shares\n    let tokens = amount * reserve / shares",
+         "let tokens = amount * reserve / shares\n    let eth = amount * self.balance / shares"),
+        ("eth >= minEth && tokens >= minTokens", "eth >= minEth && tokens >= minTokens && eth >= minEth"),
+        ("minTokens > 0 && shares > 0", "shares > 0 && minTokens > 0 && shares > 0"),
+    ]:
+        assert source.count(a) == 1, a
+        shuffled.append(source.replace(a, b))
+
     # Refuse to silently keep a shared block when the DSL no longer matches it.
     invalid = [
         (guards, " && ".join(initial[1:]), "unsupported seed settlement"),
@@ -164,8 +183,12 @@ def main():
         ("maxTokens > 0 && msg.value > 0", "maxTokens > 0", "missing positive deposit"),
         ("require amount > 0 && deadline", "require deadline", "missing positive redemption amount"),
         ("require msg.value * reserve < 2^256 && msg.value * shares < 2^256",
-         "require msg.value * reserve < 2^256", "missing liquidity arithmetic"),
+         "require msg.value * reserve < 2^256", "missing liquidity product bounds"),
         ("amount * reserve < 2^256", "amount * shares < 2^256", "missing liquidity product bounds"),
+        ("require registered == self", "", "unsupported seed settlement"),
+        ("require registered == self", "require registered != self", "unsupported seed settlement"),
+        ("require amount <= user.units", "", "unsupported liquidity settlement"),
+        (" && shares + minted < 2^256", "", "unsupported liquidity settlement"),
         ("msg.value * shares / eth", "msg.value * shares / shares", "incompatible liquidity proportions"),
         ("emit RemoveLiquidity(msg.sender, eth, tokens)",
          "emit RemoveLiquidity(msg.sender, tokens, eth)", "unsupported liquidity settlement"),

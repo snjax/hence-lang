@@ -67,7 +67,8 @@ theorem body (matched : r.matchesEntry e = true) (accepted : accepted (some r) d
       exact ServiceGuardPrefix.earlySkip words bounds accepted.2.2.2
   rw [acts,out,result,← start]
   change run c (live rs) xs _ _ = _
-  rw [← ServiceGuardPrefix.cut xs test,ServiceGuardPrefix.skipAll skip,tail]
+  rw [← ServiceGuardPrefix.cut xs test,ServiceGuardPrefix.skipAll skip]
+  exact PrefixEquiv.finish tail _ _ c (live rs)
 
 /-- The selected service method has no base-method shadow, and the admitted
     request supplies both the payment and clean ABI arguments it requires. -/

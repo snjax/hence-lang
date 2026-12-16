@@ -42,7 +42,7 @@ private def tradeRole (p : Service.Program) (spec : Service.Entry) (price : Opti
     guard (e.inputs == spec.inputs && e.outputs == spec.outputs)
     let (actions, body) ← (splitTrade e).toOption
     let (settlement, limits) ← (splitLimits price body).toOption
-    guard (settlement == expected)
+    guard (Service.Conjunction.agrees (some settlement) expected)
     return (e.name, actions, limits)
   match matchesRole with
   | [] => throw s!"unsupported settlement in {spec.name}"
@@ -187,11 +187,27 @@ private def proportional (name : String) (issue : Bool) (b : Body) : Except Stri
   let .finish actions result := b | throw "unsupported liquidity branch"
   let some i := actions.findIdx? (· == readReserve) | throw "missing reserve query"
   let last := if issue then Liquidity.Term.check (cash.sub value) else demand ((lit 0).lt shares)
-  unless (actions.take i).getLast? == some last do throw "missing liquidity denominator check"
-  let guards ← (actions.take (i-1)).filterMapM (guardOp none)
+  let before := actions.take i
+  unless before.contains last do throw "missing liquidity denominator check"
+  let guards ← (before.filter (· != last)).filterMapM (guardOp none)
   unless issue || guards.contains ("positive", 0) do throw "missing positive redemption amount"
-  let gx::gy::.rule ⟨[],.check first⟩ none::.rule ⟨[],.check second⟩ none::tail :=
-    actions.drop (i+1) | throw "missing liquidity arithmetic"
+  -- Infer the operands from their observable uses. The programmer can
+  -- introduce the two local expressions in either order.
+  let rest := actions.drop (i+1)
+  let checks := rest.takeWhile Service.Conjunction.plain
+  let effects := rest.dropWhile Service.Conjunction.plain
+  let (first, second) ← if issue then do
+      let some deposited := (effects.findSome? fun
+        | .rule ⟨[],.call c⟩ none => c.args[2]?
+        | _ => none)
+        | throw "missing liquidity deposit"
+      let [minted] := result | throw "unsupported liquidity settlement"
+      pure (deposited, minted)
+    else do
+      let [eth,tokens] := result | throw "unsupported liquidity settlement"
+      pure (eth,tokens)
+  let calculations := [Liquidity.Term.check first, Liquidity.Term.check second]
+  unless calculations.all checks.contains do throw "missing liquidity arithmetic"
   let (q, bonus) := match first with
     | .add q (.lit n) => (q, n)
     | _ => (first, 0)
@@ -200,14 +216,16 @@ private def proportional (name : String) (issue : Bool) (b : Body) : Except Stri
   unless n == m && d == f && n == (if issue then value else arg 0) &&
       d == (if issue then cash.sub value else shares) && bonus < 2^256 do
     throw "incompatible liquidity proportions"
-  unless gx == fits (n.mul x) && gy == fits (n.mul y) do
-    throw "missing liquidity product bounds"
-  let settlement := if issue then fits (shares.add second) :: mintPair first second
-    else Liquidity.Term.check sender :: demand ((arg 0).le units) :: burnPair first second
-  let j := tail.length - settlement.length
-  unless tail.drop j == settlement && result == (if issue then [second] else [first, second]) do
+  let products := [fits (n.mul x), fits (n.mul y)]
+  unless products.all checks.contains do throw "missing liquidity product bounds"
+  let required := if issue then [fits (shares.add second)]
+    else [Liquidity.Term.check sender, demand ((arg 0).le units)]
+  let settlement := if issue then mintPair first second else burnPair first second
+  unless required.all checks.contains && Service.Conjunction.sameBlock effects settlement do
     throw "unsupported liquidity settlement"
-  let limits ← (tail.take j).mapM (limitOp first (some second))
+  let fixed := calculations ++ products ++ required
+  let tests := (checks.filter fun a => !fixed.contains a).eraseDups
+  let limits ← tests.mapM (limitOp first (some second))
   return Json.mkObj [("name", toJson name), ("guards", toJson guards),
     ("limits", toJson limits), ("bonus", toJson bonus),
     ("x", toJson (← factor x)), ("y", toJson (← factor y))]

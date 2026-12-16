@@ -1,16 +1,12 @@
 import FormalEVM.DSL.Service.Conjunction
 import FormalEVM.DSL.Service.Semantics
 
-/-! Compare the read-only front of each service block as a set. Keep branch
-    tests, outputs and every action from the first effect or typed failure
-    onwards exact. No check can move between blocks. -/
+/-! Check each run of independent predicates in the frame where it executes.
+    Branches, effects, typed failures and outputs keep their exact order. -/
 namespace FormalEVM.DSL.Service.PrefixEquiv
 open Conjunction (plain)
 
-def sameBlock (xs ys : List Action) : Bool :=
-  let p := xs.takeWhile plain
-  let q := ys.takeWhile plain
-  decide (p ⊆ q ∧ q ⊆ p ∧ xs.dropWhile plain = ys.dropWhile plain)
+abbrev sameBlock := Conjunction.sameBlock
 
 def agrees : Body → Body → Bool
   | .finish xs vs, .finish ys ws => sameBlock xs ys && decide (vs = ws)
@@ -87,20 +83,49 @@ theorem initial_fold (xs : List Action) (c : Context) (rs : List Answer) :
       else some ({pending := rs} : Execution).fail := by
   simpa [drain] using front xs c {pending := rs} rfl
 
-private theorem sameBlock_fold {xs ys : List Action} (h : sameBlock xs ys = true)
-    (c : Context) (f : Execution) :
+private theorem front_fold {xs ys : List Action}
+    (pq : xs.takeWhile plain ⊆ ys.takeWhile plain) (qp : ys.takeWhile plain ⊆ xs.takeWhile plain)
+    (c : Context) (f : Execution)
+    (tail : ∀ g, (xs.dropWhile plain).foldlM (Execution.step c) g =
+      (ys.dropWhile plain).foldlM (Execution.step c) g) :
     xs.foldlM (Execution.step c) f = ys.foldlM (Execution.step c) f := by
   cases live : f.frame.stopped with
   | some _ => rw [stopped xs c f (by simp [live]),stopped ys c f (by simp [live])]
   | none =>
-    unfold sameBlock at h
-    obtain ⟨pq,qp,tail⟩ := of_decide_eq_true h
     have empty : xs.takeWhile plain = [] ↔ ys.takeWhile plain = [] :=
       ⟨fun e => List.eq_nil_of_subset_nil (e ▸ qp),fun e => List.eq_nil_of_subset_nil (e ▸ pq)⟩
     rw [front xs c f live,front ys c f live,tail]
     simp only [List.isEmpty_iff,empty,List.all_eq_true]
     congr 1
     exact propext ⟨fun all a mem => all a (qp mem),fun all a mem => all a (pq mem)⟩
+
+private theorem sameRuns_fold {fuel : Nat} {xs ys : List Action}
+    (h : Conjunction.sameRuns fuel xs ys = true) (c : Context) (f : Execution) :
+    xs.foldlM (Execution.step c) f = ys.foldlM (Execution.step c) f := by
+  induction fuel generalizing xs ys f with
+  | zero => contradiction
+  | succ fuel ih =>
+    simp only [Conjunction.sameRuns,Bool.and_eq_true,decide_eq_true_eq] at h
+    obtain ⟨⟨pq,qp⟩,rest⟩ := h
+    apply front_fold pq qp c f
+    intro g
+    generalize xs.dropWhile plain = us at rest ⊢
+    generalize ys.dropWhile plain = vs at rest ⊢
+    cases us <;> cases vs <;> try contradiction
+    · rfl
+    · simp only [Bool.and_eq_true,decide_eq_true_eq] at rest
+      obtain ⟨rfl,next⟩ := rest
+      simp only [List.foldlM_cons,ih next]
+
+theorem sameBlock_fold {xs ys : List Action} (h : sameBlock xs ys = true)
+    (c : Context) (f : Execution) :
+    xs.foldlM (Execution.step c) f = ys.foldlM (Execution.step c) f :=
+  sameRuns_fold (fuel := xs.length+1) h c f
+
+theorem finish {xs ys : List Action} (h : sameBlock xs ys = true)
+    (values : List Expr) (ts : List Ty) (c : Context) (f : Execution) :
+    (Body.finish xs values).run ts c f = (Body.finish ys values).run ts c f := by
+  simp only [Body.run,sameBlock_fold h]
 
 private theorem run {actual model : Body} (h : agrees actual model = true)
     (ts : List Ty) (c : Context) (f : Execution) :
