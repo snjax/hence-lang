@@ -1,18 +1,15 @@
-"""Check direct trade funding at acquire against the interpreter, with cold accesses."""
+"""Check direct trade funding from entry and from acquire against the cold interpreter."""
 import subprocess
 
 import market_replay as replay
 import test_market_settlement as settlement
 from test_market_boundaries import split_prices
+from test_market_trades import guarded
 
-MODULE = "FormalEVM.IR.Auto.ServiceSwapGas"
+MODULE = "FormalEVM.IR.Auto.ServiceTradeFrame"
 
 
 CHECKS = """
--- Charge measured for the synthetic peer, not a universal token cost.
--- Dispatcher costs 21, reply 16, jump destination 1 for balanceOf.
-def metered : Limits := ⟨some (38,38),some (37,37)⟩
-
 def consistent (c : Sale) (asset receiver : EVM.Bytes) (g : Nat)
     (depth := 0) : Option Result := do
   let r ← simulate c true asset receiver g false depth
@@ -62,6 +59,31 @@ def trades : List Sale := [
   ⟨.ethToToken,.input,3,1,100,false⟩, ⟨.ethToToken,.output,3,3,100,false⟩,
   ⟨.tokenToEth,.input,0,1,100,false⟩, ⟨.tokenToEth,.output,0,23,100,false⟩]
 
+def orders : List Sale :=
+  trades ++ (trades.map fun c => {c with to := 600}) ++ [⟨.ethToToken,.input,3,1,100,true⟩]
+
+def entryChecks (c : Sale) : Bool := Id.run do
+  let cap := frame c metered
+  let full := frame c {}
+  let fee := cap - threshold c metered
+  let some ok := simulate c true yes [0] cap (fromStart := true) | return false
+  let some busy := simulate c true yes [0] cap (fromStart := true) (lock := 1) | return false
+  let invalid := if c.silent then {c with value := 0} else c
+  let some bad := simulate invalid true yes [0] cap (fromStart := true)
+      (data := c.data.take 4) | return false
+  let burns := fun x => match simulate c true x [0] full (fromStart := true) with
+    | some r => r.exit == Exit.reverted [] && r.lock == 0 && r.logs.isEmpty && !r.seen.isEmpty
+    | none => false
+  return (selectOrder c).isNone == c.silent && fee > 115 && full == threshold c {} + fee &&
+    some ok == consistent c yes [0] (threshold c metered) &&
+    simulate c true yes [0] full (fromStart := true) == consistent c yes [0] (threshold c {}) &&
+    busy.exit == Exit.reverted [] && busy.gas + 120 == cap && busy.seen.isEmpty &&
+    bad.exit == Exit.reverted [] && bad.seen.isEmpty &&
+    burns [95,95,85] && burns (token [95,86])
+
+#guard orders.all entryChecks
+#eval IO.println s!"Frame gas {orders.map (fun c => (frame c metered,frame c {}))}"
+
 #guard [metered,{}].all fun c =>
   overall c == (trades.map (fun t => threshold t c)).foldl max 0
 #eval IO.println s!"Swap gas {trades.map (fun c => (threshold c metered,threshold c {}))}"
@@ -81,14 +103,16 @@ end FormalEVM.TestSettlement
 
 
 def exercise(source, plan, code, at):
-    prefix, marker, _ = settlement.exercise(source, plan, code, at).partition("abbrev Request")
-    warm = "warm := fun _ => true, warmSlot := fun _ _ => true"
-    assert marker and prefix.count(warm) == 1
-    cold = prefix.replace(warm, warm.replace("true", "false"))
+    prefix, marker, _ = settlement.exercise(source, plan, code, at, warm=False).partition("abbrev Request")
+    imports, namespace, body = prefix.partition("namespace FormalEVM.TestSettlement")
+    assert marker and namespace
     tight, = (r["strict"] for r in plan["direct"]
               if r["path"] == "tokenInput" and r["recipient"] is not None)
     return f"""import {MODULE}
-{cold}
+{imports}
+{guarded(source, plan, code, at)}
+{namespace}
+{body}
 open IR.Auto.ServiceSwapGas
 #check IR.Auto.ServiceSettlement.Certificate.funded
 def tight := {str(tight).lower()}
@@ -101,11 +125,19 @@ def threshold (c : Sale) (limits : Limits) :=
 def overall (limits : Limits) :=
   budgetAll raw deps code {at['reject']} {at['priceExit']} targets
     {at['ethPaid']} {at['tokenPaid']} limits
+-- Charge measured for the synthetic peer, not a universal token cost.
+-- Dispatcher costs 21, reply 16, jump destination 1 for balanceOf.
+def metered : Limits := ⟨some (38,38),some (37,37)⟩
+def selectOrder (c : Sale) : ServiceTradeEntry.Call :=
+  Candidate.trades.find? fun r => !c.silent && IR.ServiceRoute.tag r.endpoint == tag c.dir c.side (c.to != 100)
+def frame (c : Sale) (limits : Limits) :=
+  ServiceTradeEntry.frameBudget Candidate.plan {at['receive']} Candidate.gates Candidate.guardCosts
+    raw deps code {at['priceExit']} targets {at['ethPaid']} {at['tokenPaid']} (selectOrder c) limits
 {CHECKS}"""
 
 
 def main():
-    replay.lake_build.build(MODULE, settlement.MODULE)
+    replay.lake_build.build(MODULE, settlement.MODULE, replay.BOOT, replay.MODULE)
     source = replay.DEFAULT.read_text()
     variants = [source, source.replace("indexed address, indexed Nat, indexed Nat", "address, Nat, Nat"),
                 split_prices(source)]
@@ -119,6 +151,8 @@ def main():
         except subprocess.CalledProcessError as err:
             raise AssertionError(err.stdout + err.stderr) from err
         row, = (line for line in report.stdout.splitlines() if line.startswith("Swap gas"))
+        frame, = (line for line in report.stdout.splitlines() if line.startswith("Frame gas"))
+        print(frame)
         print(row)
         reports.add(row)
     assert len(reports) == len(variants) and len(positions) > 1

@@ -6,18 +6,22 @@ import market_replay as replay
 from test_market_reserve import accepted
 
 
-def certificate(source, plan, code, at):
+def guarded(source, plan, code, at):
     generated = replay.market_trades.generate(plan, code, at, replay.OPS, replay.entry_steps)
-    text = "\n".join([f"import {replay.market_trades.MODULE}", replay.prelude(source, plan, code, at),
+    return "\n".join([f"import {replay.market_trades.MODULE}", replay.prelude(source, plan, code, at),
                       replay.admission(plan, at), replay.decoding(plan, code, at),
                       replay.market_quotes.generate(plan, code, at),
                       replay.market_reserve.generate(plan, code, at), generated,
-                      f"""end FormalEVM.Candidate
+                      "end FormalEVM.Candidate"])
+
+
+def certificate(source, plan, code, at):
+    text = guarded(source, plan, code, at) + f"""
 namespace FormalEVM.Request
 open Candidate
 theorem delivered : {replay.market_trades.claim(at, execution=True)} := direct.execution
 end FormalEVM.Request
-"""])
+"""
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 
 
