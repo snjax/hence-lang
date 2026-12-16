@@ -1,0 +1,841 @@
+{
+  "basis": {
+    "axioms": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "entryRule": "ThreePoolGas.entryFee_eq",
+    "evaluation": "Lean #eval of checked gas tables and local policies from local Lake imports. Python binds the byte images, formats JSON and computes SHA-256."
+  },
+  "conditions": [
+    "Client code matches the image, address is not a precompile, selector matches, CALLVALUE is zero and calldata meets minCalldataBytes.",
+    "Transient slot zero at the owner is clear. Actions require a writable frame.",
+    "For peer profiles only: Remote.Ready holds, including Gate.Installed for actions. Current execution depth + 1 is at most 1024. Peers are non-precompiles distinct from the client owner.",
+    "All conditions of the method's profile hold. The exporter does not check live state."
+  ],
+  "format": "fem-three-pool-gas-v3",
+  "images": {
+    "client": {
+      "bytes": 8553,
+      "sha256": "ecf8ca8b823e0fcd9364c2dc2fb80f970c76da586a942acf76c901f9f60c462b"
+    },
+    "coin": {
+      "bytes": 709,
+      "sha256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+    },
+    "lp": {
+      "bytes": 1100,
+      "sha256": "2b091cf3486f44658d64b09c6ad8c20e9ef59c8202660a2ad0b1ef882f0a4093"
+    }
+  },
+  "methods": [
+    {
+      "body": 8631,
+      "entryFee": 196,
+      "frame": 8827,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "amp",
+      "reads": null,
+      "selector": "0xf446c1d0",
+      "signature": "A()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 271730,
+      "entryFee": 218,
+      "frame": 271948,
+      "local": false,
+      "minCalldataBytes": 4,
+      "profile": "shares",
+      "reads": [
+        {
+          "peerGas": 76000,
+          "signature": "totalSupply()"
+        }
+      ],
+      "selector": "0xbb7b8b80",
+      "signature": "get_virtual_price()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 447550,
+      "entryFee": 229,
+      "frame": 447779,
+      "local": false,
+      "minCalldataBytes": 132,
+      "profile": "estimate",
+      "reads": [
+        {
+          "peerGas": 76000,
+          "signature": "totalSupply()"
+        }
+      ],
+      "selector": "0x3883e119",
+      "signature": "calc_token_amount(uint256[3],bool)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2791120,
+      "entryFee": 207,
+      "frame": 2791432,
+      "local": false,
+      "minCalldataBytes": 132,
+      "profile": "deposit",
+      "reads": null,
+      "selector": "0x4515cef3",
+      "signature": "add_liquidity(uint256[3],uint256)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 277475,
+      "entryFee": 207,
+      "frame": 277682,
+      "local": true,
+      "minCalldataBytes": 100,
+      "profile": "quotes",
+      "reads": null,
+      "selector": "0x5e0d443f",
+      "signature": "get_dy(int128,int128,uint256)",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 277380,
+      "entryFee": 273,
+      "frame": 277653,
+      "local": true,
+      "minCalldataBytes": 100,
+      "profile": "quotes",
+      "reads": null,
+      "selector": "0x07211ef7",
+      "signature": "get_dy_underlying(int128,int128,uint256)",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 426813,
+      "entryFee": 229,
+      "frame": 427147,
+      "local": false,
+      "minCalldataBytes": 132,
+      "profile": "trade",
+      "reads": null,
+      "selector": "0x3df02124",
+      "signature": "exchange(int128,int128,uint256,uint256)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 487710,
+      "entryFee": 207,
+      "frame": 488022,
+      "local": false,
+      "minCalldataBytes": 132,
+      "profile": "remove",
+      "reads": null,
+      "selector": "0xecb586a5",
+      "signature": "remove_liquidity(uint256,uint256[3])",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 1035081,
+      "entryFee": 229,
+      "frame": 1035415,
+      "local": false,
+      "minCalldataBytes": 132,
+      "profile": "imbalance",
+      "reads": null,
+      "selector": "0x9fdaea0c",
+      "signature": "remove_liquidity_imbalance(uint256[3],uint256)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 445248,
+      "entryFee": 229,
+      "frame": 445477,
+      "local": false,
+      "minCalldataBytes": 68,
+      "profile": "single",
+      "reads": [
+        {
+          "peerGas": 76000,
+          "signature": "totalSupply()"
+        }
+      ],
+      "selector": "0xcc2b27d7",
+      "signature": "calc_withdraw_one_coin(uint256,int128)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 637622,
+      "entryFee": 207,
+      "frame": 637934,
+      "local": false,
+      "minCalldataBytes": 100,
+      "profile": "singleWrite",
+      "reads": null,
+      "selector": "0x1a4d01d2",
+      "signature": "remove_liquidity_one_coin(uint256,int128,uint256)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 103507,
+      "entryFee": 251,
+      "frame": 103863,
+      "local": true,
+      "minCalldataBytes": 68,
+      "profile": "schedule",
+      "reads": null,
+      "selector": "0x3c157e64",
+      "signature": "ramp_A(uint256,uint256)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 100583,
+      "entryFee": 218,
+      "frame": 100906,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "freeze",
+      "reads": null,
+      "selector": "0x551a6588",
+      "signature": "stop_ramp_A()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 72431,
+      "entryFee": 207,
+      "frame": 72743,
+      "local": true,
+      "minCalldataBytes": 68,
+      "profile": "proposal",
+      "reads": null,
+      "selector": "0x5b5a1467",
+      "signature": "commit_new_fee(uint256,uint256)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 76190,
+      "entryFee": 196,
+      "frame": 76491,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "apply",
+      "reads": null,
+      "selector": "0x4f12fe97",
+      "signature": "apply_new_fee()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 24342,
+      "entryFee": 218,
+      "frame": 24665,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "admin",
+      "reads": null,
+      "selector": "0x226840fb",
+      "signature": "revert_new_parameters()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 50139,
+      "entryFee": 207,
+      "frame": 50451,
+      "local": true,
+      "minCalldataBytes": 36,
+      "profile": "proposal",
+      "reads": null,
+      "selector": "0x6b441a40",
+      "signature": "commit_transfer_ownership(address)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 51823,
+      "entryFee": 196,
+      "frame": 52124,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "apply",
+      "reads": null,
+      "selector": "0x6a1c05ae",
+      "signature": "apply_transfer_ownership()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 24342,
+      "entryFee": 240,
+      "frame": 24687,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "admin",
+      "reads": null,
+      "selector": "0x86fbf193",
+      "signature": "revert_transfer_ownership()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 9298,
+      "entryFee": 207,
+      "frame": 9505,
+      "local": false,
+      "minCalldataBytes": 36,
+      "profile": "coins",
+      "reads": [
+        {
+          "peerGas": 2273,
+          "signature": "balanceOf(address)"
+        }
+      ],
+      "selector": "0xe2e7d264",
+      "signature": "admin_balances(uint256)",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 152966,
+      "entryFee": 218,
+      "frame": 153289,
+      "local": false,
+      "minCalldataBytes": 4,
+      "profile": "moves",
+      "reads": null,
+      "selector": "0x30c54085",
+      "signature": "withdraw_admin_fees()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 89833,
+      "entryFee": 196,
+      "frame": 90134,
+      "local": false,
+      "minCalldataBytes": 4,
+      "profile": "coins",
+      "reads": [
+        {
+          "peerGas": 2273,
+          "signature": "balanceOf(address)"
+        },
+        {
+          "peerGas": 2273,
+          "signature": "balanceOf(address)"
+        },
+        {
+          "peerGas": 2273,
+          "signature": "balanceOf(address)"
+        }
+      ],
+      "selector": "0x524c3901",
+      "signature": "donate_admin_fees()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 26467,
+      "entryFee": 218,
+      "frame": 26790,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "admin",
+      "reads": null,
+      "selector": "0xe3698853",
+      "signature": "kill_me()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 24342,
+      "entryFee": 218,
+      "frame": 24665,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "admin",
+      "reads": null,
+      "selector": "0x3046f972",
+      "signature": "unkill_me()",
+      "staticLocal": false,
+      "status": "conditional",
+      "view": false
+    },
+    {
+      "body": 2159,
+      "entryFee": 251,
+      "frame": 2410,
+      "local": true,
+      "minCalldataBytes": 36,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0xc6610657",
+      "signature": "coins(uint256)",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2165,
+      "entryFee": 207,
+      "frame": 2372,
+      "local": true,
+      "minCalldataBytes": 36,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x4903b0d1",
+      "signature": "balances(uint256)",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0xddca3f43",
+      "signature": "fee()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0xfee3f7f9",
+      "signature": "admin_fee()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x8da5cb5b",
+      "signature": "owner()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x5409491a",
+      "signature": "initial_A()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0xb4b577ad",
+      "signature": "future_A()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x2081066c",
+      "signature": "initial_A_time()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x14052288",
+      "signature": "future_A_time()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x405e28f8",
+      "signature": "admin_actions_deadline()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0xe0a0b586",
+      "signature": "transfer_ownership_deadline()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x58680d0b",
+      "signature": "future_fee()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 196,
+      "frame": 2324,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0xe3824462",
+      "signature": "future_admin_fee()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    },
+    {
+      "body": 2128,
+      "entryFee": 218,
+      "frame": 2346,
+      "local": true,
+      "minCalldataBytes": 4,
+      "profile": "getters",
+      "reads": null,
+      "selector": "0x1ec0cdc1",
+      "signature": "future_owner()",
+      "staticLocal": true,
+      "status": "conditional",
+      "view": true
+    }
+  ],
+  "profiles": {
+    "admin": {
+      "action": true,
+      "conditions": [
+        "Fits storage holds. The encoded state must match the owner's storage.",
+        "Remote.Ready holds for a writable frame with Gate.Installed. WidthGuard.accepted holds for this method's ABI inputs.",
+        "Covers the DSL outcome, including reverts."
+      ],
+      "local": true,
+      "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
+      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "FormalEVM.ThreePool.LocalGas.writesChecked"
+    },
+    "amp": {
+      "conditions": [
+        "Eventful.Ready ampWords storage holds. The pool's encoded fields match storage and all inputs of the local calculation fit words.",
+        "Covers the DSL outcome, including reverts and failures inside a subroutine."
+      ],
+      "local": true,
+      "pricing": "Worst-case branch with cold slot reads and checked subroutine limits.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.GetterEstimate.computedRuns",
+      "table": "FormalEVM.ThreePool.QueryGas.ampChecked"
+    },
+    "apply": {
+      "action": true,
+      "conditions": [
+        "Eventful.Ready queued storage holds. The encoded state must match the owner's storage.",
+        "Remote.Ready holds for a writable frame with Gate.Installed. WidthGuard.accepted holds for this method's ABI inputs.",
+        "Covers the DSL outcome, including reverts."
+      ],
+      "local": true,
+      "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
+      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "FormalEVM.ThreePool.LocalGas.applyChecked"
+    },
+    "coins": {
+      "conditions": [
+        "Eventful.Ready remoteWords storage: pool slots match the DSL state, coin addresses fit 160 bits and balances fit words.",
+        "Calls.Ready: each selected peer has the coin image and reachable token state with Token.Represents for the required storage keys.",
+        "Calls.PredictedReads: the DSL succeeds with the ordered calls shown, including key coverage and the results from those token states."
+      ],
+      "effects": "FormalEVM.ThreePool.ReadGas.Coins.effects",
+      "peer": "coin",
+      "pricing": "Calls.queryCost for the resolved token getter, allowing cold storage.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadEstimate.runs",
+      "table": "FormalEVM.ThreePool.ReadGas.Coins.checked"
+    },
+    "deposit": {
+      "conditions": [
+        "Eventful.Ready singleWriteWords storage holds. The pool address is nonzero.",
+        "Mixed.Ready holds for the initial token books and covered keys. The CurveLP image represents the LP state at a separate non-precompile address distinct from the pool and all coin peers.",
+        "Mixed.Predict holds for the successful DSL path, with the specified child results and state transitions for every token and LP call in sequence."
+      ],
+      "peers": [
+        "coin",
+        "lp"
+      ],
+      "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "FormalEVM.ThreePool.LiquidityGas.depositChecked",
+      "variablePaths": true
+    },
+    "estimate": {
+      "conditions": [
+        "Eventful.Ready virtualWords storage: pool slots match the DSL state, amplification parameters, times and balances fit words, LP address fits 160 bits.",
+        "ReadPeer.Predict: the DSL succeeds with the ordered calls shown and their specified results from a valid CurveLP state represented at the LP image."
+      ],
+      "peer": "lp",
+      "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
+      "table": "FormalEVM.ThreePool.ReadGas.Shares.estimateChecked"
+    },
+    "freeze": {
+      "action": true,
+      "conditions": [
+        "Eventful.Ready ampWords storage holds. The encoded state must match the owner's storage.",
+        "Remote.Ready holds for a writable frame with Gate.Installed. WidthGuard.accepted holds for this method's ABI inputs.",
+        "Covers the DSL outcome, including reverts."
+      ],
+      "local": true,
+      "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
+      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "FormalEVM.ThreePool.LocalGas.freezeChecked"
+    },
+    "getters": {
+      "conditions": [
+        "Surface.Represents holds for the getter layout and the owner's storage.",
+        "The bound covers successful returns and reverts on out-of-range indices."
+      ],
+      "local": true,
+      "pricing": "Maximum over checked trace branches with cold slot reads.",
+      "table": "FormalEVM.ThreePool.GetterGas.checked"
+    },
+    "imbalance": {
+      "conditions": [
+        "Eventful.Ready singleWriteWords storage holds. The pool address is nonzero.",
+        "Mixed.Ready holds for the initial token books and covered keys. The CurveLP image represents the LP state at a separate non-precompile address distinct from the pool and all coin peers.",
+        "Mixed.Predict holds for the successful DSL path, with the specified child results and state transitions for every token and LP call in sequence."
+      ],
+      "peers": [
+        "coin",
+        "lp"
+      ],
+      "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "FormalEVM.ThreePool.LiquidityGas.imbalanceChecked",
+      "variablePaths": true
+    },
+    "local": {
+      "certificate": "FormalEVM.ThreePool.complete",
+      "conditions": [
+        "Direct call with codeAt equal to the frame owner.",
+        "ThreePool.Ready: valid storage fits the DSL fields. Coin, owner, future owner and LP token addresses fit 160 bits.",
+        "The DSL program for this input and state finishes locally with a successful result.",
+        "local must hold in a writable frame, staticLocal in a read-only frame."
+      ],
+      "guarantee": "For each such state and frame, some final state, cost and threshold exist, with cost at most the threshold. Below it execution is exceptional with rollback and zero gas left. At or above it execution returns the DSL result words and leaves entry gas minus cost. Neither number is exported.",
+      "invariant": "FormalEVM.ThreePool.Ready.supplied",
+      "policy": "FormalEVM.IR.Auto.Coverage.eligible",
+      "rule": "ThreePoolGas.localProgress"
+    },
+    "moves": {
+      "conditions": [
+        "Eventful.Ready remoteWords storage holds. The pool owner address is nonzero.",
+        "Calls.Ready holds for the initial token books and the required storage keys.",
+        "Calls.PredictedMoves holds for the actual DSL path, including enabled transfers, the return data from each read and the updated token states after each transfer. The number and order of the calls may vary with the input state."
+      ],
+      "peer": "coin",
+      "pricing": "Maximum over live call paths, including optional transfers, using MoveTree.readCap and Token.MaxGas.reserve.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.runs",
+      "table": "FormalEVM.ThreePool.MoveGas.checked",
+      "variablePaths": true
+    },
+    "proposal": {
+      "action": true,
+      "conditions": [
+        "Eventful.Ready (Words storage) storage holds. The encoded state must match the owner's storage.",
+        "Remote.Ready holds for a writable frame with Gate.Installed. WidthGuard.accepted holds for this method's ABI inputs.",
+        "Covers the DSL outcome, including reverts."
+      ],
+      "local": true,
+      "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
+      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "FormalEVM.ThreePool.LocalGas.proposalChecked"
+    },
+    "quotes": {
+      "conditions": [
+        "Eventful.Ready quoteWords storage holds. The pool's encoded fields match storage and all inputs of the local calculation fit words.",
+        "Covers the DSL outcome, including reverts and failures inside a subroutine."
+      ],
+      "local": true,
+      "pricing": "Worst-case branch with cold slot reads and checked subroutine limits.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.GetterEstimate.computedRuns",
+      "table": "FormalEVM.ThreePool.QueryGas.quotesChecked"
+    },
+    "remove": {
+      "conditions": [
+        "Eventful.Ready removeWords storage holds. The pool address is nonzero.",
+        "Mixed.Ready holds for the initial token books and covered keys. The CurveLP image represents the LP state at a separate non-precompile address distinct from the pool and all coin peers.",
+        "Mixed.Predict holds for the successful DSL path, with the specified child results and state transitions for every token and LP call in sequence."
+      ],
+      "peers": [
+        "coin",
+        "lp"
+      ],
+      "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "FormalEVM.ThreePool.LiquidityGas.removeChecked",
+      "variablePaths": true
+    },
+    "schedule": {
+      "action": true,
+      "conditions": [
+        "Eventful.Ready ampWords storage holds. The encoded state must match the owner's storage.",
+        "Remote.Ready holds for a writable frame with Gate.Installed. WidthGuard.accepted holds for this method's ABI inputs.",
+        "Covers the DSL outcome, including reverts."
+      ],
+      "local": true,
+      "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
+      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "FormalEVM.ThreePool.LocalGas.scheduleChecked"
+    },
+    "shares": {
+      "conditions": [
+        "Eventful.Ready virtualWords storage: pool slots match the DSL state, amplification parameters, times and balances fit words, LP address fits 160 bits.",
+        "ReadPeer.Predict: the DSL succeeds with the ordered calls shown and their specified results from a valid CurveLP state represented at the LP image."
+      ],
+      "peer": "lp",
+      "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
+      "table": "FormalEVM.ThreePool.ReadGas.Shares.checked"
+    },
+    "single": {
+      "conditions": [
+        "Eventful.Ready singleWords storage: pool slots match the DSL state, amplification parameters, times, balances and fee fit words, LP address fits 160 bits.",
+        "ReadPeer.Predict: the DSL succeeds with the ordered calls shown and their specified results from a valid CurveLP state represented at the LP image."
+      ],
+      "peer": "lp",
+      "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
+      "table": "FormalEVM.ThreePool.ReadGas.Shares.oneChecked"
+    },
+    "singleWrite": {
+      "conditions": [
+        "Eventful.Ready singleWriteWords storage holds. The pool address is nonzero.",
+        "Mixed.Ready holds for the initial token books and covered keys. The CurveLP image represents the LP state at a separate non-precompile address distinct from the pool and all coin peers.",
+        "Mixed.Predict holds for the successful DSL path, with the specified child results and state transitions for every token and LP call in sequence."
+      ],
+      "peers": [
+        "coin",
+        "lp"
+      ],
+      "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "FormalEVM.ThreePool.LiquidityGas.singleChecked",
+      "variablePaths": true
+    },
+    "trade": {
+      "conditions": [
+        "Eventful.Ready tradeWords storage holds, including amplification and fee bounds. The pool address is nonzero.",
+        "Calls.Ready holds for the initial token books and the required storage keys.",
+        "Calls.PredictedMoves holds for the actual DSL path, including enabled transfers, the return data from each read and the updated token states after each transfer. The number and order of the calls may vary with the input state."
+      ],
+      "peer": "coin",
+      "pricing": "Maximum over live call paths, including optional transfers, using MoveTree.readCap and Token.MaxGas.reserve.",
+      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.runs",
+      "table": "FormalEVM.ThreePool.MoveGas.tradeChecked",
+      "variablePaths": true
+    }
+  },
+  "scope": {
+    "body": "Includes lock release for actions. Already included in frame.",
+    "conditional": "Numerical frame bound subject to profile conditions.",
+    "entryFee": "Exact cost from PC 0 through the selector and ABI envelope checks for a matching, unlocked, allowed call with enough gas for this prefix. Excludes the action lock write and method body. Included in frame where known. This is not a sufficient budget for the call.",
+    "existential": "Local progress for each successful DSL execution. No numerical estimate.",
+    "frame": "Sufficient gas at EVM frame entry for the predicted DSL outcome, including dispatch. Excludes transaction intrinsic gas, deployment and any parent frame. Actual consumption may be lower.",
+    "local": "Local progress policy for a writable frame.",
+    "peerGas": "Child budget from the certified peer profile, included in body.",
+    "reads": "Ordered getter schedule for fixed peer reads. Null otherwise.",
+    "staticLocal": "Local progress policy for a read-only frame.",
+    "unknown": "No sufficiency claim for the whole call. Null is not zero."
+  }
+}
