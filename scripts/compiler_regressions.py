@@ -1,4 +1,4 @@
-"""Compiler-only controls. No protocol, SMT solver, Anvil or benchmark fixtures."""
+"""Compiler regression checks. Linked checks use Anvil only with FIXED_ANVIL=1."""
 import argparse
 import os
 import subprocess
@@ -110,6 +110,20 @@ def run(*cmd):
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
+def initial_balance_controls():
+    lake_build.build("FormalEVM.DSL.Fixed.Balances")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/FixedSingleBalance.lean", check=True)
+    run(sys.executable, "-B", "scripts/test_fixed_constructor_credit.py")
+    run(sys.executable, "-B", "scripts/test_fixed_points.py")
+    with TemporaryDirectory(dir=ROOT / ".work") as tmp:
+        package = Path(tmp) / "Token"
+        run(sys.executable, "-B", "scripts/fem.py", "build", "examples/fixed/Token.lean",
+            package, "--engine", "fixed", "--trust", "native")
+        run(sys.executable, "-B", "scripts/test_fixed_credit_replay.py", package)
+        if os.environ.get("FIXED_ANVIL") == "1":
+            run(sys.executable, "-B", "scripts/test_fixed_token.py", "--package", package)
+
+
 def controls(linked):
     import check
 
@@ -138,7 +152,7 @@ def controls(linked):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true",
-                        help="also replay arithmetic certificates and CLI constructor controls")
+                        help="also replay linked certificates, constructor and balance checks")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
@@ -176,6 +190,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_continuations.py")
         run(sys.executable, "-B", "scripts/test_fixed_sender_link.py")
         run(sys.executable, "-B", "scripts/test_fixed_constructor_cli.py", "--linked")
+        initial_balance_controls()
         run(sys.executable, "-B", "scripts/test_fixed_local_moves.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
