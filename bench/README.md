@@ -25,10 +25,10 @@ python3 bench/run.py --operation all --output .work/arithmetic.json --require-wi
 
 ```sh
 python3 bench/measured_compilers.py --quoted --check
-python3 bench/measured_compilers.py --quoted --package .work/QuotedMarket --check
+python3 bench/measured_compilers.py --quoted --package .work/MarketFlow/package --check
 ```
 
-Первая команда собирает пакет из DSL, вторая проверяет готовый пакет. Замените `--check` на `--write`, чтобы записать результаты в `bench/results/quoted_compilers`. В `settings.tsv` одна строка соответствует одной настройке компилятора. В `minima.tsv` каждая суммарная строка выбирает одну лучшую сборку для всей указанной группы транзакций. Строки `quotes` и `sells` учитывают успешные и отклонённые вызовы. В `calls` добавлен вызов скрытого селектора. Режимы `--distinct` и без выбора контракта по-прежнему измеряют десять вызовов `DistinctMarket` и `MeasuredMarket`.
+Первая команда собирает пакет из DSL с прогнозом 100 вызовов поровну на четыре метода. Вторая проверяет [готовый пакет с сертификатом для двух токенов](../examples/fixed/README.md#котировки-и-сделки). Замените `--check` на `--write`, чтобы записать результаты в `bench/results/quoted_compilers`. В `settings.tsv` одна строка соответствует одной настройке компилятора. В `minima.tsv` каждая суммарная строка выбирает одну лучшую сборку для всей указанной группы транзакций. Строки `quotes` и `sells` учитывают успешные и отклонённые вызовы. В `calls` добавлен вызов скрытого селектора. Режимы `--distinct` и без выбора контракта по-прежнему измеряют десять вызовов `DistinctMarket` и `MeasuredMarket`.
 
 ## Контроль условий
 

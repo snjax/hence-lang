@@ -89,7 +89,8 @@ def reference_sources(ext, distinct=False, quoted=False):
 
 def candidates(path, verify, distinct=False, quoted=False):
     name = QUOTED if quoted else DISTINCT if distinct else NAME
-    source, native, abi, init, rt = package(name, path, verify, "fixed")
+    source, native, abi, init, rt = package(name, path, verify, "fixed",
+                                           expected_calls=100 if quoted and not verify else None)
     surface(abi, quoted)
     assumptions = json.loads((path / "assumptions.json").read_bytes())
     assert assumptions["profile"] == "abi-only" and assumptions["acknowledgement"] == "true-only"
