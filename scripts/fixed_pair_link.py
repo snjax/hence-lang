@@ -73,7 +73,7 @@ def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar,
     eq, mem = zip(*(selection(fields, f) for f in row.inputs), strict=True)
     selected = (f"by intro {'calls ' if mixed else ''}a s same; simp only [targets, List.cons.injEq] at same; "
                 f"exact ⟨{','.join((*eq, *mem))}⟩")
-    services = "fixed routed services" if mixed else f"({cert}.withServices fixed routed supplied services)"
+    services = "fixed routed supplied services" if mixed else f"({cert}.withServices fixed routed supplied services)"
     term = (f"Asset.{lemma} (header := {row.header}) {hints} {cert} "
             f"{services} "
             f"{audits} ({selected}) ({row.proof}) Asset.{row.rule} {arguments}")
@@ -454,7 +454,8 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
               ", ".join([r[0] for r in rules.products] + [r[1] for r in rules.liquidity]))
         print("Verified balanceOf and exact per-account deltas for successful transfer and transferFrom "
               "on each provider, including rollback of failed parent calls.")
-        print("Also checked completed histories with direct calls to local tokens between pool calls.")
+        print("Verified execution and settlement for interleaved pool and direct local calls. "
+              "Frames run at their own non-precompile addresses. A receipt may be a revert.")
         settled = [r[0] for r in rules.products] + [
             r[1] for r in rules.liquidity if r[4].endswith(fixed_liquidity_rule.CALLER)]
         if settled:
@@ -483,7 +484,7 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         print("Verified client key separation from", len(requests), "requests")
     if peer_requests is not None:
         print("Verified provider key separation from", len(peer_requests),
-              "requests for prior and child calls within the inferred key set")
+              "requests for prior, direct and child calls within the inferred key set")
     if requests is None and views.address_modules(Path(client).read_text()):
         print("Requires separation of all client keys accessed in the history.")
     if peer_requests is None:
