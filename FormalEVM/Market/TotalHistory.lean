@@ -1,0 +1,28 @@
+import FormalEVM.Market.FrameGas
+import FormalEVM.IR.Auto.ServiceExecution
+
+/-! From the checked Exchange bytes to an ordered execution of input frames.
+    All observations, including failures, use the same witness and receipts. -/
+namespace FormalEVM.Market.Replay
+open IR IR.Auto DSL.Exchange.Full World World.Execution
+variable {actions : List Nat} {boot body : EVM.Bytes} {base total : Nat} {w : Witness}
+  {p : DSL.Service.Program} {live : LP.Scope}
+
+def Witness.execution (w : Witness) (raw : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (p : DSL.Service.Program) (live : LP.Scope) :=
+  ServiceReplay.ExecutionHistory boot body base total p (Inputs live) (StateAt p live)
+    (Applied raw w p live) DSL.empty w.protection (w.funded raw body p)
+
+theorem Checked.execution (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
+    w.execution actions boot body base total p live :=
+  (h.stateHistory src sep).execute h.opcodes (h.allOutcomes src sep) Applied.result
+    ((h.stateHistory src sep).reverts (h.classifiedRule src sep)) (h.fundedHistory src sep)
+
+theorem Required.execution {lp exchange} (h : Required lp exchange actions boot body base total)
+    (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
+    ∃ raw w, Sources lp exchange actions raw ∧
+      ∀ {live}, LP.Separate live → Witness.execution w raw boot body base total p live := by
+  obtain ⟨raw,w,sources,checked,_,_⟩ := h.checked
+  exact ⟨raw,w,sources,fun {_} sep => checked.execution (sources.translation.mp src) sep⟩
+end FormalEVM.Market.Replay

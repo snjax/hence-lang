@@ -68,6 +68,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "World.Execution.extra_destination", "World.Execution.call_destination",
     "World.Execution.Coverage.jump", "World.Execution.Coverage.run_total",
     "World.Execution.Coverage.local_total",
+    "World.Execution.Coverage.network_total", "World.Execution.Coverage.network_children",
+    "World.Execution.Coverage.Network.of_catalog", "World.Execution.Coverage.Network.receipt",
     "IR.Auto.FrameProof.Remote.Local.validate", "IR.Auto.FrameProof.Remote.Local.fromCatalog",
     "IR.Auto.FrameProof.Remote.Local.fromBytes",
     "IR.Auto.FrameProof.Remote.Local.tagged", "IR.Auto.FrameProof.Remote.Local.serves",
@@ -304,6 +306,10 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.Safety.revertRule", "IR.Auto.ServiceReplay.FromCreation.reverts",
     "IR.Auto.ServiceReplay.Decoding.deniedFunded",
     "IR.Auto.ServiceReplay.FromCreation.funded", "Market.Replay.Checked.callFunded",
+    "IR.Auto.ServiceReplay.play_total", "IR.Auto.ServiceReplay.FromCreation.play_total",
+    "IR.Auto.ServiceReplay.play_frames", "IR.Auto.ServiceReplay.play_length",
+    "IR.Auto.ServiceReplay.FromCreation.execute",
+    "Market.Replay.Checked.execution", "Market.Replay.Required.execution",
     "Market.Replay.Checked.fundedHistory", "Market.Replay.Required.fundedHistory",
     "IR.Auto.ServiceReplay.SourceRevert.blocked", "IR.Auto.ServiceReplay.Rejected.sourceRevert",
     "IR.Auto.ServiceReplay.localRevert", "Market.Replay.Checked.localCalls",
@@ -789,7 +795,7 @@ LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "Rea
 def protocol_probes(bundle):
     # Row inference has a dedicated suite below in both modes.
     return (
-        "Underflow", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
+        "Underflow", "Network", "ServiceTotal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal",
         "LocalMethods", "Stitch", "Roles", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",

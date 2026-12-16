@@ -1,5 +1,7 @@
 import FormalEVM.IR.Auto.Remote.Scanned
 import FormalEVM.Market.FrameGas
+import FormalEVM.Market.TotalHistory
+import FormalEVM.World.CodeNetwork
 import FormalEVM.Market.StateHistory
 import FormalEVM.Market.GetterReplay
 import FormalEVM.Market.UpdateReplay
