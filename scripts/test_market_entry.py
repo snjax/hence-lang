@@ -49,6 +49,17 @@ def main():
         assert coverage["rollback"] == "completedFramesAndChildren"
         history = coverage["storageHistory"]
         assert history["scope"] == "admissibleSequences" and history["fromDeployment"]
+        assert history["active"] == dict(
+            inputs="ledgerBeforeCreateAndRequests", address="createSenderNonce",
+            activation="constructorPostState", carries="fullReversibleJournal",
+            parentResultAssumed=False, childResultAssumed=False, transactionFees=False,
+            requires=["nonceBound", "nonPrecompile", "vacant", "deploymentGas", "directFrames",
+                      "payableRequests", "validAmbient", "liveKeys", "separateKeys", "perFrameCoverage"],
+            perFrameCoverage=dict(
+                local=groups["views"] + groups["updates"],
+                early=["lockedEntry", "invalidABI", "nonpayableValue"],
+                tokenReadIfEntered=groups["quotes.observed"], tokenRequires=["nonPrecompile", "localOnly"],
+                fallback=["checkedRuntimeTable", "reachedImagesListedOrEmpty", "noReachedPrecompile"]))
         assert history["execution"] == dict(
             inputs="framesWithoutReceipts", parentResultAssumed=False, orderedReceipts=True,
             carries="ownerPersistentStorage",
@@ -170,6 +181,7 @@ def main():
         assert "delivered.toRequired.fundedHistory src" in binding and "Candidate.stages.verify.fundedHistory" in binding
         assert "delivered.executes src" in binding and "Candidate.stages.verify.execution" in binding
         assert "Candidate.stages.verify.journal" in binding and "w.journal raw boot body" in expected
+        assert "Candidate.stages.verify.active" in binding and "w.active raw boot body" in expected
         assert "Coverage.run_total Candidate.stages.opcodes" in binding
         assert "w.roleBudget Candidate.raw body" in binding
         assert "DSL.Exchange.Full.dependencies shares base" in expected

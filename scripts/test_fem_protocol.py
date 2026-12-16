@@ -155,6 +155,9 @@ def main():
                     history = coverage["storageHistory"]
                     assert history["journal"]["carries"] == "fullReversibleJournal"
                     assert history["journal"]["credit"] == "beforeEntry"
+                    assert history["active"]["activation"] == "constructorPostState"
+                    assert not history["active"]["childResultAssumed"]
+                    assert len(history["active"]["perFrameCoverage"]["local"]) == 12
                     assert history["execution"]["inputs"] == "framesWithoutReceipts"
                     assert "completedChildIfLaunched" in history["execution"]["requires"]
                     lp = {"issueUnits(uint256,uint256,uint256)", "redeemUnits(uint256,uint256,uint256,uint256)"}
