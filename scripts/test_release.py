@@ -763,9 +763,46 @@ class Bundle(unittest.TestCase):
                                  [call(source / "artifacts/Trusted", source, pool) for pool in pools])
             manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
             self.assertEqual(manifest["scope"], scope)
+            self.assertNotIn("sharePool", manifest)
             self.assertEqual(manifest["trusted"].get("format"), None if version == 1 else version)
             self.assertEqual(manifest["trusted"]["sha256"],
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
+
+            if version == release.TRUSTED_FORMAT:
+                source = self.root / "with-pairs"
+                (source / "scripts").mkdir(parents=True)
+                (source / "scripts/release.py").write_text("SHARE_POOL_FORMAT = 1\n")
+                (source / "lean-toolchain").write_text("toolchain")
+                with patch.object(release.subprocess, "run", side_effect=suite), \
+                        patch("liquidity_bundle.record", side_effect=lambda root, src, key: pools[key]), \
+                        patch.object(release, "build_share_pool", return_value={"format": 1}) as build:
+                    release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
+                build.assert_called_once_with(source, source / "artifacts/SharePool")
+                manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
+                self.assertEqual(manifest["scope"], scope + release.SHARE_POOL_SCOPE)
+                self.assertEqual(manifest["sharePool"], {"format": 1})
+
+    def test_share_pool_controls_and_profile_gate(self):
+        package = self.root / "artifacts/SharePool"
+        with patch.object(release.subprocess, "run") as run, patch.object(release, "share_pool_record") as record:
+            self.assertIs(release.build_share_pool(self.root, package), record.return_value)
+            self.assertEqual(run.call_args_list, [
+                call([release.sys.executable, "-B", "scripts/fem.py", "build", "examples/fixed/SharePool.lean",
+                      package, "--engine", "fixed", "--trust", "native", "--expected-calls", "100"],
+                     cwd=self.root, check=True),
+                call([release.sys.executable, "-B", "scripts/test_release_share_pool.py", package],
+                     cwd=self.root, check=True)])
+            record.assert_called_once_with(package, self.root)
+        version = release.TRUSTED_FORMAT
+        pinned = dict(TRUSTED_FORMAT=version, SHARE_POOL_FORMAT=1)
+        profile = dict(compilerOnly=True, scope=release.COMPILER_SCOPES[version] + release.SHARE_POOL_SCOPE)
+        self.assertEqual(verifier.share_pool_profile(self.root, {}, pinned, {}), "")
+        self.assertEqual(verifier.share_pool_profile(self.root, {}, {"TRUSTED_FORMAT": version}, profile), "")
+        with self.assertRaisesRegex(ValueError, "SharePool compiler coverage"):
+            verifier.share_pool_profile(self.root, {}, pinned, profile)
+        files = self.seal_trusted({"format": version, "composition": {}})
+        with self.assertRaisesRegex(ValueError, "SharePool compiler coverage"):
+            verifier.trusted_profile(self.root, files, pinned)
 
     def test_pool_certification_and_mutation_checks(self):
         root = self.root / "artifacts/Trusted"

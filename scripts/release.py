@@ -15,6 +15,10 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 TRUSTED_FORMAT = 22  # add the two-token pool with internal shares
+# Version the compiler-only extension separately from the shared trusted suite.
+SHARE_POOL_FORMAT = 1
+SHARE_POOL_SOURCE = "examples/fixed/SharePool.lean"
+SHARE_POOL_SCOPE = " and scoped SharePool allowance histories"
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -1262,6 +1266,87 @@ def check_liquidity(root, source, cases, name, indexed=None):
         raise ValueError(f"mismatched {name} claims, dependencies or bytecode")
 
 
+def share_pool_record(package, source):
+    """Check the scoped history statement and its inputs as data before Lean replay."""
+    import fixed_views
+    import fixed_pair_certificate
+    import liquidity_bundle as pools
+
+    paths = [package / f for f in pools.PACKAGE]
+    if (package.is_symlink() or not package.is_dir() or set(package.iterdir()) != set(paths)
+            or any(p.is_symlink() or not p.is_file() for p in paths)):
+        raise ValueError("Unexpected SharePool package layout")
+    # Same ordered external calls and economic parameters as PoolShares.
+    # Transferable internal shares add four ABI entries and two indexed events.
+    local = pools.Pool("PoolShares")
+    abi = pools._abi(local)
+    addr, word = dict(name="", type="address"), dict(name="", type="uint256")
+    abi[3:3] = [
+        dict(type="function", name=name, inputs=inputs, stateMutability="view" if view else "nonpayable",
+             outputs=[word if view else dict(name="", type="bool")])
+        for name, inputs, view in (("allowance", [addr, addr], True), ("transfer", [addr, word], False),
+                                   ("approve", [addr, word], False), ("transferFrom", [addr, addr, word], False))]
+    abi.extend(dict(type="event", name=name, anonymous=False,
+                    inputs=[dict(addr, indexed=True)] * 2 + [dict(word, indexed=False)])
+               for name in ("Transfer", "Approval"))
+    conditions = pools._conditions(local) | fixed_pair_certificate.assumptions(True)
+    for filename, data in (("abi.json", abi), ("assumptions.json", conditions)):
+        if (package / filename).read_bytes() != (json.dumps(data, sort_keys=True, indent=2) + "\n").encode():
+            raise ValueError(f"Unexpected SharePool {filename}")
+
+    # Bind both claims to the same deployment, methods, images and exact constructor mode.
+    path = source / SHARE_POOL_SOURCE
+    boot, code = (fixed_views._image(package, name) for name in ("creation", "runtime"))
+    if not code or len(boot) <= len(code) or not boot.endswith(code):
+        raise ValueError("Mismatched SharePool creation and runtime")
+    expected, request = fixed_pair_certificate.obligations(fixed_views.prelude(path), "SharePool", boot, code)
+    for name, data in (("Expected.lean", expected), ("Request.lean", request),
+                       ("creation.hex", boot.hex() + "\n"), ("runtime.hex", code.hex() + "\n")):
+        if (package / name).read_bytes() != data.encode():
+            raise ValueError(f"Unexpected SharePool {name}")
+    certificate = (package / "Certificate.lean").read_text().splitlines()
+    for field, kind, value in (("boot", "Bytes", list(boot)), ("code", "Bytes", list(code)),
+                               ("pairReadIds", "List Nat", [2]), ("pairWriteIds", "List Nat", [4, 5])):
+        if [s for s in certificate if s.startswith(f"def {field} ")] != [f"def {field} : {kind} := {value}"]:
+            raise ValueError(f"Unexpected SharePool {field}")
+
+    trust = package / "trust.json"
+    names = token_dependencies(trust)
+    report = json.loads(trust.read_bytes())
+    tags = ["destinations", "entries", "entries", "entries", "pairQueries", "selector0", "wired"]
+    if (set(report) != {"policy", "theorem", "standard", "additional"} or len(set(names)) != len(tags)
+            or [n.partition("._native.native_decide.")[0] for n in names]
+               != ["FormalEVM.FixedRequest." + tag for tag in tags]
+            or any(not re.search(r"\._native\.native_decide\.ax_\d+_\d+$", n) for n in names)
+            or any(set(r) != {"name", "claim", "provider"} or not isinstance(r["claim"], str)
+                   for r in report["additional"])):
+        raise ValueError("Unexpected SharePool native dependencies")
+    # Keep the pair reader among the actual native decisions. Full replay checks
+    # the jump targets, router and traces without fixing the optimizer's layout.
+    claim = " ".join(report["additional"][tags.index("pairQueries")]["claim"].split())
+    if not (claim.startswith("decide (FormalEVM.IR.Auto.FrameProof.verifyHeaders "
+                             "FormalEVM.IR.Auto.Batch.Accounts.PairRead.check FormalEVM.FixedRequest.code "
+                             "FormalEVM.FixedRequest.router ")
+            and claim.endswith("(FormalEVM.IR.Auto.FrameProof.pick SharePool.methods FormalEVM.FixedRequest.pairReadIds) "
+                               "(FormalEVM.IR.Auto.FrameProof.pick FormalEVM.FixedRequest.tags FormalEVM.FixedRequest.pairReadIds) "
+                               "FormalEVM.FixedRequest.pairPaths = true) = true")):
+        raise ValueError("Mismatched SharePool pair reader claim")
+    return dict(format=SHARE_POOL_FORMAT, source=SHARE_POOL_SOURCE, sourceSHA256=sha(path.read_bytes()),
+                files={p.name: sha(p.read_bytes()) for p in paths}, facts={"native_decide": len(names)},
+                history=conditions["totality"], requires=conditions["requires"], profile=conditions["profile"],
+                assumptions=["Successful creation, a non-precompile client and direct client calls.",
+                             *conditions["pairScope"].values(),
+                             "Coverage.SupportedSeries for external ABI calls. Token behavior and funding "
+                             "are not certified by this package."])
+
+
+def build_share_pool(source, package):
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", SHARE_POOL_SOURCE, package,
+                    "--engine", "fixed", "--trust", "native", "--expected-calls", "100"], cwd=source, check=True)
+    subprocess.run([sys.executable, "-B", "scripts/test_release_share_pool.py", package], cwd=source, check=True)
+    return share_pool_record(package, source)
+
+
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
     target = source / "artifacts"
     if compiler_only:
@@ -1329,6 +1414,11 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 check_liquidity(target / "Trusted", source, payload["composition"], name)
             if compiler_only:
                 manifest["scope"] = COMPILER_SCOPES[version]
+                # --revision may target an older compiler-only profile.
+                driver = source / "scripts/release.py"
+                if driver.is_file() and "SHARE_POOL_FORMAT" in runpy.run_path(str(driver)):
+                    manifest["sharePool"] = build_share_pool(source, target / "SharePool")
+                    manifest["scope"] += SHARE_POOL_SCOPE
         dump(target / "manifest.json", manifest)
 
 

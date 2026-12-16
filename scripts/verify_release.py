@@ -77,6 +77,29 @@ def check_source(bundle, revision, files, original, *, linked=False, trusted=Fal
         raise ValueError("Release profile differs from the selected --compiler-only mode")
 
 
+def share_pool_profile(bundle, files, pinned, manifest):
+    """Only the pinned compiler-only profile requires the extra history package."""
+    folder = bundle / "artifacts/SharePool"
+    if not (manifest.get("compilerOnly") is True and "SHARE_POOL_FORMAT" in pinned):
+        if "sharePool" in manifest or folder.exists():
+            raise ValueError("Unexpected SharePool extension")
+        return ""
+    record = manifest.get("sharePool")
+    if (pinned["SHARE_POOL_FORMAT"] != release.SHARE_POOL_FORMAT or not isinstance(record, dict)
+            or manifest.get("scope") != release.COMPILER_SCOPES[pinned["TRUSTED_FORMAT"]] + release.SHARE_POOL_SCOPE
+            or record.get("history") != "PairHistory.Total" or record.get("profile") != "abi-only"
+            or record.get("requires") != ["LP.Separate", "PairHistory.Covers", "Coverage.SupportedSeries"]):
+        raise ValueError("Missing or mismatched SharePool compiler coverage")
+    prefix = "artifacts/SharePool/"
+    indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
+    if indexed != record.get("files"):
+        raise ValueError("Mismatched SharePool inventory")
+    expected = release.share_pool_record(folder, bundle)
+    if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("Mismatched SharePool assumptions, dependencies or bytecode")
+    return ", scoped SharePool histories with ABI-only external calls"
+
+
 def trusted_profile(bundle, files, pinned):
     """Fast format and coverage checks before the independent, full rebuild.
 
@@ -84,12 +107,14 @@ def trusted_profile(bundle, files, pinned):
     number nor the files supplied by the archive can lower its requirements.
     """
     version = pinned.get("TRUSTED_FORMAT", 1)
-    outer = json.loads((bundle / "artifacts/manifest.json").read_bytes())["trusted"]
+    manifest = json.loads((bundle / "artifacts/manifest.json").read_bytes())
+    outer = manifest["trusted"]
     path = "Trusted/manifest.json"
     checks = json.loads((bundle / "artifacts" / path).read_bytes())
     if (not isinstance(outer, dict) or not isinstance(checks, dict)
             or outer.get("checks") != path or outer.get("sha256") != files["artifacts/" + path]):
         raise ValueError("Trusted manifest reference or digest differs")
+    extra_scope = share_pool_profile(bundle, files, pinned, manifest)
     cases = checks.get("composition", {})
     if not isinstance(cases, dict):
         raise ValueError("Invalid trusted composition table")
@@ -208,7 +233,7 @@ def trusted_profile(bundle, files, pinned):
                         release.check_liquidity(bundle / base, bundle, cases, name, indexed)
                     markets = ", ".join((cfg.name, *pools[:-1])) + " and " + pools[-1]
                     return (f"trusted v{version} including {markets}, "
-                            "token and dialogue histories, funded swaps and liquidity rounding")
+                            "token and dialogue histories, funded swaps and liquidity rounding" + extra_scope)
                 if cfg.distinct:
                     extra = ", sender separation on success" if cfg.sender_on_success else ""
                     if cfg.funded:
@@ -273,6 +298,10 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
         compare("Release changed during verification", snapshot(bundle), files)
         if trusted and pinned.get("TRUSTED_FORMAT") in (2, *release.FIXED_BY_VERSION):
             # Report conditions only from the independently reconstructed artifact.
+            if compiler_only and "SHARE_POOL_FORMAT" in pinned:
+                pool = json.loads((source / "artifacts/manifest.json").read_bytes())["sharePool"]
+                print("SharePool", pool["history"], pool["profile"], pool["facts"], *pool["requires"])
+                print("Assumptions", *pool["assumptions"], sep="\n  ")
             checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
             peer = checks["composition"]["CertifiedPeer"]
             conditions = peer["conditions"]
