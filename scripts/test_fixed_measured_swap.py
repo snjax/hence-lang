@@ -13,14 +13,22 @@ from test_market import rejected
 SOURCE = BASE / "MeasuredSwap.lean"
 
 
-def launch(rpc, package, *, book=None, deploy_gas=500_000):
+def launch(rpc, package, *, book=None, deploy_gas=500_000, token_package=None):
     from allowance_fixture import ROOT, create, encode, hexfile, word
     from fixed_token_fixture import TokenChain
     f = TokenChain(rpc)
     owner = f.deployer
-    mint = "0x"+hexfile(ROOT / "backend/token.creation.hex").hex()
+    if token_package is None:
+        mint = "0x"+hexfile(ROOT / "backend/token.creation.hex").hex()
+    else:
+        from backend.generate import SUPPLY
+        assert book is None
+        init = hexfile(token_package / "creation.hex") + bytes.fromhex(word(SUPPLY))
+        runtime = hexfile(token_package / "runtime.hex")
 
     def token():
+        if token_package is not None:
+            return create(rpc, owner, runtime, init, gas=1_000_000)
         address = rpc.send(dict(f.base, data=mint))["contractAddress"]
         assert rpc.call("eth_getCode", address, "latest") == "0x"+hexfile(ROOT / "backend/token.runtime.hex").hex()
         return address
@@ -28,6 +36,7 @@ def launch(rpc, package, *, book=None, deploy_gas=500_000):
     a = token() if book is None else create(
         rpc, owner, hexfile(book / "runtime.hex"), hexfile(book / "creation.hex"))
     b = token()
+    assert a != b
     pool = create(rpc, owner, hexfile(package / "runtime.hex"),
                   hexfile(package / "creation.hex")+bytes.fromhex(encode((a, b))), gas=deploy_gas)
 
