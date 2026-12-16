@@ -88,6 +88,23 @@ PROFILES = {
         ],
     },
 }
+PROFILES["estimate"] = dict(PROFILES["shares"], table=PROOFS + ".Shares.estimateChecked")
+PROFILES["trade"] = dict(
+    PROFILES["moves"], table="FormalEVM.ThreePool.MoveGas.tradeChecked",
+    conditions=[
+        "Eventful.Ready tradeWords storage holds, including amplification and fee bounds. "
+        "The pool address is nonzero.",
+        *PROFILES["moves"]["conditions"][1:],
+    ],
+)
+PROFILES["single"] = dict(
+    PROFILES["shares"], table=PROOFS + ".Shares.oneChecked",
+    conditions=[
+        "Eventful.Ready singleWords storage: pool slots match the DSL state, "
+        "amplification parameters, times, balances and fee fit words, LP address fits 160 bits.",
+        *PROFILES["shares"]["conditions"][1:],
+    ],
+)
 
 
 def parse(output):

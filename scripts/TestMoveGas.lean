@@ -15,6 +15,12 @@ example : Calls.MoveTree.price 6 withdrawBody = none := by decide +kernel
 example : MoveGas.checked.map (·.val) =
     some [⟨"withdraw_admin_fees()",152966,153289⟩] := by decide +kernel
 
+example : Calls.MoveTree.levels tradeBody = 5 := by native_decide
+example : Calls.MoveTree.price 4 tradeBody = none := by native_decide
+example : MoveGas.tradeChecked.map (·.val) =
+    some [⟨"exchange(int128,int128,uint256,uint256)",426813,427147⟩] := by native_decide
+
+#print axioms MoveGas.tradeChecked
 #print axioms MoveGas.checked
 #print axioms Calls.MoveEstimate.runs
 end TestMoveGas

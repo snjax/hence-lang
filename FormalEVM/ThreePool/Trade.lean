@@ -26,14 +26,20 @@ def tradeCase (u v : Nat) := obligations
   (fun d t => pair (Eventful.Ready tradeWords storage) storage d t 4 36 u v)
   (pick methods tradeRows) [tradeBody]
 
-theorem tradeOfMachine
+theorem tradeMeaning
     (bad : ∀ u v, u < 2^256 → v < 2^256 → ¬ distinct 3 u v → tradeCase u v)
-    (ok : ∀ u v, distinct 3 u v → tradeCase u v) : tradeSet code plan := by
-  apply Remote.Sequence.certify (ts := [tradeBody]) (indices := tradeRows) entries rfl allTags
-    (by decide +kernel) tradePaths
+    (ok : ∀ u v, distinct 3 u v → tradeCase u v) :
+    obligations (Remote.Sequence.Semantics (Eventful.Ready tradeWords storage) storage)
+      (pick methods tradeRows) [tradeBody] := by
   apply addWrite
   · exact ⟨rfl,ofPair (x := 4) (y := 36) (limit := 3)
       (fun i j h k hij => And.left (bad i j h k hij)) (fun i j h => And.left (ok i j h))⟩
   exact True.intro
+
+theorem tradeOfMachine
+    (bad : ∀ u v, u < 2^256 → v < 2^256 → ¬ distinct 3 u v → tradeCase u v)
+    (ok : ∀ u v, distinct 3 u v → tradeCase u v) : tradeSet code plan :=
+  Remote.Sequence.certify (ts := [tradeBody]) (indices := tradeRows) entries rfl allTags
+    (by decide +kernel) tradePaths (tradeMeaning bad ok)
 
 end FormalEVM.ThreePool

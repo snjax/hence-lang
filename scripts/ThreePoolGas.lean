@@ -53,26 +53,34 @@ private def group {P : List Calls.ReadEstimate → Prop} (indices : List Nat)
     (rate : DSL.Fixed.Header → Nat) (result : Option {bs // P bs}) : Json :=
   Json.mkObj [("indices",toJson indices), ("rows",toJson (result.map fun r => r.val.map (row rate)))]
 
-private def moveGroup : Json :=
-  let rows := MoveGas.checked.map fun bs => bs.val.map fun b => Json.mkObj
+private def moveGroup {P : List Calls.MoveEstimate → Prop} (indices : List Nat)
+    (result : Option {bs // P bs}) : Json :=
+  let rows := result.map fun bs => bs.val.map fun b => Json.mkObj
     [("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]
-  Json.mkObj [("indices",toJson sequenceRows), ("rows",toJson rows)]
+  Json.mkObj [("indices",toJson indices), ("rows",toJson rows)]
 
 #print axioms localProgress
 #print axioms entryFee_eq
 #print axioms MoveGas.checked
+#print axioms MoveGas.tradeChecked
 #print axioms Calls.MoveEstimate.runs
 #print axioms Coins.checked
 #print axioms Coins.effects
 #print axioms Calls.ReadEstimate.runs
 #print axioms Shares.checked
+#print axioms Shares.estimateChecked
+#print axioms Shares.oneChecked
 #print axioms Calls.ReadPeer.runs
 
 #eval IO.println ("READ_GAS " ++ (Json.mkObj [
   ("client",toJson (code.map UInt8.toNat)), ("coin",toJson (Token.code.map UInt8.toNat)),
   ("lp",toJson (CurveLP.code.map UInt8.toNat)),
   ("methods",toJson (methods.zipIdx.map fun (d,i) => method d.header i)),
-  ("moves",moveGroup), ("coins",group remoteRows Calls.queryCost Coins.checked),
-  ("shares",group virtualRows Shares.peer.rate Shares.checked)]).compress)
+  ("moves",moveGroup sequenceRows MoveGas.checked),
+  ("trade",moveGroup tradeRows MoveGas.tradeChecked),
+  ("coins",group remoteRows Calls.queryCost Coins.checked),
+  ("shares",group virtualRows Shares.peer.rate Shares.checked),
+  ("estimate",group estimateRows Shares.peer.rate Shares.estimateChecked),
+  ("single",group singleRows Shares.peer.rate Shares.oneChecked)]).compress)
 
 end ThreePoolGas
