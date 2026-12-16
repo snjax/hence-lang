@@ -172,11 +172,11 @@ def _encode(step, args, compact):
         yield f"{src} {offset} STORE"
 
 
-def _inputs(step, word):
-    return f"{word} 0 {4 + 32*len(step.args)} 28 {step.target} SLOAD"
+def _inputs(step, word, target):
+    return f"{word} 0 {4 + 32*len(step.args)} 28 {target} SLOAD"
 
 
-def _layout(read):
+def _layout(read, keys=()):
     """Schedule a computed view. Keep logical bindings separate from DUP offsets."""
     def logical(name):
         if name.startswith("arg"):
@@ -287,10 +287,18 @@ def _layout(read):
                 uses[arg] -= 1
                 yield " ".join(init + [fixed_updates.source_word(operand(arg), len(stack))])
 
+    def target(step, index):
+        # Gate parameters lie below the scheduler stack and four
+        # STATICCALL operands. Their positions never depend on the ABI.
+        if index in keys:
+            return f"DUP{len(keys) - keys.index(index) + len(stack) + 4}"
+        return str(step.target)
+
     prefix = list(tests(read.before, False))
     request = list(arguments(read))
+    first = target(read, 0)
     reply = []
-    for step in (*read.following, None):
+    for index, step in enumerate((*read.following, None), 1):
         answer = ("temp", binding)
         binding += 1
         # The last answer can be returned directly from memory. Earlier
@@ -302,7 +310,7 @@ def _layout(read):
             break
         reply.extend(tests(step.before, True))
         reply.extend(_encode(step, arguments(step), False))
-        reply.append(f"{_inputs(step, '32')} {direct_word()}")
+        reply.append(f"{_inputs(step, '32', target(step, index))} {direct_word()}")
         positive = {v for v in positive if v[0] != "slot"}
         strict = {(a, b) for a, b in strict if a[0] != "slot" and b[0] != "slot"}
     reply.extend(tests(read.after, True))
@@ -310,10 +318,49 @@ def _layout(read):
         if not stack or stack[-1] != read.result:
             reply.append(fixed_updates.source_word(operand(read.result), len(stack)))
         reply.append("0 STORE")
-    return prefix, request, reply
+    return prefix, request, first, reply
 
 
-def emit(reads, arm, emit, *, done, inline=False, compact=True):
+def groups(reads):
+    """Group view programs differing only in destination slots.
+
+    The joined block never substitutes slots used by local computations.
+    Each varying request position gets its own parameter, even if two
+    targets happen to be equal in one of the arms.
+    """
+    def tests(rows):
+        return tuple((op, tuple(a), tuple(b)) for op, a, b in rows)
+
+    buckets = {}
+    for r in reads:
+        shape = r.name
+        if r.following:
+            requests = tuple((s.tag, s.args, tests(s.before)) for s in (r, *r.following))
+            shape = (r.types, requests, tests(r.after), r.result)
+        buckets.setdefault(shape, []).append(r)
+    for rows in buckets.values():
+        if len(rows) > 1:
+            columns = zip(*[(r.target, *(s.target for s in r.following)) for r in rows], strict=True)
+            keys = tuple(i for i, column in enumerate(columns) if len(set(column)) > 1)
+            r = rows[0]
+            # Worst case before the last SLOAD. Add four call operands,
+            # one word per prior reply, and every potentially cached input.
+            prior = sum(fixed_updates.results(s.before) for s in (r, *r.following))
+            if len(keys) + r.inputs + len(r.following) + prior + 4 <= 16:
+                yield rows, keys
+                continue
+        for r in rows:
+            yield [r], ()
+
+
+def join_savings(reads):
+    # One extra DUP for each varying target, one shared JUMPDEST.
+    # The last arm falls through. Other arms pay PUSH and JUMP.
+    return {r.name: -(3 * len(keys) + 1 + (0 if r is rows[-1] else 11))
+            for rows, keys in groups(reads) if len(rows) > 1 for r in rows}
+
+
+def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False):
     """Inline individual strict reads or reuse the shared STATICCALL helper."""
     if not reads:
         return
@@ -322,24 +369,35 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True):
     if shared:
         emit("read: DEST " + call)
         call = "@read JUMP"
-    for i, r in enumerate(reads):
-        arm(r.name)
+    schedule = groups(reads) if join else (([r], ()) for r in reads)
+    for i, (rows, keys) in enumerate(schedule):
+        for variant in rows:
+            arm(variant.name)
+            steps = (variant, *variant.following)
+            for j in keys:
+                emit(str(steps[j].target))
+            if variant is not rows[-1]:
+                emit(f"@queries{i} JUMP")
+        if len(rows) > 1:
+            emit(f"queries{i}: DEST")
+        r = rows[0]
         if "address" in r.types:
             # Locked actions acquire first. Any refusal rolls the lock back.
             emit(fixed_updates.address_checks(r.types, "@reject JUMPI"))
         if r.result is not None:
-            prefix, args, reply = _layout(r)
+            prefix, args, target, reply = _layout(r, keys)
             for part in prefix:
                 emit(part)
         else:
             args = [SOURCES[src] for src in r.args]
+            target = r.target
         for part in _encode(r, args, compact):
             emit(part)
         # No argument words means the selector is the only allocated word.
         # Replay must prove MSIZE both here and on return from the child.
         direct = not shared or r.result is not None
         word = "MSIZE" if direct and not r.args else "32"
-        inputs = _inputs(r, word)
+        inputs = _inputs(r, word, target)
         if direct:
             # STATICCALL writes exactly the requested word on this success path.
             # A view can return it in place, and an action needs no return label.

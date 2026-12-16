@@ -211,7 +211,8 @@ def arm_gate(image, names, methods, name, checks="", *, local=False):
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
-          live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None):
+          live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
+          join_reads=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -269,7 +270,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         done = ack_done if updates.rows[name].get("ack") else local_done
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
                      **schedule)
-    fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact)
+    fixed_remote.emit(reads, arm, image.emit, done=release, inline=inline_reads, compact=compact,
+                      join=join_reads)
     fixed_sends.emit(calls, arm, image.emit, done=release, reuse=reuse, compact=compact,
                      inline=inline_calls, inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed,
                      scale=scale, simplify_div=simplify_div,
@@ -305,13 +307,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
     def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
-                  live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None):
+                  live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
+                  join_reads=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
                              live_targets=live_targets, last_use=last_use, stage=stage, batch=batch, exit_owner=exit_owner,
-                             getter_layout=getter_layout)
+                             getter_layout=getter_layout, join_reads=join_reads)
         return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
 
     # Compare only pure query groups. Stateful requests have continuations
@@ -330,6 +333,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         savings.update(dict.fromkeys(getters.names, 13 if len(getters.names) <= 3 else 1))
         layouts.append((dict(inline=True), savings))
     profiled = expected_calls is not None or call_weights is not None or match_code is not None
+    if fixed_dispatch.supported(len(methods)) and (savings := fixed_remote.join_savings(reads)):
+        layouts += [(opts | dict(join_reads=True), gains | savings) for opts, gains in layouts]
     # Multi-key reads hash through scratch memory and use a different
     # return convention. Only the ordinary scalar/indexed emitter is safe.
     if not reads and not calls and type(getters) is fixed.Getters and len(getters.names) >= 2:

@@ -64,7 +64,7 @@ class RemotePrice(unittest.TestCase):
     def test_product_needs_a_nonzero_right_factor(self):
         row = prices()[0]
         def product():
-            _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+            _, _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
             return [block for block in reply if " MUL " in block][1]
         self.assertIn("DIV XOR", product())
         # Guarding an argument does not make a remote response nonzero.
@@ -176,17 +176,17 @@ class RemotePrice(unittest.TestCase):
         # Do not commute an addition to consume its second push operand.
         row.update(before=[], after=[["add", t, x], ["mul", ["temp", 1], k]],
                    result=["temp", 2])
-        _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+        _, _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
         self.assertTrue(reply[1].startswith("1 SLOAD DUP2 "))
         self.assertTrue(reply[2].startswith("123 DUP2 DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR "))
         self.assertEqual(reply[3:], ["0 STORE"])
         row["result"] = ["temp", 1]
-        _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+        _, _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
         self.assertTrue(reply[2].startswith("123 DUP2 DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR "))
         self.assertEqual(reply[3:], ["DUP2", "0 STORE"])
         # A zero factor cannot be used to detect overflow by division.
         row["after"][1][2] = ["lit", 0]
-        _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+        _, _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
         self.assertTrue(reply[2].startswith("DUP1 0 DUP2 DUP2 MUL "))
         self.assertNotIn("DIV XOR", reply[2])
 
@@ -309,6 +309,35 @@ class RemotePrice(unittest.TestCase):
                     dict(row, output=0, following=[step])):
             with self.subTest(row=bad), self.assertRaises(ValueError):
                 fixed_remote.Read.parse(bad)
+
+    def test_join_series_on_destination_slots_only(self):
+        def pair(first, last, name):
+            row = prices()[0]
+            return dict(row, target=first, name=name, result=["temp", 2],
+                        following=[dict(target=last, tag=row["tag"], args=["self"], before=[])],
+                        after=[["sub", ["temp", 0], ["temp", 1]]])
+
+        for targets in ((1, 0), (42, 42), (0, 1), (0, 2)):
+            rows = [pair(0, 1, "forward"), pair(*targets, "reverse")]
+            short = build(rows)
+            hot = build(rows, expected_calls=100000)
+            self.assertLess(len(short.code), len(hot.code))
+            for out in short, hot:
+                self.assertEqual(build(rows, match_code=out.code).code, out.code)
+                for index, pc in enumerate(out.body_pc):
+                    hint = lift_remote.trace(out.code, pc, arithmetic=True)
+                    self.assertEqual(hint.count("(.direct "), 2)
+                    self.assertEqual(hint.count("(.go "), int(out is short and index == 0))
+                    self.assertIn("(.calc .sub ", hint)
+
+        a, b = pair(0, 1, "left"), pair(1, 0, "right")
+        for diff in (dict(after=[["add", ["temp", 0], ["temp", 1]]]),
+                     dict(result=["temp", 0]), dict(tag=a["tag"] + 1),
+                     dict(before=[["lt", ["lit", 1], ["arg", 0]]]),
+                     dict(following=[dict(b["following"][0], args=["sender"])])):
+            with self.subTest(diff=diff):
+                self.assertFalse(fixed_remote.join_savings(
+                    [fixed_remote.Read.parse(a), fixed_remote.Read.parse(b | diff)]))
 
 
 if __name__ == "__main__":
