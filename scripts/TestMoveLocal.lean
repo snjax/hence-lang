@@ -68,7 +68,12 @@ example : Calls.moveEstimate [send,spend] single = none := by decide +kernel
 example : Calls.moveEstimate [TokenPeer.interface .approve] single = none := by decide +kernel
 example : Calls.moveEstimate [send] (.branch 0 single .revert) =
     some (2175 + Calls.moveBudget .direct (22109 + 104)) := by decide +kernel
-example : Calls.moveEstimate [send] (.branch 0 single single) = none := by decide +kernel
+example : Calls.moveEstimate [send] (.branch 0 single single) =
+    some (2175 + Calls.moveBudget .direct (22109 + 104)) := by decide +kernel
+example : Calls.moveEstimate [send] (.branch 0 single (.op (.next .label) single)) =
+    some (2176 + Calls.moveBudget .direct (22109 + 104)) := by decide +kernel
+example : Calls.moveEstimate [send] (.branch 0 single pair) = none := by decide +kernel
+example : Calls.moveEstimate [send] (.branch 0 pair single) = none := by decide +kernel
 example : Calls.moveEstimate [] (.log 0 .done) = none := by decide +kernel
 example : Calls.moveEstimate [] (.mload .done) = none := by decide +kernel
 example : Calls.moveEstimate [] .revert = none := by decide +kernel

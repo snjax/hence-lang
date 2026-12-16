@@ -22,6 +22,20 @@ example : view.localLimit = some 2123 := by decide +kernel
 example : Calls.readEstimate [getter] view =
     some (2123 + Calls.queryBudget getter (.direct 0 true) 4) := by decide +kernel
 
+-- Two live call sites, each checked against the actual bytes. The
+-- higher local estimate includes the landing instruction of the jump.
+private def arm := prepare (.direct 58 true (.msize (.op (.next .zero) .reply)))
+private def fork : Remote.Trace := .branch 29 arm (.op (.next .label) arm)
+private def forkCode : EVM.Bytes :=
+  [87] ++ request 58 ++ [89,95,243,91] ++ request 58 ++ [89,95,243,91,95,95,253]
+private def broken := forkCode.set 29 0
+example : fork.check forkCode (EVM.jumpdests forkCode) 0 = true := by decide +kernel
+example : fork.check broken (EVM.jumpdests broken) 0 = false := by decide +kernel
+example : Calls.readEstimate [getter] fork =
+    some (2134 + Calls.queryBudget getter (.direct 0 true) 4) := by decide +kernel
+example : Calls.readEstimate [getter] (.branch 0 view (.direct 0 false
+    (.msize (.op (.next .zero) .reply)))) = none := by decide +kernel
+
 private def store : Remote.Trace :=
   .op (.next .zero) (.mload (.op (.next .zero) (.op .store .done)))
 private def storeBytes : EVM.Bytes := [95,81,95,85,95,95,93,0,91,95,95,253]
@@ -38,6 +52,10 @@ example : Calls.readEstimate [getter,getter] two = some (2123 +
 private def changed := request 58 ++ request 57 ++ storeBytes
 example : two.check changed (EVM.jumpdests changed) 0 = false := by decide +kernel
 example : Calls.readEstimate [getter] two = none := by decide +kernel
+example : Calls.readEstimate [getter] (.branch 0 view two) = none := by decide +kernel
+example : Calls.readEstimate [getter,getter] (.branch 0 two two) = some (2133 +
+    Calls.queryBudget getter (.direct 0 true) (2123 +
+      Calls.queryBudget getter (.direct 0 true) (22110 + 104))) := by decide +kernel
 example : Calls.readEstimate [getter,getter] view = none := by decide +kernel
 example : Calls.readEstimate [TokenPeer.interface .transfer] view = none := by decide +kernel
 
@@ -46,6 +64,8 @@ example : Calls.readEstimate [TokenPeer.interface .transfer] view = none := by d
 example : (Remote.Trace.mload .done).localLimit = none := by decide +kernel
 example : Calls.readEstimate [] (.mstore .reply) = none := by decide +kernel
 example : Calls.readEstimate [] (.branch 1 .done .reply) = none := by decide +kernel
+example : Calls.readEstimate [] (.branch 1 .reply (.branch 2 .reply .reply)) =
+    some 20 := by decide +kernel
 example : (Remote.Trace.branch 1 store .reply).localLimit = some (10 + 22110) := by decide +kernel
 
 -- Realistic address input. Both the caller's high-bit check and the

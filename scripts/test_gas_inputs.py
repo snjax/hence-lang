@@ -65,6 +65,14 @@ private def methods{i} : List DSL.Fixed.Header := [{hs}]
   if (Calls.{kind}Estimate hs.dropLast tr).isSome then throw (IO.userError "accepted missing header")
   let plan := Calls.{kind}Plan hs tr
   let gas := Calls.{kind}Estimate hs tr
+  -- Reuse each lifted window on both arms of a synthetic conditional.
+  -- Check the numerical pass alone here. TestRemoteLocal checks real jumps.
+  let fork : {typ} := .branch 0 tr (.op (.next .label) tr)
+  unless Calls.{kind}Estimate hs fork == gas.map (· + 11) do
+    throw (IO.userError "incorrect branching price {sample}.{name}")
+  let missing : {typ} := .branch 0 tr .done
+  if (Calls.{kind}Estimate hs missing).isSome then
+    throw (IO.userError "accepted a branch with a missing call")
   IO.println ("FIXED_COST " ++ (Lean.toJson ("{sample}.{name}",plan.isSome,gas)).compress)
 end
 """
@@ -73,6 +81,8 @@ end
 
 def main():
     fixed_views.build_modules("IR.Auto.Batch.MovePlan")
+    for test in ("TestRemoteLocal.lean", "TestMoveLocal.lean"):
+        fixed._lake("env", "lean", "--trust=0", f"scripts/{test}")
     source = """import FormalEVM.IR.Auto.Batch.MovePlan
 open FormalEVM IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
 set_option maxRecDepth 64000

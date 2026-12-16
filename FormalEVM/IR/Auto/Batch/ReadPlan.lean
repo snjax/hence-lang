@@ -19,30 +19,28 @@ private def continues : Trace → Bool
     successful DSL prediction. In particular this supports address guards. -/
 private def boundaries (tr : Trace) := tr.frontier.filter continues
 
-private def terminal : List Trace → Option Nat
-  | [.reply] => some 0
-  | [.done] => some 104
+private def terminal : Trace → Option Nat
+  | .reply => some 0
+  | .done => some 104
   | _ => none
 
 /-- The direct guard cost is independent of its entry PC. The proof below
     uses the real resume PC checked by `Trace.check` in either case. -/
-private def nextRead : List Trace → Option (StaticRead.Resume × Trace)
-  | [.invoke _ ret tail] => some (.jump ret,tail)
-  | [.direct _ short tail] => some (.direct 0 short,tail)
+private def nextRead : Trace → Option (StaticRead.Resume × Trace)
+  | .invoke _ ret tail => some (.jump ret,tail)
+  | .direct _ short tail => some (.direct 0 short,tail)
   | _ => none
 
-/-- For the straight-line read profile we require a unique non-reverting boundary on
-    every stretch. Unresolved branches and mismatched call counts fail
-    closed. The terminal cost includes release of the lock for actions. -/
+/-- Different local paths may feed the same remaining call schedule.
+    No live continuation is dropped when their plans disagree. -/
 def readPlan : List Header → Trace → Option (List FuelStep)
   | [], tr => do
     let n ← tr.localLimit
-    let k ← terminal (boundaries tr)
+    let k ← commonPlan (boundaries tr) terminal
     return [.localPath (n+k) (n+k)]
   | h::hs, tr => do
     let n ← tr.localLimit
-    let (ret,tail) ← nextRead (boundaries tr)
-    let rest ← readPlan hs tail
+    let (ret,rest) ← commonPlan (boundaries tr) (planAfter nextRead (readPlan hs))
     return .localPath n n :: .read h ret :: rest
 
 def readEstimate (methods : List Header) (tr : Trace) :=
@@ -83,16 +81,15 @@ private theorem memberOfBoundary {edge : Trace} (mem : edge ∈ tr.frontier)
   exact absurd model.2 pr
 
 private theorem lastRuns (ready : Remote.Ready j f held)
-    (edge : tr.AtEdge j f held Q (.done r) p) (fee : terminal (boundaries tr) = some budget) :
+    (edge : tr.AtEdge j f held Q (.done r) p) (fee : commonPlan (boundaries tr) terminal = some budget) :
     Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have mem := memberOfBoundary mem model (fun h => nomatch h)
   unfold Remote.Models at model
+  have fee := commonPlan_at fee mem
   unfold terminal at fee
   split at fee <;> try contradiction
   · next eq =>
-      rw [eq,List.mem_singleton] at mem
-      subst edge
       cases Option.some.inj fee
       rcases xs with _|⟨a,_|⟨b,xs⟩⟩ <;> try contradiction
       rcases ws with _|⟨v,ws⟩ <;> try contradiction
@@ -104,8 +101,6 @@ private theorem lastRuns (ready : Remote.Ready j f held)
         exact fun gas _ => ⟨_,halt (halt_pure ((pt.fund gas).replyStep ok) (Nat.zero_le _)) j,
           rfl,t,_,rfl,model⟩
   · next eq =>
-      rw [eq,List.mem_singleton] at mem
-      subst edge
       cases Option.some.inj fee
       simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
       rw [Trace.eval] at model
@@ -184,17 +179,16 @@ private theorem runPlan {steps : List FuelStep}
         (by simp [FuelStep.before,Remote.Reserve.localCost])
   | @query req target n k headers addr listed member seen read tail ih =>
     simp only [readPlan,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
-    obtain ⟨price,localEq,⟨resume,more⟩,call,rest,tailPlan,rfl⟩ := plan
+    obtain ⟨price,localEq,⟨resume,rest⟩,shared,rfl⟩ := plan
     refine (tr.runs (budget:=queryBudget req.method resume (rest.foldr FuelStep.before 0))
       ready ok model localEq pt stage ?_).weaken (by simp [FuelStep.before,Remote.Reserve.localCost])
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
     have mem := memberOfBoundary mem body (fun h => nomatch h)
+    obtain ⟨more,call,tailPlan⟩ := planAfter_eq (commonPlan_at shared mem)
     unfold nextRead at call
     split at call <;> try contradiction
     · next d ret suffix eq =>
-        rw [eq,List.mem_singleton] at mem
-        subst edge
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
         obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard
@@ -206,8 +200,6 @@ private theorem runPlan {steps : List FuelStep}
           ready effects initial depth addr listed member seen read point staged abi check True.intro room
           (fun small warm _ subPt subStage => ih last (cont n small warm) subPt subStage tailPlan)
     · next d short suffix eq =>
-        rw [eq,List.mem_singleton] at mem
-        subst edge
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
         obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard

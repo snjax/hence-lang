@@ -17,36 +17,33 @@ private def live : Trace → Bool
 
 private def exits (tr : Trace) := tr.frontier.filter live
 
-private def lastExit : List Trace → Option Nat
-  | [.done] => some 104
+private def lastExit : Trace → Option Nat
+  | .done => some 104
   | _ => none
 
-private def nextMove : List Trace → Option (AbiCall.Ack × Trace)
-  | [.move mode _ _ tail] => some (mode,tail)
+private def nextMove : Trace → Option (AbiCall.Ack × Trace)
+  | .move mode _ _ tail => some (mode,tail)
   | _ => none
 
-private def nextQuery : List Trace → Option (StaticRead.Resume × Trace)
-  | [.invoke _ ret tail] => some (.jump ret,tail)
-  | [.direct _ tail] => some (.direct 0 false,tail)
+private def nextQuery : Trace → Option (StaticRead.Resume × Trace)
+  | .invoke _ ret tail => some (.jump ret,tail)
+  | .direct _ tail => some (.direct 0 false,tail)
   | _ => none
 
-/-- Each stretch has one possible continuation besides rejection. Its
-    estimated price covers every branch, including the rejected ones.
-    The lock release and STOP are priced at the last stretch. -/
+/-- Different local paths may feed the same remaining call schedule.
+    No live continuation is dropped when their plans disagree. -/
 def movePlan : List Header → Trace → Option (List FuelStep)
   | [], tr => do
     let n ← tr.localLimit
-    let k ← lastExit (exits tr)
+    let k ← commonPlan (exits tr) lastExit
     return [.localPath (n+k) (n+k)]
   | h::hs, tr => do
     let n ← tr.localLimit
     if h.view then
-      let (resume,tail) ← nextQuery (exits tr)
-      let rest ← movePlan hs tail
+      let (resume,rest) ← commonPlan (exits tr) (planAfter nextQuery (movePlan hs))
       return .localPath n n :: .read h resume :: rest
     else
-      let (mode,tail) ← nextMove (exits tr)
-      let rest ← movePlan hs tail
+      let (mode,rest) ← commonPlan (exits tr) (planAfter nextMove (movePlan hs))
       return .localPath n n :: .move h mode :: rest
 
 def moveEstimate (methods : List Header) (tr : Trace) :=
@@ -172,15 +169,14 @@ private theorem liveExit {edge : Trace} (mem : edge ∈ tr.frontier)
   exact absurd model.2 pr
 
 private theorem finishRuns (ready : Remote.Ready j f true)
-    (edge : tr.AtEdge j f Q (.done r) p) (fee : lastExit (exits tr) = some budget) :
+    (edge : tr.AtEdge j f Q (.done r) p) (fee : commonPlan (exits tr) lastExit = some budget) :
     Remote.Reserve.Runs (payment entry p) budget (Returned Q r) := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have mem := liveExit mem model (fun h => nomatch h)
+  have fee := commonPlan_at fee mem
   unfold lastExit at fee
   split at fee <;> try contradiction
   next eq =>
-    rw [eq,List.mem_singleton] at mem
-    subst edge
     cases Option.some.inj fee
     simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     unfold Remote.Sequence.Models at model
@@ -209,17 +205,16 @@ private theorem runMoves {steps : List FuelStep}
     have effects := TokenPeer.effects supported
     have member : req.method ∈ [req.method] := by simp
     simp only [movePlan,isView,ite_true,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
-    obtain ⟨price,localEq,⟨resume,more⟩,call,rest,tailPlan,rfl⟩ := plan
+    obtain ⟨price,localEq,⟨resume,rest⟩,shared,rfl⟩ := plan
     refine (tr.runs (budget:=queryBudget req.method resume (rest.foldr FuelStep.before 0))
       ready ok model localEq pt (by intro h; contradiction) ?_).weaken (by simp [FuelStep.before,Remote.Reserve.localCost])
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
     have mem := liveExit mem body (fun h => nomatch h)
+    obtain ⟨more,call,tailPlan⟩ := planAfter_eq (commonPlan_at shared mem)
     unfold nextQuery at call
     split at call <;> try contradiction
     · next d ret suffix eq =>
-        rw [eq,List.mem_singleton] at mem
-        subst edge
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
         obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard
@@ -231,8 +226,6 @@ private theorem runMoves {steps : List FuelStep}
           ready effects initial depth addr listed member seen read point staged abi check True.intro room
           (fun small warm _ subPt _ => ih ready initial depth last (cont n small warm) subPt tailPlan)
     · next d suffix eq =>
-        rw [eq,List.mem_singleton] at mem
-        subst edge
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
         obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard
@@ -250,18 +243,17 @@ private theorem runMoves {steps : List FuelStep}
       rw [step.tag]
       rcases step.method with rfl|rfl <;> rfl
     simp only [movePlan,isView,Bool.false_eq_true,ite_false,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
-    obtain ⟨price,localEq,⟨ack,more⟩,call,rest,tailPlan,rfl⟩ := plan
+    obtain ⟨price,localEq,⟨ack,rest⟩,shared,rfl⟩ := plan
     refine (tr.runs (budget:=moveBudget ack (rest.foldr FuelStep.before 0))
       ready ok model localEq pt (by intro h;contradiction) ?_).weaken
       (by simp [FuelStep.before,Remote.Reserve.localCost])
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,t,guard,body,point,_⟩ := edge
     have mem := liveExit mem body (fun h => nomatch h)
+    obtain ⟨more,call,tailPlan⟩ := planAfter_eq (commonPlan_at shared mem)
     unfold nextMove at call
     split at call <;> try contradiction
     next mode d ret suffix eq =>
-      rw [eq,List.mem_singleton] at mem
-      subst edge
       obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
       subst more ack
       obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard
