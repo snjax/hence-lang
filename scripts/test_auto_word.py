@@ -121,6 +121,74 @@ def bypass_static(image):
     image.runtime = bytes(code)
 
 
+FLAT = b"""contract Flat {
+  external pure keep(x: Nat) = (0 + x * 1) - 0
+  external pure swap(x: Nat) = 1 * (x / 1 + 0)
+  external pure drop(x: Nat) = (x + 2) * 0
+  external pure blank(x: Nat) = 0 * x
+}
+"""
+
+BOX = b"""contract Box {
+  state held: uint256
+  constructor() { held = 12 }
+  external set(x: Nat) { held = ((1 * x + 0) - 0) / 1 return 0 * held }
+  external view peek() = held * 1 - 0
+}
+"""
+
+EDGES = b"""contract Edges {
+  external pure ratio(x: Nat, d: Nat) = 0 * (x / d)
+  external pure gap(x: Nat, y: Nat) = (x - y) * 0
+  external pure total(x: Nat) = ((x + 6) - 5) * 1
+}
+"""
+
+
+def swap_gap(image):
+    # Invert only the remaining subtraction guard. Keep the result at zero.
+    code = bytearray(image.runtime)
+    pc, = [p for p, op in ops(code, image.starts[1]) if op == 0x10]
+    code[pc] = 0x11
+    image.runtime = bytes(code)
+
+
+def identities(base, linked, gas):
+    def assemble(name, raw):
+        data = parse(raw)
+        folder = base / name
+        folder.mkdir()
+        auto.prepare(folder, raw, data)
+        return data, folder, checked_image(folder, data), literal(folder, "creation.hex", 49152)
+
+    # MAX + 2 is a valid intermediate Nat. The final value MAX + 1 must fail.
+    for name, raw, direct, scenarios in [
+        ("Flat", FLAT, FLAT.replace(b"(0 + x * 1) - 0", b"x").replace(b"1 * (x / 1 + 0)", b"x")
+                           .replace(b"(x + 2) * 0", b"0").replace(b"0 * x", b"0"),
+         [("keep", [17], 17, {}), ("swap", [MAX], MAX, {}),
+          ("drop", [MAX], 0, {}), ("blank", [23], 0, {})]),
+        ("Box", BOX, BOX.replace(b"((1 * x + 0) - 0) / 1", b"x").replace(b"0 * held", b"0")
+                        .replace(b"held * 1 - 0", b"held"),
+         [("set", [14], 0, {"held": 14}), ("peek", [], 14, {"held": 14})]),
+        ("Edges", EDGES, EDGES.replace(b" = 0 * (x / d)", b" { require 0 < d return 0 }")
+                              .replace(b" = (x - y) * 0", b" { require y <= x return 0 }")
+                              .replace(b"((x + 6) - 5) * 1", b"x + 1"),
+         [("ratio", [MAX, 2], 0, {}), ("ratio", [MAX, 0], None, {}),
+          ("gap", [0, 1], None, {}), ("gap", [MAX, 2], 0, {}),
+          ("total", [MAX], None, {}), ("total", [MAX-1], MAX, {})]),
+    ]:
+        data, folder, image, init = assemble(name, raw)
+        _, _, ref, deployment = assemble(name + "Direct", direct)
+        assert (init, image.runtime) == (deployment, ref.runtime)
+        print(name, len(init), "creation bytes,", len(image.runtime), "runtime bytes", flush=True)
+        if gas:
+            measure(raw, data, image, init, scenarios)
+        if linked:
+            audit(folder, raw, data, create=True)
+    if linked:
+        trial(base / "gap", "Swapped subtraction guard", EDGES, fault=swap_gap, reject=True)
+
+
 def main(linked, gas):
     WORK.mkdir(exist_ok=True)
     x, y = ('arg', 0), ('arg', 1)
@@ -136,6 +204,7 @@ def main(linked, gas):
     assert list(checks(rate, [])) == [('le', x, ('lit', (MAX - 21) // 5))]
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
+        identities(base, linked, gas)
         if linked:
             trial(base / 'bad', 'Off-by-one threshold',
                   b'contract Bad { external pure scaled(x: Nat) = x * 3 }',
