@@ -193,7 +193,7 @@ def hypotheses(image, facts, proofs, method):
     for i, _ in enumerate(image.banks, 1):
         owners = ["e.caller", *(argument(n) for n, ty in enumerate(method["inputs"]) if ty == "address")]
         for j, owner in enumerate(owners):
-            proofs.append(f"  have field{i}_{j} := good.1 ({owner}+{i << 160}) (by omega)")
+            proofs.append(f"  have field{i}_{j} := good.1 ({i << 160}+{owner}) (by omega)")
     for name, pred in facts:
         if name is None:
             proofs.append("  " + pred)
@@ -630,6 +630,12 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                             # Different guards can reach a shared payload block.
                             math.name += f"_via{via}"
                         yield math
+                    # Symbolic ADD of a bank base must not expose a 160-bit
+                    # recursion counter in Nat.add during kernel conversion.
+                    if (op == 1 and image.banks and y.isdigit()
+                            and int(y) >= 1 << 160 and not x.isdigit()):
+                        value = f"{y}+{x}"
+                        proof = f"(Nat.mod_eq_of_lt (by {bound})).trans (Nat.add_comm _ _)"
                     math.goals[f"exact{pc}"] = f"{t} = {value}"
                     math.facts.append((None, f"have exact{pc} : {t} = {value} := {proof}"))
                     if commute:
@@ -958,10 +964,11 @@ def field_equations(image, indent, pure="", *, initial=False, owners=()):
                     yield indent + f"  all_goals first | have revOwner{i} := Ne.symm owner{i} | subst owner | skip"
         # Keep large bank offsets on the left. Kernel reduction of owner + 2^160
         # can otherwise unfold Nat.add recursively while comparing two stores.
-        yield indent + ("  all_goals simp [-Nat.reduceEqDiff, Nat.add_comm, layout, state, List.lookup, banks, List.filterMap, Update.target, "
+        yield indent + ("  all_goals simp [-Nat.reduceEqDiff, layout, state, List.lookup, banks, List.filterMap, Update.target, "
                         "equation, Equation.holds, Storage.State.store, Storage.State.touch, "
                         f"bne_iff_ne, beq_iff_eq{pure}{extra}, *]")
         yield indent + "  all_goals try simp [-Nat.reduceEqDiff, *]"
+        yield indent + "  all_goals try simp (disch := omega) only [if_neg, if_pos]"
         yield indent + "  all_goals try omega"
 
 

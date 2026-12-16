@@ -59,7 +59,7 @@ def state (layout : Layout) (s : Storage.State) : DSL.State
     | some (.low k radix) => s.current k % radix
     | some (.derived f) => f s
   | .field x owner => match (banks layout).lookup x with
-    | some base => if owner < 2^160 then s.current (owner + base) else 0
+    | some base => if owner < 2^160 then s.current (base + owner) else 0
     | none => 0
   | .relation .. => 0
 

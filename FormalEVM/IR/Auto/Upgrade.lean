@@ -60,7 +60,7 @@ theorem Allocated.extend {k : Nat}
 theorem Vacant.fieldZero {owner base : Nat} (free : Vacant l s) (bound : owner < 2^160)
     (slots : ∀ k ∈ occupied l, k < base ∨ base + 2^160 ≤ k)
     (fields : ∀ p ∈ banks l, p.2 + 2^160 ≤ base ∨ base + 2^160 ≤ p.2) :
-    s.current (owner + base) = 0 := by
+    s.current (base + owner) = 0 := by
   apply free
   rintro (h | ⟨p,hp,lower,upper⟩)
   · have := slots _ h
