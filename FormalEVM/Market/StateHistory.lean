@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceRevertHistory
-import FormalEVM.IR.Auto.ServiceObservations
+import FormalEVM.IR.Auto.ServiceGatedObservations
 import FormalEVM.IR.Auto.ServiceTradeRevert
 import FormalEVM.DSL.Exchange.Sources
 import FormalEVM.Market.Selection
@@ -387,8 +387,18 @@ theorem Checked.allOutcomes (h : Checked actions boot body base total w)
   intro j f s o img fit st ran free allowed covered
   unfold Witness.allExits at covered
   unfold Witness.protection
-  rcases h.selected src allowed with ⟨_,row⟩ | ⟨r,mem,c,row⟩
-  · rw [row] at covered; contradiction
+  have direct (call : ServiceTradeEntry.Call) (sel : ServiceTradeEntry.Selected w.trades call f) :
+      Observations.Safe f.owner o.observed := by
+    let token : Address := ⟨DSL.Exchange.token s,st.valid.metadata.token⟩
+    obtain ⟨_,entry,_,_⟩ := h.swap (token:=token) src sel img.image img.native
+      st.represented.token img.direct fit.1.balance fit.1.payment
+    refine Observations.entered entry ran ?_
+    intro g eq
+    let b := ServiceTradeEntry.entry j f w.locks call g
+    exact Observations.trade (p:=b) h.settlement.tokens.shared img.image img.direct
+      (Protection.noCalls .gated j f.owner) eq
+  rcases h.selected src allowed with ⟨empty,row⟩ | ⟨r,mem,c,row⟩
+  · rw [row]; exact direct none empty
   rw [row] at covered ⊢
   have inherited {m} (localMem : m ∈ GetterReplay.methods ∨ m ∈ UpdateReplay.methods)
       (chosen : Chosen p (Pure.input f) (ServiceRoute.endpoint (Exchange.method m))) :=
@@ -406,7 +416,8 @@ theorem Checked.allOutcomes (h : Checked actions boot body base total w)
     rw [h.quotes.quotes r (Witness.member mem) j f token img.image img.native c.hit
       st.represented.token fit.1.balance] at ran
     exact ServiceQuotes.receipt_protected ran
-  | direct _ | routed _ | liquidity _ => contradiction
+  | direct r => exact direct (some r) ⟨Witness.member mem,c.hit⟩
+  | routed _ | liquidity _ => contradiction
 
 /-- The history and the rejection classifier use the same generated
     selectors, translated imports and representation of persistent state. -/

@@ -99,7 +99,7 @@ def exhaust(rpc, request, steps=None):
         steps = rpc.call("debug_traceCall", request, "latest", {
             "disableStorage": True, "disableMemory": True})["structLogs"]
     last = steps[-1]
-    assert last["depth"] == 1 and last["op"] in ("RETURN", "REVERT")
+    assert last["depth"] == 1 and last["op"] in ("RETURN", "REVERT", "STOP")
     gas = int(request["gas"], 16) - int(str(last["gas"]), 0) - 1
     low = rpc.call("debug_traceCall", {**request, "gas": hex(gas)}, "latest", {"tracer": "callTracer"})
     assert "out of gas" in low.get("error", "").lower(), low
@@ -452,6 +452,15 @@ def interaction_denials(rpc, m, tx, plan):
     checks = 0
     sender, recipient = m.users[:2]
     balance = v1.calldata(m.s, "balanceOf", [m.p[0]])
+    # The token reads back into the pool on both balanceOf and payment.
+    # Report the real reserve for a 36-byte read and true for a transfer.
+    reserve = v1.push(2 * eth) + bytes.fromhex("5f5260205ff3")
+    offset = len(view_call) + 8 + len(reserve)
+    nested_token = view_call + bytes.fromhex("602436141560") + bytes([offset, 0x57])
+    nested_token += reserve + bytes.fromhex("5b60015f5260205ff3")
+    original = rpc.call("eth_getCode", target, "latest")
+    blocked = ("STATICCALL", target, pool, view, 0, "execution reverted", "0x")
+    interrupted = 0
     for row in [*plan["direct"], dict(name="receive", path="ethInput", recipient=None)]:
         method = row["name"]
         buying, output = row["path"].startswith("eth"), row["path"].endswith("Output")
@@ -475,6 +484,19 @@ def interaction_denials(rpc, m, tx, plan):
         data = (v1.calldata(m.s, "transfer", [dst, bought]) if buying else
                 v1.calldata(m.s, "transferFrom", [sender, m.p[0], sold]))
         check(target, data, previous, charge_faults, payment=True)
+        try:
+            rpc.call("anvil_setCode", target, "0x" + nested_token.hex())
+            trace = rpc.call("debug_traceCall", request, "latest", {"tracer": "callTracer"})
+            assert not trace.get("error"), trace
+            children = [previous[0], blocked, *previous[1:],
+                        ("CALL", pool, target, data, 0, None, v1.result(1)[1]), blocked]
+            assert list(v1.children(trace)) == children, trace
+            assert exhaust(rpc, request) == children, method
+            interrupted += 1
+        finally:
+            rpc.call("anvil_setCode", target, original)
+    assert interrupted == 9
+    print("Verified 9 direct parent exceptions and 18 blocked nested views after reserve and payment calls")
     assert checks == 9 * len(charge_faults) + 2
     print(f"Verified {checks} direct payment refusals including receive, refunds and blocked nested views")
 
