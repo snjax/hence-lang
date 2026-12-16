@@ -1,7 +1,4 @@
-"""Regenerate and kernel-check a mixed deployment and method certificate.
-
-This test does not produce a history certificate or a deployable package.
-"""
+"""Replay deployment, methods and conditional call histories against independent requests."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,7 +34,7 @@ def check(path, count, ids, *, allow_constructor_suffix=False):
     report = v.replay(files, "native")
     assert all(item["provider"] == "native_decide" for item in report["additional"])
     print(f"{path.stem} deployment and {count} methods checked, "
-          f"{len(report['additional'])} native facts. Histories excluded.", flush=True)
+          f"{len(report['additional'])} native facts. Scoped histories checked.", flush=True)
     return files
 
 
@@ -76,7 +73,7 @@ contract Grants (s, msg) {
 
 def main():
     pool = Path(v.fixed.ROOT) / "examples/fixed/SharePool.lean"
-    v.build_modules(*v.MIXED, *v.address_modules(pool.read_text()), "IR.Auto.Batch.PairCertificate")
+    v.build_modules(*v.MIXED, *v.address_modules(pool.read_text()), "IR.Auto.Batch.PairHistory")
     check(pool, 13, ([2], [4, 5]))
     with TemporaryDirectory() as tmp:
         # Tickets declares the pair table first, interleaves a peer call with

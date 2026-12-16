@@ -528,6 +528,12 @@ end FormalEVM.FixedRequest
 
 
 def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffix=False):
+    # The local source selects the history theorem, irrespective of whether
+    # the candidate package supplied its assumptions manifest.
+    if pair_layout(source):
+        import fixed_pair_certificate
+        return fixed_pair_certificate.obligations(source, ns, boot, code,
+                                                  allow_constructor_suffix=allow_constructor_suffix)
     # The trusted proposition pins the opt-in separately from the compiler's
     # proposed plan. Exact packages retain their original obligation and bytes.
     mode = "    p.allowSuffix = true ∧\n" if allow_constructor_suffix else ""
@@ -660,7 +666,10 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         except ValueError:
             raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
+    paired = pair_layout(program)
     if shared := shared_modules(program):
+        if paired:
+            raise ValueError("shared arithmetic does not support pair storage")
         import fixed_shared
         return fixed_shared.package(action, path, directory, trust, source,
                                     arithmetic="DSL.Fixed.Arithmetic" in shared,
@@ -715,10 +724,15 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                 explain_checks(effect["tests"], depth)
                 print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
         return
-    if pair_layout(program):
-        raise ValueError("mixed pair storage requires a separate history certificate")
-    if (remotes or sends) and not mixed_built:
-        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp", *("FormalEVM." + m for m in MIXED))
+    groups = None
+    if paired:
+        import fixed_pair_certificate
+        groups = fixed_pair_certificate.indices(methods, getters, updates)
+    remote = bool(remotes or sends)
+    if (remote or paired) and not mixed_built:
+        extra = ("IR.Auto.Batch.PairHistory",) if paired else ()
+        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp",
+                    *("FormalEVM." + m for m in (*MIXED, *extra)))
     plan = dict(plan, allow_suffix=allow_constructor_suffix)
     reads = list(fixed_remote.plans(remotes))
     match_code = None
@@ -743,32 +757,40 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"Ignoring --expected-calls for {len(methods)} methods (supported range 1–22)")
     typed = any(r.get("ack") for r in updates.rows.values())
     args = path.stem, plan, out, trust, methods, remotes, sends, typed
-    # Funding renews inline-only packages using the original named form.
-    boot, proof = certificate(*args, split=action != "renew")
+    # Only the legacy scalar and single-table profiles had inline packages.
+    boot, proof = certificate(*args, split=paired or action != "renew", pairs=groups)
     code = out.code
-    expected, binding = obligations(source, path.stem, boot, code, remote=bool(remotes or sends),
+    expected, binding = obligations(source, path.stem, boot, code, remote=remote,
                                     allow_constructor_suffix=allow_constructor_suffix)
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": code.hex()+"\n",
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
              "Expected.lean": expected, "Request.lean": binding}
-    if remotes or sends:
-        assumptions = {"profile": "abi-only", "staticcalls": remotes,
-                       "totality": "Timed.TotalWithPeers", "requires": "Coverage.SupportedSeries"}
+    if remote or paired:
+        if paired:
+            assumptions = fixed_pair_certificate.assumptions(remote)
+            print("Pair histories require separated storage keys (LP.Separate) and a scope covering "
+                  "the accessed pairs (PairHistory.Covers).")
+        else:
+            assumptions = {"profile": "abi-only", "totality": "Timed.TotalWithPeers",
+                           "requires": "Coverage.SupportedSeries"}
+        assumptions["staticcalls"] = remotes
         if sends:
             assumptions["calls"] = calls
             assumptions["acknowledgement"] = "true-only"
             if any(c.get("reads") for c in calls):
                 assumptions["sequenceReads"] = "reads indexes STATICCALL steps from zero, each returns one uint256"
         files["assumptions.json"] = json.dumps(assumptions, indent=2, sort_keys=True)+"\n"
-        print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")
-    if action == "verify":
-        if remotes or sends:
+        if remote:
+            print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")
+    if action == "verify" or (paired and action == "renew"):
+        if remote and not paired:
             supplied = (directory / "Certificate.lean").read_bytes()
             if supplied != proof.encode():
                 _, legacy = certificate(*args, split=False)
                 files["Certificate.lean"] = legacy if supplied == legacy.encode() else inline_semantics(legacy)
         for name, data in files.items():
-            if (directory / name).read_bytes() != data.encode():
+            target = directory / name
+            if (paired and not target.is_file()) or target.read_bytes() != data.encode():
                 raise ValueError(f"{name} differs from local compilation")
     return files
 
@@ -818,7 +840,9 @@ def _verify(path, directory, trust, program, *, gas=False):
     except (OSError, ValueError):
         return None  # use the normal mismatch diagnostics
     remote = (directory / "assumptions.json").is_file()
-    build_modules(*(MIXED if remote else ()), *shared_modules(program), *address_modules(program), gas=gas)
+    extra = ("IR.Auto.Batch.PairHistory",) if pair_layout(program) else ()
+    build_modules(*(MIXED if remote or extra else ()), *extra, *shared_modules(program),
+                  *address_modules(program), gas=gas)
     expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
                                     remote=remote, allow_constructor_suffix=_suffix_hint(boot))
 
@@ -853,6 +877,8 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
     program = path.read_text()
+    if gas and pair_layout(program):
+        raise ValueError("--gas does not yet cover pair storage")
     if action == "verify" and workers() >= 2:
         verified = _verify(path, directory, trust, program, gas=gas)
         if verified is not None:

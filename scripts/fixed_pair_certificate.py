@@ -1,8 +1,4 @@
-"""Generate method coverage for a mixed ABI with a binary address table.
-
-The table needs a cell agreement premise that ordinary Fixed groups do not
-carry. Keep its coverage distinct from a certificate for entire histories.
-"""
+"""Bind binary-table method coverage and scoped history semantics to the same image."""
 from backend import lift
 
 
@@ -74,19 +70,40 @@ def indices(methods, getters, updates):
     return reads, writes
 
 
+def assumptions(remote):
+    """Publish the domain of the history theorem even on a purely local ABI."""
+    requires = ["LP.Separate", "PairHistory.Covers"]
+    if remote:
+        requires.append("Coverage.SupportedSeries")
+    return {
+        "profile": "abi-only" if remote else "local",
+        "totality": "PairHistory.Total",
+        "requires": requires,
+        "pairScope": {
+            "LP.Separate": "Distinct ordered address pairs in the scope must have distinct LP.limit "
+                           "storage keys. No global hash injectivity is assumed.",
+            "PairHistory.Covers": "One scope covers the address pairs of all admitted table reads "
+                                  "and writes throughout the call history, including delegated spends.",
+        },
+    }
+
+
 def obligations(source, ns, boot, code, *, allow_constructor_suffix=False):
-    """A method-coverage test. It deliberately cannot discharge Timed.TotalWithPeers."""
+    """Pin the same deployment, state encoding, routing and partition for both claims."""
     if type(allow_constructor_suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
     dsl = "_root_." + ns
-    expected = "import FormalEVM.IR.Auto.Batch.PairCertificate\n" + source + f"""
+    inputs = f"""{list(boot)} {list(code)} p {dsl}.init slots pairBase condition
+      router events {dsl}.methods gs reads writes"""
+    expected = "import FormalEVM.IR.Auto.Batch.PairHistory\n" + source + f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
 def Delivery : Prop :=
   ∃ p router gs reads writes,
-    Batch.PairCertificate {list(boot)} {list(code)} p {dsl}.init slots pairBase condition
-      router events {dsl}.methods gs reads writes ∧ p.allowSuffix = {str(allow_constructor_suffix).lower()}
+    Batch.PairCertificate {inputs} ∧
+    Batch.PairHistory.Total {inputs} ∧
+    p.allowSuffix = {str(allow_constructor_suffix).lower()}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
@@ -97,9 +114,9 @@ set_option maxHeartbeats 4000000
 set_option maxRecDepth 64000
 theorem delivered : Delivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
-    FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_, rfl⟩
+    FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
-  exact FixedRequest.certified
+  exact ⟨FixedRequest.certified, FixedRequest.certified.total, rfl⟩
 #print axioms delivered
 end FormalEVM.Request
 """
