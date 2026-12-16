@@ -989,6 +989,8 @@ def checks(args):
     market_suite(market_cases(args.bundle))
     if args.bundle:
         auto_suite()
+        run(sys.executable, "-B", "scripts/test_fixed_calculations.py")
+        run(sys.executable, "-B", "scripts/test_fixed_ramp_gas.py")
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     run(sys.executable, "-B", "scripts/test_fem_protocol.py")
