@@ -166,6 +166,17 @@ structure Required (lp exchange actions : List Nat) (boot body : EVM.Bytes) (bas
     ServiceReplay.Early.Failures actions (dependencies lp exchange) body w.early ∧
     StateHistory standalone boot body base total w (dependencies lp exchange) actions
 
+/-- The initial checks and the tests after a registry lookup come from
+    one witness and the same user-supplied program as the deployment. -/
+theorem Required.routedRefusals {lp exchange}
+    (h : Required lp exchange actions boot body base total) {p}
+    (src : DSL.Service.Translation actions (dependencies lp exchange) p) :
+    ∃ standalone w, Sources lp exchange actions standalone ∧ Checked standalone boot body base total w ∧
+      ServiceReplay.Early.Failures actions (dependencies lp exchange) body w.early ∧
+      ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas := by
+  obtain ⟨raw,w,sources,checked,early,_⟩ := h.checked
+  exact ⟨raw,w,sources,checked,early,checked.routedRefusals (sources.translation.mp src)⟩
+
 theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base total w)
     (src : Sources lp exchange source actions) : Required lp exchange source boot body base total := by
   obtain ⟨p,tr,valid,_⟩ := h.entry.source

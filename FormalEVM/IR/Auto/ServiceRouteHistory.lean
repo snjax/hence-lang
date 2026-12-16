@@ -69,12 +69,11 @@ private theorem factoryRead {pool target asset peer : Address} {q : World.Execut
 def sameFactory (j : World.Execution.State) (f : World.Frame) (r : Hop) (s : DSL.State) : Prop :=
   r.lookup = true → s (.scalar "factory") = (project j f.owner).current Market.Find.slot
 
-theorem observed {code sites j f r token peer recipient b s}
-    (h : Ready code sites j f r token peer recipient b) (slot : sameFactory j f r s) :
+theorem observedReads {j f r peer obsList s}
+    (obs : ServiceRoutes.Observed j f r peer obsList) (slot : sameFactory j f r s) :
     (r.lookup = true → s (.scalar "factory") < 2^160) ∧
     ∀ {rs tr os}, Reads f.owner rs tr os → Reads f.owner (answers r peer.val rs)
-      (history r (snapshot b) s peer.val ++ tr) (b.observations ++ os) := by
-  have obs := h.observed
+      (history r (snapshot (start j f)) s peer.val ++ tr) (obsList ++ os) := by
   unfold ServiceRoutes.Observed at obs
   split at obs
   next yes =>
@@ -82,13 +81,21 @@ theorem observed {code sites j f r token peer recipient b s}
     have eq := (slot yes).trans hj
     refine ⟨fun _ => eq.symm ▸ target.isLt, ?_⟩
     intro rs tr os tail
-    rw [history,answers,ite_eq_left yes,ite_eq_left yes,logs,eq,h.snap,←ha]
+    rw [history,answers,ite_eq_left yes,ite_eq_left yes,logs,eq,←ha]
     exact Reads.cons ran cov (factoryRead (asset := asset) (a := a) (target := target) hq dec) tail
   next no =>
     refine ⟨fun e => (no e).elim, ?_⟩
     intro rs tr os tail
     rw [history,answers,ite_eq_right no,ite_eq_right no,obs]
     exact tail
+
+theorem observed {code sites j f r token peer recipient b s}
+    (h : Ready code sites j f r token peer recipient b) (slot : sameFactory j f r s) :
+    (r.lookup = true → s (.scalar "factory") < 2^160) ∧
+    ∀ {rs tr os}, Reads f.owner rs tr os → Reads f.owner (answers r peer.val rs)
+      (history r (snapshot b) s peer.val ++ tr) (b.observations ++ os) := by
+  rw [h.snap]
+  exact observedReads h.observed slot
 
 /-- A single certificate now relates the selected source body, actual
     query (if any) and pricing continuation for every generated route. -/

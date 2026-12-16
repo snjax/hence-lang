@@ -118,7 +118,14 @@ def main():
         error = fem(cwd, "explain", source, *flags, reject=True)
         assert "unsupported change to transitions used in ExchangeActions.fem" in error, error
         reject_unlinked_sources(market.read(source, market.SOURCES))
-        original_actions = changed["ExchangeActions.fem"]
+        # One extra check before a real child frame and one stronger check
+        # after the reply must be certified in distinct parts of the trace.
+        original_actions = (changed["ExchangeActions.fem"]
+                            .replace(b"let target = findExchange(asset)",
+                                     b"require asset != zero\n    let target = findExchange(asset)", 1)
+                            .replace(b"deadline >= block.timestamp && bought > 0 && maxEth > 0",
+                                     b"deadline > block.timestamp && bought > 0 && maxEth > 0"))
+        changed["ExchangeActions.fem"] = original_actions
         changed = move_transitions(changed)
         for name, data in changed.items():
             (source / name).write_bytes(data)
@@ -148,6 +155,20 @@ def main():
             updates = ("setup(address)", "transfer(address,uint256)", "approve(address,uint256)",
                        "transferFrom(address,address,uint256)")
             assert caps == {**dict.fromkeys(getters, 2942), **dict.fromkeys(updates, 76115)}
+            routes = report["coverage"]["routedGuardFailures"]
+            assert routes["rollback"] == "meteredParentFrame"
+            assert "completedGetExchangeWithAddress" in routes["lookupRequires"]
+            signatures = routes["bySignature"]
+            assert set(signatures) == set(report["coverage"]["checkedFields"]["routedResult"])
+            assert len(signatures) == 8
+            for signature, row in signatures.items():
+                lookup = signature.startswith("tokenToToken")
+                assert row["stage"] == ("afterFactory" if lookup else "afterLock")
+                deadline = "arg[3] > block.timestamp" if "Output" in signature else "arg[3] >= block.timestamp"
+                assert {deadline, "peer != self", "peer != 0", "arg[0] > 0"} <= set(row["conditions"])
+                if signature.startswith("tokenToTokenSwapInput"):
+                    assert "arg[4] != 0" in report["coverage"]["earlyRequirements"][signature]
+                    assert "arg[4] != 0" not in row["conditions"]
             assert not report["coverage"]["completeFailureCoverage"]
             assert market.read(folder, market.SOURCES) == changed
             assert set(report["sha256"]) == market.FILES

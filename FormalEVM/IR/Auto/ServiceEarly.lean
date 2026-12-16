@@ -57,16 +57,7 @@ private theorem stops (words : args = ServiceRoute.values d.input.data 4 n)
   obtain ⟨g,mem,no⟩ := failed
   obtain ⟨bound,has⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok g mem)
   apply Conjunction.fails (e:=g.clause) (of_decide_eq_true has)
-  intro passed
-  apply no
-  have get {i : Nat} (lt : i < n) : args[i]? = some (arg d i) := by
-    rw [words,List.getElem?_eq_getElem (by simpa)]
-    simp [ServiceRoute.values,arg]
-  cases g <;> simp only [within,decide_eq_true_eq] at bound
-  all_goals
-    simp only [Guard.clause,DSL.Expr.eval,DSL.Exchange.Full.Liquidity.frame] at passed
-    try rw [get bound] at passed
-    simpa [Guard.holds,frameEnv,DSL.Ambient.inject,Nat.pos_iff_ne_zero] using passed
+  exact fun passed => no ((guardEval (s := st) (vs := []) (static := static) words bound).mp passed)
 
 def Selected (r : Early) (i : Input) : Prop :=
   match r.entry with

@@ -105,15 +105,41 @@ private theorem get {i : Nat} (words : args = ServiceRoute.values d.input.data 4
   rw [words,List.getElem?_eq_getElem (by simpa)]
   simp [ServiceRoute.values,arg]
 
-theorem guardSkip {g : Guard} (words : args = ServiceRoute.values d.input.data 4 n)
-    (bound : within n g = true)
-    (ok : g.holds d) : Skip (frame ⟨d.owner,d.balance,d.time,d.input.value⟩ s d.caller args static) vs g.demand := by
-  apply skipDemand (expr := g.clause)
-  cases g <;> simp only [within,decide_eq_true_eq,Guard.holds] at bound ok
+theorem guardEval {g : Guard} (words : args = ServiceRoute.values d.input.data 4 n)
+    (bound : within n g = true) :
+    g.clause.eval {frame ⟨d.owner,d.balance,d.time,d.input.value⟩ s d.caller args static with
+        responses := vs} = some 1 ↔ g.holds d := by
+  cases g <;> simp only [within,decide_eq_true_eq] at bound
   all_goals
     simp only [Guard.clause,DSL.Expr.eval,frame]
     try rw [get words bound]
-    simp [ok,DSL.Ambient.inject]
+    simp [Guard.holds,DSL.Ambient.inject,Nat.pos_iff_ne_zero]
+
+theorem guardSkip {g : Guard} (words : args = ServiceRoute.values d.input.data 4 n)
+    (bound : within n g = true)
+    (ok : g.holds d) : Skip (frame ⟨d.owner,d.balance,d.time,d.input.value⟩ s d.caller args static) vs g.demand :=
+  skipDemand (expr := g.clause) ((guardEval words bound).mpr ok)
+
+/-- Erase only checks proved inert with the current replies. Kept actions
+    must be demands, so they can refuse but cannot change the next frame. -/
+theorem filterDemands {xs : List Action} {f : Action → Bool}
+    (removed : ∀ a, f a ≠ true → Skip c vs a)
+    (kept : ∀ a ∈ xs.filter f, ∃ p, a = Term.demand p)
+    (rs : List Answer) (tr : Trace) (tail : List Action) (ts : List DSL.Ty) (ys : List DSL.Expr) :
+    run c (live rs tr vs) (xs ++ tail) ts ys =
+      run c (live rs tr vs) (xs.filter f ++ tail) ts ys := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [List.cons_append,List.filter_cons]
+    split
+    next yes =>
+      rw [List.filter_cons_of_pos yes] at kept
+      obtain ⟨p,rfl⟩ := kept a List.mem_cons_self
+      rw [List.cons_append,run_demand,run_demand,ih (fun b m => kept b (List.mem_cons_of_mem _ m))]
+    next no =>
+      rw [List.filter_cons_of_neg no] at kept
+      rw [removed a no,ih kept]
 
 theorem earlySkip {gs : List Guard}
     (words : args = ServiceRoute.values d.input.data 4 n)

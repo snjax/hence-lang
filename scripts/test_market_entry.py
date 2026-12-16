@@ -115,6 +115,12 @@ def main():
         audit.guards = list(guards.items())
         audit.prices = [(name, [op[0] == ">", len(op) == 1]) for name, op in bounds.items()]
         audit.lp = list(coverage["liquidityRefusals"]["sourceDemands"].items())
+        routes = coverage["routedGuardFailures"]["bySignature"]
+        audit.routes = [(name, (row["stage"] == "afterFactory", row["conditions"]))
+                        for name, row in routes.items()]
+        audit.routes.append(audit.routes[0])
+        reject(lambda: audit.coverage(abi), "routed guard coverage differs")
+        audit.routes.pop()
         audit.lp.append(audit.lp[0])
         reject(lambda: audit.coverage(abi), "LP refusals differ")
         audit.lp.pop()

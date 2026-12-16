@@ -73,6 +73,21 @@ example {p : DSL.Service.Program} {call : IR.Auto.ServiceTradeEntry.Call}
     Candidate.witness.directRefusals Candidate.raw p body j f token call :=
   (Candidate.stages.verify.swap (Candidate.sources.translation.mp src) sel img native asset owner bound paid).2.2.1
 
+example {p : DSL.Service.Program}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
+    let w := Candidate.witness
+    IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas :=
+  Candidate.stages.verify.routedRefusals (Candidate.sources.translation.mp src)
+
+-- Check both the concrete reporting witness and the public certificate.
+example {p : DSL.Service.Program}
+    (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
+    ∃ w : Market.Replay.Witness,
+      IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body w.early ∧
+      IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas := by
+  obtain ⟨_,w,_,_,early,late⟩ := delivered.routedRefusals src
+  exact ⟨w,early,late⟩
+
 -- Failed LP checks use the actual storage image, including the supply
 -- that selected the branch. No completed external call is required.
 example {p : DSL.Service.Program} {live : LP.Scope} {j : World.Execution.State}
@@ -107,6 +122,11 @@ private def condition : IR.Auto.ServiceReplay.Guard → String
   | .positive i => s!"arg[{i}] > 0"
   | .value => "msg.value > 0"
 
+private def routedCondition : IR.Auto.ServiceRoutes.Test → String
+  | .input g => condition g
+  | .nonzero => "peer != 0"
+  | .notSelf => "peer != self"
+
 private def coverageField : Market.Replay.Role → String
   | .getter _ => "views"
   | .update _ => "updates"
@@ -126,14 +146,15 @@ private def coverageField : Market.Replay.Role → String
   let floor := (w.floor.strict, w.floor.amount, w.lpLayout.minimum)
   let lp := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn].map fun m =>
     ((m.endpoint w.issueName w.burnName).canonical, (w.lpChecks m).length)
-  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price,floor,lp)).compress)
+  let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, r.shared.map routedCondition)
+  IO.println ("FEM_ROLES " ++ (Lean.toJson (rows,guards,("receive()",true,empty) :: price,floor,lp,routes)).compress)
 """
 
 
 class MarketAudit(auto_trust.Audit):
     def __init__(self):
         super().__init__("native", ("Candidate",))
-        self.rows = self.guards = self.prices = self.floor = self.lp = None
+        self.rows = self.guards = self.prices = self.floor = self.lp = self.routes = None
 
     def collect(self, used, certificate, binding):
         super().collect(used, certificate, binding)
@@ -141,7 +162,7 @@ class MarketAudit(auto_trust.Audit):
                 if line.startswith("FEM_ROLES ")]
         if len(rows) != 1:
             raise ValueError("Missing or ambiguous Market roles")
-        self.rows, (self.guards, (self.prices, (self.floor, self.lp))) = json.loads(rows[0])
+        self.rows, (self.guards, (self.prices, (self.floor, (self.lp, self.routes)))) = json.loads(rows[0])
 
     def coverage(self, abi):
         methods = [item["name"] + "(" + ",".join(a["type"] for a in item["inputs"]) + ")"
@@ -161,6 +182,8 @@ class MarketAudit(auto_trust.Audit):
         liquidity = groups["liquidityRun.success"]
         if Counter(name for name, _ in self.lp) != Counter(liquidity):
             raise ValueError("Market LP refusals differ from the checked method roles")
+        if Counter(name for name, _ in self.routes) != Counter(groups["routedResult"]):
+            raise ValueError("Market routed guard coverage differs from the checked method roles")
         returns = methods + ["receive()"]
         if "receive()" in methods or Counter(admitted) != Counter(returns):
             raise ValueError("Market success coverage differs from the independent ABI")
@@ -182,13 +205,21 @@ class MarketAudit(auto_trust.Audit):
         early = dict(entriesWithConditions=len(self.guards) - len(empty),
                      conditionCount=sum(len(set(gs)) for _, gs in self.guards),
                      entriesWithoutConditions=empty)
+        # Conditions in earlyRequirements are checked before any interaction.
+        # Lookup routes can run the next checks only after the actual child
+        # returns an ABI address. Keep the two phases distinct in the report.
+        stages = {name: dict(stage="afterFactory" if lookup else "afterLock", conditions=checks)
+                  for name, (lookup, checks) in self.routes}
+        routed = dict(bySignature=stages, rollback="meteredParentFrame",
+                      requires=["admittedUnlockedWritableFrame", "gasToReachChecks"],
+                      lookupRequires=["depthForChild", "completedGetExchangeWithAddress"])
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
-                    initialPayment=seed,
+                    initialPayment=seed, routedGuardFailures=routed,
                     localFrameGasCaps={name: cap for role, cap in LOCAL_FRAME_CAPS.items()
                                        for name in groups[role]},
                     liquidityRefusals=dict(scope="beforeFirstInteraction", requires="representedState",
