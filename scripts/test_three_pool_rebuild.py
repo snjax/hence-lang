@@ -1,7 +1,8 @@
 """Optional long test: change only the trusted ThreePool DSL and replay all linked proofs.
 
-Run python3 scripts/test_three_pool_rebuild.py [--rename] [--reverse] [--extend] [--native-images]. Use --write-only to
-exercise the compiler and generated images without the full Lean replay.
+Run python3 scripts/test_three_pool_rebuild.py --rename --reverse --extend --native-images --recheck
+to also replay the exported 40-method package and reject the old pair of images.
+Use --write-only to exercise the compiler without the full Lean replay.
 """
 import argparse
 import hashlib
@@ -9,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -168,16 +170,46 @@ def check_export(root, package, proof, after, rename, order=None, *, native_imag
     print("Verified the modified ABI, exact exported images and linked proof with native trust report.")
 
 
+def recheck(root, package, proof, before, env, *, native_images):
+    """Check the delivery in a fresh process without regenerating the client."""
+    cmd = [sys.executable, "-Bu", "scripts/verify_three_pool.py", SOURCE]
+    options = ["--native-images"] if native_images else []
+    replay = root / "Rechecked.lean"
+    shipped = {p.name: p.read_bytes() for p in package.iterdir()}
+    subprocess.run([*cmd, package, "--link-peers", replay, *options], cwd=root, env=env, check=True)
+    assert {p.name: p.read_bytes() for p in package.iterdir()} == shipped
+    assert replay.read_bytes() == proof.read_bytes()
+    check_linked_trust(replay, native_images)
+
+    # Keep the new DSL, ABI and peers. The old creation code still deploys
+    # its own runtime, so the image binding itself must catch the mismatch.
+    stale = root / "Stale"
+    shutil.copytree(package, stale)
+    for name, data in before.items():
+        (stale / name).write_bytes(b"0x" + data.hex().encode() + b"\n")
+    out = root / "Rejected.lean"
+    result = subprocess.run([*cmd, stale, "--link-peers", out, *options], env=env, cwd=root,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    marker = "Tactic `native_decide` evaluated" if native_images else "Tactic `decide` proved"
+    assert result.returncode == 1 and marker in result.stdout, result.stdout
+    assert "boot = ThreePool.init" in result.stdout, result.stdout
+    assert not out.exists() and not out.with_suffix(".lean.trust.json").exists()
+    print("Replayed the exported package and rejected the original image pair in Lean.")
+
+
 def main():
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rename", action="store_true", help="also change the public method to contribute")
     parser.add_argument("--reverse", action="store_true", help="reverse the DSL method declarations")
     parser.add_argument("--extend", action="store_true", help="add a getter, an action and an event")
     parser.add_argument("--write-only", action="store_true", help="skip export and linked proof replay")
+    parser.add_argument("--recheck", action="store_true", help="replay the exported package and reject stale images")
     parser.add_argument("--native-images", action="store_true", help="use and audit native image equality checks")
     args = parser.parse_args()
-    if args.native_images and args.write_only:
-        parser.error("--native-images requires a linked proof")
+    if (args.native_images or args.recheck) and args.write_only:
+        parser.error("--native-images and --recheck require a linked proof")
     # A sibling directory allows reflinks even when /tmp is on another filesystem.
     with TemporaryDirectory(prefix="three-pool-rebuild-", dir=ROOT.parent) as tmp:
         root = Path(tmp)
@@ -199,6 +231,8 @@ def main():
         check_change(before, after, args.rename, args.extend)
         if not args.write_only:
             check_export(root, package, proof, after, args.rename, order, native_images=args.native_images)
+            if args.recheck:
+                recheck(root, package, proof, before, env, native_images=args.native_images)
 
 
 if __name__ == "__main__":
