@@ -89,6 +89,22 @@ def scenarios():
     silent, _ = tune()
     assert not any(label.endswith("-preflight") for label in silent["candidates"])
 
+    # A binary limit can make two narrow checks smaller than a single
+    # literal cap. Distinguish an exact fill, an overflowing sum, a large
+    # input and a sum that would wrap without the first guard.
+    limit = 2**112 - 1
+    for name, method in (("Boundary", "increase"), ("ProductBand", "sell")):
+        curve = (EXAMPLES / "curves" / (name + ".fem")).read_bytes()
+        cases = [dict(name=label, method=method, args=[amount], expect=expected)
+                 for label, amount, expected in (
+                     ("fill", limit - 1_000_000, "success"), ("sum", 1, "revert"),
+                     ("over", limit + 1, "revert"), ("wrap", 2**256 - 1, "revert"))]
+        report, compact = profile(obj(dict(version=1, calls=cases)), curve, parse(curve))
+        baseline = report["candidates"]["default"]
+        assert compact["deploy"] < baseline["deploy"] and compact["total"] < baseline["total"]
+        assert all(compact["gas"][k] + 2000 < baseline["gas"][k] for k in ("over", "wrap"))
+        assert all(tx["state"]["fields"]["x"] == limit for tx in report["observed"]["calls"].values())
+
     report, best = profile(recorded)
     assert report["sequence"] == list(archive["cases"])
     for name, record in archive["measurements"].items():

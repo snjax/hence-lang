@@ -82,6 +82,10 @@ entry invariant has to imply `held <= cap`. The earlier argument check
 and the entry bounds must imply that even a rejected sum fits one word.
 The planner compares the resulting instruction costs and byte lengths,
 and Lean checks the emitted code against the original subtraction.
+For a bound of `2^n − 1` it can compare both the argument and the sum
+by checking the bits above the low `n` bits with `SHR`. With separate
+storage words this saves 13 runtime bytes and 2,814 deployment gas on
+Rate. The packed version already uses the mask to decode the fields.
 
 The two auto totals below use the same layout and calls. Both Rate totals
 use the biased packed layout.
@@ -111,8 +115,8 @@ the same. On Batches and Tranches the one rejection before a cold read saves
 calls. On Sharing three such rejections save 6,324. The planner can keep
 the smaller default image when the profile has fewer oversized inputs.
 
-For Rate, the same search without packing selects a 107-byte image costing
-654,618 including deployment. Packing saves 47,018 on this history. Compared
+For Rate, the same search without packing selects a 94-byte image costing
+651,804 including deployment. Packing saves 44,204 on this history. Compared
 with the lowest individual reference cost per transaction, each getter is
 26 more expensive than a stored price. The first nonzero write costs 17,129
 more than updating an already nonzero packed slot. The biased layout avoids

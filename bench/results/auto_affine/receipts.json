@@ -2660,12 +2660,12 @@
               ]
             ]
           },
-          "init_bytes": 125,
-          "runtime_bytes": 107,
-          "init_sha256": "a0f7136236bcdb6aa116c821eb04bf8a1eac16fd886d4f86536df942c227d3cd",
-          "runtime_sha256": "962a00c4ebd89a39a7644f9b6d2842608bbda8a83df4cd757c46bb7c4bc46c6f",
-          "deploy_value": 55028,
-          "deploy": 98569,
+          "init_bytes": 112,
+          "runtime_bytes": 94,
+          "init_sha256": "56b01d21de2e7dfcbd8966412db0f758408ce1862e6d205029a8845e1a70d4c0",
+          "runtime_sha256": "b27f42814691f6599f546147cfbf5714a9c1ae2c125bb0a2707e63d1864b3675",
+          "deploy_value": 54820,
+          "deploy": 95755,
           "gas": {
             "initial.price": 25348,
             "zero": 25897,

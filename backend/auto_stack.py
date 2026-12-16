@@ -404,8 +404,20 @@ def wide_radices(outputs):
             and 256 <= v[2][1] < 2**256 and v[2][1].bit_count() == 1}
 
 
+def binary_bounds(checks):
+    """High-bit tests for narrow calldata and sums proved safe by earlier guards."""
+    result = {}
+    for test in checks:
+        if (len(test) == 3 and test[0] in ("le", "lt")
+                and test[1][0] in ("arg", "add") and test[2][0] == "lit"):
+            radix = test[2][1] + (test[0] == "le")
+            if 256 <= radix < 2**256 and radix.bit_count() == 1:
+                result[test] = radix.bit_length() - 1
+    return result
+
+
 def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, *, fields=(),
-         reasons=None, edges=None, entry=(), facts=(), derived=None, wide=(), compact_masks=True):
+         reasons=None, edges=None, entry=(), facts=(), derived=None, wide=(), compact_masks=True, shifts=None):
     """Leave the entire suffix in consumption order, with logs above the return.
 
     A field expression depends on entry storage even when its event is
@@ -426,11 +438,7 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
     # Keep both shifted flags as raw words until their OR is tested.
     pair = {}
     if wide and len(checks) == 2 and not implicit:
-        for t in checks:
-            if t[0] in ("lt", "le") and t[1][0] == "arg" and t[2][0] == "lit":
-                cap = t[2][1] + (t[0] == "le")
-                if 256 <= cap < 2**256 and cap.bit_count() == 1:
-                    pair[t] = cap.bit_length() - 1
+        pair = binary_bounds(t for t in checks if len(t) == 3 and t[1][0] == "arg")
 
     def physical(term):
         # Layout expressions refer only to physical slots. Expose their
@@ -445,6 +453,8 @@ def plan(slots, checks, implicit, writes, answers, denied, reject, debit_heads, 
             a, b = physical(term[1]), physical(term[2])
             # x < 2^n iff the upper bits vanish. For x <= mask use a
             # local shift count so a rejected call pays no extra DUP.
+            if shifts and term in shifts:
+                return "zero", ("shr", ("bits", shifts[term]), a)
             if len(pair) == 2 and term in pair:
                 return "zero", ("shr", ("lit", pair[term]), a)
             if wide and term[2][0] == "lit" and len(checks) + len(implicit) == 1:
