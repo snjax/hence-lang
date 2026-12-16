@@ -41,9 +41,25 @@ def Implements (book : σ → Nat → Nat) (ds : List (Endpoint σ)) (m : Token.
     (law : (σ → Nat → Nat) → Endpoint σ → Prop) :=
   ∃ d ∈ ds, d.header = TokenPeer.interface m ∧ law book d
 
+/-- A reported supply must leave all balances unchanged. Its numeric
+meaning is a separate property of the provider. -/
+def SupplyStable (book : σ → Nat → Nat) (d : Endpoint σ) :=
+  d.header = TokenPeer.interface .totalSupply →
+    ∀ prev, Preserves (fun a => book a = prev) d
+
+theorem supplyQuery {book : σ → Nat → Nat} {name : String} {ts : List Field} {out : Atom}
+    {f : σ → Context → Args ts (Flow Nat)} : SupplyStable book (query name ts out f) :=
+  fun _ _ => Preserves.query
+
+theorem supplySkip {book : σ → Nat → Nat} {d : Endpoint σ} (action : d.header.view = false) :
+    SupplyStable book d := by
+  intro header
+  rw [header] at action
+  contradiction
+
 def Standard (book : σ → Nat → Nat) (ds : List (Endpoint σ)) :=
   Implements book ds .balanceOf Balance ∧ Implements book ds .transfer Payment ∧
-    Implements book ds .transferFrom Collection
+    Implements book ds .transferFrom Collection ∧ ∀ d ∈ ds, SupplyStable book d
 
 theorem ack {m : Flow (Result σ)} {prev : Nat → Nat} {book : σ → Nat → Nat} {x y n : Nat}
     (safe : Flow.All (fun r => Moves prev (book r.state) x y n) m) :
@@ -71,7 +87,10 @@ macro "verify_asset " table:ident " at " read:num "," send:num "," take:num : ta
   `(tactic| (
     refine ⟨⟨$table:ident[$read],List.getElem_mem _,rfl,?_⟩,
             ⟨$table:ident[$send],List.getElem_mem _,rfl,?_⟩,
-            ⟨$table:ident[$take],List.getElem_mem _,rfl,?_⟩⟩
+            ⟨$table:ident[$take],List.getElem_mem _,rfl,?_⟩,?supply⟩
+    case supply =>
+      simp only [$table:ident,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true]
+      repeat' first | apply And.intro | exact supplyQuery | exact supplySkip rfl | trivial
     all_goals verify_asset_method $table))
 
 open World.Execution PairHistory
@@ -89,7 +108,8 @@ def Settles (book : σ → Nat → Nat) (ds : List (Endpoint σ)) (slots : σ �
     (∀ dst n, d.header = TokenPeer.interface .transfer → args = [dst,n] →
       o.exit = .returned (payload [1]) ∧ Moves (book a) (book b) f.sender.val dst n) ∧
     (∀ src dst n, d.header = TokenPeer.interface .transferFrom → args = [src,dst,n] →
-      o.exit = .returned (payload [1]) ∧ Moves (book a) (book b) src dst n)
+      o.exit = .returned (payload [1]) ∧ Moves (book a) (book b) src dst n) ∧
+    (d.header = TokenPeer.interface .totalSupply → book b = book a)
 
 theorem Standard.settles {book : σ → Nat → Nat} {ds : List (Endpoint σ)}
     {code : Bytes} {guarded : Bool} {p : Bucket.Plan} {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat}
@@ -108,7 +128,7 @@ theorem Standard.settles {book : σ → Nat → Nat} {ds : List (Endpoint σ)}
       exact uniqueSelector route here member (congrArg FixedEntry.tag (abi.trans ident.symm)) ▸ ok
     unfold Remote.program at path
     dsimp only
-    refine ⟨?_,?_,?_⟩
+    refine ⟨?_,?_,?_,?_⟩
     · intro k abi params
       rw [params] at path
       obtain ⟨values,state⟩ := (law std.1 abi a (Surface.message j f) k).success path
@@ -119,8 +139,10 @@ theorem Standard.settles {book : σ → Nat → Nat} {ds : List (Endpoint σ)}
       exact ⟨by rw [output,values],state⟩
     · intro src dst n abi params
       rw [params] at path
-      obtain ⟨values,state⟩ := (law std.2.2 abi a (Surface.message j f) src dst n).success path
+      obtain ⟨values,state⟩ := (law std.2.2.1 abi a (Surface.message j f) src dst n).success path
       exact ⟨by rw [output,values],state⟩
+    · intro abi
+      exact (std.2.2.2 d member abi (book a) a _ _ rfl).success path
 
 end FormalEVM.IR.Auto.Batch.Asset
 

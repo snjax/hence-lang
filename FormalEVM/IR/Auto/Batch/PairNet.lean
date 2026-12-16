@@ -19,6 +19,7 @@ variable {guarded : Bool} {σ : Type} {code : Bytes} {slots : σ → List Nat} {
 /-- No conditions on the amounts, ordering or aliasing of the parties. -/
 inductive Leg : Request × Reply → Prop
   | read (t k n : Nat) : Leg (⟨t,TokenPeer.interface .balanceOf,[k]⟩,.returned [n])
+  | supply (t n : Nat) : Leg (⟨t,TokenPeer.interface .totalSupply,[]⟩,.returned [n])
   | pay (t dst n : Nat) : Leg (Sends.ack ⟨t,TokenPeer.interface .transfer,[dst,n]⟩)
   | take (t src dst n : Nat) : Leg (Sends.ack ⟨t,TokenPeer.interface .transferFrom,[src,dst,n]⟩)
 
@@ -35,6 +36,7 @@ private theorem step {req : Request} {ans : Reply} {caller token : World.Address
     {a b : Nat → Nat} (who : Nat) (leg : Leg (req,ans)) (target : req.target = token.val)
     (read : ∀ k, req.method = TokenPeer.interface .balanceOf → req.args = [k] →
       ans = .returned [a k] ∧ b = a)
+    (stable : req.method = TokenPeer.interface .totalSupply → b = a)
     (pay : ∀ dst n, req.method = TokenPeer.interface .transfer → req.args = [dst,n] →
       Moves a b caller.val dst n)
     (take : ∀ src dst n, req.method = TokenPeer.interface .transferFrom → req.args = [src,dst,n] →
@@ -49,6 +51,10 @@ private theorem step {req : Request} {ans : Reply} {caller token : World.Address
     change t = token.val at target
     simp [observedBalance,flag,shift,acknowledged,target,ans]
     grind
+  | supply t n =>
+    have flag : (TokenPeer.interface .totalSupply).view = true := rfl
+    have distinct : TokenPeer.interface .totalSupply ≠ TokenPeer.interface .balanceOf := by decide
+    simp [observedBalance,shift,acknowledged,flag,distinct,stable rfl]
   | pay t dst n =>
     have h := (pay dst n rfl rfl).2 who
     have flag : (TokenPeer.interface .transfer).view = false := rfl
@@ -109,9 +115,10 @@ theorem net (acts : LocalAt code (RespondsAt guarded code slots pairs safe p eve
           have bound : book (before f.owner) k < 256^32 := fit
           exact ⟨by simp [flag,data,Remote.decode,payload,
             World.Exit.success,World.Calls.data,write_length,read_write,Nat.mod_eq_of_lt bound],stable⟩
+        · exact facts.2.2.2
         · intro dst n method params
           simpa only [child.sender] using (facts.2.1 dst n method params).2
-        · exact fun src dst n method params => (facts.2.2 src dst n method params).2
+        · exact fun src dst n method params => (facts.2.2.1 src dst n method params).2
       · have different : req.target ≠ token.val := fun eq => same (Fin.ext (eq.symm.trans addr))
         have stable : next token = before token := by
           unfold ChangeAt at change
