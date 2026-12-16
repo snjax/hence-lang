@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import auto_trust
 import fixed_pair_link as link
 import fixed_pair_scope
+import fixed_project_history
 import fixed_rules
 import fixed_views as views
 from verify import unique
@@ -25,6 +26,8 @@ class Project:
     peer_requests: list | None
     profiles: dict
     checks: dict
+    history: fixed_project_history.Workload | None = None
+    guided: bool = False
 
     @property
     def roles(self):
@@ -76,8 +79,8 @@ def read(source):
     spec = json.loads(source.read_text(), object_pairs_hook=unique)
     required = {"client", "providers", "rules"}
     if (not isinstance(spec, dict) or not required <= spec.keys() or
-            spec.keys() - required - {"clientScope", "peerScope", "optimization", "checks"}):
-        raise ValueError("project needs client, providers, rules and optionally clientScope, peerScope, optimization, checks")
+            spec.keys() - required - {"clientScope", "peerScope", "optimization", "checks", "history"}):
+        raise ValueError("project needs client, providers, rules and optionally clientScope, peerScope, optimization, checks, history")
 
     def path(name):
         if not isinstance(name, str) or not name.strip():
@@ -118,7 +121,21 @@ def read(source):
             if any(same_obligations(option, other) for other in (primary, *checks.values())):
                 raise ValueError("duplicate set of proof obligations")
             checks[name] = option
-    return Project(paths, indices, profiles=profiles(spec.get("optimization", {})), checks=checks, **primary)
+    hints = profiles(spec.get("optimization", {}))
+    history, guided = None, False
+    if "history" in spec:
+        h = spec["history"]
+        if (not isinstance(h, dict) or not {"file", "clientRole"} <= h.keys()
+                or h.keys() - {"file", "clientRole", "optimize"} or type(h.get("optimize", False)) is not bool):
+            raise ValueError("history requires file, clientRole and optionally optimize")
+        if primary["peer_requests"] is None or (views.pair_layout(paths[0].read_text()) and primary["requests"] is None):
+            raise ValueError("history requires a scope for each pair table")
+        guided = h.get("optimize", False)
+        if guided and any(opt.keys() & {"expected_calls", "call_weights", "zero_transfer_percent"}
+                          for opt in hints.values()):
+            raise ValueError("history optimization conflicts with explicit forecasts")
+        history = fixed_project_history.read(path(h["file"]), h["clientRole"], rules.tokens, indices)
+    return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 
 def same_obligations(a, b):
@@ -140,8 +157,11 @@ def obligations(rules, requests, peer_requests):
 def certify(plan, items, trust, out):
     args = (items, plan.rules.tokens, plan.indices, trust, [])
     primary = dict(requests=plan.requests, peer_requests=plan.peer_requests, rules=plan.rules)
+    if plan.history:
+        primary["observed"] = plan.history.requests
     if plan.checks:
-        variants = link.assemble_variants(*args, [primary, *plan.checks.values()])
+        variants = link.assemble_variants(*args, [primary, *(dict(opt, observed=primary.get("observed"))
+                                                            for opt in plan.checks.values())])
         main, *reports = variants.check()
         auto_trust.publish(out / "Linked.lean", *main, announce=False)
         for name, result in zip(plan.checks, reports, strict=True):
@@ -155,13 +175,27 @@ def certify(plan, items, trust, out):
     auto_trust.publish(out / "Linked.lean", expected + proof + binding, report, announce=False)
 
 
+def generation_options(plan, i, forecasts):
+    options = plan.profiles.get("providers" if i else "client", {}).copy()
+    if plan.guided:
+        def forecast(methods):
+            n = plan.indices.count(i) if i else 1
+            forecasts[i] = fixed_project_history.forecast(plan.history.requests[i], n, methods)
+            return forecasts[i]
+        options["workload"] = forecast
+    return options
+
+
 def compile_project(plan, programs, trust, out):
     views.build_modules(*views.MIXED, *link.dependencies(plan.rules),
+                        *(("IR.Auto.Batch.PairObserved",) if plan.history else ()),
                         *(m for p in programs for m in views.address_modules(p)),
                         *(m for p in programs for m in views.shared_modules(p)))
 
+    forecasts = [None] * len(programs)
+
     def generate(i, path, program):
-        options = plan.profiles.get("providers" if i else "client", {})
+        options = generation_options(plan, i, forecasts)
         files = views.generate_package("build", path, None, trust, program, mixed_built=True, **options)
         return program, path.stem, files
 
@@ -187,6 +221,12 @@ def compile_project(plan, programs, trust, out):
         info["checks"] = {name: obligations(**opt) for name, opt in plan.checks.items()}
     if plan.profiles:
         info["compilerOptions"] = plan.profiles
+    if plan.history:
+        info["history"] = plan.history.report()
+        if plan.guided:
+            if not all(forecasts):
+                raise ValueError("history forecast unavailable for this backend")
+            info["history"]["forecasts"] = dict(zip(images, forecasts, strict=True))
     (out / "project.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
 
 
@@ -204,6 +244,9 @@ def run(action, source, directory, trust):
         print("Pair scope requests, client and providers", len(plan.requests or []), len(plan.peer_requests or []))
         if plan.profiles:
             print("Compiler options", json.dumps(plan.profiles, sort_keys=True))
+        if plan.history:
+            print("Recorded workload", json.dumps(plan.history.report(), sort_keys=True))
+            print("Use for optimization", plan.guided)
         for name, option in plan.checks.items():
             print("Additional check", name, json.dumps(obligations(**option), sort_keys=True))
         print("Plan only. No bytecode or theorem checked.")

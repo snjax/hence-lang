@@ -163,12 +163,14 @@ def replay(paths, abis):
         return history
 
 
-def measure(market, profiled, compact, shared=None):
+def measure(market, profiled, compact, shared=None, guided=None):
     metadata = dict(versions=toolchain.activate(), hardfork="Cancun", projects={}, sources={}, images={})
     files = ("Market.json", "MarketProfiled.json", "MarketCompact.json", "LiquidityMarket.peers.rules",
              "LiquidityInterleave.scope.json")
     if shared is not None:
         files += ("MarketShared.json",)
+    if guided is not None:
+        files += ("MarketGuided.json",)
     metadata["sources"]["project"] = {file: digest((EXAMPLES / file).read_bytes()) for file in files}
     settings = [["image", "client", "token", *GROUPS, "deploy", "calls", "total"]]
     columns = {}
@@ -201,6 +203,13 @@ def measure(market, profiled, compact, shared=None):
         joined, fourth, metadata["projects"]["MarketShared"] = project("MarketShared", shared)
         assert abis == fourth and code(joined[1]) == code(short[1])
         run("MarketShared", ("fixed/shared", "fixed/compact"), joined)
+    if guided is not None:
+        paths, final, info = project("MarketGuided", guided)
+        assert abis == final
+        assert info["history"]["sha256"] == digest((OUT / "history.jsonl").read_bytes())
+        assert b"Batch.PairScope.Contains " in (guided / "Linked.lean").read_bytes()
+        metadata["projects"]["MarketGuided"] = info
+        run("MarketGuided", ("fixed/guided", "fixed/guided"), paths)
     choices = selected()
     images = references(fixed, abis, choices, metadata["sources"])
     with TemporaryDirectory() as tmp:
@@ -234,18 +243,21 @@ def main():
     parser.add_argument("profiled", type=Path)
     parser.add_argument("compact", type=Path)
     parser.add_argument("--shared", type=Path, help="also measure MarketShared and record a separate comparison")
+    parser.add_argument("--guided", type=Path, help="measure forecasts learned from the same workload")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
     if not __debug__:
         parser.error("assertions must be enabled")
     args = parser.parse_args()
-    tables = measure(args.market, args.profiled, args.compact, args.shared)
-    folder = OUT if args.shared is None else OUT / "shared"
+    if args.guided and not args.shared:
+        parser.error("--guided requires --shared for the control with identical optimizations")
+    tables = measure(args.market, args.profiled, args.compact, args.shared, args.guided)
+    folder = OUT / "guided" if args.guided else OUT / "shared" if args.shared else OUT
     print(tables["settings.tsv"], end="")
     for name, text in tables.items():
         if args.shared is not None and name == "history.jsonl":
-            assert (OUT / name).read_bytes() == text.encode(), "shared payments changed the baseline history"
+            assert (OUT / name).read_bytes() == text.encode(), "optimization changed the baseline history"
             continue
         if args.write:
             folder.mkdir(parents=True, exist_ok=True)

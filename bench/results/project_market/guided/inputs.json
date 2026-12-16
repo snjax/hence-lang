@@ -1,0 +1,895 @@
+{
+  "hardfork": "Cancun",
+  "images": {
+    "Market": {
+      "client": {
+        "creation": {
+          "bytes": 1186,
+          "sha256": "fbfd277c6e3fc72cabc37186076245af7fbee9d50f312949f7a1da7019997bbb"
+        },
+        "runtime": {
+          "bytes": 1071,
+          "sha256": "a36243f00366094de902fc1b0f0e36da05614e517083aa25eb61be088740559e"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 590,
+          "sha256": "4ffba99ffdd3ed6e9163ecc7c449468a8c812519337fb3169da605b277daece5"
+        },
+        "runtime": {
+          "bytes": 546,
+          "sha256": "dd1d05c4d83feb3bf7ebdcf36135ffeed49d97a517a9ab372f730c7b2b37574a"
+        }
+      }
+    },
+    "MarketCompact": {
+      "client": {
+        "creation": {
+          "bytes": 1110,
+          "sha256": "f7222d07c38ae8b8b0cd20abab2a72a75d7ffc8eec5304fc4548d9c2d9fcc910"
+        },
+        "runtime": {
+          "bytes": 995,
+          "sha256": "17f3b19b5734351f9432badda77155878e90840704c2965772d68def13fe2b55"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 487,
+          "sha256": "cda91e564b213444414ed24a871ea56eeb4abbc48fb6ea3846751717045c6325"
+        },
+        "runtime": {
+          "bytes": 443,
+          "sha256": "3b794cc1baa5adc9bcd6b7076bd7d4183972827bd31bb3c21d8fccc223594541"
+        }
+      }
+    },
+    "MarketGuided": {
+      "client": {
+        "creation": {
+          "bytes": 1091,
+          "sha256": "944b5310a9039494c2507be2a4454571e6323d7c867f753d474262c00eed46a6"
+        },
+        "runtime": {
+          "bytes": 976,
+          "sha256": "3f03f7c2ccb906d479ea0ec086a4f5702b0f32ef68a489b24a0bf38529da6f68"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 487,
+          "sha256": "f8e7c4a930b2e685fd97e062afe4b035ec6a53c9f77efe6cb1b2659358c715a4"
+        },
+        "runtime": {
+          "bytes": 443,
+          "sha256": "e74c24860cec4cd02dfd00db095149bd66e5a1807ff7f2ee1f4374f154017d8f"
+        }
+      }
+    },
+    "MarketProfiled": {
+      "client": {
+        "creation": {
+          "bytes": 1186,
+          "sha256": "fbfd277c6e3fc72cabc37186076245af7fbee9d50f312949f7a1da7019997bbb"
+        },
+        "runtime": {
+          "bytes": 1071,
+          "sha256": "a36243f00366094de902fc1b0f0e36da05614e517083aa25eb61be088740559e"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 502,
+          "sha256": "73c360add908ae8f7c20fb58d44755464d682af4beabf78b89a166d8219951c4"
+        },
+        "runtime": {
+          "bytes": 458,
+          "sha256": "a042a05a5808ca1b8fcac0fbfff2b43da47049bc8921cf9baa9afe1f2c7070a9"
+        }
+      }
+    },
+    "MarketShared": {
+      "client": {
+        "creation": {
+          "bytes": 1091,
+          "sha256": "76006a4f9cf03f351411f09ceeedcef515d05d71214604a2d08cbf95704b21ce"
+        },
+        "runtime": {
+          "bytes": 976,
+          "sha256": "ab032f7c9dcb74b2cc42b4215cf780a504b12f669c715ab64fe234f2162c1247"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 487,
+          "sha256": "cda91e564b213444414ed24a871ea56eeb4abbc48fb6ea3846751717045c6325"
+        },
+        "runtime": {
+          "bytes": 443,
+          "sha256": "3b794cc1baa5adc9bcd6b7076bd7d4183972827bd31bb3c21d8fccc223594541"
+        }
+      }
+    },
+    "lithe-calls-total": {
+      "client": {
+        "creation": {
+          "bytes": 2025,
+          "sha256": "52b383b140d7ccac97eebc664d2c0951ca2af66b18fa367ffa92bd60aaee0e11"
+        },
+        "runtime": {
+          "bytes": 1914,
+          "sha256": "790bb7c9c157381e76b89da7024a41c94daaa55f86d1211bc5037304f894e678"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 580,
+          "sha256": "f7417bac64bc74709bced3c10332b3717edefbfd6e50e7060680762e27089514"
+        },
+        "runtime": {
+          "bytes": 509,
+          "sha256": "9531d303ae98f3372e60c1758203da054e297f3a8a1f22b477651b71fdf551c3"
+        }
+      }
+    },
+    "lithe-deploy": {
+      "client": {
+        "creation": {
+          "bytes": 2025,
+          "sha256": "52b383b140d7ccac97eebc664d2c0951ca2af66b18fa367ffa92bd60aaee0e11"
+        },
+        "runtime": {
+          "bytes": 1914,
+          "sha256": "790bb7c9c157381e76b89da7024a41c94daaa55f86d1211bc5037304f894e678"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 552,
+          "sha256": "b237c5e1f184ae8196a6d4e94df0e2476a55d0e7df3ad35d0ad1d3c8d1290549"
+        },
+        "runtime": {
+          "bytes": 481,
+          "sha256": "e9d8cb490028e8ec0d86de8dbdb44a970143dc3739c172a0c900867c8ade0ec6"
+        }
+      }
+    },
+    "solar-calls": {
+      "client": {
+        "creation": {
+          "bytes": 1143,
+          "sha256": "088262ce686abaac2565411c3880f5f5d77b7a29b87c8483463c8a1937fdfea2"
+        },
+        "runtime": {
+          "bytes": 1023,
+          "sha256": "19f53bd138a82c841150960df6157a27d82596ce66737d9a480ab4ed15485188"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 560,
+          "sha256": "13b799dcbaf59ee44c3e7207bcee88e54dacb347ba8ba99d79ce9e4748d13a81"
+        },
+        "runtime": {
+          "bytes": 495,
+          "sha256": "c5737f41d35f46f427c6ce2949ac19e762f610436fc73bc296cf818a85b52c3a"
+        }
+      }
+    },
+    "solar-deploy": {
+      "client": {
+        "creation": {
+          "bytes": 1143,
+          "sha256": "088262ce686abaac2565411c3880f5f5d77b7a29b87c8483463c8a1937fdfea2"
+        },
+        "runtime": {
+          "bytes": 1023,
+          "sha256": "19f53bd138a82c841150960df6157a27d82596ce66737d9a480ab4ed15485188"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 503,
+          "sha256": "da9401a6f66a128b6d871e3936b413026fcdd8e1d530a9bbcf2551b706d7a917"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "ef5cb5f8a2ec2fec3fe484fba86f94ec2c48ad9ba4de1ce8e6f3906866dd5b2f"
+        }
+      }
+    },
+    "solar-total": {
+      "client": {
+        "creation": {
+          "bytes": 1143,
+          "sha256": "088262ce686abaac2565411c3880f5f5d77b7a29b87c8483463c8a1937fdfea2"
+        },
+        "runtime": {
+          "bytes": 1023,
+          "sha256": "19f53bd138a82c841150960df6157a27d82596ce66737d9a480ab4ed15485188"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 535,
+          "sha256": "869f279f85ad7dcfb374a5d11fc813f86be1debc43ee74102569863083eb6b95"
+        },
+        "runtime": {
+          "bytes": 470,
+          "sha256": "7251701a999da699b890fe7561236569301c98ac5f441260e1babc6d349e3dbd"
+        }
+      }
+    },
+    "solc-calls": {
+      "client": {
+        "creation": {
+          "bytes": 2098,
+          "sha256": "7805345f5e4a85986454f0764393571ee11d9f030c9fd55c6d86d38478a0ac1d"
+        },
+        "runtime": {
+          "bytes": 1816,
+          "sha256": "109a041c5143cf9345afc8fd545571141a113384458778170686b1c8cf0ebfbe"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 1416,
+          "sha256": "2d4dae5d2cc9bd78f7aa4c813480b0b8b352d8a22d9284acd834f95cc3fe90a5"
+        },
+        "runtime": {
+          "bytes": 1276,
+          "sha256": "6db6abf58dedb3c33b11db776b2987f041e4b1ca76ebdf0e5adab658a79a21ca"
+        }
+      }
+    },
+    "solc-deploy": {
+      "client": {
+        "creation": {
+          "bytes": 1781,
+          "sha256": "3cb47c635bd7ec5163080aef7abdff92d4f14ea1e6a579b1e4a1180b79248221"
+        },
+        "runtime": {
+          "bytes": 1499,
+          "sha256": "95b5e2aade9eee7dc08bcc04651c00c3c3e35112bf804ba9e2205b8670b8d924"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 845,
+          "sha256": "da8bbf1e8db9f3e08a0172b87a2ecc41483b13e484de0b8433de1efd1ab5d009"
+        },
+        "runtime": {
+          "bytes": 705,
+          "sha256": "8c7c6aeef18eaf441d2d21e3d3355385420789e5c9b83ca1529127fbeea142a7"
+        }
+      }
+    },
+    "solc-total": {
+      "client": {
+        "creation": {
+          "bytes": 1781,
+          "sha256": "3cb47c635bd7ec5163080aef7abdff92d4f14ea1e6a579b1e4a1180b79248221"
+        },
+        "runtime": {
+          "bytes": 1499,
+          "sha256": "95b5e2aade9eee7dc08bcc04651c00c3c3e35112bf804ba9e2205b8670b8d924"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 948,
+          "sha256": "a4037960e45a4d8f0d32a9184988bfe2fccd06729bf7e8c3b32c095f2cf5ebcc"
+        },
+        "runtime": {
+          "bytes": 808,
+          "sha256": "0e2998ad7736b37745ad010ca87b525d36799c0433399a5a4462b331a9c63130"
+        }
+      }
+    }
+  },
+  "projects": {
+    "Market": {
+      "clientScopeRequests": 0,
+      "distinct": [
+        [
+          "coinX",
+          "coinY"
+        ],
+        [
+          "coinX",
+          "shares"
+        ],
+        [
+          "coinY",
+          "shares"
+        ]
+      ],
+      "images": {
+        "client": {
+          "contract": "LiquidityMarket",
+          "creation": {
+            "bytes": 1186,
+            "sha256": "fbfd277c6e3fc72cabc37186076245af7fbee9d50f312949f7a1da7019997bbb"
+          },
+          "runtime": {
+            "bytes": 1071,
+            "sha256": "a36243f00366094de902fc1b0f0e36da05614e517083aa25eb61be088740559e"
+          },
+          "sourceSHA256": "dc8e3bb7e6ba54a13a5ccaf9d2e0e6af159f6e1b25f1c21fcf5e363d0e7fd5fb"
+        },
+        "provider1": {
+          "contract": "Token",
+          "creation": {
+            "bytes": 590,
+            "sha256": "4ffba99ffdd3ed6e9163ecc7c449468a8c812519337fb3169da605b277daece5"
+          },
+          "runtime": {
+            "bytes": 546,
+            "sha256": "dd1d05c4d83feb3bf7ebdcf36135ffeed49d97a517a9ab372f730c7b2b37574a"
+          },
+          "sourceSHA256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742"
+        }
+      },
+      "liquidity": [
+        [
+          "seed",
+          "seed",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "add",
+          "addLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "remove",
+          "removeLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ]
+      ],
+      "peerScopeRequests": 8,
+      "product": [
+        [
+          "sellX",
+          "coinX",
+          "coinY",
+          "997",
+          "1000"
+        ],
+        [
+          "sellY",
+          "coinY",
+          "coinX",
+          "997",
+          "1000"
+        ]
+      ],
+      "roles": {
+        "coinX": "provider1",
+        "coinY": "provider1",
+        "shares": "provider1"
+      },
+      "trust": "native"
+    },
+    "MarketCompact": {
+      "clientScopeRequests": 0,
+      "compilerOptions": {
+        "client": {
+          "expected_calls": 50,
+          "mixed_jumps": true
+        },
+        "providers": {
+          "compact_debits": true,
+          "compact_indexed": true,
+          "expected_calls": 50,
+          "fuse_widths": true,
+          "guarded": false,
+          "mixed_jumps": true,
+          "zero_transfer_percent": 0
+        }
+      },
+      "distinct": [
+        [
+          "coinX",
+          "coinY"
+        ],
+        [
+          "coinX",
+          "shares"
+        ],
+        [
+          "coinY",
+          "shares"
+        ]
+      ],
+      "images": {
+        "client": {
+          "contract": "LiquidityMarket",
+          "creation": {
+            "bytes": 1110,
+            "sha256": "f7222d07c38ae8b8b0cd20abab2a72a75d7ffc8eec5304fc4548d9c2d9fcc910"
+          },
+          "runtime": {
+            "bytes": 995,
+            "sha256": "17f3b19b5734351f9432badda77155878e90840704c2965772d68def13fe2b55"
+          },
+          "sourceSHA256": "dc8e3bb7e6ba54a13a5ccaf9d2e0e6af159f6e1b25f1c21fcf5e363d0e7fd5fb"
+        },
+        "provider1": {
+          "contract": "Token",
+          "creation": {
+            "bytes": 487,
+            "sha256": "cda91e564b213444414ed24a871ea56eeb4abbc48fb6ea3846751717045c6325"
+          },
+          "runtime": {
+            "bytes": 443,
+            "sha256": "3b794cc1baa5adc9bcd6b7076bd7d4183972827bd31bb3c21d8fccc223594541"
+          },
+          "sourceSHA256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742"
+        }
+      },
+      "liquidity": [
+        [
+          "seed",
+          "seed",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "add",
+          "addLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "remove",
+          "removeLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ]
+      ],
+      "peerScopeRequests": 8,
+      "product": [
+        [
+          "sellX",
+          "coinX",
+          "coinY",
+          "997",
+          "1000"
+        ],
+        [
+          "sellY",
+          "coinY",
+          "coinX",
+          "997",
+          "1000"
+        ]
+      ],
+      "roles": {
+        "coinX": "provider1",
+        "coinY": "provider1",
+        "shares": "provider1"
+      },
+      "trust": "native"
+    },
+    "MarketGuided": {
+      "clientScopeRequests": 0,
+      "compilerOptions": {
+        "client": {
+          "mixed_jumps": true,
+          "share_payments": true
+        },
+        "providers": {
+          "compact_debits": true,
+          "compact_indexed": true,
+          "fuse_widths": true,
+          "guarded": false,
+          "mixed_jumps": true
+        }
+      },
+      "distinct": [
+        [
+          "coinX",
+          "coinY"
+        ],
+        [
+          "coinX",
+          "shares"
+        ],
+        [
+          "coinY",
+          "shares"
+        ]
+      ],
+      "history": {
+        "addresses": {
+          "coinX": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "coinY": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+          "market": "0x663f3ad617193148711d28f5334ee4ed07016602",
+          "shares": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+        },
+        "callsByRole": {
+          "coinX": 60,
+          "coinY": 51,
+          "market": 41,
+          "shares": 19
+        },
+        "forecasts": {
+          "client": {
+            "call_weights": {
+              "addLiquidity": 7,
+              "quoteX": 3,
+              "quoteY": 3,
+              "removeLiquidity": 11,
+              "seed": 5,
+              "sellX": 6,
+              "sellY": 4,
+              "totalShares": 2
+            },
+            "expected_calls": 41,
+            "zero_transfer_percent": 0
+          },
+          "provider1": {
+            "call_weights": {
+              "allowance": 2,
+              "approve": 10,
+              "balanceOf": 69,
+              "totalSupply": 2,
+              "transfer": 20,
+              "transferFrom": 27
+            },
+            "expected_calls": 43,
+            "zero_transfer_percent": 0
+          }
+        },
+        "nested": 112,
+        "sha256": "6ba11a9d687ced2bebf23caf1ea287fee5a661f007e92b2bcbc5e79d21ccba44",
+        "transactions": 63
+      },
+      "images": {
+        "client": {
+          "contract": "LiquidityMarket",
+          "creation": {
+            "bytes": 1091,
+            "sha256": "944b5310a9039494c2507be2a4454571e6323d7c867f753d474262c00eed46a6"
+          },
+          "runtime": {
+            "bytes": 976,
+            "sha256": "3f03f7c2ccb906d479ea0ec086a4f5702b0f32ef68a489b24a0bf38529da6f68"
+          },
+          "sourceSHA256": "dc8e3bb7e6ba54a13a5ccaf9d2e0e6af159f6e1b25f1c21fcf5e363d0e7fd5fb"
+        },
+        "provider1": {
+          "contract": "Token",
+          "creation": {
+            "bytes": 487,
+            "sha256": "f8e7c4a930b2e685fd97e062afe4b035ec6a53c9f77efe6cb1b2659358c715a4"
+          },
+          "runtime": {
+            "bytes": 443,
+            "sha256": "e74c24860cec4cd02dfd00db095149bd66e5a1807ff7f2ee1f4374f154017d8f"
+          },
+          "sourceSHA256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742"
+        }
+      },
+      "liquidity": [
+        [
+          "seed",
+          "seed",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "add",
+          "addLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "remove",
+          "removeLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ]
+      ],
+      "peerScopeRequests": 8,
+      "product": [
+        [
+          "sellX",
+          "coinX",
+          "coinY",
+          "997",
+          "1000"
+        ],
+        [
+          "sellY",
+          "coinY",
+          "coinX",
+          "997",
+          "1000"
+        ]
+      ],
+      "roles": {
+        "coinX": "provider1",
+        "coinY": "provider1",
+        "shares": "provider1"
+      },
+      "trust": "native"
+    },
+    "MarketProfiled": {
+      "clientScopeRequests": 0,
+      "compilerOptions": {
+        "providers": {
+          "call_weights": {
+            "allowance": 5,
+            "approve": 7,
+            "balanceOf": 3,
+            "totalSupply": 1,
+            "transfer": 13,
+            "transferFrom": 18
+          },
+          "compact_debits": true,
+          "compact_indexed": true,
+          "expected_calls": 100,
+          "fuse_widths": true,
+          "guarded": false,
+          "mixed_jumps": true,
+          "zero_transfer_percent": 20
+        }
+      },
+      "distinct": [
+        [
+          "coinX",
+          "coinY"
+        ],
+        [
+          "coinX",
+          "shares"
+        ],
+        [
+          "coinY",
+          "shares"
+        ]
+      ],
+      "images": {
+        "client": {
+          "contract": "LiquidityMarket",
+          "creation": {
+            "bytes": 1186,
+            "sha256": "fbfd277c6e3fc72cabc37186076245af7fbee9d50f312949f7a1da7019997bbb"
+          },
+          "runtime": {
+            "bytes": 1071,
+            "sha256": "a36243f00366094de902fc1b0f0e36da05614e517083aa25eb61be088740559e"
+          },
+          "sourceSHA256": "dc8e3bb7e6ba54a13a5ccaf9d2e0e6af159f6e1b25f1c21fcf5e363d0e7fd5fb"
+        },
+        "provider1": {
+          "contract": "Token",
+          "creation": {
+            "bytes": 502,
+            "sha256": "73c360add908ae8f7c20fb58d44755464d682af4beabf78b89a166d8219951c4"
+          },
+          "runtime": {
+            "bytes": 458,
+            "sha256": "a042a05a5808ca1b8fcac0fbfff2b43da47049bc8921cf9baa9afe1f2c7070a9"
+          },
+          "sourceSHA256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742"
+        }
+      },
+      "liquidity": [
+        [
+          "seed",
+          "seed",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "add",
+          "addLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "remove",
+          "removeLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ]
+      ],
+      "peerScopeRequests": 8,
+      "product": [
+        [
+          "sellX",
+          "coinX",
+          "coinY",
+          "997",
+          "1000"
+        ],
+        [
+          "sellY",
+          "coinY",
+          "coinX",
+          "997",
+          "1000"
+        ]
+      ],
+      "roles": {
+        "coinX": "provider1",
+        "coinY": "provider1",
+        "shares": "provider1"
+      },
+      "trust": "native"
+    },
+    "MarketShared": {
+      "clientScopeRequests": 0,
+      "compilerOptions": {
+        "client": {
+          "expected_calls": 50,
+          "mixed_jumps": true,
+          "share_payments": true
+        },
+        "providers": {
+          "compact_debits": true,
+          "compact_indexed": true,
+          "expected_calls": 50,
+          "fuse_widths": true,
+          "guarded": false,
+          "mixed_jumps": true,
+          "zero_transfer_percent": 0
+        }
+      },
+      "distinct": [
+        [
+          "coinX",
+          "coinY"
+        ],
+        [
+          "coinX",
+          "shares"
+        ],
+        [
+          "coinY",
+          "shares"
+        ]
+      ],
+      "images": {
+        "client": {
+          "contract": "LiquidityMarket",
+          "creation": {
+            "bytes": 1091,
+            "sha256": "76006a4f9cf03f351411f09ceeedcef515d05d71214604a2d08cbf95704b21ce"
+          },
+          "runtime": {
+            "bytes": 976,
+            "sha256": "ab032f7c9dcb74b2cc42b4215cf780a504b12f669c715ab64fe234f2162c1247"
+          },
+          "sourceSHA256": "dc8e3bb7e6ba54a13a5ccaf9d2e0e6af159f6e1b25f1c21fcf5e363d0e7fd5fb"
+        },
+        "provider1": {
+          "contract": "Token",
+          "creation": {
+            "bytes": 487,
+            "sha256": "cda91e564b213444414ed24a871ea56eeb4abbc48fb6ea3846751717045c6325"
+          },
+          "runtime": {
+            "bytes": 443,
+            "sha256": "3b794cc1baa5adc9bcd6b7076bd7d4183972827bd31bb3c21d8fccc223594541"
+          },
+          "sourceSHA256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742"
+        }
+      },
+      "liquidity": [
+        [
+          "seed",
+          "seed",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "add",
+          "addLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ],
+        [
+          "remove",
+          "removeLiquidity",
+          "coinX",
+          "coinY",
+          "shares",
+          "supply"
+        ]
+      ],
+      "peerScopeRequests": 8,
+      "product": [
+        [
+          "sellX",
+          "coinX",
+          "coinY",
+          "997",
+          "1000"
+        ],
+        [
+          "sellY",
+          "coinY",
+          "coinX",
+          "997",
+          "1000"
+        ]
+      ],
+      "roles": {
+        "coinX": "provider1",
+        "coinY": "provider1",
+        "shares": "provider1"
+      },
+      "trust": "native"
+    }
+  },
+  "sources": {
+    "LiquidityMarket": {
+      "eager.lithe": "a084054794d6b33e44b860f25b7a8255986441adf59245d152a60730ac7f9c37",
+      "eager.sol": "e1954c8173ead40cdbb64deefb25672d50893047c7593d0deccd3ded176e8737",
+      "slots.sol": "fc3418993861f537b0696bf0fc264558d48e5e5eaefa3575c288753569aa73ea"
+    },
+    "Token": {
+      "mapping-skip.lithe": "f558f46ea2601697e205869ef23a4b6fb2136d25b634d9a7688701b6d93b506d",
+      "mapping-skip.sol": "722a42870ac846ef873bfef68a65671328d8b00d18a8a02af4dade15077ef0a4",
+      "mapping.lithe": "85068a1eb28ee136d549b1fdad9fdd3558cf1da8ffd18cc2ba0272fd1ea81e5a",
+      "mapping.sol": "223c8b6670f23d9b019dd8f43752cdfe5269b35dd95f4a103b76cf04d978b755",
+      "tag-skip.sol": "a259fe0b7cf3e1671afc55b2d8683f4a2e66674bc1a1438fd4fc3e49314fd3a5",
+      "tag.sol": "577ce03eaa0e4b83be8ac59bb32ffb2954b903630ded1d0f8b7d8aabc0aac380"
+    },
+    "project": {
+      "LiquidityInterleave.scope.json": "dcac60b88c8a4515e92be021d025eb6eb463431d3823b1dc557e9bbd152c9dd2",
+      "LiquidityMarket.peers.rules": "640118c47c6064da6c8bac27e3fc2522791363be1bc481f5ef6b3a4819bfdadd",
+      "Market.json": "48508ab63dd8c587d417ad2d367a88b629af8f05124fb0383b9cf96c177fb1a3",
+      "MarketCompact.json": "1c17858573ac2c84b51d73d6153820bf2904096a8964f6d15960b3a733d3b76b",
+      "MarketGuided.json": "ec058870bf8bde27b0608cbed91080e5737acb5d81ce3794f498a5ac3234f42e",
+      "MarketProfiled.json": "a91ddd741b5553074c969b611013988cd832d4fb13a26683ed57a87e5e8744ac",
+      "MarketShared.json": "5d2c1f00885a277073ab52b2f22bd56c780773db28064dc72c4f9dee351f9ae0"
+    }
+  },
+  "stateChecks": {
+    "count": 1018,
+    "sha256": "94c4f5a241f9c179a8b3f700aa7fb4ddae09ed84e86f162ef6d3e1df85dece26"
+  },
+  "versions": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}

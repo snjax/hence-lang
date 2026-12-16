@@ -683,7 +683,7 @@ def _suffix_hint(boot):
 
 
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
-                     expected_calls=None, call_weights=None, allow_constructor_suffix=False,
+                     expected_calls=None, call_weights=None, allow_constructor_suffix=False, workload=None,
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                      fuse_widths=False, compact_indexed=False, share_payments=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
@@ -717,6 +717,11 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                     allow_constructor_suffix=allow_constructor_suffix,
                                     expected_calls=expected_calls, call_weights=call_weights)
     plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
+    if workload is not None:
+        stats = workload(methods)
+        expected_calls = stats["expected_calls"]
+        call_weights = stats["call_weights"]
+        zero_transfer_percent = stats["zero_transfer_percent"]
     if action == "explain":
         suffix = " scalar words and one address table" if address_modules(program) else " storage words"
         if pair_layout(program):

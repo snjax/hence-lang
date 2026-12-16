@@ -147,7 +147,7 @@ def verify(old, first, new, second, *, trust=None, out=None):
 
     def item(plan, i, program):
         path = plan.paths[i]
-        hints = plan.profiles.get("providers" if i else "client", {})
+        hints = project.generation_options(plan, i, {})
         files = views.generate_package("build", path, None, trust, program, mixed_built=True, **hints)
         return program, path.stem, files
 

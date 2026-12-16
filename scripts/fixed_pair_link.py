@@ -149,13 +149,13 @@ set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000"""
 
 
-def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None):
+def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None, observed=None):
     single, _, _ = _assemble(items, fields, indices, trust, distinct, requests=requests,
-                             peer_requests=peer_requests, rules=rules)
+                             peer_requests=peer_requests, rules=rules, observed=observed)
     return single
 
 
-def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None):
+def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None, observed=None):
     import fixed_pair_certificate
     if rules:
         distinct = (*distinct, *rules.distinct)
@@ -413,6 +413,17 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
   apply PairScope.{lemma}
   {closed}""")
             evidence.append(f"scope{i}")
+            if observed is not None:
+                obs = f"observed{i}"
+                parts.append(f"def {obs} : List PairScope.Request := [\n  {fixed_pair_scope.literals(observed[i])}]")
+                covered = f"PairScope.Contains _root_.{names[i]}.methods"
+                clauses.append(f"Batch.{covered} rd{i} wr{i} {label} {obs}")
+                evidence.append(f"observedScope{i}")
+                proofs.append(f"""theorem observedScope{i} :
+    {covered} {v}.pairReadIds {v}.pairWriteIds {label} {obs} := by
+  apply PairScope.containsOfAll
+  first | {closed} | fail "history exceeds allowance scope for {names[i]}"
+""")
             claims, terms, proof = fixed_pair_scope.link_keys(rows, label, i, names[i], v, closed)
             if proof:
                 clauses.extend(claims)
@@ -457,6 +468,8 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
     spec_tail, proof_tail = "\n".join(parts), "\n".join(proofs)
     # Keep standalone output in exactly the same order, including imports.
     modules = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *dependencies(rules)))
+    if observed is not None:
+        modules["import FormalEVM.IR.Auto.Batch.PairObserved"] = None
     modules.update(imports)
     expected = "\n".join([*modules, spec_head, spec_tail])
     proof = proof_head + "\n" + proof_tail
