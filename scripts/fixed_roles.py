@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import account_package
 import auto_trust
 import fixed_funding as fuel
+import fixed_liquidity_rule
 import fixed_product
 import fixed_views as views
 from fixed_link import join
@@ -18,8 +19,9 @@ BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
 ACTIONS = "[readWord, transfer, transferFrom, send, unchanged]"
 
 
-def modules(accounts, products, distinct=(), *, funded=False):
+def modules(accounts, products, distinct=(), *, funded=False, liquidity=()):
     return (MODULES + (BOOK_MODULES if accounts else ()) + (fixed_product.MODULES if products else ())
+            + (fixed_liquidity_rule.MODULES if liquidity else ())
             + (("IR.Auto.Batch.Apart",) if distinct else ()) + (fuel.MODULES if funded else ()))
 
 
@@ -28,7 +30,7 @@ def require_tokens(token, peers, accounts):
         raise ValueError("--funded requires --token roles only, without --peer or --account")
 
 
-def validate(fields, distinct=(), *, products=(), token_only=False):
+def validate(fields, distinct=(), *, products=(), liquidity=(), token_only=False):
     if not fields or len(set(fields)) != len(fields):
         raise ValueError("supply a unique field for every external role")
     if not all(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", f) for f in fields):
@@ -46,6 +48,8 @@ def validate(fields, distinct=(), *, products=(), token_only=False):
         seen.add(pair)
     if products:
         fixed_product.validate(products, fields, token_only)
+    if liquidity:
+        fixed_liquidity_rule.validate(liquidity, fields, token_only, products)
 
 
 def injections(terms):
@@ -159,14 +163,18 @@ theorem results : Timed.BoundAnswers {base}.code {base}.router {client}.methods 
     return declarations, claims, witnesses, glue
 
 
-def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None, extension=False):
+def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None, extension=False,
+           liquidity=()):
     if extension or table is not None:
         require_tokens(token, items[1:], accounts)
     distinct = tuple(distinct)
-    validate(fields, distinct, products=products, token_only=token and len(items) == 1 and not accounts)
+    validate(fields, distinct, products=products, liquidity=liquidity,
+             token_only=token and len(items) == 1 and not accounts)
     if products and not interleaved(items[0][2]):
         raise ValueError("--product requires interleaved token reads and payments")
-    dependencies = modules(accounts, products, distinct, funded=table is not None)
+    if liquidity and not interleaved(items[0][2]):
+        raise ValueError("liquidity requires interleaved token reads and payments")
+    dependencies = modules(accounts, products, distinct, funded=table is not None, liquidity=liquidity)
     if extension:
         # The base modules already publish the trusted DSL under its original
         # name. Import Expected for the role claim and Certificate only for its
@@ -354,8 +362,10 @@ theorem distinctBook : {book}.code ≠ Token.code := by {closed}
 """)
         claims.append(f"Timed.AccountHistory {boot} {code} pc {client}.init targets images {model}")
         witnesses.append(f"{base}.certified.accountHistory fixed routed providers bookServices distinctBook")
-    if products:
-        for claim, witness, lemma in fixed_product.obligations(products, abi[0], client, boot, code, base=base):
+    for rules, engine in ((products, fixed_product), (liquidity, fixed_liquidity_rule)):
+        if not rules:
+            continue
+        for claim, witness, lemma in engine.obligations(rules, abi[0], client, boot, code, base=base):
             claims.append(claim)
             witnesses.append(witness)
             glue.append(lemma)
@@ -417,9 +427,9 @@ def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=
     return json.dumps(abi), imports + spec, proof, binding, namespaces
 
 
-def obligation(item, fields, token, trust, *, products=(), distinct=(), table=None):
+def obligation(item, fields, token, trust, *, products=(), distinct=(), table=None, liquidity=()):
     parts, _, _ = _parts([item], fields, token, trust, products=products, distinct=distinct,
-                         table=table, extension=True)
+                         table=table, extension=True, liquidity=liquidity)
     return parts
 
 
@@ -478,7 +488,7 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
     announce(fields, products, distinct, table, tokens=tokens, books=books)
 
 
-def announce(fields, products, distinct, table, *, tokens, books=()):
+def announce(fields, products, distinct, table, *, tokens, books=(), liquidity=()):
     print("Verified external roles:", ", ".join(fields))
     fuel.announce(table)
     if distinct:
@@ -486,6 +496,9 @@ def announce(fields, products, distinct, table, *, tokens, books=()):
         print("Verified distinct addresses on deployment for", pairs)
     if products:
         print("Verified product rules for", ", ".join(row[0] for row in products))
+    if liquidity:
+        print("Verified proportional rounding against balance replies and current supply for",
+              ", ".join(row[1] for row in liquidity))
     if books:
         if len(set(account_models(books, 0).values())) == 1:
             print("The joint history uses initially represented books, conserved supply and distinct "

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import fem
+import fixed_roles
 import fixed_rules
 from fixed_property import fixed
 
@@ -44,10 +45,45 @@ class Rules(unittest.TestCase):
             with self.subTest(clause=clause), self.assertRaisesRegex(ValueError, "Count.rules"):
                 self.doc.write_text(header + clause)
                 fixed_rules.read(self.doc)
-        for clause in ("funded", "distinct a b", "product sell a b 1 1"):
+        for clause in ("funded", "distinct a b", "product sell a b 1 1", "liquidity remove burn a b c n"):
             with self.subTest(clause=clause), self.assertRaisesRegex(ValueError, "require token"):
                 self.doc.write_text("constant total\n" + clause)
                 fixed_rules.read(self.doc)
+
+    def test_liquidity_validation(self):
+        header = "token x\ntoken y\ntoken lp\n"
+        first = "liquidity add join x y lp issued"
+        for clause in (first + " extra", first.rsplit(" ", 1)[0], "liquidity mint join x y lp issued",
+                       "liquidity add join x x lp issued", "liquidity add join x y unknown issued",
+                       "liquidity remove exit x y lp x", "liquidity remove exit x y lp s.issued",
+                       "liquidity add _ x y lp issued", "liquidity add join x y lp _",
+                       first + "\n" + first, first + "\nproduct join x y 1 1"):
+            with self.subTest(clause=clause), self.assertRaisesRegex(ValueError, "Count.rules"):
+                self.doc.write_text(header + clause)
+                fixed_rules.read(self.doc)
+
+    def test_liquidity_abi(self):
+        from test_fixed_product_roles import item, method, TOKEN
+        fields = ("x", "y", "lp")
+        rows = (("add", "join", *fields, "issued"), ("remove", "exit", *fields, "issued"))
+        args = ["uint256"] * 3
+        add = method("join", *args)
+        remove = method("exit", *args)
+        for methods in ((add,), (remove, remove, add), (add, method("exit", *args, view=True)),
+                        (add, method("exit", *args[:2])), (add, method("exit", "address", *args[1:])),
+                        (add, dict(remove, outputs=[dict(type="bool")]))):
+            with self.subTest(methods=methods), self.assertRaisesRegex(ValueError, "liquidity"):
+                fixed_roles.obligation(item(*methods), fields, TOKEN, None, liquidity=rows)
+        with self.assertRaisesRegex(ValueError, "interleaved"):
+            fixed_roles.obligation(item(add, remove, reads=False), fields, TOKEN, None, liquidity=rows)
+        imports, spec, proof, _ = fixed_roles.obligation(item(remove, add), fields, TOKEN, None, liquidity=rows)
+        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleLiquidity", imports)
+        self.assertEqual(spec.count("Timed.LiquidityHistory [96, 2] [96, 1] pc "), 2)
+        self.assertIn('Routing.methods[2] "join" .add ', spec)
+        self.assertIn('Routing.methods[1] "exit" .remove ', spec)
+        self.assertEqual(proof.count("verify_liquidity _root_.Routing.methods"), 2)
+        self.assertEqual(proof.count("certified.liquidityHistory"), 2)
+        self.assertIn("could not verify liquidity remove exit x y lp issued", proof)
 
     def test_markets(self):
         for name in ("QuotedMarket", "LiquidityMarket"):
@@ -55,9 +91,13 @@ class Rules(unittest.TestCase):
                 rules = fixed_rules.read(EXAMPLES / f"{name}.rules")
                 tokens = ("coinX", "coinY")
                 pairs = (tokens,)
+                liquidity = ()
                 if name == "LiquidityMarket":
                     tokens += ("shares",)
                     pairs += (("coinX", "shares"), ("coinY", "shares"))
+                    liquidity = (("add", "addLiquidity", *tokens, "supply"),
+                                 ("remove", "removeLiquidity", *tokens, "supply"))
+                self.assertEqual(rules.liquidity, liquidity)
                 self.assertEqual(rules.tokens, tokens)
                 self.assertEqual(rules.distinct, pairs)
                 self.assertEqual(rules.products, (("sellX", "coinX", "coinY", "997", "1000"),
@@ -98,7 +138,8 @@ class Rules(unittest.TestCase):
         argv = ["fem", "certify", str(EXAMPLES / "Product.lean"), str(self.out), "--engine", "fixed",
                 "--rules", str(self.doc)]
         model = (EXAMPLES / "Product.rules").read_text()
-        for extra, roles in ((["--link-token"], ""), ([], (EXAMPLES / "QuotedMarket.rules").read_text())):
+        for extra, roles in ((["--link-token"], ""), ([], (EXAMPLES / "QuotedMarket.rules").read_text()),
+                             ([], (EXAMPLES / "LiquidityMarket.rules").read_text())):
             self.doc.write_text(model + "\n" + roles)
             rules = fixed_rules.read(self.doc)
             with patch.object(sys, "argv", argv + extra), patch("fixed_certify.certify") as certify:
@@ -109,7 +150,7 @@ class Rules(unittest.TestCase):
             self.assertEqual(opts["link_token"], bool(extra))
             self.assertEqual(opts["order"], rules.order)
             self.assertEqual(opts["funded"], rules.funded)
-            for key in ("posts", "sends", "tokens", "products", "distinct"):
+            for key in ("posts", "sends", "tokens", "products", "distinct", "liquidity"):
                 self.assertEqual(tuple(opts[key]), getattr(rules, key))
 
     def test_reject_partial_document(self):

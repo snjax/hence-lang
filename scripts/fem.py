@@ -394,7 +394,7 @@ def main():
     for group in (orders, claims):
         help_text = "Fixed rules file with a measure, post and sends clauses"
         if group is claims:
-            help_text += " and optional token, distinct, product and funded clauses"
+            help_text += " and optional token, distinct, product, liquidity and funded clauses"
         group.add_argument("--rules", type=Path, action="append", help=help_text)
     for order in ("nondecreasing", "nonincreasing", "constant"):
         for group in (orders, claims):
@@ -484,6 +484,7 @@ def main():
             order = next((k for k in ORDERS if getattr(args, k) is not None), None)
             query = getattr(args, order) if order else None
             posts, sends = args.post, args.sends
+            liquidity = ()
             if args.rules is not None:
                 if posts or sends:
                     raise ValueError("--rules cannot be combined with --post or --sends")
@@ -496,10 +497,11 @@ def main():
                                          "--distinct, --product, --funded or --link-token")
                     args.token, args.distinct = rules.tokens, rules.distinct
                     args.product, args.funded = rules.products, rules.funded
+                    liquidity = rules.liquidity
             return fixed_certify.certify(args.source, args.directory, query, order=order, posts=posts, sends=sends,
                                          trust=args.trust, link_token=args.link_token, funded=args.funded,
                                          tokens=args.token, products=args.product, distinct=args.distinct,
-                                         creation=args.creation, runtime=args.runtime,
+                                         liquidity=liquidity, creation=args.creation, runtime=args.runtime,
                                          expected_calls=args.expected_calls,
                                          call_weights=method_weights(args.call_weight))
         if args.command == "link-token":

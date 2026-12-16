@@ -15,10 +15,11 @@ class Rules:
     distinct: tuple = ()
     products: tuple = ()
     funded: bool = False
+    liquidity: tuple = ()
 
     def require_model_only(self):
-        if self.tokens or self.distinct or self.products or self.funded:
-            raise ValueError("token, distinct, product and funded rules require certify --rules")
+        if self.tokens or self.distinct or self.products or self.liquidity or self.funded:
+            raise ValueError("token, distinct, product, liquidity and funded rules require certify --rules")
 
     def obligations(self, source, trust, files):
         self.require_model_only()
@@ -57,7 +58,7 @@ end FormalEVM.Request
 def read(path):
     order = query = None
     posts, sends = [], []
-    tokens, distinct, products = [], [], []
+    tokens, distinct, products, liquidity = [], [], [], []
     funded = False
     for line, raw in enumerate(path.read_text().splitlines(), 1):
         text = raw.partition("#")[0].strip()
@@ -91,27 +92,31 @@ def read(path):
                 if len(words) != 6:
                     raise ValueError("expected product METHOD INPUT OUTPUT FEE SCALE")
                 products.append(tuple(words[1:]))
+            elif words[0] == "liquidity":
+                if len(words) != 7:
+                    raise ValueError("expected liquidity add|remove METHOD X Y LP SUPPLY")
+                liquidity.append(tuple(words[1:]))
             elif words == ["funded"]:
                 if funded:
                     raise ValueError("duplicate funded rule")
                 funded = True
             else:
-                raise ValueError("expected a measure, post, sends, token, distinct, product or funded")
+                raise ValueError("expected a measure, post, sends, token, distinct, product, liquidity or funded")
         except ValueError as exc:
             raise ValueError(f"{path}:{line}: {exc}") from exc
-    if tokens or distinct or products or funded:
+    if tokens or distinct or products or liquidity or funded:
         # Resolve references after parsing so the declaration order is free.
         from fixed_roles import validate
         if not tokens:
-            raise ValueError(f"{path}: distinct, product and funded require token FIELD")
+            raise ValueError(f"{path}: distinct, product, liquidity and funded require token FIELD")
         try:
-            validate(tokens, distinct, products=products, token_only=True)
+            validate(tokens, distinct, products=products, liquidity=liquidity, token_only=True)
         except ValueError as exc:
             raise ValueError(f"{path}: {exc}") from exc
     elif order is None and not posts and not sends:
         raise ValueError(f"{path}: empty rules")
     return Rules(order, query, tuple(posts), tuple(sends), tuple(tokens), tuple(distinct),
-                 tuple(products), funded)
+                 tuple(products), funded, tuple(liquidity))
 
 
 def prove(source, rules, out, package, trust):

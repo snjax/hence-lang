@@ -26,12 +26,14 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
 
 def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False, funded=False,
             creation=None, runtime=None, posts=(), sends=(), expected_calls=None, call_weights=None,
-            tokens=(), products=(), distinct=()):
+            tokens=(), products=(), distinct=(), liquidity=()):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
     if link_token and tokens:
         raise ValueError("choose either --link-token or --token FIELD")
+    if liquidity and not tokens:
+        raise ValueError("liquidity requires token fields")
     if (products or distinct) and not tokens:
         raise ValueError("--product and --distinct require --token FIELD")
     if funded and not (link_token or tokens):
@@ -57,8 +59,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         init = token.literal(creation or token.DEFAULT / "token.creation.hex")
         peer = token.literal(runtime or token.DEFAULT / "token.runtime.hex")
         if tokens:
-            roles.validate(tokens, distinct, products=products, token_only=True)
-            modules.extend(roles.modules((), products, distinct, funded=funded))
+            roles.validate(tokens, distinct, products=products, liquidity=liquidity, token_only=True)
+            modules.extend(roles.modules((), products, distinct, funded=funded, liquidity=liquidity))
         else:
             token_modules = token.MODULES + (fuel.MODULES if funded else ())
             modules.extend(token_modules)
@@ -87,7 +89,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         table = fuel.proposal(program, source.stem, files) if funded else None
     if tokens:
         parts = roles.obligation((program, source.stem, files), tokens, (init, peer), trust,
-                                 products=products, distinct=distinct, table=table)
+                                 products=products, distinct=distinct, table=table, liquidity=liquidity)
         jobs.append(extension("RoleLink", *parts, files, trust, "RoleLink"))
     if link_token:
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
@@ -118,7 +120,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     for i, (method, expr) in enumerate(sends, 1):
         print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
     if tokens:
-        roles.announce(tokens, products, distinct, table, tokens=tokens)
+        roles.announce(tokens, products, distinct, table, tokens=tokens, liquidity=liquidity)
     if link_token:
         token.announce()
         fuel.announce(table)
