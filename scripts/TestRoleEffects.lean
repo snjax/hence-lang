@@ -49,7 +49,7 @@ example {P images caller j final x xs} (h : Remote.Threaded P images caller fina
       P caller req k x.frame o ∧ Remote.Threaded P images caller final o.pending (x :: o.observed) := by
   obtain ⟨req,k,o,_,slots,child,_,ran,response,_,_,_,_,tail⟩ :=
     h.firstChild (x := x) (xs := xs) observed
-  exact ⟨req,k,o,slots.token neq rep,child,ran,response,tail⟩
+  exact ⟨req,k,o,slots.storage.token neq rep,child,ran,response,tail⟩
 
 -- A role cannot be silently discharged by a proof for the other peer.
 example : TokenPeer.supports ThreePool.lpMethods = false := by decide +kernel
