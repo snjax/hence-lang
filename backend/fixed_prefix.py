@@ -1,12 +1,18 @@
 """Find a common prefix of remote views and locked actions before assembly.
 
-Only the pure read prefix is shared. Each arm supplies its own continuation
+Each arm has its own continuation after the shared reads and optionally
+a shared arithmetic block. The arm supplies its own labels
 and its own destination keys. The bytecode lifter follows the two kinds of
 entry separately, including the acquire and release on the action path.
 """
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from . import fixed_remote, fixed_sends, fixed_updates
+
+
+if TYPE_CHECKING:
+    from .fixed_formula import Formula
 
 
 @dataclass(frozen=True)
@@ -15,6 +21,7 @@ class Prefix:
     sequence: int
     count: int
     order: tuple[int, ...]
+    formula: "Formula | None" = None
 
     @property
     def target(self):

@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_dispatch, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_dispatch, fixed_formula, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -392,6 +392,12 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                     if opts.get("join_reads") and opts.get("inline_mixed_reads"):
                         costs = {k: gains.get(k, 0) + delta.get(k, 0) for k in gains.keys() | delta.keys()}
                         common.append((opts | dict(prefixes=prefixes), costs))
+                if _math_replay(calls):
+                    shared, savings = fixed_formula.discover(prefixes, reads, calls)
+                    if savings:
+                        common += [(opts | dict(prefixes=shared), gains | {
+                            name: gains.get(name, 0) + amount for name, amount in savings.items()})
+                            for opts, gains in common]
                 layouts = common + layouts
             queries = list(fixed_remote.groups(reads))
             for opts, gains in layouts.copy():

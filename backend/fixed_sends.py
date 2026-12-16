@@ -647,7 +647,18 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                         retired.add(index)
                         return True
 
-                depth = checks(step.before, depth, consume)
+                if common and common.formula and step is call.following[-1]:
+                    plan = common.formula
+                    depth = checks(step.before[:1], depth)
+                    # The shared calculation leaves a return PC below its
+                    # results. Track it as a stack word with no DSL binding.
+                    assert not saved and not retired and depth == plan.source
+                    emit(plan.action())
+                    saved[("return", j)] = depth
+                    saved_at.append(depth)
+                    depth = checks(step.before[1+plan.count:], depth+plan.count)
+                else:
+                    depth = checks(step.before, depth, consume)
             # Load only at the first actual request, never across its
             # guards. Preserve bind indices by recording the new word
             # like any other cached operand. If no space remains, replace

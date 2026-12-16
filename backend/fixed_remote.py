@@ -412,8 +412,11 @@ def emit(reads, arm, emit, *, done, inline=False, compact=True, join=False, reus
                 emit(f"@queries{i} JUMP")
         if common:
             emit(f"{common.view}: DEST")
-            for part in _layout(rows[0], keys, continuation=True)[-1]:
-                emit(part)
+            if common.formula:
+                emit(common.formula.view(common.count))
+            else:
+                for part in _layout(rows[0], keys, continuation=True)[-1]:
+                    emit(part)
             emit("32 0 RETURN")
             continue
         if len(rows) > 1:
