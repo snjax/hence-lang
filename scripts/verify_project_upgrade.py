@@ -1,8 +1,8 @@
 """Replay two Fixed projects and a client upgrade from trusted project manifests.
 
-The two linked histories stand separately. The replacement theorem is for
-supported direct client histories at a transaction boundary. Proxy execution
-is outside the theorem.
+With client scopes, mixed execution crosses the transaction-boundary
+replacement. Economic and provider histories are still separate. Proxy
+execution is outside the theorem.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -92,18 +92,60 @@ def requests :=
     for j, (field, i) in enumerate(zip(plan.rules.tokens, plan.indices, strict=True)):
         decls.append(f"def role{j} := infer_role {ns}.State.{field} from addresses with requests")
         rows.append(f'("{field}", s.{field}, role{j}, creation{i}, runtime{i})')
-    decls.append(f"""def assigned (s : {ns}.State) : List (String × Nat × List Header × Bytes × Bytes) :=
+    decls.append(f"""def targets (s : {ns}.State) : List Nat := [{", ".join("s." + f for f in plan.rules.tokens)}]
+def roles := [{", ".join(f"role{j}" for j in range(len(rows)))}]
+def images := [{", ".join(f"runtime{i}" for i in plan.indices)}]
+def assigned (s : {ns}.State) : List (String × Nat × List Header × Bytes × Bytes) :=
   [{", ".join(rows)}]
 end {version}Peers""")
     return "\n".join(decls)
 
 
+class Mixed:
+    """Extra declarations and obligations inside the same client Delivery."""
+
+    modules = ("IR.Auto.InferRoles", "IR.Auto.Batch.PairMixedUpgrade", "IR.Auto.Batch.RoleNetwork")
+
+    def __init__(self, assignments, groups, plans, trust):
+        self.declarations = "open EVM IR.Auto.FrameProof DSL.Fixed\n" + assignments
+        proof = ["open IR.Auto.FrameProof"]
+        actions = fixed_roles.ACTIONS
+        for version, plan, items in zip(upgrade.VERSIONS, plans, groups, strict=True):
+            methods = f"_root_.{version}DSL.{items[0][1]}.methods"
+            targets = version + "Peers.targets"
+            names = ", ".join(f"{version}Peers.role{i}" for i in range(len(plan.rules.tokens)))
+            proof.append(f"""theorem fixed{version} : FixedPeers {targets} {methods} := by
+  verify_peers {methods} with {targets} {actions} {actions}
+theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
+  verify_routes {methods} with {targets} and {version}Peers.roles [{names}, {actions[1:-1]}]""")
+        proof.append(f"""theorem supplied :
+    Remote.Supplies EarlierPeers.roles EarlierPeers.images ∧
+    Remote.Services Remote.quiet EarlierPeers.roles EarlierPeers.images :=
+  Remote.networkPeers.sound (by {auto_trust.Tactics(trust).closed})
+""")
+        self.proof = "\n".join(proof)
+
+    @staticmethod
+    def claim(args):
+        return f"""Remote.Supplies EarlierPeers.roles EarlierPeers.images ∧
+    Remote.Services Remote.quiet EarlierPeers.roles EarlierPeers.images ∧
+    Asset.MixedUpgrade {args}
+      EarlierPeers.targets LaterPeers.targets EarlierPeers.roles EarlierPeers.images scopeInputs"""
+
+    witness = """supplied.1, supplied.2,
+    Asset.mixedUpgrade compatible Earlier.certified Later.certified
+      fixedEarlier routesEarlier fixedLater routesLater (fun _ => rfl) supplied.1 covered"""
+
+
 def migration(plans, groups, trust, requests):
     clients = [items[0] for items in groups]
-    abi, expected, proof, _ = upgrade.assemble(clients, trust, keep_behavior=True, requests=requests)
-    expected = "import FormalEVM.IR.Auto.InferRoles\n" + expected + project.link.REQUEST_HEAD + "\n"
-    for version, plan, items in zip(upgrade.VERSIONS, plans, groups, strict=True):
-        expected += roles(version, plan, items) + "\n"
+    assignments = "".join(roles(version, plan, items) + "\n"
+                          for version, plan, items in zip(upgrade.VERSIONS, plans, groups, strict=True))
+    extra = Mixed(assignments, groups, plans, trust) if requests else None
+    abi, expected, proof, _ = upgrade.assemble(clients, trust, keep_behavior=True, requests=requests, extra=extra)
+    if not extra:
+        expected = "import FormalEVM.IR.Auto.InferRoles\n" + expected
+    expected += project.link.REQUEST_HEAD + "\n" + ("" if extra else assignments)
     expected += """
 def ProjectDelivery : Prop :=
   Delivery ∧ ∀ a, EarlierPeers.assigned a = LaterPeers.assigned (migrate a)
@@ -149,6 +191,8 @@ def verify(old, first, new, second, *, trust=None, out=None):
     requests = compatible(*sources)
     plans = [plan for plan, _ in sources]
     modules = upgrade.dependencies(sources[0][1][0], True, bool(requests))
+    if requests:
+        modules += Mixed.modules
     generated = project.generate_many(sources, trust, extra_modules=modules)
     groups = [result.items for result in generated]
     with TemporaryDirectory() as folder, ThreadPoolExecutor(max_workers=views.workers()) as pool:
@@ -169,9 +213,11 @@ def verify(old, first, new, second, *, trust=None, out=None):
     print("Direct histories require coverage, separated keys and supported child frames in both versions.")
     if requests:
         print(f"Verified pair-key separation for {len(requests)} requests decoded under both client ABIs.")
+        print("Mixed execution crosses replacement for direct calls to the client and local-code roots.")
+        print("Provider addresses must differ from the client and have the pinned images at deployment.")
     else:
         print("A common separated key domain covering both client histories is required.")
-    print("No proxy execution or joint client/provider history across replacement was proved.")
+    print("Proxy execution and token accounting across replacement are outside this theorem.")
 
 
 def main():

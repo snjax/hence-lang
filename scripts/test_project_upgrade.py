@@ -145,14 +145,21 @@ class TestTransition(unittest.TestCase):
 def check_roles(proof):
     # Exercise the actual Lean equality without rerunning bytecode replay.
     head, rest = proof.split("namespace LaterPeers\n", 1)
-    later = rest.split("end FormalEVM.Request", 1)[0]
+    later = rest.split("end LaterPeers", 1)[0] + "end LaterPeers\n"
     assert later.count('"coinX", s.coinX') == later.count('"coinY", s.coinY') == 1
     swapped = later.replace('"coinX", s.coinX', '"coinX", s.coinY').replace('"coinY", s.coinY', '"coinY", s.coinX')
-    obligation = swapped.split("Delivery ∧ ", 1)[1].strip()
-    mutated = (head + "namespace LaterPeers\n" + swapped +
-               f"example : {obligation} := fun _ => rfl\nend FormalEVM.Request\n")
-    with unittest.TestCase().assertRaisesRegex(RuntimeError, r"(?i)type mismatch"):
+    assert swapped.count("[s.coinX, s.coinY]") == 1
+    swapped = swapped.replace("[s.coinX, s.coinY]", "[s.coinY, s.coinX]")
+    obligation = proof.split("Delivery ∧ ", 1)[1].split("end FormalEVM.Request", 1)[0].strip()
+    mutated = head + "namespace LaterPeers\n" + swapped + f"""
+example : {obligation} := fun _ => rfl
+example : ∀ a, LaterPeers.targets (migrate a) = EarlierPeers.targets a := fun _ => rfl
+end FormalEVM.Request
+"""
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, r"(?i)type mismatch") as raised:
         up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=mutated)
+    errors = str(raised.exception).lower()
+    assert errors.count("error:") == errors.count("error: type mismatch") == 2, errors
 
 
 def linked(folder, packages):
@@ -177,9 +184,14 @@ def check_artifacts(folder, proof, first, second):
     assert audit["sourceProofSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
     for name in ("PairHistory.Migration", "PairHistory.Upgrade", "PairScope.Both", "Timed.KeepsBehavior",
-                 "Timed.KeepsABI", "EarlierPeers.assigned a = LaterPeers.assigned (migrate a)",
+                 "Asset.MixedUpgrade", "Remote.Services Remote.quiet", "Timed.KeepsABI",
+                 "EarlierPeers.assigned a = LaterPeers.assigned (migrate a)",
                  "theorem delivered : ProjectDelivery"):
         assert name in text, name
+    # One set of existential plan, router and endpoint witnesses for all histories.
+    args = text.split("PairHistory.Upgrade ", 1)[1].split("\n#eval", 1)[0]
+    assert ("Asset.MixedUpgrade " + args + "\n      EarlierPeers.targets LaterPeers.targets "
+            "EarlierPeers.roles EarlierPeers.images scopeInputs ∧") in text
     for package, count in ((first, 13), (second, 14)):
         abi = json.loads((package / "client/abi.json").read_bytes())
         names = [e["name"] for e in abi if e["type"] == "function"]

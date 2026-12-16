@@ -83,7 +83,7 @@ theorem behaviorPreserved : {relation} := by
     return projection, claim, proof, "(fun _ => rfl), " * (3 if pairs else 2) + "behaviorPreserved, "
 
 
-def pair_upgrade(specs, retention, witness):
+def pair_upgrade(specs, retention, witness, *, extra=None):
     """Bind both image proofs, the switch and the continuation to one layout
     and the actual declared invariants. Each constructor has its own suffix policy."""
     binders, clauses, terms, images = [], [], [], []
@@ -103,11 +103,16 @@ def pair_upgrade(specs, retention, witness):
     link = layout + " Earlier.condition Later.condition migrate"
     _, ns, _, code, _ = specs[-1]
     methods = f"routerL Later.events _root_.{ns}.methods gsL readsL writesL"
+    args = f"""{images[0]} migrate {code}
+      Later.slots Later.pairBase Later.condition {methods}"""
+    if extra is not None:
+        # Use exactly the same byte literals, plans, routers and row witnesses.
+        retention += extra.claim(args) + " ∧\n    "
+        witness += extra.witness + ", "
     delivery = f"""  ∃ {' '.join(binders)},{"".join(clauses)}
     {retention}PairHistory.Migration previous current {link} ∧
     PairHistory.Continue {link} {code} {methods} ∧
-    PairHistory.Upgrade {images[0]} migrate {code}
-      Later.slots Later.pairBase Later.condition {methods}"""
+    PairHistory.Upgrade {args}"""
     proof = f"""theorem compatible : PairHistory.Migration previous current {layout}
     Earlier.Safe Later.Safe migrate := by
   refine ⟨rfl, ?_, fun _ => rfl, fun _ => rfl, ?_⟩
@@ -165,9 +170,13 @@ def compatible_profiles(earlier, later):
     return address, pairs
 
 
-def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None):
+def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None, extra=None):
     address, pairs = compatible_profiles(items[0][0], items[1][0])
     modules = dependencies(items[0][0], keep_behavior, requests is not None)
+    if extra is not None:
+        if not pairs:
+            raise ValueError("pair migration extension requires pair tables")
+        modules += extra.modules
     imports, parts, proofs, specs, names, abi = scope(items, VERSIONS, modules)
     keep_abi = keep_abi or keep_behavior
     projection, claim, behavior_proof, witness = (
@@ -177,14 +186,17 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None
         witness = "abiPreserved, " + witness
     declaration = ""
     if requests is not None:
-        declaration, extra, lemma = shared_scope(names, requests, trust)
-        claim = extra + claim
+        declaration, scope_claim, lemma = shared_scope(names, requests, trust)
+        claim = scope_claim + claim
         behavior_proof = lemma + behavior_proof
         witness = "covered, " + witness
     old, new = names
     if pairs:
         extend, columns = "extend_pair_record", "pair_names"
-        delivery, preservation, verified = pair_upgrade(specs, claim, witness)
+        delivery, preservation, verified = pair_upgrade(specs, claim, witness, extra=extra)
+        if extra is not None:
+            declaration += extra.declarations
+            behavior_proof += extra.proof
     else:
         extend, columns, delivery, preservation, verified = linear_upgrade(specs, address, trust, claim, witness)
     inputs = f"""
