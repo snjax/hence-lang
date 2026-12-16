@@ -1,0 +1,51 @@
+{
+  "anvil": "1.4.4+05794498",
+  "hardfork": "Cancun",
+  "routerCheck": "GatedBucket.check native_decide",
+  "market": {
+    "images": {
+      "default": {
+        "bytes": 3190,
+        "runtimeSha256": "684954686e3f4d67f0e9f019b914b11c36c2a586ba127fe91c9b3be4c44bd332",
+        "create": 742708
+      },
+      "compact": {
+        "bytes": 3188,
+        "runtimeSha256": "faeecc3f3791b344d6522c2cc7d8cbcf984947227dbe4f1dd52482b402710b0a",
+        "create": 742300
+      }
+    },
+    "savedPerCreate": 408,
+    "identicalCalls": {
+      "exchanges": {
+        "transactions": 163,
+        "gas": 5764968
+      }
+    }
+  },
+  "threePool": {
+    "images": {
+      "default": {
+        "bytes": 8555,
+        "runtimeSha256": "379c54e07291b7334656ca60c20d118517ef91f9aeca1a6ea92c7a2e83132278",
+        "create": 2126311
+      },
+      "compact": {
+        "bytes": 8553,
+        "runtimeSha256": "ecf8ca8b823e0fcd9364c2dc2fb80f970c76da586a942acf76c901f9f60c462b",
+        "create": 2125867
+      }
+    },
+    "savedPerCreate": 444,
+    "identicalCalls": {
+      "pool": {
+        "transactions": 34,
+        "gas": 2265820
+      },
+      "linked": {
+        "transactions": 34,
+        "gas": 2248919
+      }
+    }
+  }
+}
