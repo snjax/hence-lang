@@ -13,7 +13,10 @@ def main():
     data, axioms = gas.evaluate()
     with TemporaryDirectory() as temp, patch.object(gas, "evaluate", return_value=(data, axioms)):
         report = gas.report()
+        assert report["format"] == "fem-three-pool-gas-v3"
         assert report["basis"]["axioms"] == axioms
+        assert report["basis"]["entryRule"] == gas.ENTRY_RULE
+        assert report["profiles"]["local"]["rule"] == gas.LOCAL["rule"]
         images = {}
         for key, option in (("client", "runtime"), ("lp", "lp"), ("coin", "coin")):
             image = bytes(data[key])
@@ -29,17 +32,24 @@ def main():
     rows = report["methods"]
     assert len(rows) == len(data["methods"])
     expected = {i for profile in gas.PROFILES for i in data[profile]["indices"]}
-    assert expected and len(expected) < len(rows)
+    local = {i for i, h in enumerate(data["methods"]) if h["local"]}
+    assert expected and local and expected.isdisjoint(local)
+    assert {rows[i]["staticLocal"] for i in local} == {True, False}
     for i, (method, row) in enumerate(zip(data["methods"], rows, strict=True)):
         assert row["signature"] == method["signature"]
         assert int(row["selector"], 16) == method["selector"]
+        assert row["entryFee"] == method["entryFee"] > 0
+        assert row["staticLocal"] == (i in local and method["view"])
         if i in expected:
             assert row["status"] == "conditional" and row["profile"] in gas.PROFILES
-            assert row["frame"] >= row["body"] > 0
-            if row["profile"] == "moves":
+            assert row["body"] > 0 and row["frame"] >= row["entryFee"] + row["body"]
+            if gas.PROFILES[row["profile"]].get("variablePaths"):
                 assert row["reads"] is None and not method["view"]
             else:
                 assert row["reads"] and all(r["peerGas"] > 0 for r in row["reads"])
+        elif i in local:
+            assert row["status"] == "existential" and row["profile"] == "local"
+            assert row["frame"] is row["body"] is row["reads"] is None
         else:
             assert row["status"] == "unknown" and row["reason"]
             assert row["frame"] is row["body"] is row["reads"] is None
@@ -51,6 +61,21 @@ def main():
         indices = [len(rows) - 1 - j for j in data[key]["indices"]]
         changed[key] = dict(data[key], indices=indices)
     assert gas.methods(changed) == list(reversed(rows))
+    def rewrite(i, **patch):
+        methods = data["methods"].copy()
+        methods[i] = dict(methods[i], **patch)
+        return gas.methods(dict(data, methods=methods))
+
+    writable = next(i for i in local if not rows[i]["view"])
+    rejected(lambda: rewrite(writable, staticLocal=True), "Invalid local eligibility")
+    rejected(lambda: rewrite(writable, local=1), "Invalid local eligibility")
+    rejected(lambda: rewrite(writable, entryFee=0), "Invalid entry fee")
+    rejected(lambda: rewrite(next(iter(expected)), local=True), "duplicate method index")
+    # Losing eligibility cannot turn an existential threshold into a gas estimate.
+    absent = rewrite(writable, local=False)[writable]
+    assert absent["profile"] is None and absent["status"] == "unknown"
+    assert absent["entryFee"] and absent["frame"] is absent["body"] is None
+
     for profile in gas.PROFILES:
         group = data[profile]
         i = group["indices"][0]
@@ -58,6 +83,9 @@ def main():
         altered = dict(first, frame=first["frame"] + 1)
         shifted = dict(data, **{profile: dict(group, rows=[altered, *rest])})
         assert gas.methods(shifted)[i]["frame"] == altered["frame"]
+        short = dict(first, frame=first["body"] + rows[i]["entryFee"] - 1)
+        low = dict(data, **{profile: dict(group, rows=[short, *rest])})
+        rejected(lambda: gas.methods(low), "omits entry or body cost")
         missing = gas.methods(dict(data, **{profile: dict(group, rows=None)}))
         assert all(missing[j]["frame"] is None and missing[j]["status"] == "unknown"
                    for j in group["indices"])
@@ -65,7 +93,8 @@ def main():
         wrong = dict(data, **{profile: dict(group, rows=[different, *rest])})
         rejected(lambda: gas.methods(wrong), "does not match")
     rejected(lambda: gas.parse("READ_GAS {}"), "axiom report")
-    print(f"ThreePool funded gas tables: {len(expected)} conditional, {len(rows) - len(expected)} unknown")
+    print(f"ThreePool gas: {len(rows)} entry fees, {len(expected)} numerical frame bounds, "
+          f"{len(local)} existential thresholds, {len(rows) - len(expected) - len(local)} unknown")
 
 
 if __name__ == "__main__":

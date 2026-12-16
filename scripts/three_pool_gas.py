@@ -1,4 +1,4 @@
-"""Export sufficient entry gas for ThreePool methods with certified peer calls.
+"""Export conditional gas bounds and local progress guarantees for ThreePool.
 
 Run python3 scripts/three_pool_gas.py [--runtime PACKAGE/runtime.hex].
 The default client is the image imported by Lean. Optional image arguments
@@ -22,6 +22,28 @@ COIN = ROOT / "backend/token.runtime.hex"
 LP = ROOT / "backend/curve_lp.runtime.hex"
 PROOFS = "FormalEVM.ThreePool.ReadGas"
 CALLS = "FormalEVM.IR.Auto.Batch.Timed.Calls"
+ENTRY_RULE = "ThreePoolGas.entryFee_eq"
+LOCAL = {
+    "rule": "ThreePoolGas.localProgress",
+    "policy": "FormalEVM.IR.Auto.Coverage.eligible",
+    "certificate": "FormalEVM.ThreePool.complete",
+    "invariant": "FormalEVM.ThreePool.Ready.supplied",
+    "conditions": [
+        "Direct call with codeAt equal to the frame owner.",
+        "ThreePool.Ready: valid storage fits the DSL fields. Coin, owner, future owner and "
+        "LP token addresses fit 160 bits.",
+        "The DSL program for this input and state finishes locally with a successful result.",
+        "local must hold in a writable frame, staticLocal in a read-only frame.",
+    ],
+    "guarantee": (
+        "For each such state and frame, some final state, cost and threshold exist, "
+        "with cost at most the threshold. Below it execution is exceptional with rollback "
+        "and zero gas left. At or above it execution returns the DSL result words and "
+        "leaves entry gas minus cost. Neither number is exported."
+    ),
+}
+# A peer profile carries numerical rows from a proof-carrying schedule.
+# The local witness belongs to Prop and cannot supply a numerical row.
 PROFILES = {
     "coins": {
         "peer": "coin",
@@ -40,6 +62,7 @@ PROFILES = {
     },
     "moves": {
         "peer": "coin",
+        "variablePaths": True,
         "pricing": "Maximum over live call paths, including optional transfers, "
                    "using MoveTree.readCap and Token.MaxGas.reserve.",
         "table": "FormalEVM.ThreePool.MoveGas.checked",
@@ -69,6 +92,7 @@ PROFILES = {
 
 def parse(output):
     roots = {p[k] for p in PROFILES.values() for k in ("table", "effects", "rule") if k in p}
+    roots.update((ENTRY_RULE, LOCAL["rule"]))
     audits = re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
     if sorted(name for name, _ in audits) != sorted(roots):
         raise ValueError("Missing or ambiguous Lean axiom report")
@@ -82,7 +106,8 @@ def parse(output):
 
 
 def evaluate():
-    lake_build.build(PROOFS, "FormalEVM.ThreePool.MoveGas", stdout=sys.stderr)
+    lake_build.build(PROOFS, "FormalEVM.ThreePool.MoveGas", "FormalEVM.ThreePool.Ready",
+                     "FormalEVM.IR.Auto.Progress", stdout=sys.stderr)
     run = lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/ThreePoolGas.lean",
                          capture_output=True, text=True)
     if run.returncode:
@@ -94,7 +119,16 @@ def methods(data):
     result = [dict(h, selector=f"0x{h['selector']:08x}", profile=None, status="unknown",
                    frame=None, body=None, reads=None, reason="Outside the checked gas tables")
               for h in data["methods"]]
-    for key in PROFILES:
+    for h in result:
+        if type(h["entryFee"]) is not int or h["entryFee"] <= 0:
+            raise ValueError("Invalid entry fee")
+        if (type(h["local"]) is not bool or type(h["staticLocal"]) is not bool
+                or (h["staticLocal"] and not (h["local"] and h["view"]))):
+            raise ValueError("Invalid local eligibility")
+        if h["local"]:
+            h.update(profile="local", status="existential")
+            del h["reason"]
+    for key, profile in PROFILES.items():
         group = data[key]
         indices, rows = group["indices"], group["rows"]
         if rows is None:
@@ -107,8 +141,11 @@ def methods(data):
             if row is None:
                 h["reason"] = "No complete estimate for this group"
                 continue
-            if row["signature"] != h["signature"] or (key != "moves" and not row["reads"]):
+            if (row["signature"] != h["signature"]
+                    or (not profile.get("variablePaths") and not row.get("reads"))):
                 raise ValueError("Estimate does not match the checked method")
+            if row["frame"] < h["entryFee"] + row["body"]:
+                raise ValueError("Frame estimate omits entry or body cost")
             h.update(status="conditional", body=row["body"], frame=row["frame"], reads=row.get("reads"))
             del h["reason"]
     return result
@@ -123,32 +160,41 @@ def report(runtime=None, coin=COIN, lp=LP):
             raise ValueError(f"{key} bytecode differs from the checked Lean image: {path}")
         images[key] = {"bytes": len(image), "sha256": hashlib.sha256(image).hexdigest()}
     return {
-        "format": "fem-three-pool-gas-v2",
+        "format": "fem-three-pool-gas-v3",
         "images": images,
         "scope": {
+            "entryFee": "Exact cost from PC 0 through the selector and ABI envelope checks "
+                        "for a matching, unlocked, allowed call with enough gas for this prefix. "
+                        "Excludes the action lock write and method body. Included in frame where "
+                        "known. This is not a sufficient budget for the call.",
             "frame": "Sufficient gas at EVM frame entry for successful execution with the "
                      "predicted DSL result, including dispatch. Excludes transaction intrinsic "
                      "gas, deployment and any parent frame. Actual consumption may be lower.",
             "body": "Includes lock release for actions. Already included in frame.",
-            "reads": "Ordered getter schedule for fixed reads. Null for variable paths and unknown rows.",
+            "reads": "Ordered getter schedule for fixed peer reads. Null otherwise.",
             "peerGas": "Child budget from the certified peer profile, included in body.",
-            "unknown": "No sufficiency claim. Null is not zero.",
+            "conditional": "Numerical peer-call bound subject to profile conditions.",
+            "existential": "Local progress for each successful DSL execution. No numerical estimate.",
+            "local": "Local progress policy for a writable frame.",
+            "staticLocal": "Local progress policy for a read-only frame.",
+            "unknown": "No sufficiency claim for the whole call. Null is not zero.",
         },
         "basis": {
             "axioms": axioms,
-            "evaluation": "Lean #eval of proof-carrying tables from local Lake imports. "
+            "entryRule": ENTRY_RULE,
+            "evaluation": "Lean #eval of checked gas tables and local policies from local Lake imports. "
                           "Python binds the byte images, formats JSON and computes SHA-256.",
         },
         "conditions": [
             "Client code matches the image, address is not a precompile, selector matches, "
             "CALLVALUE is zero and calldata meets minCalldataBytes.",
-            "Remote.Ready: transient slot zero is clear. Actions require a writable frame "
-            "and Gate.Installed at the owner.",
+            "Transient slot zero at the owner is clear. Actions require a writable frame.",
+            "For peer profiles only: Remote.Ready holds, including Gate.Installed for actions. "
             "Current execution depth + 1 is at most 1024. Peers are non-precompiles "
             "distinct from the client owner.",
             "All conditions of the method's profile hold. The exporter does not check live state.",
         ],
-        "profiles": PROFILES,
+        "profiles": {**PROFILES, "local": LOCAL},
         "methods": methods(data),
     }
 
