@@ -1,3 +1,6 @@
+import FormalEVM.IR.Auto.Batch.RoleNetwork
+import FormalEVM.World.CodeDirect
+import FormalEVM.ThreePool.Code
 import FormalEVM.ThreePool.Roles
 import FormalEVM.IR.Auto.Batch.RoleABI
 import FormalEVM.CurveLP.Code
@@ -65,4 +68,20 @@ example : Remote.Supplies ThreePool.roles [CurveLP.code, Token.code, Token.code,
 -- Point the mint selector bucket at the call to issuer.owner().
 example : Remote.checks ThreePool.roles
     [CurveLP.code.set 14 72, Token.code, Token.code, Token.code] = false := by native_decide
+-- Literal-address closure cannot follow a target loaded from storage.
+-- Whole-image support and the routed role proof cover the same code.
+def peers := [CurveLP.code, Token.code, Token.code, Token.code]
+example : World.Execution.Coverage.Direct.checks [60,30,40,50,70] ThreePool.code = false :=
+  by native_decide
+example : World.Execution.Coverage.Direct.checks [60,30,40,50,70] CurveLP.code = false :=
+  by native_decide
+example : Remote.networkChecks ThreePool.code ThreePool.roles peers = true := by native_decide
+example : Remote.networkChecks ThreePool.code ThreePool.roles
+    (peers.set 0 (CurveLP.code.set 14 72)) = false := by native_decide
+-- Unreachable unsupported instructions still disqualify either image.
+example : Remote.networkChecks (ThreePool.code ++ [0x5b,0xaa]) ThreePool.roles peers = false :=
+  by native_decide
+example : Remote.networkChecks ThreePool.code ThreePool.roles
+    (peers.set 0 (CurveLP.code ++ [0x5b,0xaa])) = false := by native_decide
+example : Remote.networkChecks [0] good [cycle,cycle] = true := by decide +kernel
 end FormalEVM.TestRoles
