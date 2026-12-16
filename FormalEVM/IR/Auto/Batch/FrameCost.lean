@@ -30,7 +30,7 @@ theorem frameEstimate_eq {p : Bucket.Plan} {f : World.Frame} {h : Header} {budge
     frameEstimate p h budget = FixedEntry.fee p f h + (if h.view then 0 else 105) + budget := by
   have long : 4 ≤ (World.Pure.input f).data.length :=
     Nat.le_trans (Nat.le_add_right 4 _) allow.2
-  simp only [frameEstimate,frameCost,FixedEntry.fee,FixedEntry.charge_eq,long,
+  simp only [frameEstimate,frameCost,FixedEntry.fee,GatedBucket.gateFee,FixedEntry.charge_eq,long,
     ↓reduceIte,GatedBucket.cost,Bucket.groupCost,GatedLinear.cost,hit,routing]
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls
