@@ -1,0 +1,221 @@
+{
+  "solc": "0.9.0+e1c1dafd",
+  "solar": "0.3.1+a849fe3d",
+  "lithe": "0.7.0+ce0b12f7",
+  "litheTarget": "prague",
+  "anvil": "anvil/v1.4.4",
+  "fork": "cancun",
+  "gas": "receipt.gasUsed including intrinsic",
+  "solcMetadata": false,
+  "contract": "ReserveQuotes",
+  "coinX": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+  "coinY": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+  "reserveX": 997,
+  "reserveY": 1000003,
+  "fee": 997,
+  "tokenRuntimeSha256": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e",
+  "rows": [
+    {
+      "profiles": [
+        "fixed"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": false,
+      "initBytes": 270,
+      "initSha256": "1d9b1d3e0706502196022be8219f7501882d4bf8ed2ed144844ee22ba7447394",
+      "runtimeBytes": 208,
+      "runtimeSha256": "f564a1a2fe4eda20b61a5a99306fae24b0ea6dcb4baee8cc8b19a9c371760b2e",
+      "deploy": 143973,
+      "calls": {
+        "sellX(1)": 35727,
+        "sellX(10001)": 35739,
+        "sellX(1000002)": 35751,
+        "sellY(1)": 35738,
+        "sellY(10001)": 35750,
+        "sellY(1000002)": 35762
+      },
+      "callsTotal": 214467,
+      "total": 358440
+    },
+    {
+      "profiles": [
+        "solc/viaIR/1",
+        "solc/viaIR/200"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 486,
+      "initSha256": "3b2d381fce6c3f3a478800ee35c9771608b7bc23101f7736c2cbc9c2156ec7f0",
+      "runtimeBytes": 309,
+      "runtimeSha256": "e2c4e03515bb8fe4bc21b504d42c8ac764341fa7ba8ece18de5744ae5735b4e7",
+      "deploy": 167823,
+      "calls": {
+        "sellX(1)": 35890,
+        "sellX(10001)": 35902,
+        "sellX(1000002)": 35914,
+        "sellY(1)": 35860,
+        "sellY(10001)": 35872,
+        "sellY(1000002)": 35884
+      },
+      "callsTotal": 215322,
+      "total": 383145
+    },
+    {
+      "profiles": [
+        "solc/legacy/1",
+        "solc/legacy/200"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 572,
+      "initSha256": "cd94510389265ca71c17e56c6777d7e9ef952849abe659978be1ebc6f283e00f",
+      "runtimeBytes": 399,
+      "runtimeSha256": "9e3f14fb8088df9259f9508c10e574a61e5a7327dae3cce7ceb177870030aeee",
+      "deploy": 187252,
+      "calls": {
+        "sellX(1)": 36051,
+        "sellX(10001)": 36063,
+        "sellX(1000002)": 36075,
+        "sellY(1)": 36046,
+        "sellY(10001)": 36058,
+        "sellY(1000002)": 36070
+      },
+      "callsTotal": 216363,
+      "total": 403615
+    },
+    {
+      "profiles": [
+        "solar/gas/1",
+        "solar/size/1",
+        "solar/size/200",
+        "solar/size/10000",
+        "solar/size/1000000"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 305,
+      "initSha256": "b25c15207e64ff59de0a27d4715dc4d63e7a58d662bd092e4b41dd90efa088bb",
+      "runtimeBytes": 222,
+      "runtimeSha256": "1a5d2a095f1de23b4fdc44c9d244fb02d31739a8ee322325bdf0d82bf3d9fafb",
+      "deploy": 147453,
+      "calls": {
+        "sellX(1)": 35781,
+        "sellX(10001)": 35793,
+        "sellX(1000002)": 35805,
+        "sellY(1)": 35771,
+        "sellY(10001)": 35783,
+        "sellY(1000002)": 35795
+      },
+      "callsTotal": 214728,
+      "total": 362181
+    },
+    {
+      "profiles": [
+        "solar/gas/200",
+        "solar/gas/10000",
+        "solar/gas/1000000"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 315,
+      "initSha256": "d3dd9cefc304129075658b215d0f9dcb7312132aec64a524e82ddfade29c226b",
+      "runtimeBytes": 232,
+      "runtimeSha256": "09e812b048d931f351c51f01fb5b54709c0e5ca3b68e2f75aafc2e3131f4fd03",
+      "deploy": 149616,
+      "calls": {
+        "sellX(1)": 35782,
+        "sellX(10001)": 35794,
+        "sellX(1000002)": 35806,
+        "sellY(1)": 35771,
+        "sellY(10001)": 35783,
+        "sellY(1000002)": 35795
+      },
+      "callsTotal": 214731,
+      "total": 364347
+    },
+    {
+      "profiles": [
+        "solc/viaIR/10000",
+        "solc/viaIR/1000000"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 637,
+      "initSha256": "d4d102c38af5fb0dbe628f015c4831a09870178bd5b3aa3adb62205bdb8e395f",
+      "runtimeBytes": 460,
+      "runtimeSha256": "d117f1d8877f252dd9a5313bbada7ec849f2e87a44abdeb542e28b9cb27d7770",
+      "deploy": 200513,
+      "calls": {
+        "sellX(1)": 35864,
+        "sellX(10001)": 35876,
+        "sellX(1000002)": 35888,
+        "sellY(1)": 35834,
+        "sellY(10001)": 35846,
+        "sellY(1000002)": 35858
+      },
+      "callsTotal": 215166,
+      "total": 415679
+    },
+    {
+      "profiles": [
+        "solc/legacy/10000",
+        "solc/legacy/1000000"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 0,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 598,
+      "initSha256": "203cbabfeea6c2c50ede04b67d6128e8a8ca0831d4e9fa1dd73439d6fe487646",
+      "runtimeBytes": 425,
+      "runtimeSha256": "8ac397bde1b2f62d048669ef7ac3251c0a4f1f9915c3e5aaf3b336b5c35f4a98",
+      "deploy": 192876,
+      "calls": {
+        "sellX(1)": 36039,
+        "sellX(10001)": 36051,
+        "sellX(1000002)": 36063,
+        "sellY(1)": 36034,
+        "sellY(10001)": 36046,
+        "sellY(1000002)": 36058
+      },
+      "callsTotal": 216291,
+      "total": 409167
+    },
+    {
+      "profiles": [
+        "lithe/prague"
+      ],
+      "client": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+      "guardSlot": 2,
+      "peerGas": 2273,
+      "acceptsExtraConstructorByte": true,
+      "initBytes": 350,
+      "initSha256": "6b5874c1ec1124fafda12d016b1cc0c4b14f4d733b6e1805dd286990050f5763",
+      "runtimeBytes": 271,
+      "runtimeSha256": "24ceaed5835028254fd40145e608e7e0f842669284dca60045e8d2f7337ba668",
+      "deploy": 157929,
+      "calls": {
+        "sellX(1)": 36018,
+        "sellX(10001)": 36030,
+        "sellX(1000002)": 36042,
+        "sellY(1)": 36029,
+        "sellY(10001)": 36041,
+        "sellY(1000002)": 36053
+      },
+      "callsTotal": 216213,
+      "total": 374142
+    }
+  ]
+}
