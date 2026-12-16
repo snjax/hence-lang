@@ -28,19 +28,27 @@ def collect (ds : List (Endpoint σ)) (r w : List Nat) (calls : List Invocation)
 
 def scope (entries : List Key) : LP.Scope := fun x y => (x,y) ∈ entries
 
-theorem covers : ∀ i ∈ calls, PairHistory.Covers ds r w (scope (collect ds r w calls)) i.frame := by
-  intro i mem d _ hit ok
-  have pass : admitted i.frame d = true := by
+theorem includes {f : World.Frame} {entries : List Key}
+    (inside : keys ds r w f ⊆ entries) :
+    PairHistory.Covers ds r w (scope entries) f := by
+  intro d _ hit ok
+  have pass : admitted f d = true := by
     unfold Hit at hit
     unfold Allows Region.allowed at ok
     simp [admitted,hit,ok.1,ok.2]
   constructor
   · intro getter valid
-    refine List.mem_flatMap.mpr ⟨i,mem,List.mem_append_left _ ?_⟩
+    apply inside
+    apply List.mem_append_left
     exact List.mem_filterMap.mpr ⟨d,getter,by simp [pass,valid.1,valid.2]⟩
   · intro writer valid
-    refine List.mem_flatMap.mpr ⟨i,mem,List.mem_append_right _ ?_⟩
+    apply inside
+    apply List.mem_append_right
     exact List.mem_filterMap.mpr ⟨d,writer,by simp [pass,valid]⟩
+
+theorem covers : ∀ i ∈ calls, PairHistory.Covers ds r w (scope (collect ds r w calls)) i.frame := by
+  intro i mem
+  exact includes fun _ h => List.mem_flatMap.mpr ⟨i,mem,h⟩
 
 def check (digest : Key → Nat) (entries : List Key) : Bool :=
   let rows := entries.map fun k => (digest k,k)
@@ -74,23 +82,32 @@ structure Request where
 def project (f : World.Frame) : Request := ⟨f.sender, f.value, f.data⟩
 def probe (q : Request) : Invocation := ⟨⟨0,0,q.sender,q.value,q.data,0,false⟩,none⟩
 
+def Within (ds : List (Endpoint σ)) (r w : List Nat) (requests : List Request) (f : World.Frame) :=
+  keys ds r w f ⊆ collect ds r w (requests.map probe)
+
+/-- A request file names a set of cells. It need not enumerate all amounts,
+recipients or selectors that can use those cells. -/
 def Covered (ds : List (Endpoint σ)) (r w : List Nat) (requests : List Request) :=
   ∃ live, LP.Separate live ∧
-    ∀ f, project f ∈ requests → PairHistory.Covers ds r w live f
+    ∀ f, Within ds r w requests f → PairHistory.Covers ds r w live f
 
 theorem requests {qs : List Request}
     (h : check (fun k => LP.limit k.1 k.2) (collect ds r w (qs.map probe)) = true) :
-    Covered ds r w qs := by
-  refine ⟨_,separate h,?_⟩
-  intro f mem
-  exact covers (ds := ds) (r := r) (w := w) (calls := qs.map probe) (probe (project f))
-    (List.mem_map_of_mem mem)
+    Covered ds r w qs :=
+  ⟨_,separate h,fun _ inside => includes inside⟩
+
+theorem Covered.within {qs : List Request} (ok : Covered ds r w qs)
+    (inputs : ∀ i ∈ calls, Within ds r w qs i.frame) :
+    ∃ live, LP.Separate live ∧ ∀ i ∈ calls, PairHistory.Covers ds r w live i.frame := by
+  obtain ⟨live,sep,all⟩ := ok
+  exact ⟨live,sep,fun i mem => all _ (inputs i mem)⟩
 
 theorem Covered.series {qs : List Request} (ok : Covered ds r w qs)
     (inputs : ∀ i ∈ calls, project i.frame ∈ qs) :
     ∃ live, LP.Separate live ∧ ∀ i ∈ calls, PairHistory.Covers ds r w live i.frame := by
-  obtain ⟨live,sep,all⟩ := ok
-  exact ⟨live,sep,fun i mem => all _ (inputs i mem)⟩
+  apply ok.within
+  intro i mem _ used
+  exact List.mem_flatMap.mpr ⟨probe (project i.frame),List.mem_map_of_mem (inputs i mem),used⟩
 
 macro "verify_pair_scope" : tactic =>
   `(tactic| first

@@ -1,4 +1,4 @@
-"""Prove key separation for every permutation and repetition of the supplied requests."""
+"""Prove key separation for any history accessing only the inferred pair keys."""
 import json
 import re
 

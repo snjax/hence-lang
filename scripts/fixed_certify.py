@@ -140,7 +140,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     print(f"Certified {source.stem} in {directory} for {qualifier}direct histories from successful creation.")
     if pair_scope is not None:
         claim = "RoleLink" if tokens else "PairScope"
-        print(f"{claim}.lean covers key separation for all sequences of the {len(requests)} supplied requests.")
+        print(f"{claim}.lean covers key separation for all sequences using only the pairs "
+              f"inferred from {len(requests)} requests.")
     if query is not None:
         print(f"Every DSL transition from an invariant state {prop.ORDERS[order]} {query}.")
     for i, (method, expr) in enumerate(posts, 1):

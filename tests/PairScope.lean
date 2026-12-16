@@ -38,4 +38,14 @@ example : ∀ i ∈ trace, PairHistory.Covers methods [0] [1,2] (PairScope.scope
   verify_pair_scope
 example : PairScope.Covered methods [0] [1,2] (trace.map fun i => PairScope.project i.frame) := by
   verify_pair_scope
+
+-- One approval is enough for any operation using the same ordered pair.
+def sample := [PairScope.project (call 41 1 [42,100]).frame]
+def inside (i : Invocation) := PairScope.Within methods [0] [1,2] sample i.frame
+example : inside (call 41 1 [42,2^256-1]) := by unfold inside PairScope.Within; native_decide
+example : inside (call 42 2 [41,99,0] [255]) := by unfold inside PairScope.Within; native_decide
+example : inside (call 10 0 [41,42]) := by unfold inside PairScope.Within; native_decide
+example : ¬inside (call 10 0 [42,41]) := by unfold inside PairScope.Within; native_decide
+example : ¬inside (call 43 2 [41,99,0]) := by unfold inside PairScope.Within; native_decide
+example : ¬inside (call 41 1 [43,100]) := by unfold inside PairScope.Within; native_decide
 end Tickets

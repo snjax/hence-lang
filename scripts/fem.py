@@ -394,7 +394,7 @@ def main():
     certify.add_argument("directory", type=Path, help="new output directory")
     certify.add_argument("--engine", choices=("fixed",), required=True)
     certify.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json",
-                         help="prove storage key separation for any sequence of the listed direct calls")
+                         help="prove storage key separation for all direct calls using only pairs in the sample")
     certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
     claims = certify.add_mutually_exclusive_group()
