@@ -47,10 +47,18 @@ def _access(items):
 
 
 def _request(item):
-    fields(item, ("sender", "gas", "data"), ("value", "readOnly", "keep", "timestamp"))
+    fields(item, ("sender", "gas", "data"), ("value", "readOnly", "keep", "timestamp", "access"))
     opening = "none"
+    if "access" in item and "timestamp" not in item:
+        raise ValueError("A request access list requires a transaction opening with timestamp")
     if "timestamp" in item:
-        opening = f"some {{timestamp := {nat(item['timestamp'], 256)}}}"
+        timestamp = nat(item["timestamp"], 256)
+        access = _access(item.get("access", []))
+        opening = f"some {{timestamp := {timestamp}}}"
+        if access:
+            opening = (f"some (let acl : EVM.Deployment.AccessList := {access}\n"
+                       f"        {{ timestamp := {timestamp}, warm := fun a => (acl.lookup a.val).isSome, "
+                       "warmSlot := fun a k => ((acl.lookup a.val).getD []).contains k })")
     return (f"{{ frame := {{ owner := owner, codeAt := owner, sender := {nat(item['sender'], 160)}, "
             f"value := {nat(item.get('value', 0), 256)}, data := {_bytes(item['data'])}, "
             f"gas := {nat(item['gas'], 64)}, readOnly := {_flag(item.get('readOnly', False))} }}, "

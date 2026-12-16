@@ -67,6 +67,18 @@ class MarketHistory(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 output(**fields)
 
+    def test_request_access(self):
+        new = dict(REQUEST, timestamp=42)
+        self.assertEqual(output(requests=[new]), output(requests=[dict(new, access=[])]))
+        rendered = output(requests=[dict(new, access=[[200, [99, 101]], [201, []]]), REQUEST])
+        self.assertIn("acl : EVM.Deployment.AccessList := [(200, [99, 101]), (201, [])]", rendered)
+        self.assertEqual(rendered.count("opening := none"), 1)
+        for invalid in (dict(REQUEST, access=[]), dict(new, access=[[100, [1, 1]]]),
+                        dict(new, access=[[100, []], [100, []]]), dict(new, access=[[2**160, []]]),
+                        dict(new, access=[[200, [2**256]]])):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                output(requests=[invalid])
+
     def test_duplicates(self):
         for fields in (dict(accounts=[dict(address=1)] * 2),
                        dict(accounts=[dict(address=2, storage=[[0, 20], [0, 21]])]),
