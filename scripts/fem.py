@@ -452,6 +452,10 @@ def main():
     roles.add_argument("client", type=Path)
     roles.add_argument("package", type=Path)
     roles.add_argument("--peer", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"), default=[])
+    roles.add_argument("--pair-scope", type=Path, metavar="CLIENT.json",
+                       help="prove key separation for the mixed-table client of --peer roles")
+    roles.add_argument("--peer-scope", type=Path, metavar="PROVIDERS.json",
+                       help="prove key separation for setup and child calls at each mixed-table --peer")
     roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
                        default=[], help="bind reads and bool-returning calls to a verified Accounts provider")
     for command in (roles, certify):
@@ -537,7 +541,8 @@ def main():
             from fixed_roles import link
             return link(args.client, args.package, args.peer, args.token, args.out,
                         trust=args.trust, accounts=args.account, products=args.product,
-                        distinct=args.distinct, funded=args.funded)
+                        distinct=args.distinct, funded=args.funded, pair_scope=args.pair_scope,
+                        peer_scope=args.peer_scope)
         if args.command == "link":
             if args.peer_engine == "accounts":
                 from fixed_accounts_link import link

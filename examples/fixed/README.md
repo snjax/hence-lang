@@ -467,6 +467,31 @@ python3 -B scripts/verify_pair_bundle.py examples/fixed/SharePool.lean .work/Sha
 
 Для проверки в Anvil запусти `python3 -B scripts/test_share_pool_funding.py .work/ShareFunded`, подставив каталог результата с `RoleLink.lean`. Тест передаёт каждому из семи методов ровно указанный бюджет и сверяет вложенные вызовы, события и остатки с ожидаемыми значениями.
 
+## Пул и два токена из DSL
+
+Оба адреса в [SharePool](SharePool.lean) можно связать с независимыми экземплярами [Token](Token.lean). Один пакет используется дважды. У каждого адреса собственные балансы и разрешения.
+
+```sh
+python3 -B scripts/fem.py build examples/fixed/SharePool.lean .work/PoolLocal \
+  --engine fixed --trust native --expected-calls 100
+python3 -B scripts/fem.py build examples/fixed/Token.lean .work/TokenLocal \
+  --engine fixed --trust native --allow-constructor-suffix \
+  --expected-calls 100 --zero-transfer-percent 20
+python3 -B scripts/fem.py link-roles examples/fixed/SharePool.lean .work/PoolLocal \
+  --peer coinX examples/fixed/Token.lean .work/TokenLocal \
+  --peer coinY examples/fixed/Token.lean .work/TokenLocal --distinct coinX coinY \
+  --pair-scope examples/fixed/SharePool.scope.json --peer-scope examples/fixed/Token.scope.json \
+  --trust native --out .work/PoolTokens.lean
+python3 -B scripts/test_share_pool_dsl_token.py .work/PoolLocal .work/TokenLocal \
+  --check-scope examples/fixed
+```
+
+В `PoolTokens.lean` Lean проверяет код создания, исполняемый код и ABI каждого пакета. Из успешного развёртывания пула выводится различие адресов. Нужны установленные по ним образы и отдельный адрес пула. [Сертификат вызовов](../../FormalEVM/IR/Auto/Batch/PairService.lean) связывает запросы пула с методами токена, включая отправителя, аргументы и результат исполнения. Если родительский вызов откатился после удачного перевода, [следующий вызов](../../FormalEVM/IR/Auto/Batch/PairBooks.lean) видит остатки до этого перевода.
+
+[Начальное состояние токена](../../FormalEVM/IR/Auto/Batch/PairOrigin.lean) можно получить из его развёртывания и серии прямых вызовов, например `approve`. Хранилище в конце этой серии должно совпадать с хранилищем в начале работы пула. Дальше теорема охватывает прямые вызовы пула и обращения пула к токенам. Независимые транзакции с токенами между вызовами пула в эту серию не входят.
+
+Из файлов [пула](SharePool.scope.json) и [токенов](Token.scope.json) Lean выводит два множества пар адресов и проверяет разделимость ячеек в каждом. Для `transferFrom` отправителем вложенного запроса служит пул. Суммы, порядок и число вызовов могут меняться. Условие применения доказательства — все затронутые пары, включая предварительные разрешения, входят в соответствующее множество. Без файлов разделимость остаётся предпосылкой. Последняя команда сверяет файлы с вызовами в Anvil Cancun. Это отдельный тест. Доказательства формулы обмена и достаточности газа выше пока относятся к встроенному образу ERC‑20.
+
 ## Вызовы с изменением состояния токена
 
 В [Collection](Collection.lean) метод `collect` вызывает `transferFrom` и запоминает запрошенную сумму. [Treasury](Treasury.lean) дополнительно проверяет адрес управляющего при каждом выводе.

@@ -4,16 +4,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
+import fixed_pair_scope
 import fixed_roles
 import fixed_upgrade
 import fixed_views as views
 
 
-MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairOrigin",
+MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
            "IR.Auto.Batch.Apart")
 
 
-def assemble(items, fields, indices, trust, distinct):
+def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None):
     fixed_roles.validate(fields, distinct)
     if len(fields) != len(indices) or set(indices) != set(range(1, len(items))):
         raise ValueError("one local provider for each external role is required")
@@ -134,6 +135,21 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
         statement = proved[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1)
         proofs.append(f"""theorem tracked{i} : {statement} ({combined(proved)}) :=
   PairHistory.tracks {branch}""")
+    for rows, label, ids, predicate, lemma in (
+        (requests, "clientInputs", [0], "Covered", "requests"),
+        (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
+    ):
+        if rows is None:
+            continue
+        parts.append(f"def {label} : List PairScope.Request := [\n  {fixed_pair_scope.literals(rows)}]")
+        for i in ids:
+            v = versions[i]
+            cond = f"PairScope.{predicate} _root_.{names[i]}.methods"
+            clauses.append(f"Batch.{cond} rd{i} wr{i} {label}")
+            proofs.append(f"""theorem scope{i} : {cond} {v}.pairReadIds {v}.pairWriteIds {label} := by
+  apply PairScope.{lemma}
+  {closed}""")
+            evidence.append(f"scope{i}")
     claim = " ∧\n    ".join(clauses)
     parts.append(f"""def Delivery : Prop :=
   ∃ {" ".join(binders)},
@@ -165,7 +181,9 @@ end FormalEVM.Request
             (*versions, "PairLink"))
 
 
-def link(client, package, peers, out, trust, distinct):
+def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None):
+    requests = fixed_pair_scope.read(pair_scope) if pair_scope is not None else None
+    peer_requests = fixed_pair_scope.read(peer_scope) if peer_scope is not None else None
     inputs, fields, indices = [(client, package)], [], []
     for field, source, folder in peers:
         provider = (Path(source), Path(folder))
@@ -175,7 +193,8 @@ def link(client, package, peers, out, trust, distinct):
         indices.append(inputs.index(provider, 1))
 
     def replay(items, policy):
-        abi, expected, proof, binding, namespaces = assemble(items, fields, indices, policy, distinct)
+        abi, expected, proof, binding, namespaces = assemble(
+            items, fields, indices, policy, distinct, requests=requests, peer_requests=peer_requests)
         with TemporaryDirectory() as folder:
             files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
             report = auto_trust.check(files, Path(folder), expected,
@@ -187,5 +206,10 @@ def link(client, package, peers, out, trust, distinct):
     print("Verified client history and Fixed provider receipts for", ", ".join(fields))
     if distinct:
         print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
+    if requests is not None:
+        print("Verified client key separation from", len(requests), "requests")
+    if peer_requests is not None:
+        print("Verified provider key separation from", len(peer_requests),
+              "requests for prior and child calls within the inferred key set")
     print("Requires installed images and separated keys covering the accessed pairs. "
           "Replays each provider from its initial state or deployment and prior direct calls, including parent rollbacks.")
