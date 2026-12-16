@@ -115,6 +115,41 @@ PROFILES["single"] = dict(
     ],
 )
 
+QUERY = "FormalEVM.ThreePool.QueryGas"
+for group, table, fields in (("amp", "ampChecked", "ampWords"), ("quotes", "quotesChecked", "quoteWords")):
+    PROFILES[group] = {
+        "local": True,
+        "pricing": "Worst-case branch with cold slot reads and checked subroutine limits.",
+        "table": f"{QUERY}.{table}",
+        "rule": CALLS + ".GetterEstimate.computedRuns",
+        "conditions": [
+            f"Eventful.Ready {fields} storage holds. The pool's encoded fields match storage "
+            "and all inputs of the local calculation fit words.",
+            "Covers the DSL outcome, including reverts and failures inside a subroutine.",
+        ],
+    }
+
+WRITES = "FormalEVM.ThreePool.LocalGas"
+for group, table, pre in (
+        ("admin", "writesChecked", "Fits storage"),
+        ("apply", "applyChecked", "Eventful.Ready queued storage"),
+        ("proposal", "proposalChecked", "Eventful.Ready (Words storage) storage"),
+        ("freeze", "freezeChecked", "Eventful.Ready ampWords storage"),
+        ("schedule", "scheduleChecked", "Eventful.Ready ampWords storage")):
+    PROFILES[group] = {
+        "local": True,
+        "action": True,
+        "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
+        "table": f"{WRITES}.{table}",
+        "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
+        "conditions": [
+            f"{pre} holds. The encoded state must match the owner's storage.",
+            "Remote.Ready holds for a writable frame with Gate.Installed. "
+            "WidthGuard.accepted holds for this method's ABI inputs.",
+            "Covers the DSL outcome, including reverts.",
+        ],
+    }
+
 LIQUIDITY = "FormalEVM.ThreePool.LiquidityGas"
 for group, table in (("deposit", "depositChecked"), ("remove", "removeChecked"),
                      ("imbalance", "imbalanceChecked"), ("singleWrite", "singleChecked")):
@@ -153,7 +188,7 @@ def parse(output):
 
 def evaluate():
     lake_build.build(PROOFS, "FormalEVM.ThreePool.GetterGas", "FormalEVM.ThreePool.MoveGas",
-                     LIQUIDITY, "FormalEVM.ThreePool.Ready",
+                     LIQUIDITY, QUERY, WRITES, "FormalEVM.ThreePool.Ready",
                      "FormalEVM.IR.Auto.Progress", stdout=sys.stderr)
     run = lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/ThreePoolGas.lean",
                          capture_output=True, text=True)
@@ -169,7 +204,7 @@ def methods(data):
     for h in result:
         if type(h["entryFee"]) is not int or h["entryFee"] <= 0:
             raise ValueError("Invalid entry fee")
-        if (type(h["local"]) is not bool or type(h["staticLocal"]) is not bool
+        if (type(h["view"]) is not bool or type(h["local"]) is not bool or type(h["staticLocal"]) is not bool
                 or (h["staticLocal"] and not (h["local"] and h["view"]))):
             raise ValueError("Invalid local eligibility")
     for key, profile in PROFILES.items():
@@ -182,7 +217,9 @@ def methods(data):
             if type(i) is not int or not 0 <= i < len(result):
                 raise ValueError("Invalid or duplicate method index")
             h = result[i]
-            if h["profile"] is not None or local != h["local"] or (local and not h["staticLocal"]):
+            if (h["profile"] is not None or local != h["local"]
+                    or (local and (h["view"] == profile.get("action", False)
+                                   or h["staticLocal"] != h["view"]))):
                 raise ValueError("Invalid or duplicate method index")
             h["profile"] = key
             if row is None:
@@ -192,10 +229,10 @@ def methods(data):
                     or (not local and not profile.get("variablePaths") and not row.get("reads"))
                     or (local and row.get("reads") is not None)):
                 raise ValueError("Estimate does not match the checked method")
-            if row["frame"] < h["entryFee"] + row["body"]:
-                raise ValueError("Frame estimate omits entry or body cost")
-            if local and row["frame"] != h["entryFee"] + row["body"]:
-                raise ValueError("Getter frame must equal entry plus body cost")
+            if any(type(row[k]) is not int or row[k] <= 0 for k in ("frame", "body")):
+                raise ValueError("Invalid frame or body cost")
+            if row["frame"] != h["entryFee"] + row["body"] + (0 if h["view"] else 105):
+                raise ValueError("Frame must equal entry, lock acquisition and body cost")
             h.update(status="conditional", body=row["body"], frame=row["frame"], reads=row.get("reads"))
             del h["reason"]
     for h in result:
@@ -253,16 +290,36 @@ def report(runtime=None, coin=COIN, lp=LP):
     }
 
 
+def publish(result, folder):
+    """Write once or compare the complete report with a new Lean evaluation."""
+    raw = (json.dumps(result, indent=2, sort_keys=True) + "\n").encode()
+    path = folder / "report.json"
+    if folder.is_symlink() or path.is_symlink():
+        raise ValueError("Unexpected link in ThreePoolGas")
+    if folder.exists():
+        if (not folder.is_dir() or set(folder.iterdir()) != {path} or not path.is_file()
+                or path.stat().st_size != len(raw) or path.read_bytes() != raw):
+            raise ValueError("ThreePoolGas report differs from the current Lean evaluation")
+    else:
+        folder.mkdir()
+        with path.open("xb") as f:
+            f.write(raw)
+    return "Replayed ThreePoolGas. SHA256 " + json.dumps({path.name: hashlib.sha256(raw).hexdigest()})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, help="require exact match to client runtime hex")
     parser.add_argument("--coin", type=Path, default=COIN, help="verify these coin runtime bytes")
     parser.add_argument("--lp", type=Path, default=LP, help="verify these LP runtime bytes")
+    parser.add_argument("--export", type=Path, help="write or replay report.json in this directory")
+    opts = vars(parser.parse_args())
+    folder = opts.pop("export")
     try:
-        result = report(**vars(parser.parse_args()))
+        result = report(**opts)
+        print(publish(result, folder) if folder is not None else json.dumps(result, indent=2, sort_keys=True))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
-    print(json.dumps(result, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

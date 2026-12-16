@@ -191,6 +191,30 @@ def export_three_pool(source, target, evidence):
     return info
 
 
+def export_three_pool_gas(source, target, evidence, pool):
+    raw = export_checked(source, target, evidence, "ThreePoolGas", {"report.json"})["report.json"]
+    report = json.loads(raw)
+    images = {"client": {k: pool["runtime"][k] for k in ("bytes", "sha256")}}
+    for role, name in (("coin", "token"), ("lp", "curve_lp")):
+        path = source / "backend" / (name + ".runtime.hex")
+        code = bytes.fromhex(path.read_text().removeprefix("0x"))
+        images[role] = {"bytes": len(code), "sha256": sha(code)}
+    if report["images"] != images:
+        raise ValueError("ThreePoolGas bytecode mismatch")
+    abi = json.loads((target / pool["abi"]).read_bytes())
+    signatures = [m["name"] + "(" + ",".join(a["type"] for a in m["inputs"]) + ")"
+                  for m in abi if m["type"] == "function"]
+    rows = report["methods"]
+    if (report["format"] != "fem-three-pool-gas-v3" or not report["basis"]["entryRule"]
+            or len(set(signatures)) != 38 or len(signatures) != 38
+            or [row["signature"] for row in rows] != signatures
+            or any(row["status"] != "conditional" or type(row["frame"]) is not int
+                   or row["frame"] <= 0 for row in rows)):
+        raise ValueError("Incomplete ThreePoolGas coverage")
+    return {"file": "ThreePoolGas/report.json", "format": report["format"],
+            "sha256": sha(raw), "methods": len(rows)}
+
+
 def export_inventory(source, target, evidence, label, example):
     files = {"abi.json", "source.fem", "creation.hex", "runtime.hex", "plan.json",
              "manifest.json", "InventoryBundle.lean"}
@@ -511,6 +535,9 @@ def export(source, target, revision, evidence, *, linked=False):
         images["Market"] = export_market(source, target, evidence)
     if '"scripts/verify_three_pool.py"' in (source / "scripts/check.py").read_text():
         images["ThreePool"] = export_three_pool(source, target, evidence)
+        if '"scripts/three_pool_gas.py"' in (source / "scripts/check.py").read_text():
+            pool = images["ThreePool"]
+            pool["gas"] = export_three_pool_gas(source, target, evidence, pool)
     if (source / "scripts/test_inventory.py").is_file():
         for label in ("InventorySingle", "InventoryPair", "InventoryWarehouse"):
             example = "Warehouse" if label == "InventoryWarehouse" else "Inventory"

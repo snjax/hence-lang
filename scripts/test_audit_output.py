@@ -38,6 +38,7 @@ class LeanBatch(unittest.TestCase):
         expected = set("""
             LocalImages InferUintAction InferRows InferReadRows InferLocalRows PoolABI
             Coverage Bounds Constructor Lifetime Progress RemoteBudget SequenceBudget
+            ReadEstimates LeafRead MoveGas LiquidityGas FlowGas QueryGas
             ExternalTotal LocalMethods Stitch Roles RoleEffects LPExternal Projection
             FixedPostExpr FixedPost FixedSends Preservation ServiceQuery ServiceReserve
             ServiceCharge ServiceTradeDecision InferKernelRows InferSeriesRows InferQueryRows

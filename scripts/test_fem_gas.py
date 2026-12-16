@@ -37,6 +37,7 @@ def check_images(folder, report):
     signatures = [e["name"] + "(" + ",".join(a["type"] for a in e["inputs"]) + ")"
                   for e in abi if e["type"] == "function"]
     assert signatures and [h["signature"] for h in gas["methods"]] == signatures
+    assert all(h["status"] == "conditional" and h["frame"] > 0 for h in gas["methods"])
 
 
 def main():

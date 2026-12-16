@@ -689,7 +689,7 @@ def lean_suite(calls):
 
 
 # Always checked, either in compiler_regressions --linked or in the protocol suite.
-LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "ReadEstimates", "LeafRead", "MoveGas", "LiquidityGas")
+LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "ReadEstimates", "LeafRead", "MoveGas", "LiquidityGas", "FlowGas", "QueryGas")
 
 
 def protocol_probes(bundle):
@@ -1085,6 +1085,8 @@ def checks(args):
                 pool = WORK / "ThreePool"
                 run(sys.executable, "-B", "scripts/verify_three_pool.py", "FormalEVM/DSL/ThreePool", pool,
                     *([] if pool.exists() else ["--export"]))
+                run(sys.executable, "-B", "scripts/three_pool_gas.py", "--runtime", pool / "runtime.hex",
+                    "--export", WORK / "ThreePoolGas")
                 run(sys.executable, "scripts/test_inventory.py", "--output", WORK)
                 run(sys.executable, "scripts/test_allowance.py")
                 run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",

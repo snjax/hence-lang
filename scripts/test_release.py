@@ -432,6 +432,40 @@ class Bundle(unittest.TestCase):
                 release.export_oracle(self.root, self.root / "artifacts", evidence, "Pricing")
             self.write(".work/Pricing/"+n,text)
 
+    def test_three_pool_gas_export(self):
+        self.write("backend/token.runtime.hex", "0x02\n")
+        self.write("backend/curve_lp.runtime.hex", "03")
+        images = {role: {"bytes": 1, "sha256": release.sha(bytes([i]))}
+                  for i, role in enumerate(("client", "coin", "lp"), start=1)}
+        pool = {"runtime": dict(images["client"], file="ThreePool/runtime.hex"), "abi": "abi.json"}
+        abi = [{"name": f"f{i}", "type": "function", "inputs": [{"type": "uint256"}]} for i in range(38)]
+        rows = [{"signature": m["name"] + "(uint256)", "status": "conditional", "frame": 2000} for m in abi]
+        report = {"images": images, "format": "fem-three-pool-gas-v3", "methods": rows,
+                  "basis": {"entryRule": "ThreePoolGas.entryFee_eq"}}
+
+        def export(data, tamper=False):
+            raw = json.dumps(data)
+            evidence = ["Replayed ThreePoolGas. SHA256 " + json.dumps({"report.json": release.sha(raw.encode())})]
+            self.write(".work/ThreePoolGas/report.json", raw + (" " if tamper else ""))
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp)
+                (target / pool["abi"]).write_text(json.dumps(abi))
+                info = release.export_three_pool_gas(self.root, target, evidence, pool)
+                self.assertEqual(info["methods"], len(abi))
+                self.assertEqual(info["sha256"], release.sha((target / info["file"]).read_bytes()))
+                self.assertEqual(json.loads((target / info["file"]).read_bytes()), data)
+
+        export(report)
+        with self.assertRaisesRegex(ValueError, "Unexpected ThreePoolGas proof"):
+            export(report, tamper=True)
+        for role in images:
+            with self.subTest(role=role), self.assertRaisesRegex(ValueError, "bytecode mismatch"):
+                export(dict(report, images={**images, role: {}}))
+        for bad in (rows[:-1], rows[::-1], [dict(rows[0], frame=None), *rows[1:]],
+                    [dict(rows[0], status="unknown"), *rows[1:]]):
+            with self.assertRaisesRegex(ValueError, "Incomplete ThreePoolGas coverage"):
+                export(dict(report, methods=bad))
+
     def test_three_pool_export(self):
         texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.fem")
         loops = ("Invariant.fem", "Reserve.fem")

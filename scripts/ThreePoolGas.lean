@@ -3,6 +3,8 @@ import FormalEVM.ThreePool.Ready
 import FormalEVM.ThreePool.MoveGas
 import FormalEVM.ThreePool.ReadGas
 import FormalEVM.ThreePool.GetterGas
+import FormalEVM.ThreePool.QueryGas
+import FormalEVM.ThreePool.LocalGas
 import FormalEVM.ThreePool.LiquidityGas
 
 /-! Only computed results leave Lean. Keep the indices and ordered calls
@@ -61,12 +63,21 @@ private def moveGroup {P : List Calls.MoveEstimate → Prop} (indices : List Nat
     [("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]
   Json.mkObj [("indices",toJson indices), ("rows",toJson rows)]
 
-private def getterGroup (indices : List Nat) (bs : List Calls.GetterEstimate) : Json :=
-  let rows := bs.map fun b => Json.mkObj
+private def getterGroup (indices : List Nat) (table : Option (List Calls.GetterEstimate)) : Json :=
+  let rows := table.map fun bs => bs.map fun b => Json.mkObj
     [("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]
   Json.mkObj [("indices",toJson indices), ("rows",toJson rows)]
 
 #print axioms GetterGas.checked
+#print axioms Calls.GetterEstimate.computedRuns
+#print axioms QueryGas.ampChecked
+#print axioms QueryGas.quotesChecked
+#print axioms FrameProof.BoundedReceipt.runs
+#print axioms LocalGas.writesChecked
+#print axioms LocalGas.applyChecked
+#print axioms LocalGas.proposalChecked
+#print axioms LocalGas.freezeChecked
+#print axioms LocalGas.scheduleChecked
 #print axioms localProgress
 #print axioms entryFee_eq
 #print axioms MoveGas.checked
@@ -89,7 +100,14 @@ private def getterGroup (indices : List Nat) (bs : List Calls.GetterEstimate) : 
   ("client",toJson (code.map UInt8.toNat)), ("coin",toJson (Token.code.map UInt8.toNat)),
   ("lp",toJson (CurveLP.code.map UInt8.toNat)),
   ("methods",toJson (methods.zipIdx.map fun (d,i) => method d.header i)),
-  ("getters",getterGroup readRows GetterGas.checked.val),
+  ("getters",getterGroup readRows (some GetterGas.checked.val)),
+  ("amp",getterGroup quoteA (QueryGas.ampChecked.map (·.val))),
+  ("quotes",getterGroup quoteRows (QueryGas.quotesChecked.map (·.val))),
+  ("admin",moveGroup admin LocalGas.writesChecked),
+  ("apply",moveGroup applying LocalGas.applyChecked),
+  ("proposal",moveGroup scheduled LocalGas.proposalChecked),
+  ("freeze",moveGroup freezeA LocalGas.freezeChecked),
+  ("schedule",moveGroup changeA LocalGas.scheduleChecked),
   ("moves",moveGroup sequenceRows MoveGas.checked),
   ("trade",moveGroup tradeRows MoveGas.tradeChecked),
   ("deposit",moveGroup depositRows LiquidityGas.depositChecked),
