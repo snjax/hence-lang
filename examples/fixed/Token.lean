@@ -11,7 +11,7 @@ contract Token (s, msg) {
   event Approval(indexed address, indexed address, uint256)
 
   constructor(initial : uint256) =>
-    return { supply := initial, balances := fun owner => if owner = msg.sender then initial else 0 }
+    return { supply := initial, balances := singleBalance msg.sender initial }
 
   view totalSupply() : uint256 => s.supply
   view balanceOf(owner : address) : uint256 => s.balances owner

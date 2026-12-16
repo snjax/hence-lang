@@ -454,7 +454,7 @@ theorem safe_eq : Safe = condition := AddressReads.safe_eq narrow
 theorem initial : Timed.Verified boot code creationPlan {dsl}.init slots Initial := by
   verify_constructor_core with_credit scalarSlots, accountBase with [{columns}, Source.value,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-    finish (first | exact AddressTail.issued (by assumption) | exact (AddressTail.issued (by assumption)).1 | rfl | (dsimp only; split <;> omega) | {tactics.arithmetic})
+    finish (first | exact AddressTail.issued (by assumption) | exact (AddressTail.issued (by assumption)).1 | rfl | (dsimp only [DSL.Fixed.singleBalance]; split <;> omega) | {tactics.arithmetic})
 theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots {invariant} := by
   rw [safe_eq]
   exact initial"""
