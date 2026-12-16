@@ -1,0 +1,122 @@
+"""Rebuild a Fixed pair-table certify bundle in a trusted checkout.
+
+Supply an independently trusted source, request scope and profile. The candidate
+directory is only compared as data, never used as a Lean or Python input.
+"""
+import argparse
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+from tempfile import TemporaryDirectory
+
+import auto_trust
+from fem import method_weights
+import fixed_certify
+from fixed_views import pair_layout
+
+
+def compare(reference, candidate):
+    """Visit only names in the fresh tree. Never follow links or parse candidate bytes."""
+    def visit(directory, fd):
+        paths = {p.name: p for p in directory.iterdir()}
+        names = set(os.listdir(fd))
+        for name in sorted(paths.keys() | names):
+            label = (directory / name).relative_to(reference)
+            if name not in paths:
+                raise ValueError(f"unexpected entry {label}")
+            if name not in names:
+                raise ValueError(f"missing entry {label}")
+            path = paths[name]
+            mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+            if path.is_dir():
+                if not stat.S_ISDIR(mode):
+                    raise ValueError(f"expected a regular directory at {label}")
+                child = os.open(name, flags | os.O_DIRECTORY, dir_fd=fd)
+                try:
+                    visit(path, child)
+                finally:
+                    os.close(child)
+            else:
+                if not stat.S_ISREG(mode):
+                    raise ValueError(f"expected a regular file at {label}")
+                data = path.read_bytes()
+                with os.fdopen(os.open(name, flags, dir_fd=fd), "rb") as stream:
+                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode) or stream.read(len(data) + 1) != data:
+                        raise ValueError(f"{label} differs from independent rebuild")
+
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    root = os.open(candidate, flags | os.O_DIRECTORY)
+    try:
+        visit(reference, root)
+    finally:
+        os.close(root)
+
+
+def verify(source, bundle, *, trust=None, tokens=(), distinct=(), pair_scope=None,
+           expected_calls=None, call_weights=None, allow_constructor_suffix=False):
+    if bundle.is_symlink() or not bundle.is_dir():
+        raise ValueError("expected the certify output directory, without symlinks")
+    candidate = bundle.resolve()
+    for path in (source, pair_scope):
+        if path is not None and (path.parent.resolve().is_relative_to(candidate) or
+                                 path.resolve().is_relative_to(candidate)):
+            raise ValueError("trusted inputs must be supplied independently of the bundle")
+    if expected_calls is not None and expected_calls < 0:
+        raise ValueError("--expected-calls must be nonnegative")
+    if not tokens and pair_scope is None:
+        raise ValueError("supply --token FIELD and/or --pair-scope REQUESTS.json")
+    with TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / source.name
+        snapshot.write_bytes(source.read_bytes())
+        if not pair_layout(snapshot.read_text()):
+            raise ValueError("expected a Fixed source with a Nat[address,address] field")
+        reference = Path(tmp) / "reference"
+        # Do not announce success on a temporary result before comparison.
+        with redirect_stdout(StringIO()):
+            fixed_certify.certify(snapshot, reference, None, trust=trust, tokens=tokens, distinct=distinct,
+                                  pair_scope=pair_scope, expected_calls=expected_calls, call_weights=call_weights,
+                                  allow_constructor_suffix=allow_constructor_suffix)
+        compare(reference, bundle)
+        proof = "RoleLink" if tokens else "PairScope"
+        assumptions = json.loads((reference / "package/assumptions.json").read_bytes())
+    print(f"Verified {source.stem} package and {proof}.lean by exact rebuild (trust {trust or 'kernel'}).")
+    print("Finite direct calls after successful creation at a non-precompile address.")
+    if pair_scope is not None:
+        print("Key separation covers only pairs inferred from the supplied requests.")
+    else:
+        print("Requires LP.Separate and PairHistory.Covers for all accessed pairs.")
+    if tokens:
+        print("Installed runtime code must match the pinned ERC20 at " + ", ".join(tokens) + ". Calls can revert.")
+        for left, right in distinct:
+            print(f"Successful creation implies {left} ≠ {right}.")
+    elif assumptions["profile"] == "abi-only":
+        print("External contracts are ABI-only. Requires Coverage.SupportedSeries.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("source", type=Path, help="trusted Fixed Namespace.lean")
+    parser.add_argument("bundle", type=Path, help="complete certify output, including package/")
+    parser.add_argument("--engine", choices=("fixed",), default="fixed")
+    parser.add_argument("--trust", choices=auto_trust.POLICIES, help="same policy as certify, default kernel")
+    parser.add_argument("--token", action="append", metavar="FIELD", default=[], help="pin repository ERC20 in field")
+    parser.add_argument("--distinct", action="append", nargs=2, metavar=("LEFT", "RIGHT"), default=[])
+    parser.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json", help="trusted list of direct calls")
+    parser.add_argument("--expected-calls", type=int, metavar="N")
+    parser.add_argument("--call-weight", action="append", metavar="METHOD=N")
+    parser.add_argument("--allow-constructor-suffix", action="store_true")
+    args = parser.parse_args()
+    try:
+        verify(args.source, args.bundle, trust=args.trust, tokens=args.token, distinct=args.distinct,
+               pair_scope=args.pair_scope, expected_calls=args.expected_calls, call_weights=method_weights(args.call_weight),
+               allow_constructor_suffix=args.allow_constructor_suffix)
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+        parser.exit(1, f"verify_pair_bundle: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
