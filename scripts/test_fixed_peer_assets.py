@@ -12,9 +12,10 @@ import fixed_views as views
 
 BASE = views.fixed.ROOT / "examples/fixed"
 TOKEN = BASE / "Token.lean"
+CREDITS = views.fixed.ROOT / "tests/FixedCredits.lean"
 
 
-def variants():
+def swapped_actions():
     # Keep the exact declarations, invariant and method order in the bad case.
     # Both operations take (address,uint256) and return a bool acknowledgment.
     original = TOKEN.read_text()
@@ -22,16 +23,8 @@ def variants():
     pay, _, pay_body = transfer.partition("\n")
     grant, _, grant_body = approve.partition("\n")
     assert pay.startswith("transfer(dst") and grant.startswith("approve(spender")
-    wrong = "  external ".join([first, pay + "\n" + grant_body.replace("spender", "dst"),
-                                grant + "\n" + pay_body.replace("dst", "spender"), delegated])
-
-    # Change the indices of balanceOf, transfer and transferFrom independently
-    # of the balance projection's name. No role should depend on these indices.
-    head, total, balance, allowance = first.split("  view ")
-    first = "  view ".join([head, balance, total, allowance])
-    right = "  external ".join([first, delegated.removesuffix("}\n") + "\n", approve,
-                                transfer.rstrip() + "\n}\n"]).replace("balances", "holdings")
-    return wrong, right
+    return "  external ".join([first, pay + "\n" + grant_body.replace("spender", "dst"),
+                               grant + "\n" + pay_body.replace("dst", "spender"), delegated])
 
 
 def cli(*args):
@@ -39,9 +32,8 @@ def cli(*args):
         fem.main()
 
 
-def build(root, program, token, *, reordered):
-    source, package = root / "Token.lean", root / "package"
-    source.write_text(program)
+def build(root, source, token, *, reordered):
+    package = root / "package"
     cli("build", source, package, "--engine", "fixed", "--trust", "native")
     report = json.loads((package / "trust.json").read_text())
     assert report["policy"] == "native" and report["theorem"] == "FormalEVM.Request.delivered"
@@ -74,19 +66,41 @@ def check_rejected(args, root, provider):
     print("Lean rejected the changed token behavior during role linking", flush=True)
 
 
-def check_accepted(args, root, provider):
-    out = root / "Linked.lean"
-    link(args.pool, args.token, *provider, out)
+def check_total(package):
+    # Replay the same deployed bytes against a false total. The two scalar
+    # fields have the same type, but only issued tracks the initial credit.
+    program = CREDITS.read_text().replace("sumsTo s.holdings s.issued", "sumsTo s.holdings s.precision")
+    boot, code = (views._image(package, key) for key in ("creation", "runtime"))
+    files = {name: (package / name).read_text()
+             for name in ("creation.hex", "runtime.hex", "abi.json", "Certificate.lean")}
+    files["Expected.lean"], files["Request.lean"] = views.obligations(
+        views._prelude(CREDITS.stem, program), CREDITS.stem, boot, code,
+        allow_constructor_suffix=views._suffix_hint(boot))
+    try:
+        views.replay(files, "native")
+    except SystemExit as exc:
+        errors = re.findall(r"(\w+\.lean):(\d+):\d+: error: (.*)", str(exc))
+        lines = files["Certificate.lean"].splitlines()
+        if not errors or any(module != "Certificate.lean" or "omega could not prove" not in reason
+                             or not lines[int(n)-1].strip().startswith("finish ")
+                             for module, n, reason in errors):
+            raise
+    else:
+        raise AssertionError("verified a fixed total unrelated to the initial credit")
+    print("Lean rejected the wrong total in the constructor proof", flush=True)
+
+
+def check_delivery(out):
     statement = out.read_text().split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
     assert statement.count("Batch.PairHistory.Flow ") == 5
-    for i in (1, 2):
+    for i, name in enumerate((TOKEN.stem, CREDITS.stem), 1):
         v = f"Provider{i}"
-        inputs = f"{v}.accountBase _root_.{v}DSL.Token.methods"
+        inputs = f"{v}.accountBase _root_.{v}DSL.{name}.methods"
         assert f"Batch.Asset.Standard {inputs}" in statement
         assert f"Batch.Asset.Settles {inputs} {v}.slots {v}.pairBase {v}.events" in statement
     receipt = json.loads(out.with_name(out.name + ".trust.json").read_text())
     assert receipt["policy"] == "native" and receipt["theorem"] == "FormalEVM.Request.delivered"
-    print("Linked a token with renamed balances and reordered methods", flush=True)
+    print("Linked tokens with different layouts and method orders", flush=True)
 
 
 def main():
@@ -96,13 +110,20 @@ def main():
     if not __debug__:
         parser.error("assertions must be enabled")
     args = parser.parse_args()
-    wrong, right = variants()
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        check_rejected(args, root, build(root, wrong, args.token, reordered=False))
+        source = root / TOKEN.name
+        source.write_text(swapped_actions())
+        check_rejected(args, root, build(root, source, args.token, reordered=False))
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        check_accepted(args, root, build(root, right, args.token, reordered=True))
+        source, package = build(root, CREDITS, args.token, reordered=True)
+        for base, path in enumerate((args.token, package), 1):
+            assert f"credit := some ({base}, .arg 0)" in (path / "Certificate.lean").read_text()
+        check_total(package)
+        out = root / "Linked.lean"
+        link(args.pool, args.token, source, package, out)
+        check_delivery(out)
 
 
 if __name__ == "__main__":
