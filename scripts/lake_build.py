@@ -3,6 +3,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 import fcntl
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -46,11 +47,18 @@ _imports = ContextVar("prebuilt_imports", default=None)
 @contextmanager
 def prebuilt_imports():
     """Only for independent test processes inside check.replay's frozen build."""
-    token = _imports.set(lean_environment(ROOT))
+    env = lean_environment(ROOT)
+    if env.get("LEAN_PATH", "").split(os.pathsep, 1)[0] != str(ROOT / ".lake/build/lib/lean"):
+        raise ValueError("Lake environment does not use the frozen FormalEVM build")
+    token = _imports.set(env)
     try:
         yield
     finally:
         _imports.reset(token)
+
+
+def using_prebuilt_imports():
+    return _imports.get() is not None
 
 
 def run(folder, *args, dependency=None, **kwargs):
@@ -59,14 +67,15 @@ def run(folder, *args, dependency=None, **kwargs):
         return _locked(command, fcntl.LOCK_EX, cwd=folder, dependency=dependency, **kwargs)
     if args[:2] in (("env", "lean"), ("env", "leanchecker")):
         env = _imports.get()
-        if env is not None and folder == ROOT and dependency is None and "env" not in kwargs:
-            return read(list(args[1:]), cwd=ROOT, env=env, **kwargs)
+        if env is not None and folder == ROOT and dependency in (None, ROOT) and kwargs.get("env") is None:
+            kwargs["env"] = env
+            return read(list(args[1:]), cwd=ROOT, dependency=dependency, **kwargs)
         return read(command, cwd=folder, dependency=dependency, **kwargs)
     return subprocess.run(command, cwd=folder, **kwargs)
 
 
 def build(*modules, **kwargs):
-    if _imports.get() is not None:
+    if using_prebuilt_imports():
         if not modules or kwargs.keys() - {"stdout"}:
             raise ValueError("Expected explicit module imports inside the test suite")
         for name in modules:
