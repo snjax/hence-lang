@@ -164,7 +164,7 @@ theorem decode (ok : accepted (some r) d) :
 
 /-- Normalize independently of calldata evaluation. Keeping the words abstract
     also avoids repeated kernel reductions of full-width EVM reads. -/
-private theorem normalize (ether : Bool) (side : Exact) (transfer : Bool)
+theorem normalize (ether : Bool) (side : Exact) (transfer : Bool)
     (a : DSL.Ambient) (sender n limit deadline to : Nat)
     (caller : sender < 2^160) :
     let addr := if transfer then some to else none
