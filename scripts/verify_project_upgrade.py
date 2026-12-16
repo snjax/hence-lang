@@ -38,7 +38,9 @@ def read(source, candidates, trust):
             outside(source.parent / obj)
 
     if isinstance(spec, dict):
-        check({k: v for k, v in spec.items() if k != "optimization"})
+        check({k: v for k, v in spec.items() if k not in ("optimization", "history")})
+        if isinstance(spec.get("history"), dict):
+            check(spec["history"].get("file"))
     plan = project.read(source)
     fixed_roles.validate(plan.rules.tokens)
     for path in plan.paths:
@@ -117,7 +119,7 @@ end FormalEVM.Request
 
 
 def bind_images(roots, groups):
-    """Bind every image used for migration to the independent linked build."""
+    """Check every migration input against the rendered files of the linked proofs."""
     for root, items in zip(roots, groups, strict=True):
         for i, (_, _, files) in enumerate(items):
             image = root / (f"provider{i}" if i else "client")
@@ -140,26 +142,15 @@ def verify(old, first, new, second, *, trust=None, out=None):
     sources = [read(path, candidates, trust) for path in (old, new)]
     requests = compatible(*sources)
     plans = [plan for plan, _ in sources]
-    views.build_modules(*views.MIXED, *project.link.dependencies(plans[0].rules),
-                        *upgrade.dependencies(sources[0][1][0], True, bool(requests)),
-                        *(m for _, programs in sources for p in programs
-                          for m in (*views.address_modules(p), *views.shared_modules(p))))
-
-    def item(plan, i, program):
-        path = plan.paths[i]
-        hints = project.generation_options(plan, i, {})
-        files = views.generate_package("build", path, None, trust, program, mixed_built=True, **hints)
-        return program, path.stem, files
-
+    modules = upgrade.dependencies(sources[0][1][0], True, bool(requests))
+    generated = project.generate_many(sources, trust, extra_modules=modules)
+    groups = [result.items for result in generated]
     with TemporaryDirectory() as folder, ThreadPoolExecutor(max_workers=views.workers()) as pool:
         roots = [Path(folder) / name for name in upgrade.VERSIONS]
         for root in roots:
             root.mkdir()
-        pending = [[pool.submit(item, plan, i, program) for i, program in enumerate(programs)]
-                   for plan, programs in sources]
-        groups = [[f.result() for f in group] for group in pending]
-        builds = [pool.submit(project.compile_project, *source, trust, root)
-                  for source, root in zip(sources, roots, strict=True)]
+        builds = [pool.submit(project.deliver, plan, result, trust, root)
+                  for plan, result, root in zip(plans, generated, roots, strict=True)]
         replay = pool.submit(migration, plans, groups, trust, requests)
         for build, root, candidate in zip(builds, roots, candidates, strict=True):
             build.result()

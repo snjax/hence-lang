@@ -187,21 +187,57 @@ def generation_options(plan, i, forecasts):
     return options
 
 
-def compile_project(plan, programs, trust, out):
-    views.build_modules(*views.MIXED, *link.dependencies(plan.rules),
-                        *(("IR.Auto.Batch.PairObserved",) if plan.history else ()),
+@dataclass
+class Generated:
+    items: list[tuple[str, str, dict]]
+    forecasts: list[dict | None]
+
+
+def generate_many(sources, trust, *, extra_modules=()):
+    """Compile each distinct input once in this invocation, never from a candidate."""
+    sources = list(sources)
+    programs = [p for _, group in sources for p in group]
+    views.build_modules(*views.MIXED, *extra_modules,
+                        *(m for plan, _ in sources for m in link.dependencies(plan.rules)),
+                        *(("IR.Auto.Batch.PairObserved",) if any(p.history for p, _ in sources) else ()),
                         *(m for p in programs for m in views.address_modules(p)),
                         *(m for p in programs for m in views.shared_modules(p)))
 
-    forecasts = [None] * len(programs)
-
-    def generate(i, path, program):
+    def generate(plan, i, path, program):
+        forecasts = {}
         options = generation_options(plan, i, forecasts)
         files = views.generate_package("build", path, None, trust, program, mixed_built=True, **options)
-        return program, path.stem, files
+        return (program, path.stem, files), forecasts.get(i)
 
     with ThreadPoolExecutor(max_workers=views.workers()) as pool:
-        items = list(pool.map(generate, range(len(plan.paths)), plan.paths, programs))
+        jobs, groups = {}, []
+        for plan, group in sources:
+            pending = []
+            for i, (path, program) in enumerate(zip(plan.paths, group, strict=True)):
+                # The forecast is a function of the method table, these requests
+                # and the number of deployments sharing this image.
+                workload = ((plan.indices.count(i) if i else 1, tuple(plan.history.requests[i]))
+                            if plan.guided else None)
+                profile = plan.profiles.get("providers" if i else "client", {})
+                key = (path.stem, program, json.dumps(profile, sort_keys=True), workload)
+                if key not in jobs:
+                    jobs[key] = pool.submit(generate, plan, i, path, program)
+                pending.append(jobs[key])
+            groups.append(pending)
+        results = []
+        for pending in groups:
+            items, forecasts = zip(*(job.result() for job in pending), strict=True)
+            results.append(Generated(list(items), list(forecasts)))
+        return results
+
+
+def compile_project(plan, programs, trust, out):
+    generated, = generate_many([(plan, programs)], trust)
+    deliver(plan, generated, trust, out)
+
+
+def deliver(plan, generated, trust, out):
+    items, forecasts = generated.items, generated.forecasts
     # Replay the joint theorem once. It contains constructor and runtime
     # obligations for each distinct image, including the client.
     certify(plan, items, trust, out)

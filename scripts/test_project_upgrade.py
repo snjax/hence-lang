@@ -8,6 +8,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import verify_project_upgrade as up
 
@@ -35,6 +36,41 @@ class TestTransition(unittest.TestCase):
         self.assertEqual(old.rules, new.rules)
         self.assertEqual(old.requests, new.requests)
         self.assertEqual(old.peer_requests, new.peer_requests)
+
+    def test_generate_once(self):
+        first, second = (up.read(path, (), "native") for path in (POOL, NEXT))
+        guided = POOL.with_name("MarketGuided.json")
+        plan = up.project.read(guided)
+        programs = [p.read_text() for p in plan.paths]
+        observed = (plan, programs)
+
+        def compile_image(*args, **kwargs):
+            if "workload" in kwargs:
+                kwargs["workload"]({})
+            return {"runtime.hex": "00"}
+
+        with patch.object(up.views, "generate_package", side_effect=compile_image) as compile_one, \
+                patch.object(up.views, "build_modules") as build:
+            old, new = up.project.generate_many([first, second], "native")
+            build.assert_called_once()
+            self.assertEqual(compile_one.call_count, 3)
+            self.assertIs(old.items[1], new.items[1])
+            self.assertIsNot(old.items[0], new.items[0])
+
+            compile_one.reset_mock()
+            second[0].profiles["providers"] = dict(mixed_jumps=True)
+            up.project.generate_many([first, second], "native")
+            self.assertEqual(compile_one.call_count, 4)
+
+            compile_one.reset_mock()
+            other = up.project.read(guided)
+            other.history.requests[1] = other.history.requests[1][:-3]
+            a, b, c = up.project.generate_many([observed, observed, (other, programs)], "native")
+            self.assertEqual(compile_one.call_count, 3)
+            self.assertEqual(a.forecasts, b.forecasts)
+            self.assertEqual(a.forecasts[1]["expected_calls"], 43)
+            self.assertEqual(c.forecasts[1]["expected_calls"], 42)
+            self.assertIsNot(a.items[1], c.items[1])
 
     def test_roles(self):
         old = up.read(POOL, (), "native")
