@@ -902,7 +902,7 @@ AUTO_TESTS = (
     ("auto_transfer",),
     ("auto_field_inference",),
     ("auto_totals",),
-    ("auto_bank_upgrade",),
+    ("auto_bank_upgrade", "--linked"),
     ("auto_word", "--linked"),
     ("auto_packing", "--linked"),
     ("auto_select", "--linked"),

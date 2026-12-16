@@ -75,7 +75,7 @@ class LeanBatch(unittest.TestCase):
         cases = [("auto", "--full"), ("auto_routing",), ("auto_denials",),
                  ("auto_arguments",), ("auto_entity",), ("auto_issuance",),
                  ("auto_bank_constructor",), ("auto_transfer",), ("auto_field_inference",),
-                 ("auto_totals",), ("auto_bank_upgrade",),
+                 ("auto_totals",), ("auto_bank_upgrade", "--linked"),
                  ("auto_curves", "--linked", "--history"),
                  *((case, "--linked") for case in linked.split())]
         for name, *_ in cases:
