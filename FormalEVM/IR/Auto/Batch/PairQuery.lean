@@ -43,7 +43,7 @@ def report (pairs : σ → Nat → Nat → Nat) : Surface.Report σ :=
     (if x < 2^160 ∧ y < 2^160 then
       rev = false ∧ data = write 32 (s.current k) ∧ t = s.touch k
     else rev = true ∧ data = [] ∧ t = s) ∧
-    (s.current k = pairs a x y → pairs a x y < modulus →
+    ((x < 2^160 ∧ y < 2^160 → s.current k = pairs a x y) → pairs a x y < modulus →
       Surface.Agrees d a ctx i s rev data t)
 
 def Linked (pairs : σ → Nat → Nat → Nat) (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) :=
@@ -86,7 +86,7 @@ private theorem agrees (pairs : σ → Nat → Nat → Nat) (name : String) (a :
     intro eq fits
     have ok := admit pairs name a ctx _ _ fits
     rw [ite_eq_left clean] at ok
-    exact Or.inr ⟨_,LP.limit (WP.words i 4) (WP.words i 36),rfl,congrArg (write 32) eq,rfl,ok⟩
+    exact Or.inr ⟨_,LP.limit (WP.words i 4) (WP.words i 36),rfl,congrArg (write 32) (eq clean),rfl,ok⟩
   · intro dirty
     refine ⟨?_,?_⟩
     · rw [ite_eq_right dirty]; exact ⟨rfl,rfl,rfl⟩

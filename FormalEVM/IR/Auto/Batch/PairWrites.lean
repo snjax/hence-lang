@@ -19,7 +19,8 @@ def owns (pairs : σ → Nat → Nat → Nat) (a : σ) (s : Storage.State)
 def premise (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
     (d : Endpoint σ) : WidthGuard.InputPre σ :=
   fun f a s => Eventful.Ready (Words encode) encode a s ∧
-    (Accounts.spends d.header → owns pairs a s (WP.words (World.Pure.input f) 4) f.sender.val)
+    (WidthGuard.accepted d.header (World.Pure.input f) = true →
+      Accounts.spends d.header → owns pairs a s (WP.words (World.Pure.input f) 4) f.sender.val)
 
 def effect (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (key : Nat × Nat)
     (a b : σ) (s t : Storage.State) :=
@@ -159,7 +160,7 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
         have fits := ready.1.1
         have bounds := ready.1.2
         have senderWidth := f.sender.isLt
-        have key := ready.2
+        have key := ready.2 valid
         generalize_pair valid from fits with key
         intro w bound accepted atPair
         unfold expected Endpoint.admit
