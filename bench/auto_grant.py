@@ -1,6 +1,7 @@
 """Replay both constructor outcomes and exact gas for a shared entity field."""
 import argparse
 import json
+import os
 from pathlib import Path
 
 from inventory import raw
@@ -62,7 +63,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
-    toolchain.activate()
+    # The default release stages only Anvil, not the comparison compilers.
+    toolchain.verify(toolchain.BIN / "anvil", toolchain.TOOLS["anvil"][1])
+    os.environ["PATH"] = str(toolchain.BIN) + os.pathsep + os.environ["PATH"]
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         check(rpc, args.package)

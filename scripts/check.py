@@ -32,6 +32,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Compact.runtime", "IR.Auto.Linear.runtime", "IR.Auto.Table.runtime", "IR.Auto.Verified.installed",
     "IR.Auto.Parameterized.installed", "IR.Auto.Parameterized.progress", "IR.Auto.Parameter.run",
     "IR.Auto.Constructed.created", "IR.Auto.Constructed.installed", "IR.Auto.Constructed.progress",
+    "IR.Auto.Constructed.denied",
     "IR.Auto.Batch.Timed.run", "IR.Auto.Batch.Timed.Verified.deployed",
     "IR.Auto.Batch.Timed.Verified.progress", "IR.Auto.Batch.Timed.Verified.denied",
     "IR.Auto.Genesis.run", "IR.Auto.Genesis.fresh", "IR.Checked.Update.Certified.refines",
@@ -1089,6 +1090,7 @@ def checks(args):
                 trace.result()
                 cells.result()
                 run(sys.executable, "-B", "scripts/engine_suite.py")
+                run(sys.executable, "-B", "bench/auto_grant.py", WORK / "Grant")
                 run(sys.executable, "-B", "scripts/test_view_router.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_view_link.py", "--controls", "--wide")
                 run(sys.executable, "-B", "scripts/test_view_constructor.py")

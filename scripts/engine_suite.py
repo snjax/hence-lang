@@ -26,6 +26,7 @@ EXAMPLES = {
     "AutoPayout": ("auto", "examples/auto/Payout.fem"),
     "AutoProduct": ("auto", "examples/auto/Product.fem"),
     "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
+    "Grant": ("auto", "examples/auto/Grant.fem"),
     "CheckedNextD": ("checked", "examples/checked/NextD.fem"),
     "SolverInvariant": ("solver", "examples/checked/solvers/Invariant.fem"),
     "PreparedReserve": ("prepared", "examples/checked/prepared/Reserve.fem"),

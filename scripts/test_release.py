@@ -309,7 +309,8 @@ class Bundle(unittest.TestCase):
         parents = {second: first for first, second in engine_suite.MIGRATIONS.values()}
         work = self.root / ".work"
         roots = examples.keys() - parents.keys()
-        self.assertEqual((len(roots), len(parents)), (22, 3))
+        self.assertEqual((len(roots), len(parents)), (23, 3))
+        self.assertEqual(examples["Grant"], ("auto", "examples/auto/Grant.fem"))
         initial = [name for name in examples if name in roots][:2]
         rendezvous = Barrier(2, timeout=10)
         fresh = {}
