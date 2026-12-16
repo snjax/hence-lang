@@ -133,7 +133,7 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
         slot, List.lookup, Batch.apply, {BINDINGS}, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure, *]
       all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]
-      all_goals first | assumption | omega
+      all_goals (repeat' apply And.intro) <;> first | assumption | omega
   refine ⟨⟨dispatch.valid, by {closed}, decide_eq_true valid, accepts,
     {{result := .success 0, updates := {seq(updates)}}},
     ?_,rfl,?_,good.2⟩,good⟩

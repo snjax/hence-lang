@@ -86,6 +86,11 @@ def main():
             ctor = json.loads((package / "abi.json").read_bytes())[0]
             assert ctor["type"] == "constructor" and [x["type"] for x in ctor["inputs"]] == inputs
             assert json.loads((package / "plan.json").read_bytes())["slots"] == slots
+        two = (check.ROOT / "examples/auto/Reservations.fem").read_bytes()
+        dynamic = (two.replace(b"constructor()", b"constructor(initial: Nat)")
+                   .replace(b" = 100", b" = initial")
+                   .replace(b"reserved + available == 100", b"reserved + available <= 2^256 - 1"))
+        trial(base / "two", "Two initial totals from an argument and default zero", dynamic)
         trial(base / "inconsistent", "Initial total differs from balance",
               ISSUE.replace(b"supply = initial", b"supply = 11"), reject=True)
         # Keep the runtime intact. Reconstruct both proofs from modified
