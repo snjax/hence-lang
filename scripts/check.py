@@ -364,6 +364,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceLiquidityEntry.Paths.refused",
     "IR.Auto.ServiceLiquidityEntry.enter", "IR.Auto.ServiceLiquidityPay.Certificate.run",
     "IR.Auto.ServiceLiquidityPay.Certificate.bound",
+    "IR.Auto.ServiceLiquidityGas.seedEval", "IR.Auto.ServiceLiquidityGas.issueEval",
+    "IR.Auto.ServiceLiquidityGas.redeemEval", "IR.Auto.ServiceLiquidityGas.provisional",
     "IR.Auto.ServiceCharge.Certificate.eval", "IR.Auto.ServiceCharge.Certificate.bound",
     "IR.Auto.ServiceCharge.Certificate.returned", "IR.Auto.ServiceCharge.Certificate.routed",
     "IR.Auto.ServiceProportion.execute", "IR.Auto.ServiceReserve.Checked.eval", "IR.Auto.ServiceReserve.Checked.blocked",
@@ -968,9 +970,9 @@ MARKET_TESTS = (
     "trade", "reserve", "trades", "price_inputs", "price_limits",
     "quote_result", "quote_gas", "swap_gas", "peer_gas", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
-    "proportion", "liquidity_entry", "liquidity_logs", "liquidity_pay", "route_settlement",
+    "proportion", "liquidity_entry", "liquidity_gas", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
-    "trade_entry", "routes", "route_timing", "route_resolution", "views", "boundaries",
+    "trade_entry", "routes", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
 )
 MARKET_BUNDLE_TESTS = ("denial",)  # Requires the pinned Anvil staged by release.py.
 

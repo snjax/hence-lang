@@ -9,6 +9,7 @@ import FormalEVM.IR.Auto.ServiceEarly
 import FormalEVM.IR.Auto.ServiceBranchGuard
 import FormalEVM.DSL.Exchange.Liquidity.Add
 import FormalEVM.IR.Auto.ServiceLiquidityRefusal
+import FormalEVM.IR.Auto.ServiceLiquidityGas
 import FormalEVM.IR.Auto.ServiceReserveResult
 import FormalEVM.IR.Auto.ServiceQuoteGas
 import FormalEVM.IR.Auto.ServiceLPResult
