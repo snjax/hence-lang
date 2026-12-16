@@ -1,4 +1,4 @@
-import FormalEVM.EVM.Storage
+import FormalEVM.EVM.InstructionSet
 
 /- Every insufficient depth must fault, including the case where the first
    operand is present. Extensions must still reach their own dispatchers. -/
@@ -23,3 +23,12 @@ private def testDepth (arity : Nat) (op : UInt8) : Bool :=
 #guard [0x20,0x33,0x54,0x55,0x5c,0x5d,0xa0,0xf1,0xfa,0xfe].all fun op =>
   run [op] ⟨[],0⟩ 100 == .unsupported
 #guard (Storage.run [0x5f,0x54] ⟨[],0⟩ {} 3000 {}).1 == .done false [] 898
+
+-- Check that extensions still fall through, and that no supported opcode
+-- was omitted from the table when generating the empty-stack outcome.
+#guard (List.range 256).all fun op =>
+  let actual := match Storage.step [op.toUInt8] ⟨[],0⟩ {} {} {} with
+    | .unsupported => false
+    | _ => true
+  actual == supported op
+#guard !(supported 0xf1 || supported 0xfa || supported 0x5c || supported 0x5d)
