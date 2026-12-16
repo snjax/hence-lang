@@ -217,6 +217,15 @@ private def lowerBook (book state ctx encode d result : Expr) (args operands tem
     mkAppM ``Update.Plan.mk #[← mkAppM ``Update.Plan.header #[plan], toExpr tests.toList,
       ← mkAppM ``Update.Plan.writes #[plan], ← mkAppM ``Update.Plan.logs #[plan]]
 
+/-- Keep the call sequence even when the local state is unchanged. A guard
+before the first request still needs the pair that carries it to the backend. -/
+private def effect? (leading : Array Update.Test) (post : Expr) : MetaM (Option Expr) := do
+  if leading.isEmpty then
+    let empty ← [``Update.Plan.tests, ``Update.Plan.writes, ``Update.Plan.logs].allM fun field => do
+      return (← whnf (← mkAppM field #[post])).isAppOf ``List.nil
+    if empty then return none
+  return some (← mkAppM ``Prod.mk #[toExpr leading.toList,post])
+
 private def infer? (state ctx encode : Expr) (book : Option Expr) (slots : Array Expr) (d : Expr) :
     MetaM (Option Inferred) := do
   let d := d.consumeMData
@@ -250,13 +259,14 @@ private def infer? (state ctx encode : Expr) (book : Option Expr) (slots : Array
         let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args,toExpr c.before]
         let tail ← mkListLit (mkConst ``SendStep) more
         let reads := (calls.zipIdx.filterMap fun (c,i) => if c.read then some i else none)
-        let effect ← if book.isSome || result.isAppOf ``Bind.bind || !leading.isEmpty then
+        let usePlan := book.isSome || result.isAppOf ``Bind.bind || !leading.isEmpty
+        let effect ← if usePlan then
             let post ← match book with
               | some projection => lowerBook projection state ctx encode d result vars operands temps
               | none => Update.lowerContinuation ctx encode d result vars slots temps true
-            pure (some (← mkAppM ``Prod.mk #[toExpr leading.toList,post]))
+            effect? leading post
           else pure none
-        let writes ← if effect.isSome then pure [] else changes slots params temps encode result
+        let writes ← if usePlan then pure [] else changes slots params temps encode result
         let name ← mkAppM ``Header.name #[← mkAppM ``Endpoint.header #[d]]
         let plan ← mkAppM ``SendPlan.mk #[name,toExpr first.target,first.tag,toExpr first.args,
           toExpr (types.toList.map Atom.abi),toExpr writes,toExpr caller,tail,toExpr reads]

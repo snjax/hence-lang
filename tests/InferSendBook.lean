@@ -43,6 +43,45 @@ def bothEffects := infer_send_updates both using scalarSlots with_book accountBa
 #guard bothEffects.map (·.2.writes) == List.replicate 2 [(1, .temp 1), (2, .temp 0)]
 #guard (infer_call_targets both using scalarSlots with_book accountBase at fixture) == [37, 37]
 
+-- An exchange can leave the local book untouched. Preserve the inter-call
+-- guard on the next request, and keep any stand-alone checks and events.
+def sent : Event := ⟨"Sent", [(.scalar .uint, false)]⟩
+def unchangedMethods : List (Endpoint State) := api (s, msg) {
+  view reserve() : uint256 => readWord s.token "balanceOf" [msg.self]
+  external sell(n : uint256) => do
+    let x ← readWord s.token "balanceOf" [msg.self]
+    require (n ≤ x)
+    transfer s.token msg.sender n
+    unchanged s
+  external guarded(n : uint256) => do
+    require (n ≤ s.balances msg.sender)
+    transfer s.token msg.sender n
+    unchanged s
+  external checkedAfter(n : uint256) => do
+    transfer s.token msg.sender n
+    require (n ≤ s.balances msg.sender)
+    unchanged s
+  external logged(n : uint256) => do
+    transfer s.token msg.sender n
+    return {state := s, logs := [⟨sent, [n]⟩]}
+}
+def mixed := both ++ unchangedMethods
+def mixedCalls := infer_sends mixed using scalarSlots with_book accountBase
+def mixedEffects := infer_send_updates mixed using scalarSlots with_book accountBase
+#guard mixedCalls.map (·.name) == ["mint", "burn", "sell", "guarded", "checkedAfter", "logged"]
+#guard mixedCalls[2].following.map (·.before) == [[.le (.arg 0) (.temp 0)]]
+#guard (infer_call_groups mixed using scalarSlots with_book accountBase).map List.length ==
+  [1, 1, 2, 1, 1, 1]
+#guard (infer_call_interfaces mixed using scalarSlots with_book accountBase).map Header.name ==
+  ["transferFrom", "transfer", "balanceOf", "transfer", "transfer", "transfer", "transfer"]
+#guard (infer_call_targets mixed using scalarSlots with_book accountBase at fixture) == List.replicate 7 37
+#guard (infer_remotes mixed using scalarSlots).map (·.name) == ["reserve"]
+#guard (infer_interfaces mixed using scalarSlots).map Header.canonical == ["balanceOf(address)"]
+#guard mixedEffects.map (·.2.header.name) == ["mint", "burn", "guarded", "checkedAfter", "logged"]
+#guard (mixedEffects.drop 2).map Prod.fst == [[.le (.arg 0) (.slot 2)], [], []]
+#guard (mixedEffects.drop 2).map (·.2.tests) == [[], [.le (.arg 0) (.slot 2)], []]
+#guard (mixedEffects.drop 2).map (·.2.logs.length) == [0, 0, 1]
+
 -- Keep the scalar order, irrespective of the book's position.
 structure Pool where
   total : Nat
