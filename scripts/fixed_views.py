@@ -934,6 +934,13 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None):
                     for (path, directory), program in zip(inputs, programs, strict=True)]
         items = [(program, path.stem, future.result())
                  for (path, _), program, future in zip(inputs, programs, packages, strict=True)]
+        # Linked calls and replacement histories still require a checked busy
+        # branch. Inspect each regenerated and byte-matched runtime, including
+        # providers and both upgrade versions, before constructing a joint goal.
+        import fixed_pair_certificate
+        for program, name, files in items:
+            if pair_layout(program) and fixed_pair_certificate.direct(bytes.fromhex(files["runtime.hex"])):
+                raise ValueError(f"{name}: --direct-entry is not supported for links or upgrades")
         linked = pool.submit(replay_joint, items, trust)
         checks = [pool.submit(replay, files, trust) for _, _, files in items]
         reports = [task.result() for task in checks]

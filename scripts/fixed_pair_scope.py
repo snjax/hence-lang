@@ -41,10 +41,11 @@ def obligation(name, files, trust, rows, suffix):
     dsl = "_root_." + name
     closed = auto_trust.Tactics(trust).closed
     boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
-    inputs = f"""{boot} {code} p {dsl}.init slots pairBase condition
-      router events {dsl}.methods gs reads writes"""
-    from fixed_pair_certificate import local_claim
+    from fixed_pair_certificate import entry_proof, local_claim
     local = json.loads(files["assumptions.json"])["profile"] == "local"
+    mode, total = entry_proof(bytes(code), local)
+    inputs = f"""{boot} {code} p {dsl}.init slots pairBase condition
+      router events {dsl}.methods gs reads writes{mode}"""
     _, claim, witness = local_claim(dsl, local)
     requests = literals(rows)
     spec = f"""
@@ -80,7 +81,7 @@ theorem delivered : ScopeDelivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
-  exact ⟨FixedRequest.certified, FixedRequest.certified.total, {witness}rfl, ScopeProof.covered⟩
+  exact ⟨FixedRequest.certified, FixedRequest.certified.{total}, {witness}rfl, ScopeProof.covered⟩
 #print axioms delivered
 end FormalEVM.Request
 """

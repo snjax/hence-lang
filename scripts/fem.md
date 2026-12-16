@@ -608,6 +608,14 @@ python3 scripts/fem.py build examples/fixed/Token.lean .work/Token --engine fixe
 python3 scripts/fem.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
 ```
 
+У локального Fixed-контракта с таблицами `Nat[address]` и `Nat[address,address]` можно убрать проверку блокировки на входе. Для этого укажите `--direct-entry` при `build` или `certify --pair-scope`. Lean проверит отсутствие внешних вызовов и докажет, что после создания и каждого вызова в допустимой истории блокировка свободна. Обычный `verify` распознаёт этот режим по байткоду. Для полной повторной проверки через `verify_pair_bundle.py` укажите те же флаги, что при сертификации. Для `--gas`, связывания контрактов и замены кода пока используйте стандартный вход с проверкой блокировки.
+
+```sh
+python3 scripts/fem.py certify examples/fixed/Token.lean .work/LocalToken --engine fixed --trust native --direct-entry --pair-scope examples/fixed/Token.scope.json
+python3 scripts/fem.py verify examples/fixed/Token.lean .work/LocalToken/package --engine fixed --trust native
+python3 scripts/verify_pair_bundle.py examples/fixed/Token.lean .work/LocalToken --trust native --direct-entry --pair-scope examples/fixed/Token.scope.json
+```
+
 Для скалярного контракта профиля `auto` можно указать [свой набор транзакций](../examples/auto/Redemption.workload.json). Если Anvil ещё не установлен в `.work/bench`, сначала выполни `python3 bench/toolchain.py`. Команда устанавливает инструменты сравнительного стенда. По умолчанию сборка обходится без стенда и сохраняет прежнюю политику.
 
 ```sh

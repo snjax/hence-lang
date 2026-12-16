@@ -102,14 +102,19 @@ def direct(code):
     return code.startswith(bytes.fromhex("5f3560e01c"))
 
 
+def entry_proof(code, local):
+    if not direct(code):
+        return "", "total"
+    if not local:
+        raise ValueError("direct entry requires a local pair profile")
+    return " false", "localTotal (by rfl)"
+
+
 def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False):
     """Pin the same deployment, state encoding, routing and partition for both claims."""
     if type(allow_constructor_suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
-    if direct(code) and not local:
-        raise ValueError("direct entry requires a local pair profile")
-    mode = " false" if direct(code) else ""
-    total = "localTotal (by rfl)" if direct(code) else "total"
+    mode, total = entry_proof(code, local)
     dsl = "_root_." + ns
     inputs = f"""{list(boot)} {list(code)} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""

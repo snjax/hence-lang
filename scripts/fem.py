@@ -340,6 +340,9 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
 
     def build_options(cmd):
+        cmd.add_argument("--direct-entry", action="store_true",
+                         help="Fixed local pair tables only: omit the entry lock check. "
+                              "Requires a proof of local calls and a free lock throughout the history.")
         cmd.add_argument("--allow-constructor-suffix", action="store_true",
                          help="Fixed only: accept extra deployment bytes after all required ABI words. "
                               "Default: require the exact argument length.")
@@ -381,9 +384,6 @@ def main():
                              help="pin the exact peer package, required for scalar peers")
         if name == "build":
             build_options(cmd)
-            cmd.add_argument("--direct-entry", action="store_true",
-                             help="Fixed local pair tables only: omit the entry lock check. "
-                                  "Requires a proof of local calls and a free lock throughout the history.")
             cmd.add_argument("--pack", action="store_true", help="pack bounded scalar pairs in auto")
             cmd.add_argument("--layout-from", type=Path, help="reuse named slots and entity banks from an auto package")
             cmd.add_argument("--router", choices=("local", "fused", "compact", "linear", "grouped"),
@@ -539,7 +539,7 @@ def main():
                                          trust=args.trust, link_token=args.link_token, funded=args.funded,
                                          tokens=args.token, products=args.product, distinct=args.distinct,
                                          liquidity=liquidity, creation=args.creation, runtime=args.runtime,
-                                         pair_scope=args.pair_scope,
+                                         pair_scope=args.pair_scope, guarded=not args.direct_entry,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=args.zero_transfer_percent,
