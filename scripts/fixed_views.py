@@ -49,7 +49,8 @@ def address_modules(program):
     # resulting theorems refer to the original endpoints and invariant.
     if re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*\]", program):
         return ("IR.Auto.Batch.AddressLayout", "IR.Auto.Batch.AddressInit",
-                "IR.Auto.Batch.AddressReplay", "IR.Auto.Batch.AddressInvariant")
+                "IR.Auto.Batch.AddressReplay", "IR.Auto.Batch.AddressInvariant",
+                "IR.Auto.Batch.AddressProjection")
     return ()
 
 
@@ -96,6 +97,7 @@ def propose(source, ns):
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
     address = bool(address_modules(source))
     prefix, layout = inference_layout("", address)
+    read_rows = "infer_address_reads" if address else "infer_reads"
     request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
 namespace FormalEVM.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using {prefix}
@@ -104,7 +106,7 @@ def sends := infer_sends _root_.{ns}.methods using {layout}
 def signatures := infer_call_interfaces _root_.{ns}.methods using {layout}
 def locals := _root_.{ns}.methods.filter fun d =>
   !(remotes.any fun r => r.name == d.header.name) && !(sends.any fun r => r.name == d.header.name)
-def fields := infer_reads (locals.filter fun d => d.header.view) using {prefix}
+def fields := {read_rows} (locals.filter fun d => d.header.view) using {layout}
 def plans := infer_updates (locals.filter fun d => !d.header.view) using {prefix}
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
@@ -122,7 +124,7 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
-    if address and (not sends or remotes or reads or actions):
+    if address and (not sends or remotes or actions):
         raise ValueError("a caller-indexed balance currently requires checked external actions")
     tails = {row["name"]: row for row in effects}
     if len(tails) != len(effects):
@@ -334,23 +336,33 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), *, spl
     extra = " remotes calls" if remote else ""
     goal = "TotalWithPeers" if remote else "Total"
     result = "certified.totalWithPeers" if remote else "certified.total (by decide +kernel)"
-    prefix = "slots"
+    read_rows, read_layout, read_set = "infer_reads", "slots", "Local"
+    projection = "verify_projection fields"
     group_modifier = ""
     deployment = f"""theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
   verify_constructor_core with [condition, Surface.Narrow, fields, Surface.scalar, Surface.array] finish {tactics.arithmetic}"""
-    invariant = "verify_state_invariant"
+    preserve = f"""Batch.Local.stableAnd (P := Surface.Narrow fields) (Q := condition)
+    (by verify_field_bounds fields with [])
+    (by verify_state_invariant condition finish {tactics.arithmetic})"""
     bounds = "verify_slot_bounds slots"
     lengths = f"(by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)"
     if any("senderBase" in row for row in sends):
-        prefix = "scalarSlots"
+        read_rows, read_layout, read_set = "infer_address_reads", "scalarSlots with_book accountBase", "AddressReads"
+        projection = "verify_address_projection fields, slots, scalarSlots, accountBase"
         group_modifier = "noncomputable "
-        deployment = f"""def Initial (s : {dsl}.State) := Safe s ∧ accountBase s = fun _ => 0
+        deployment = f"""theorem narrow : ∀ a, condition a → Surface.Narrow fields a := by
+  verify_address_narrow fields, condition
+theorem safe_eq : Safe = condition := AddressReads.safe_eq narrow
+def Initial (s : {dsl}.State) := condition s ∧ accountBase s = fun _ => 0
 theorem initial : Timed.Verified boot code creationPlan {dsl}.init scalarSlots Initial := by
-  verify_constructor_core with [Safe, accountBase, condition, Surface.Narrow, fields, Surface.scalar, Surface.array]
+  verify_constructor_core with [accountBase, condition]
     finish (first | exact Accounts.Sum.zero.1 | rfl | {tactics.arithmetic})
-theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe :=
-  AddressTail.deploy (fields := scalarSlots) (balances := accountBase) initial"""
-        invariant = "verify_address_invariant"
+theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe := by
+  rw [safe_eq]
+  exact AddressTail.deploy (fields := scalarSlots) (balances := accountBase) initial"""
+        preserve = f"""by
+    rw [safe_eq]
+    verify_address_invariant condition finish {tactics.arithmetic}"""
         bounds = "verify_address_bounds slots, scalarSlots, accountBase"
         lengths = "(by intro s; simp [slots, scalarSlots, EVM.modulus]) (by intros; simp [slots, scalarSlots])"
     proof = f"""import Expected
@@ -361,7 +373,7 @@ set_option maxRecDepth 64000
 
 def readIds : List Nat := {reads}
 def writeIds : List Nat := {writes}
-def fields := infer_reads (pick {dsl}.methods readIds) using {prefix}
+def fields := {read_rows} (pick {dsl}.methods readIds) using {read_layout}
 def changes : List WidthGuard.Trace := [{steps}]
 def boot : Bytes := {list(boot)}
 def code : Bytes := {list(code)}
@@ -381,7 +393,7 @@ def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 {remote_proof}{group_modifier}def groups := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
 def ready := Batch.Views.ready slots Safe
 theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) :=
-  Batch.Local.readSet (tags := tags) (ts := paths) entries destinations
+  Batch.{read_set}.readSet (tags := tags) (ts := paths) entries destinations
     (by verify_read_paths) (by replay_reads) wired rfl
 theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
     ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.Linked code router
@@ -391,15 +403,13 @@ theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
     writeIds changes entries destinations wired
     rfl (by verify_guard_paths) (by replay_updates slots with events using [Safe, fields, condition])
 theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
-  Batch.Local.stableAnd (P := Surface.Narrow fields) (Q := condition)
-    (by verify_field_bounds fields with [])
-    (by {invariant} condition finish {tactics.arithmetic})
+  {preserve}
 theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
   {bounds}
 theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router events
     {dsl}.methods groups ready :=
   Batch.{profile}.certify (layout := fields) (reads := readIds) (writes := writeIds){param}
-    deployed entries (by decide +kernel) queries updates{extra} (by verify_projection fields)
+    deployed entries (by decide +kernel) queries updates{extra} (by {projection})
     (fun _ h => h.1) {lengths}
     preserved bounded
 theorem total : Timed.{goal} boot code creationPlan {dsl}.init slots Safe router
