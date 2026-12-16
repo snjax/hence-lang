@@ -1,0 +1,16 @@
+contract Points {
+  entity Wallet(owner: address) { points: Nat }
+
+  external view pointsOf(user: Wallet) = user.points
+
+  external grant(user: Wallet, amount: Nat) {
+    require amount <= (2^256 - 1) - user.points
+    user.points += amount
+  }
+
+  external redeem(amount: Nat) {
+    let user = Wallet(msg.sender)
+    require amount <= user.points
+    user.points -= amount
+  }
+}
