@@ -1,0 +1,135 @@
+"""Check link-roles rule generation and replay the five DSL tactics without rebuilding packages."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import fem
+import fixed_pair_link as link
+import lake_build
+
+BASE = lake_build.ROOT / "examples/fixed"
+POOL, TOKEN, RULES = (BASE / name for name in ("SharePool.lean", "Token.lean", "SharePool.rules"))
+CLIENT = "_root_.ClientDSL.SharePool"
+COMMAND = ["fem", "link-roles", POOL, "pool", "--peer", "coinX", TOKEN, "token",
+           "--peer", "coinY", TOKEN, "token", "--pair-scope", BASE / "SharePool.scope.json",
+           "--peer-scope", BASE / "Token.scope.json", "--trust", "native", "--flow-rules"]
+LEAN = ("env", "lean", "--trust=0", "--stdin")
+
+
+def cli(*args):
+    with patch.object(sys, "argv", list(map(str, [*COMMAND, *args]))):
+        fem.main()
+
+
+class Documents(unittest.TestCase):
+    def test_rejected_before_package_replay(self):
+        original = RULES.read_text()
+        cases = [
+            (original + "\nfunded", "only accepts token"),
+            (original + "\npost seed supply == result.supply", "only accepts token"),
+            (original + "\ntoken third", "one token declaration for each --peer"),
+            ("token coinX\ntoken coinY\n", "needs a product or liquidity"),
+            (original.replace("997 1000", "1001 1000", 1), "0 <= FEE <= SCALE"),
+            (original.replace("liquidity add", "liquidity deposit"), "expects seed, add or remove"),
+            (original.replace("product sellY", "product sellX"), "unique method name"),
+            (original + "\nother rule", "expected a measure"),
+        ]
+        with TemporaryDirectory() as tmp, patch.object(link.views, "join") as join:
+            path = Path(tmp) / "invalid.rules"
+            for text, error in cases:
+                path.write_text(text)
+                with self.subTest(error=error), redirect_stderr(StringIO()) as stderr:
+                    with self.assertRaises(SystemExit):
+                        cli(path)
+                    self.assertIn(error, stderr.getvalue())
+            with redirect_stderr(StringIO()) as stderr, self.assertRaises(SystemExit):
+                cli(RULES, "--flow-rules", RULES)
+            self.assertIn("specify --flow-rules only once", stderr.getvalue())
+            join.assert_not_called()
+
+
+class PairFlows(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        modules = (*link.dependencies(True), *link.views.MIXED, *link.views.MODULES,
+                   *link.views.address_modules(POOL.read_text()), "DSL.Fixed.Peer", "DSL.Fixed.CheckedMax",
+                   "DSL.Fixed.Balances")
+        lake_build.build(*(f"FormalEVM.{name}" for name in dict.fromkeys(modules)))
+        # Get method order, argument widths and outputs from the trusted DSL.
+        src = link.views.prelude(POOL) + "\n#eval IO.println FormalEVM.FixedRequest.abi.json.compress\n"
+        cls.abi = link.views.fixed._lake(*LEAN, source=src).splitlines()[-1]
+
+    def generate(self, rules):
+        # Replace only package loading and whole-image replay. The CLI, rule
+        # parser, joint declaration and individual Lean tactics are exercised.
+        def join(inputs, trust, out, modules, replay):
+            self.assertIn("IR.Auto.Batch.PairFlow", modules)
+            self.assertEqual([path for path, _ in inputs], [POOL, TOKEN])
+            files = {"creation.hex": "00", "runtime.hex": "00", "Certificate.lean": "import Expected\n"}
+            client = files | {"abi.json": self.abi, "assumptions.json": '{"calls":[{}]}'}
+            replay([(POOL.read_text(), "SharePool", client),
+                    (TOKEN.read_text(), "Token", files | {"abi.json": "[]"})], trust)
+
+        with patch.object(link.views, "join", join), patch.object(link.auto_trust, "check") as check, \
+                redirect_stdout(StringIO()):
+            cli(rules)
+        check.assert_called_once()
+        files, _, expected, *_ = check.call_args.args
+        return expected, files["Certificate.lean"]
+
+    def replay_rules(self, expected, proof, errors=()):
+        # Only source declarations and generated rule proofs reach Lean.
+        source = expected.split("namespace FormalEVM.Client\n", 1)[0]
+        source += "\nnamespace FormalEVM.PairLink\nopen EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed\n"
+        source += "set_option maxRecDepth 64000\nset_option maxHeartbeats 16000000\n"
+        source += proof[proof.index("theorem ordered :"):proof.index("theorem supplied :")]
+        proc = lake_build.run(lake_build.ROOT, *LEAN, input=source+"end FormalEVM.PairLink\n",
+                              capture_output=True, text=True)
+        log = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, int(bool(errors)), log)
+        self.assertEqual(log.count("error:"), len(errors), log)
+        for error in errors:
+            self.assertIn(error, log)
+
+    def test_delivery_and_tactics(self):
+        expected, proof = self.generate(RULES)
+        statement = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+        self.assertIn(f"Batch.PairScope.Covered {CLIENT}.methods rd0 wr0 clientInputs", statement)
+        self.assertIn("Batch.PairScope.VisitScope _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs", statement)
+        self.assertIn(f"Timed.DeployedApart init0 image0 p0 {CLIENT}.init {CLIENT}.State.coinX {CLIENT}.State.coinY",
+                      statement)
+        self.assertEqual(statement.count("Batch.PairHistory.Flow "), 5)
+        state = CLIENT + ".State"
+        xy = f"{state}.coinX {state}.coinY"
+        shares = f"{xy} {state}.shares {state}.supply"
+        for index, method, arity, law, name in (
+            (11, "sellX", 2, f"ExchangeFlow {xy} 997 1000", "product0"),
+            (12, "sellY", 2, f"ExchangeFlow {state}.coinY {state}.coinX 997 1000", "product1"),
+            (6, "seed", 2, f"SeedFlow {shares}", "liquidity0"),
+            (7, "addLiquidity", 3, f"SharesFlow .add {shares}", "liquidity1"),
+            (8, "removeLiquidity", 3, f"SharesFlow .remove {shares}", "liquidity2"),
+        ):
+            types = ", ".join([".scalar .uint"] * arity)
+            header = f'⟨"{method}",[{types}],[],false⟩'
+            self.assertIn(f"Batch.PairHistory.Flow {CLIENT}.methods Client.slots Client.pairBase "
+                          f"{CLIENT}.methods[{index}] {header} (Timed.{law})", statement)
+            self.assertIn(f"Client.certified.flow (flow := Timed.{law}) ordered (List.getElem_mem _) (by rfl) {name}",
+                          proof)
+        self.replay_rules(expected, proof)
+
+    def test_wrong_fee_and_side(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "changed.rules"
+            path.write_text(RULES.read_text().replace("997 1000", "996 1000", 1)
+                            .replace("liquidity add addLiquidity", "liquidity remove addLiquidity"))
+            expected, proof = self.generate(path)
+        self.replay_rules(expected, proof, ("could not verify observed product sellX coinX coinY 996 1000",
+                                            "could not verify liquidity remove addLiquidity"))
+
+
+if __name__ == "__main__":
+    unittest.main()
