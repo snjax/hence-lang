@@ -920,7 +920,7 @@ def _deliver(action, path, directory, trust, files, report, folder, gas, program
     return result
 
 
-def join(inputs, trust, out, modules, replay_joint, *, before_publish=None):
+def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, direct_providers=False):
     """Run standalone and joint checks over the same regenerated inputs."""
     auto_trust.check_output(out, trust)
     for path, directory in inputs:
@@ -937,11 +937,13 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None):
                     for (path, directory), program in zip(inputs, programs, strict=True)]
         items = [(program, path.stem, future.result())
                  for (path, _), program, future in zip(inputs, programs, packages, strict=True)]
-        # Linked calls and replacement histories still require a checked busy
-        # branch. Inspect each regenerated and byte-matched runtime, including
-        # providers and both upgrade versions, before constructing a joint goal.
+        # Only the mixed-pair linker proves gate freedom through client
+        # activation and every intervening provider visit. Other callers,
+        # including upgrades, still require checked busy branches throughout.
         import fixed_pair_certificate
-        for program, name, files in items:
+        for i, (program, name, files) in enumerate(items):
+            if direct_providers and i:
+                continue
             if pair_layout(program) and fixed_pair_certificate.direct(bytes.fromhex(files["runtime.hex"])):
                 raise ValueError(f"{name}: --direct-entry is not supported for links or upgrades")
         linked = pool.submit(replay_joint, items, trust)

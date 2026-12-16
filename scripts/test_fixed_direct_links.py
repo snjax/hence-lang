@@ -1,5 +1,6 @@
-"""A local direct-entry Token is valid on its own, not yet for links or upgrades."""
+"""Direct-entry tokens need proof of a free gate throughout a linked client history."""
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,8 +29,26 @@ def check(pool, guarded, direct):
     assert not pairs.direct(v._image(guarded, "runtime"))
     # Same ABI, source, and policy. Distinguish the two verified byte images.
     assert (guarded / "assumptions.json").read_bytes() == (direct / "assumptions.json").read_bytes()
-    reject("link-roles", POOL, pool, "--peer", "coinX", TOKEN, guarded,
-           "--peer", "coinY", TOKEN, direct)
+    with TemporaryDirectory() as tmp:
+        out = Path(tmp) / "Linked.lean"
+        subprocess.run([sys.executable, "-B", "scripts/fem.py", "link-roles", POOL, pool,
+                        "--peer", "coinX", TOKEN, guarded, "--peer", "coinY", TOKEN, direct,
+                        "--pair-scope", POOL.with_suffix(".scope.json"),
+                        "--peer-scope", TOKEN.with_suffix(".scope.json"),
+                        "--trust", "native", "--out", out], cwd=ROOT, check=True)
+        proof = out.read_text()
+        statement = proof.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+        for clause in ("Batch.PairHistory.WithServices init0", "Batch.PairHistory.FromHistory init1",
+                       "Batch.PairHistory.FromActivation init2", "PairHistory.Responds image1",
+                       "PairHistory.RespondsAt false image2", "gs2 rd2 wr2 false",
+                       "Batch.PairScope.VisitScope _root_.Provider2DSL.Token.methods"):
+            assert clause in statement, clause
+        assert "Batch.PairHistory.FromHistory init2" not in statement
+        assert "Provider2.certified.localTotal" in proof and "PairHistory.fromActivation" in proof
+        audit = json.loads(out.with_name(out.name + ".trust.json").read_text())
+        assert audit["theorem"] == "FormalEVM.Request.delivered" and audit["policy"] == "native"
+        assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
+    reject("link-roles", TOKEN, direct, "--peer", "coinX", TOKEN, guarded)
     reject("link-roles", TOKEN, direct, "--token", "coinX")
     for first, second in ((direct, guarded), (guarded, direct)):
         reject("upgrade", TOKEN, first, TOKEN, second, "--engine", "fixed")

@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import fixed_liquidity_rule
+import fixed_pair_certificate
 import fixed_pair_scope
 import fixed_product
 import fixed_roles
@@ -99,7 +100,7 @@ theorem fixed : FixedPeers targets {client}.methods := by
 theorem routed : Routes roles targets {client}.methods := by
   verify_routes {client}.methods with targets and roles [{role_names}, {actions[1:-1]}]""")
     clauses, evidence, binders, args, inputs = [], [], [], [], []
-    laws, proved = {}, {}
+    laws, proved, modes = {}, {}, {}
     for i, (v, ns, boot, runtime, _) in enumerate(specs):
         parts.append(f"def init{i} : Bytes := {boot}\ndef image{i} : Bytes := {runtime}")
         binders.append(f"p{i} r{i} gs{i} rd{i} wr{i}")
@@ -107,13 +108,16 @@ theorem routed : Routes roles targets {client}.methods := by
         decl = f"""init{i} image{i} p{i} _root_.{ns}.init {v}.slots {v}.pairBase
       {v}.condition r{i} {v}.events _root_.{ns}.methods gs{i} rd{i} wr{i}"""
         inputs.append(decl)
-        clauses += [f"Batch.PairCertificate {decl}",
+        mode, total = fixed_pair_certificate.entry_proof(bytes(runtime), local=i != 0)
+        clauses += [f"Batch.PairCertificate {decl}{mode}",
                     f"p{i}.allowSuffix = {str(views._suffix_hint(bytes(boot))).lower()}"]
         evidence += [f"{v}.certified", "rfl"]
         if i:
-            clauses += [f"Batch.PairHistory.Total {decl}", f"IR.Auto.Coverage.NoPeers _root_.{ns}.methods gs{i}"]
-            evidence += [f"{v}.certified.total", "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)"]
-            effect = f"PairHistory.Responds image{i} {v}.slots {v}.pairBase"
+            modes[i] = mode
+            clauses += [f"Batch.PairHistory.Total {decl}{mode}", f"IR.Auto.Coverage.NoPeers _root_.{ns}.methods gs{i}"]
+            evidence += [f"{v}.certified.{total}", "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)"]
+            law = "RespondsAt false" if mode else "Responds"
+            effect = f"PairHistory.{law} image{i} {v}.slots {v}.pairBase"
             laws[i] = (f"{effect} {v}.condition r{i} {v}.events _root_.{ns}.methods "
                        f"gs{i} rd{i} wr{i}")
             proved[i] = (f"{effect} {v}.Safe {v}.router {v}.events _root_.{ns}.methods "
@@ -133,7 +137,7 @@ theorem routed : Routes roles targets {client}.methods := by
         proofs.append(f"""theorem matches{k} : {check} := by
   first | {closed} | fail "provider ABI mismatch at {field}"
 theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
-  {versions[i]}.certified.service matches{k}""")
+  {versions[i]}.certified.service matches{k}{" (fun _ => by rfl)" if modes[i] else ""}""")
         h = "h" if i == len(laws) else ".inl h"
         for _ in range(1, i):
             h = f".inr ({h})"
@@ -167,14 +171,21 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
         branch = branches.pop()
         for term in reversed(branches):
             branch = f"(PairHistory.LocalAt.branch {term} {branch})"
-        clauses.append(laws[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1) +
-                       f" ({combined(laws)})")
+        mode = modes[i]
+        origin = "Activation" if mode else "History"
+        suffix = " (by rfl)" if mode else ""
+
+        def tracked(effects):
+            law = "RespondsAt false" if mode else "Responds"
+            goal = effects[i].replace(f"PairHistory.{law}", "PairHistory.Tracks", 1)
+            return f"{goal} ({combined(effects)}){mode}"
+
+        clauses.append(tracked(laws))
         evidence.append(f"tracked{i}")
-        clauses.append(f"Batch.PairHistory.FromHistory {inputs[i]} ({combined(laws)})")
-        evidence.append(f"PairHistory.fromHistory ({{}} : _root_.{names[i]}.State) "
-                        f"{versions[i]}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) tracked{i}")
-        statement = proved[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1)
-        proofs.append(f"""theorem tracked{i} : {statement} ({combined(proved)}) :=
+        clauses.append(f"Batch.PairHistory.From{origin} {inputs[i]} ({combined(laws)})")
+        evidence.append(f"PairHistory.from{origin} ({{}} : _root_.{names[i]}.State) "
+                        f"{versions[i]}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) tracked{i}{suffix}")
+        proofs.append(f"""theorem tracked{i} : {tracked(proved)} :=
   PairHistory.tracks {branch}""")
     for rows, label, ids, predicate, lemma in (
         (requests, "clientInputs", [0], "Covered", "requests"),
@@ -260,7 +271,7 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
                                       policy, namespaces)
         return expected + proof + binding, report
 
-    views.join(inputs, trust, out, dependencies(rules), replay)
+    views.join(inputs, trust, out, dependencies(rules), replay, direct_providers=True)
     print("Verified client history and Fixed provider receipts for", ", ".join(fields))
     if rules:
         distinct = (*distinct, *rules.distinct)
