@@ -110,10 +110,17 @@ class RemotePrice(unittest.TestCase):
                    result=["temp", 2])
         _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
         self.assertTrue(reply[1].startswith("1 SLOAD DUP2 "))
-        self.assertTrue(reply[2].startswith("123 DUP2 DUP2 MUL "))
+        self.assertTrue(reply[2].startswith("123 DUP2 DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR "))
+        self.assertEqual(reply[3:], ["0 STORE"])
         row["result"] = ["temp", 1]
         _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
-        self.assertTrue(reply[2].startswith("DUP1 123 DUP2 DUP2 MUL "))
+        self.assertTrue(reply[2].startswith("123 DUP2 DUP2 DUP2 MUL SWAP2 DUP3 DIV XOR "))
+        self.assertEqual(reply[3:], ["DUP2", "0 STORE"])
+        # A zero factor cannot be used to detect overflow by division.
+        row["after"][1][2] = ["lit", 0]
+        _, _, reply = fixed_remote._layout(fixed_remote.Read.parse(row))
+        self.assertTrue(reply[2].startswith("DUP1 0 DUP2 DUP2 MUL "))
+        self.assertNotIn("DIV XOR", reply[2])
 
     def test_plain_read_bytes(self):
         rows = [{k: v for k, v in row.items() if k not in ("before", "after", "result")}

@@ -110,7 +110,7 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
         if op in ARITHMETIC:
             # The EVM pops the left operand first. Keep one result per
             # source bind on the stack until the transition is committed.
-            # The short block is supported by Sequence replay only.
+            # The short block requires scale-aware replay.
             if op == "mul" and flip_mul and scale and (block := _scale(a, b, depth, resolve)):
                 yield f"{block} {reject}"
                 depth += 1

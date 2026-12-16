@@ -66,28 +66,7 @@ theorem scaleBlock
       (x::k::xs) t ws prog =
     (xs.length + 4 ≤ 1024 ∧ (¬ x*k < modulus → prog = .fail) ∧
       (x*k < modulus → tail.eval data i e clock logs Q ((x*k)::xs) t ws prog)) := by
-  by_cases ok : xs.length + 4 ≤ 1024
-  · have h3 : xs.length + 3 ≤ 1024 := by omega
-    have h0 : xs.length ≤ 1021 := by omega
-    have l1 : xs.length + 1 < 1024 := by omega
-    have h1 : xs.length + 1 ≤ 1024 := by omega
-    have l2 : xs.length + 2 < 1024 := by omega
-    have l3 : xs.length + 3 < 1024 := by omega
-    have check : k*x%modulus / k = x ↔ k*x < modulus := by
-      constructor
-      · intro hx
-        have h := Nat.div_mul_le_self (k*x%modulus) k
-        rw [hx, Nat.mul_comm x] at h
-        exact Nat.lt_of_le_of_lt h (Nat.mod_lt _ (by decide))
-      · intro fit
-        rw [Nat.mod_eq_of_lt fit, Nat.mul_div_cancel_left _ pos]
-    by_cases fits : k*x < modulus <;>
-      simp [Trace.eval,safeOp,EmitOp.eval,WP.Op.exec,Checked.Plain.word,
-        width,ok,h0,h1,h3,l1,l2,l3,Nat.mul_comm x k,
-        Proof.xor_zero, check, fits]
-    rw [Nat.mod_eq_of_lt fits]
-  · have l3 : ¬ xs.length + 3 < 1024 := by omega
-    simp [Trace.eval,safeOp,EmitOp.eval,ok,l3]
+  prove_scale_block Trace.eval xs x k width pos
 
 /-- An ABI Error(string) can start at byte 28 and end on a word
 boundary. Discarding the suffix keeps arbitrary scratch data symbolic. -/

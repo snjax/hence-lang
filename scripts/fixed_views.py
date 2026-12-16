@@ -168,7 +168,8 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
         # a single zero test for both the EVM branch and the DSL condition.
         scope = ("section\nattribute [-simp] Nat.add_eq_zero_iff Nat.div_eq_zero_iff\n"
                  "attribute [local simp ↓] Remote.Trace.eval EmitOp.eval WP.Op.exec "
-                 "arithmeticAdd arithmeticSub arithmeticDiv arithmeticMul\n")
+                 "arithmeticAdd arithmeticSub arithmeticDiv arithmeticMul\n"
+                 "attribute [local simp ↓ high] Remote.readScale\n")
         close = "end\n"
         replay = "replay_checked_reads"
         rules += ", FrameProof.Words"

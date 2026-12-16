@@ -221,6 +221,49 @@ macro "replay_remote_math" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]
        model [DSL.Checked.mul,DSL.Checked.div,DSL.Checked.add,Option.bind_eq_bind,
          checkedBind,refusedBind,quotientBound,decimalStep,$[$semRules:ident],*]))
 
+/-- Both replay interpreters use the same stack implementation of scaling.
+    Pass the interpreter equation explicitly so the simplifier only unfolds
+    the current trace type. -/
+macro "prove_scale_block" step:ident xs:ident x:ident k:ident width:ident pos:ident : tactic => `(tactic|
+  (by_cases ok : ($xs:ident).length + 4 ≤ 1024
+   · have h3 : ($xs:ident).length + 3 ≤ 1024 := by omega
+     have h0 : ($xs:ident).length ≤ 1021 := by omega
+     have l1 : ($xs:ident).length + 1 < 1024 := by omega
+     have h1 : ($xs:ident).length + 1 ≤ 1024 := by omega
+     have l2 : ($xs:ident).length + 2 < 1024 := by omega
+     have l3 : ($xs:ident).length + 3 < 1024 := by omega
+     have check : $k:ident * $x:ident % modulus / $k:ident = $x:ident ↔ $k:ident * $x:ident < modulus := by
+       constructor
+       · intro hx
+         have h := Nat.div_mul_le_self ($k:ident * $x:ident % modulus) $k:ident
+         rw [hx, Nat.mul_comm $x:ident] at h
+         exact Nat.lt_of_le_of_lt h (Nat.mod_lt _ (by decide))
+       · intro fit
+         rw [Nat.mod_eq_of_lt fit, Nat.mul_div_cancel_left _ $pos:ident]
+     by_cases fits : $k:ident * $x:ident < modulus <;>
+       simp [$step:ident,safeOp,EmitOp.eval,WP.Op.exec,Checked.Plain.word,
+         $width:ident,ok,h0,h1,h3,l1,l2,l3,Nat.mul_comm $x:ident $k:ident,
+         Proof.xor_zero, check, fits]
+     rw [Nat.mod_eq_of_lt fits]
+   · have l3 : ¬ ($xs:ident).length + 3 < 1024 := by omega
+     simp [$step:ident,safeOp,EmitOp.eval,ok,l3]))
+
+/-- For a nonzero factor the quotient of the low word by that factor
+recovers the other operand exactly when multiplication fits. Check the
+shortened branch against the same DSL edge as a generic checked MUL. -/
+theorem readScale
+    {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
+    {clock : Nat} {held : Bool} {Q : Postcondition σ} {tail : Trace}
+    {ws xs : List Nat} {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
+    {x k d w : Nat} (width : 1 ≤ w ∧ w ≤ 32) (pos : 0 < k) :
+    Trace.eval data i e clock held Q
+      (.op (.dup 2) (.op (.dup 2) (.mul (.op (.swap 2) (.op (.dup 3)
+      (.op (.next (.binary .div)) (.op .xor (.op (.next (.push w d)) (.branch d tail .revert)))))))))
+      (x::k::xs) t ws prog =
+    (xs.length + 4 ≤ 1024 ∧ (¬ x*k < modulus → prog = .fail) ∧
+      (x*k < modulus → tail.eval data i e clock held Q ((x*k)::xs) t ws prog)) := by
+  prove_scale_block Trace.eval xs x k width pos
+
 /-- Replay a strict read with guarded arithmetic. First discharge the path
     conditions, then project the output record under the resulting bounds. -/
 macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|

@@ -115,7 +115,7 @@ def direct_word(word="32"):
     return f"GAS STATICCALL RETURNDATASIZE {word} EQ AND ISZERO @reject JUMPI"
 
 
-def _layout(read, *, scale=False):
+def _layout(read):
     """Schedule a computed view. Keep logical bindings separate from DUP offsets."""
     args = [("arg", int(v[3:])) if v.startswith("arg") else None for v in read.args]
     before = [tuple(v) for _, a, b in read.before for v in (a, b) if v[0] == "arg"]
@@ -160,7 +160,7 @@ def _layout(read, *, scale=False):
                 stack.pop()
                 return True
 
-            short = scale and op == "mul" and b[0] == "lit" and b[1] > 0 and a[0] != "lit"
+            short = op == "mul" and b[0] == "lit" and b[1] > 0 and a[0] != "lit"
             yield from fixed_updates.requirements([(op, operand(a), operand(b))], "@reject JUMPI",
                                                   depth=len(stack), flip_mul=True,
                                                   consume=consume, scale=short)
