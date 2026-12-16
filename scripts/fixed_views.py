@@ -375,12 +375,20 @@ def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True):
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None):
     code = out.code
     tags = [arm[0] for arm in out.arms]
     sizes = [arm[3] for arm in out.route_arms]
     writes = list(out.action_indices)
     reads = [i for i in range(len(sizes)) if i not in writes and i not in out.remote_indices and i not in out.send_indices]
+    address = any("senderBase" in row for row in sends)
+    if pairs is not None:
+        import fixed_pair_certificate
+        if not address or not out.send_indices:
+            raise ValueError("pair coverage requires a mixed indexed API")
+        pairs = fixed_pair_certificate.select(pairs, reads, writes)
+        reads = [i for i in reads if i not in pairs[0]]
+        writes = [i for i in writes if i not in pairs[1]]
     traces = ",\n".join(lift.trace(code, out.body_pc[i]) for i in reads)
     steps = ",\n".join(lift.guarded(code, out.body_pc[i], arithmetic=True) for i in writes)
     plan = plan.copy()
@@ -390,7 +398,6 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     dsl = "_root_." + ns
     tactics = auto_trust.Tactics(trust)
     remote = bool(out.remote_indices or out.send_indices)
-    address = any("senderBase" in row for row in sends)
     remote_proof = (remote_methods(dsl, out, methods, remotes, split=split, address=address)
                     + call_methods(dsl, out, sends, split=split)) if remote else ""
     profile = "Mixed" if remote else "Local"
@@ -436,7 +443,11 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
         deployment = f"""theorem narrow : ∀ a, condition a → Surface.Narrow fields a := by
   verify_address_narrow fields, condition
 theorem safe_eq : Safe = condition := AddressReads.safe_eq narrow
-def Initial (s : {dsl}.State) := condition s ∧ accountBase s = fun _ => 0
+"""
+        if pairs is not None:
+            deployment += fixed_pair_certificate.deployment(dsl, tactics.arithmetic)
+        else:
+            deployment += f"""def Initial (s : {dsl}.State) := condition s ∧ accountBase s = fun _ => 0
 theorem initial : Timed.Verified boot code creationPlan {dsl}.init scalarSlots Initial := by
   verify_constructor_core with [accountBase, condition]
     finish (first | exact Accounts.Sum.zero.1 | rfl | {tactics.arithmetic})
@@ -448,6 +459,18 @@ theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe :
     verify_address_invariant condition finish {tactics.arithmetic}"""
         bounds = "verify_address_bounds slots, scalarSlots, accountBase"
         lengths = "(by intro s; simp [slots, scalarSlots, EVM.modulus]) (by intros; simp [slots, scalarSlots])"
+    if pairs is not None:
+        completion = fixed_pair_certificate.coverage(dsl, out, pairs, param, projection)
+    else:
+        completion = f"""theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router events
+    {dsl}.methods groups ready :=
+  Batch.{profile}.certify (layout := fields) (reads := readIds) (writes := writeIds){param}
+    deployed entries (by decide +kernel) queries updates{extra} (by {projection})
+    (fun _ h => h.1) {lengths}
+    preserved bounded
+theorem total : Timed.{goal} boot code creationPlan {dsl}.init slots Safe router
+    {dsl}.methods groups ready :=
+  {result}"""
     proof = f"""import Expected
 namespace FormalEVM.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
@@ -489,17 +512,15 @@ theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
   {preserve}
 theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
   {bounds}
-theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router events
-    {dsl}.methods groups ready :=
-  Batch.{profile}.certify (layout := fields) (reads := readIds) (writes := writeIds){param}
-    deployed entries (by decide +kernel) queries updates{extra} (by {projection})
-    (fun _ h => h.1) {lengths}
-    preserved bounded
-theorem total : Timed.{goal} boot code creationPlan {dsl}.init slots Safe router
-    {dsl}.methods groups ready :=
-  {result}
+{completion}
 end FormalEVM.FixedRequest
 """
+    if pairs is not None:
+        # A standalone coverage check may start from prelude alone, without
+        # the imports which the public delivery proposition normally adds.
+        proof = ("import FormalEVM.IR.Auto.Batch.PairCertificate\n"
+                 "import FormalEVM.IR.Auto.Remote.Replay\n"
+                 "import FormalEVM.IR.Auto.Remote.Sequence.EventReplay\n" + proof)
     if out.round_up:
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
     if address and writes:
