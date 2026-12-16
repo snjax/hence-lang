@@ -185,6 +185,10 @@ def main():
             assert limit_failures["bySignature"] == {
                 name: ["price >= arg[2]"] if "Input" in name else ["price <= arg[1]", "peerQuote <= arg[2]"]
                 for name in signatures}
+            assert routes["collectionFailures"] == {
+                "bySignature": dict.fromkeys(signatures, "transferFrom"),
+                "requires": ["successfulPrice", "passedLimits", "gasToCall", "completedChild"],
+                "reasons": ["revert", "exception", "empty", "short", "false", "dirtyBool"]}
             for signature, row in signatures.items():
                 lookup = signature.startswith("tokenToToken")
                 assert row["stage"] == ("afterFactory" if lookup else "afterLock")

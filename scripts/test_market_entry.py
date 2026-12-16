@@ -135,6 +135,8 @@ def main():
         assert "remainingToken(uint256,uint256,uint256,uint256,address)" in second["bySignature"]
         prices = coverage["routedGuardFailures"]["priceFailures"]["bySignature"]
         assert prices == {name: "input" if first == "balanceOf" else "output" for name, first in reads.items()}
+        charged = coverage["routedGuardFailures"]["collectionFailures"]["bySignature"]
+        assert charged == dict.fromkeys(routes, "transferFrom")
         limits = coverage["routedGuardFailures"]["priceLimitFailures"]["bySignature"]
         assert limits == {name: ["price >= arg[2]"] if first == "balanceOf"
                           else ["peerQuote < arg[2]", "price <= arg[1]"] for name, first in reads.items()}

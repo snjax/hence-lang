@@ -77,8 +77,11 @@ example {p : DSL.Service.Program}
     (src : DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p) :
     let w := Candidate.witness
     IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
-        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ :=
-  Candidate.stages.verify.routedRefusals (Candidate.sources.translation.mp src)
+        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ ∧
+    IR.Auto.ServiceCollection.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
+      w.perform w.transferGas ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
+  have translated := Candidate.sources.translation.mp src
+  exact ⟨Candidate.stages.verify.routedRefusals translated, Candidate.stages.verify.routedCollection translated⟩
 
 -- Check both the concrete reporting witness and the public certificate.
 example {p : DSL.Service.Program}
@@ -86,9 +89,11 @@ example {p : DSL.Service.Program}
     ∃ w : Market.Replay.Witness,
       IR.Auto.ServiceReplay.Early.Failures actions (DSL.Exchange.Full.dependencies shares base) body w.early ∧
       IR.Auto.ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
-        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
-  obtain ⟨_,w,_,_,early,late⟩ := delivered.routedRefusals src
-  exact ⟨w,early,late⟩
+        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ ∧
+      IR.Auto.ServiceCollection.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
+        w.perform w.transferGas ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
+  obtain ⟨_,w,_,_,early,late,charge⟩ := delivered.routedRefusals src
+  exact ⟨w,early,late,charge⟩
 
 -- Failed LP checks use the actual storage image, including the supply
 -- that selected the branch. No completed external call is required.
@@ -238,7 +243,10 @@ class MarketAudit(auto_trust.Audit):
                                                              "completedChild"], reasons=child_failures),
                       priceFailures=dict(bySignature=pricing, requires=["gasToStaticCall", "decodedPricingReads"],
                                          reasons=["invalidReserves", "arithmeticOverflow"]),
-                      priceLimitFailures=dict(bySignature=limits, requires=["decodedPricingReads", "successfulPrice"]))
+                      priceLimitFailures=dict(bySignature=limits, requires=["decodedPricingReads", "successfulPrice"]),
+                      collectionFailures=dict(bySignature=dict.fromkeys(stages, "transferFrom"),
+                                              requires=["successfulPrice", "passedLimits", "gasToCall", "completedChild"],
+                                              reasons=child_failures + ["false", "dirtyBool"]))
         history = dict(scope="allCompletedCalls", fromDeployment=True,
                        frames=["kept", "discarded"], rollback=["failed", "discarded"],
                        successfulCalls=successes, liquidityTransitions=liquidity,

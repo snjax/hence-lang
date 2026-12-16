@@ -174,9 +174,12 @@ theorem Required.routedRefusals {lp exchange}
     ∃ standalone w, Sources lp exchange actions standalone ∧ Checked standalone boot body base total w ∧
       ServiceReplay.Early.Failures actions (dependencies lp exchange) body w.early ∧
       ServiceRouteRefusal.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
-        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
+        ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ ∧
+      ServiceCollection.Failures p body w.targets w.gates w.hops w.reject w.find w.factoryGas w.collect
+        w.perform w.transferGas ⟨w.query,w.priceExit,w.peerQuote,w.settlements⟩ := by
   obtain ⟨raw,w,sources,checked,early,_⟩ := h.checked
-  exact ⟨raw,w,sources,checked,early,checked.routedRefusals (sources.translation.mp src)⟩
+  have translated := sources.translation.mp src
+  exact ⟨raw,w,sources,checked,early,checked.routedRefusals translated,checked.routedCollection translated⟩
 
 theorem Checked.deliver {lp exchange source} (h : Checked actions boot body base total w)
     (src : Sources lp exchange source actions) : Required lp exchange source boot body base total := by

@@ -3,7 +3,7 @@
 Requires the pinned Anvil from python3 bench/toolchain.py and the Lean
 toolchain. Each DSL variant runs on a fresh local Cancun Anvil. Token faults
 change only how the deployed balanceOf returns after reading pool storage.
-Routed read stubs vary registry, reserve and peer replies without changing the pool.
+Routed stubs vary registry, reserve, peer and payment replies without changing the pool.
 """
 from contextlib import ExitStack
 import os
@@ -82,13 +82,20 @@ def routed_denials(rpc, m, tx, routes):
     failures = [(b"", 0xf3, 32), (word[:31], 0xf3, 32), (word, 0xfd, 32), (b"", 0xfe, 32)]
     factory_read = ("STATICCALL", pool, factory, query, 0, None, "0x" + word.hex())
 
-    def check(target, query, previous, faults):
+    def check(target, query, previous, faults, *, payment=False):
         nonlocal checks
         original = rpc.call("eth_getCode", target, "latest")
         try:
             for payload, halt, cost in faults:
                 code = view_call + v1.push(int.from_bytes(payload.ljust(32, b"\0"), "big")) + bytes.fromhex("5f52")
                 code += v1.push(len(payload)) + bytes([0x5f, halt])
+                if payment:
+                    # Return the correct reserve on balanceOf. Before refusing
+                    # transferFrom, change token storage and emit a log so
+                    # even a successful child must be rolled back by the pool.
+                    reserve = v1.push(2 * eth) + bytes.fromhex("5f5260205ff3")
+                    branch = bytes.fromhex("602436141560") + bytes([8 + len(reserve), 0x57])
+                    code = branch + reserve + bytes.fromhex("5b606460f1555f5fa0") + code
                 rpc.call("anvil_setCode", target, "0x" + code.hex())
                 before = account(rpc, pool), account(rpc, target)
                 receipt = rpc.send(request)
@@ -101,12 +108,15 @@ def routed_denials(rpc, m, tx, routes):
                 assert children[:len(previous)] == previous, children
                 read, nested = children[len(previous):]
                 assert nested == ("STATICCALL", target, pool, view, 0, "execution reverted", "0x"), nested
-                assert read[:5] == ("STATICCALL", pool, target, query, 0)
+                assert read[:5] == ("CALL" if payment else "STATICCALL", pool, target, query, 0), read
                 assert bool(read[5]) == (halt != 0xf3) and read[6] == "0x" + payload.hex(), read
                 steps = rpc.call("debug_traceTransaction", digest, {
                     "disableStorage": True, "disableMemory": True})["structLogs"]
                 parent = [step for step in steps if step["depth"] == 1]
-                resumes = [i + 1 for i, step in enumerate(parent) if step["op"] == "STATICCALL"]
+                resumes = [i + 1 for i, step in enumerate(parent) if step["op"] in ("STATICCALL", "CALL")]
+                if payment:
+                    assert [step["op"] for step in steps if step["depth"] == 2 and
+                            step["op"] in ("SSTORE", "LOG0")] == ["SSTORE", "LOG0"]
                 assert len(resumes) == sum(call[1] == pool for call in previous) + 1
                 resume = resumes[-1]
                 # Check each nested view independently, including the one inside a
@@ -193,11 +203,38 @@ def routed_denials(rpc, m, tx, routes):
             assert v1.quote(True, 1, eth, 1) == 1
             quoted(1, [(v1.word(1), 0xf3, output_cost)])
             strict_quotes += 1
+    # All methods must reject token failures before paying the peer. An
+    # exact-output request obtains a valid quote before reading balanceOf.
+    target, exchange = v1.address(m.t[0]), v1.address(peer)
+    original = rpc.call("eth_getCode", exchange, "latest")
+    charge_faults = [(payload, halt, 46) for payload, halt, _ in failures]
+    charge_faults += [(v1.word(n), 0xf3, 46) for n in (0, 2)]
+    try:
+        rpc.call("anvil_setCode", exchange, "0x60015f5260205ff3")
+        for row in routes:
+            method, exact_in = row["name"], row["path"] == "Input"
+            args = ([10, 1, 1] if exact_in else [1, 10, 3]) + [v1.FUTURE]
+            if "Transfer" in method:
+                args.append(m.users[1])
+            request = tx(m.p[0], method, args + [asset if row["lookup"] else peer])
+            previous = [factory_read] if row["lookup"] else []
+            if not exact_in:
+                data = v1.calldata(m.s, "getEthToTokenOutputPrice", [1])
+                previous.append(("STATICCALL", pool, exchange, data, 0, None, v1.result(1)[1]))
+            balance = v1.calldata(m.s, "balanceOf", [m.p[0]])
+            previous.append(("STATICCALL", pool, target, balance, 0, None, v1.result(2 * eth)[1]))
+            sold = 10 if exact_in else v1.quote(True, 2 * eth, eth, 1)
+            data = v1.calldata(m.s, "transferFrom", [m.users[0], m.p[0], sold])
+            check(target, data, previous, charge_faults, payment=True)
+    finally:
+        rpc.call("anvil_setCode", exchange, original)
     assert strict_quotes in (0, 4)
     limits = 4 + 4 * 2 + strict_quotes
     reads, prices = 4 * 5 + 8 * 4 + 4 * 4, 4 * 3 + 4 * 4
-    assert checks == reads + prices + limits
-    print(f"Verified {reads} read, {prices} arithmetic and {limits} limit failures with blocked views, gas and rollback")
+    payments = len(routes) * len(charge_faults)
+    assert checks == reads + prices + limits + payments
+    print(f"Verified {reads} read, {prices} arithmetic, {limits} limit and {payments} transferFrom "
+          "failures with blocked views, gas and rollback")
 
 
 def exercise(plan, strict):
