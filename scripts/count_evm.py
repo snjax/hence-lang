@@ -17,7 +17,7 @@ MODELS = {
         "Bytes": ["Bytes:write"],
         "Machine": ["Input:run"],
         "Keccak": ["laneMask:keccak"],
-        "Storage": ["Env:run"],
+        "Storage": ["Env:State", "State.touch:run"],
         "Deployment": ["AccessList:run"],
         "CreateAddress": ["width:address"],
     },
@@ -97,7 +97,13 @@ def main():
                     print(f"  {name} {count}")
         print(scope, subtotal)
         total += subtotal
-    print("Total", total)
+    print("Execution", total)
+    valid = selected(ROOT / "EVM/Storage.lean", ["Env.Valid", "State.Valid"])
+    print("Input predicates", sum(valid.values()))
+    if args.details:
+        for name, count in valid.items():
+            print(f"  {name} {count}")
+    print("Including input predicates", total + sum(valid.values()))
 
 
 if __name__ == "__main__":
