@@ -9,6 +9,59 @@ from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit
                            check, decoding, lake_build, market, REPLAY_MODULES, prelude, pricing)
 
 
+# Use actual read-only child frames and classify the ABI independently of
+# the roles in the proposed witness. Reuse each already generated image.
+STATIC_FRAMES = """
+namespace FormalEVM.StaticFrames
+open Candidate World World.Execution
+set_option maxRecDepth 32000
+set_option maxHeartbeats 5000000
+
+def initial : State :=
+  let key := LP.limit 100 101
+  let slots := fun (a : Address) (k : Nat) =>
+    if a != 200 then 0 else if k == 0 then 400 else if k == Exchange.factorySlot then 300 else
+    if k == 1 || k == LP.units 100 then 13 else if k == key then 9 else 0
+  {ledger := {state := {current := slots, original := slots},
+              balance := fun a => if a == 200 then 20 else 0,
+              code := fun a => if a == 200 then code else
+                if a == 400 then [96,60,95,82,96,32,95,243] else []}, depth := 1}
+
+def sender : Frame := ⟨100,100,99,0,[],1000000,false⟩
+
+def check (sel : Nat) (args : List Nat) (expected : Nat) (quote := false) : Bool := Id.run do
+  let data := EVM.write 4 sel ++ args.flatMap (EVM.write 32)
+  let some f := sender.child .staticCall 200 data 0 | return false
+  let g := witness.callBudget raw code f
+  let some out := run initial {f with gas := g} | return false
+  let st := out.pending.ledger.state
+  return witness.viewFrame f && out.exit == .returned (EVM.write 32 expected) &&
+    out.gasLeft < g && st.logs.isEmpty && st.transient 200 0 == 0 &&
+    out.observed.length == quote.toNat && out.observed.all (fun o =>
+      o.kind == .staticCall && o.frame.readOnly && o.frame.owner == 400 && o.exit.success)
+
+def frames : Bool := Id.run do
+  let getters : List (Nat × List Nat × Nat) :=
+    [(0x18160ddd,[],13), (0x70a08231,[100],13), (0xdd62ed3e,[100,101],9),
+     (0x966dae0e,[],300), (0x9d76ea58,[],400), (0x06fdde03,[],DSL.LP.nameWord),
+     (0x95d89b41,[],DSL.LP.symbolWord), (0x313ce567,[],18)]
+  let data := EVM.write 4 0x095ea7b3 ++ EVM.write 32 101 ++ EVM.write 32 17
+  let some f := sender.child .staticCall 200 data 0 | return false
+  let some write := run initial {f with gas := witness.callBudget raw code f} | return false
+  let views := plan.methods.filter fun m => witness.viewFrame {f with data := EVM.write 4 m.tag}
+  return views.length == 12 && !witness.viewFrame {f with data := []} &&
+    !witness.viewFrame f && write.exit == .exception && write.gasLeft == 0 &&
+    write.pending.ledger.state.current 200 (LP.limit 100 101) == 9 &&
+    getters.all (fun (sel,args,n) => check sel args n) && quotes.length == 4 &&
+    quotes.all fun r => match DSL.Exchange.ordered r.direction r.exact 20 60 5 with
+      | .success n => check r.entry.tag [5] n true
+      | _ => false
+
+#guard frames
+end FormalEVM.StaticFrames
+"""
+
+
 def verify(text):
     try:
         report = audit(check(text))
@@ -197,7 +250,7 @@ example : flipped.trades.map (·.name) = witness.trades.map (·.name) := by nati
 example : flipped.covered raw = false := by native_decide
 end FormalEVM.Candidate
 """
-        verify(text)
+        verify(text + STATIC_FRAMES)
 
     # All targets remain real JUMPDESTs. Changing either the declaration
     # order alone or the PC pairing must invalidate the source binding.
