@@ -176,7 +176,7 @@ end FormalEVM.FixedRequest
     if address:
         actions.extend(dict(row, senderBase=plan["width"]) for row in json.loads(out.splitlines()[-12]))
         actions.sort(key=lambda row: names.index(row["name"]))
-    if address and (not sends or any(r["output"] is not None for r in remotes)):
+    if address and ((not sends and not pairs) or any(r["output"] is not None for r in remotes)):
         raise ValueError("a caller-indexed balance currently requires checked external actions")
     tails = {row["name"]: row for row in effects}
     if len(tails) != len(effects):
@@ -194,7 +194,7 @@ end FormalEVM.FixedRequest
             if effect.get("before"):
                 row["before"] = effect["before"]
             row["effect"] = {k: effect[k] for k in ("tests", "writes", "logs")}
-    if address and not any("senderBase" in row for row in sends):
+    if address and not pairs and not any("senderBase" in row for row in sends):
         raise ValueError("a caller-indexed balance needs a caller-indexed call sequence")
     if tails:
         raise ValueError("post-call continuation without a CALL")
@@ -381,11 +381,9 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     sizes = [arm[3] for arm in out.route_arms]
     writes = list(out.action_indices)
     reads = [i for i in range(len(sizes)) if i not in writes and i not in out.remote_indices and i not in out.send_indices]
-    address = any("senderBase" in row for row in sends)
+    address = pairs is not None or any("senderBase" in row for row in sends)
     if pairs is not None:
         import fixed_pair_certificate
-        if not address or not out.send_indices:
-            raise ValueError("pair coverage requires a mixed indexed API")
         pairs = fixed_pair_certificate.select(pairs, reads, writes)
         reads = [i for i in reads if i not in pairs[0]]
         writes = [i for i in writes if i not in pairs[1]]
@@ -397,7 +395,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     nodes = ", ".join(f"⟨{tag}, {pc}⟩" for tag, pc, _, _ in out.route_arms)
     dsl = "_root_." + ns
     tactics = auto_trust.Tactics(trust)
-    remote = bool(out.remote_indices or out.send_indices)
+    # PairCertificate reuses Batch.Mixed.regular even when both external groups are empty.
+    remote = pairs is not None or bool(out.remote_indices or out.send_indices)
     remote_proof = (remote_methods(dsl, out, methods, remotes, split=split, address=address)
                     + call_methods(dsl, out, sends, split=split)) if remote else ""
     profile = "Mixed" if remote else "Local"

@@ -74,8 +74,10 @@ def indices(methods, getters, updates):
     return reads, writes
 
 
-def obligations(source, ns, boot, code):
+def obligations(source, ns, boot, code, *, allow_constructor_suffix=False):
     """A method-coverage test. It deliberately cannot discharge Timed.TotalWithPeers."""
+    if type(allow_constructor_suffix) is not bool:
+        raise ValueError("expected a boolean constructor suffix mode")
     dsl = "_root_." + ns
     expected = "import FormalEVM.IR.Auto.Batch.PairCertificate\n" + source + f"""
 namespace FormalEVM.Request
@@ -84,7 +86,7 @@ set_option maxRecDepth 64000
 def Delivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {list(boot)} {list(code)} p {dsl}.init slots pairBase condition
-      router events {dsl}.methods gs reads writes ∧ p.allowSuffix = false
+      router events {dsl}.methods gs reads writes ∧ p.allowSuffix = {str(allow_constructor_suffix).lower()}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
