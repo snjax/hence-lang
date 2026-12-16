@@ -73,6 +73,21 @@ theorem frameRuns {Q : Outcome → Prop}
     exact tail.prepend.weaken (by unfold Remote.Reserve.localCost; omega)
 
 /-- Full-frame liveness for view methods and for actions using only reads.
+    The same body accommodates any certified read peer and its tariff. -/
+def PricedFrame (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
+    (encode : σ → List Nat) (d : Endpoint σ) (tr : Remote.Trace) :=
+  ∀ {j : State} {f : World.Frame} {a : σ} {rate : Header → Nat} {methods : List Header}
+    {r : DSL.Fixed.Result σ} {budget : Nat},
+    j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
+    Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
+    Region.allowed d.header.size (World.Pure.input f) →
+    Remote.Ready j f (!d.header.view) → pre a (project j f.owner) →
+    FundedReads j f (!d.header.view) rate r (Remote.program d a j f) methods →
+    priceSchedule rate methods tr = some budget →
+    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
+      (Returned (Remote.Agrees encode d.header (project j f.owner)) r)
+
+/-- Full-frame liveness for view methods and for actions using only reads.
     Requires only the book at entry and a successful specification path. -/
 def ReadFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
     (encode : σ → List Nat) (d : Endpoint σ) (tr : Remote.Trace) :=
@@ -104,13 +119,13 @@ def MoveFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
       (Returned (Remote.Sequence.Agrees encode d.header (project j f.owner)) r)
 
-theorem readFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers rows)
+theorem pricedFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers rows)
     (_mem : d.header ∈ headers) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
     (code : Remote.check c p labels tag d.header.size d.header.view tr = true)
-    (model : Remote.Implements pre encode d tr) : ReadFunded c p pre encode d tr := by
+    (model : Remote.Implements pre encode d tr) : PricedFrame c p pre encode d tr := by
   simp only [Remote.check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at code
   obtain ⟨m,member,⟨eq,gate⟩,valid⟩ := code
-  intro j f a hs methods book peers keys r budget img native hit allow ready rep initial depth effects prediction computed
+  intro j f a rate methods r budget img native hit allow ready rep prediction computed
   have route := dispatch ok img ready.free member gate (hit.trans (sig.trans eq.symm)) allow
   refine frameRuns route native hit allow ?_ (fun isView => ready.writable (by simp [isView])) ?_
   · intro v
@@ -118,12 +133,24 @@ theorem readFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers r
     rw [img]
     exact acquireOf valid.1
   intro q pt stage
-  refine readEstimateRuns ready effects initial depth prediction ?_
+  refine priceScheduleRuns ready prediction ?_
     (model j f a _ rep) pt stage computed
   rw [img,scan]
   split <;> rename_i isView <;> simp [isView] at valid
   · exact valid
   · exact valid.2
+
+theorem readFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers rows)
+    (_mem : d.header ∈ headers) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
+    (code : Remote.check c p labels tag d.header.size d.header.view tr = true)
+    (model : Remote.Implements pre encode d tr) : ReadFunded c p pre encode d tr := by
+  intro j f a hs methods book peers keys r budget img native hit allow ready rep initial depth effects prediction computed
+  obtain ⟨steps,pl,cost⟩ := Option.bind_eq_some_iff.mp computed
+  unfold estimate at cost
+  split at cost <;> try contradiction
+  cases Option.some.inj cost
+  exact pricedFrameRuns ok _mem scan sig code model img native hit allow ready rep
+    (prediction.funded effects initial depth) (by simp [priceSchedule,beforeRead_token,show readPlanWith FuelStep.before = readPlan from rfl,pl])
 
 theorem moveFrameRuns {tr : Remote.Sequence.Trace} (ok : FixedEntry.Checked c p headers rows)
     (_mem : d.header ∈ headers) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)

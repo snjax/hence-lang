@@ -33,18 +33,33 @@ private def nextRead : Trace → Option (StaticRead.Resume × Trace)
 
 /-- Different local paths may feed the same remaining call schedule.
     No live continuation is dropped when their plans disagree. -/
-def readPlan : List Header → Trace → Option (List FuelStep)
+def readPlanWith (before : FuelStep → Nat → Nat) : List Header → Trace → Option (List FuelStep)
   | [], tr => do
     let n ← tr.localLimit
     let k ← commonPlan (boundaries tr) terminal
     return [.localPath (n+k) (n+k)]
   | h::hs, tr => do
     let n ← tr.localLimit
-    let (ret,rest) ← Branch.highest (planAfter nextRead (readPlan hs)) (boundaries tr)
+    let (ret,rest) ← Branch.highest before (planAfter nextRead (readPlanWith before hs)) (boundaries tr)
     return .localPath n n :: .read h ret :: rest
+
+def readPlan := readPlanWith FuelStep.before
 
 def readEstimate (methods : List Header) (tr : Trace) :=
   (readPlan methods tr).bind (fun steps => estimate steps)
+
+/-- A peer-specific tariff enters only at the checked read boundary.
+The local route and EIP-150 accounting are shared with ERC-20 calls. -/
+def beforeRead (rate : Header → Nat) : FuelStep → Nat → Nat
+  | .read h ret => Remote.Reserve.call 2602 (rate h) (rate h) ret.cost
+  | op => op.before
+
+theorem beforeRead_token : beforeRead queryCost = FuelStep.before := by
+  funext step
+  cases step <;> rfl
+
+def priceSchedule (rate : Header → Nat) (methods : List Header) (tr : Trace) :=
+  (readPlanWith (beforeRead rate) methods tr).map (fun steps => steps.foldr (beforeRead rate) 0)
 
 variable {σ : Type} {j : State} {f : World.Frame} {held : Bool}
   {Q : Remote.Postcondition σ} {pc : Nat} {xs ws : List Nat}
@@ -110,6 +125,95 @@ private theorem lastRuns (ready : Remote.Ready j f held)
         rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room]
         exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model⟩)
 
+/-- The peer adapter must derive the actual EVM return bytes and remaining
+gas at every admissible checkpoint, for every budget above its tariff. -/
+def ReadRule (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat)
+    (req : Request) (target : World.Address) (n : Nat) : Prop :=
+  ∀ {p : Process} {pc : Nat} {stack ws : List Nat} {t : Storage.State}
+    {ret : StaticRead.Resume} {xs : List Nat} {gas reserve : Nat},
+    Point j f held pc stack ws t p → Remote.Checkpoint j f held p target req ret xs →
+    Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost reserve ≤ gas →
+    ∃ a, Remote.Continued (Remote.fund p gas) target req ret xs a ∧
+      n < 2^256 ∧ a.exit = .returned (write 32 n) ∧
+      reserve ≤ (Remote.resumed (Remote.fund p gas) target req ret xs a).env.gas
+
+inductive FundedReads (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat)
+    (out : DSL.Fixed.Result σ) :
+    DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
+  | done : FundedReads j f held rate out (.done out) []
+  | query {req : Request} {target : World.Address} {n : Nat}
+      {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
+      (addr : req.target = target.val) (rule : ReadRule j f held rate req target n)
+      (tail : FundedReads j f held rate out (k (.returned [n])) rest) :
+      FundedReads j f held rate out (.call req k) (req.method::rest)
+
+theorem tokenRule (effects : TokenPeer.Effects hs Token.code)
+    (initial : Ready peers keys f.owner j book) (depth : j.depth + 1 ≤ 1024)
+    (listed : peers target) (member : req.method ∈ hs)
+    (seen : ∀ cell ∈ readCells req, keys target cell)
+    (read : readValue req (book target) = some n) : ReadRule j f held queryCost req target n := by
+  intro p pc stack ws t ret xs gas reserve pt point paid
+  obtain ⟨other,native,loaded,reach,rep⟩ := initial target listed
+  have code : p.journal.ledger.code target = Token.code := by
+    rw [pt.ledger]; cases held <;> exact loaded
+  have before : Token.Represents (keys target) (project p.journal target) (book target) := by
+    intro cell mem
+    change p.journal.ledger.state.current target cell.slot = _
+    rw [pt.ledger]
+    cases held <;> simpa [patch,Remote.base,writeTransient,other,project,Token.Cell.Matches] using rep cell mem
+  obtain ⟨a,m,ans,_⟩ := queryFunded effects member point depth native code reach before seen
+    (show queryBudget req.method ret reserve ≤ gas from paid)
+  have same : m = n := Option.some.inj (ans.read.symm.trans read)
+  subst m
+  exact ⟨a,ans.toContinued,ans.fits,ans.returned,ans.remaining⟩
+
+theorem PredictedReads.funded (prediction : PredictedReads hs peers keys book r prog methods)
+    (effects : TokenPeer.Effects hs Token.code)
+    (initial : Ready peers keys f.owner j book) (depth : j.depth + 1 ≤ 1024) :
+    FundedReads j f held queryCost r prog methods := by
+  induction prediction with
+  | done => exact .done
+  | query addr listed member seen read _ ih =>
+    exact .query addr (tokenRule effects initial depth listed member seen read) ih
+
+theorem atReadBy {rate : Header → Nat} {entry : State} {ret : StaticRead.Resume} {d : Nat}
+    {scratch : List Nat}
+    (ready : Remote.Ready j f held) (address : req.target = target.val)
+    (rule : ReadRule j f held rate req target n)
+    (pt : Point j f held pc (Remote.argsFor req ret xs) (Remote.encoded req ++ scratch) t p)
+    (stage : Staged j held p) (abi : Remote.readOK req)
+    (ok : Remote.checkedRead (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
+    (small : ret.fits (32 * (Remote.encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
+    (next : n < 2^256 → ∀ warm q,
+      Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
+      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Returned Q r)) :
+    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost budget) (Returned Q r) := by
+  have eq : target = ⟨req.target,abi.2.2.2⟩ := Fin.ext address.symm
+  obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
+  have point : Remote.Checkpoint j f held p target req ret xs := by
+    refine ⟨abi,address,pt.env,pt.depth,?_,?_,?_,d,?_⟩
+    · split
+      next acquired => rw [←pt.owner]; exact (pt.protected ready acquired).1
+      next free => exact stage (Bool.eq_false_iff.mpr free)
+    · rw [eq]
+      exact pt.callSite instructions abi.2.2.2 room
+    · rw [pt.cpu];simp only [payload_size]; exact small
+    · rw [pt.code,pt.cpu]; exact guard
+  intro gas paid
+  obtain ⟨a,ans,fits,returned,remaining⟩ := rule pt point paid
+  obtain ⟨warm,newPt,newStage⟩ := (pt.fund gas).resumed stage ans.ran ans.size
+  have word : EVM.read 32 (World.Calls.data a.exit) = n := by
+    rw [returned]
+    exact (read_write 32 n).trans (Nat.mod_eq_of_lt (show n < 256^32 from fits))
+  rw [word] at newPt newStage
+  rw [point.bill entry, ans.bill]
+  let q := Remote.resumed (Remote.fund p gas) target req ret xs a
+  have tailRun : Remote.Reserve.Runs (payment entry q) budget (Returned Q r) := by
+    unfold q Remote.resumed
+    rw [word]
+    exact next fits warm _ newPt newStage
+  exact tailRun _ remaining
+
 theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
     {scratch : List Nat}
     (ready : Remote.Ready j f held) (effects : TokenPeer.Effects hs Token.code)
@@ -125,63 +229,29 @@ theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
       Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
       Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Returned Q r)) :
     Remote.Reserve.Runs (payment entry p) (queryBudget req.method ret budget) (Returned Q r) := by
-  obtain ⟨other,native,loaded,reach,rep⟩ := initial target listed
-  have eq : target = ⟨req.target,abi.2.2.2⟩ := Fin.ext address.symm
-  obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
-  have point : Remote.Checkpoint j f held p target req ret xs := by
-    refine ⟨abi,address,pt.env,pt.depth,?_,?_,?_,d,?_⟩
-    · split
-      next acquired => rw [←pt.owner]; exact (pt.protected ready acquired).1
-      next free => exact stage (Bool.eq_false_iff.mpr free)
-    · rw [eq]
-      exact pt.callSite instructions abi.2.2.2 room
-    · rw [pt.cpu];simp only [payload_size]; exact small
-    · rw [pt.code,pt.cpu]; exact guard
-  have code : p.journal.ledger.code target = Token.code := by
-    rw [pt.ledger]; cases held <;> exact loaded
-  have before : Token.Represents (keys target) (project p.journal target) (book target) := by
-    intro cell mem
-    change p.journal.ledger.state.current target cell.slot = _
-    rw [pt.ledger]
-    cases held <;> simpa [patch,Remote.base,writeTransient,other,project,Token.Cell.Matches] using rep cell mem
-  intro gas paid
-  obtain ⟨a,m,ans,_⟩ := queryFunded effects member point depth native code reach before seen paid
-  have same : m = n := Option.some.inj (ans.read.symm.trans read)
-  subst m
-  obtain ⟨warm,newPt,newStage⟩ := (pt.fund gas).resumed stage ans.ran ans.size
-  have word : EVM.read 32 (World.Calls.data a.exit) = n := by
-    rw [ans.returned]
-    exact (read_write 32 n).trans (Nat.mod_eq_of_lt (show n < 256^32 from ans.fits))
-  rw [word] at newPt newStage
-  rw [point.bill entry, ans.toContinued.bill]
-  let q := Remote.resumed (Remote.fund p gas) target req ret xs a
-  have tailRun : Remote.Reserve.Runs (payment entry q) budget (Returned Q r) := by
-    unfold q Remote.resumed
-    rw [word]
-    exact next ans.fits warm _ newPt newStage
-  exact tailRun _ ans.remaining
+  exact atReadBy (rate:=queryCost) ready address (tokenRule effects initial depth listed member seen read)
+    pt stage abi ok small room next
 
-private theorem runPlan {steps : List FuelStep}
-    (ready : Remote.Ready j f held) (effects : TokenPeer.Effects hs Token.code)
-    (initial : Ready peers keys f.owner j book) (depth : j.depth + 1 ≤ 1024)
-    (prediction : PredictedReads hs peers keys book r prog methods)
+theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
+    (ready : Remote.Ready j f held)
+    (prediction : FundedReads j f held rate r prog methods)
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Models j f held Q tr xs t ws prog)
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
-    (plan : readPlan methods tr = some steps) :
-    Remote.Reserve.Runs (payment j p) (steps.foldr FuelStep.before 0) (Returned Q r) := by
+    (plan : readPlanWith (beforeRead rate) methods tr = some steps) :
+    Remote.Reserve.Runs (payment j p) (steps.foldr (beforeRead rate) 0) (Returned Q r) := by
   induction prediction generalizing steps tr pc xs t ws p with
   | done =>
-    simp only [readPlan,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
+    simp only [readPlanWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
     obtain ⟨n,nval,k,hk,rfl⟩ := plan
     exact (tr.runs ready ok model nval pt stage
       (fun _ edge => lastRuns ready edge hk)).weaken
-        (by simp [FuelStep.before,Remote.Reserve.localCost])
-  | @query req target n k headers addr listed member seen read tail ih =>
-    simp only [readPlan,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
+        (by simp [beforeRead,FuelStep.before,Remote.Reserve.localCost])
+  | @query req target n k headers addr rule tail ih =>
+    simp only [readPlanWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
     obtain ⟨price,localEq,⟨resume,rest⟩,shared,rfl⟩ := plan
-    refine (tr.runs (budget:=queryBudget req.method resume (rest.foldr FuelStep.before 0))
-      ready ok model localEq pt stage ?_).weaken (by simp [FuelStep.before,Remote.Reserve.localCost])
+    refine (tr.runs (budget:=Remote.Reserve.call 2602 (rate req.method) (rate req.method) resume.cost (rest.foldr (beforeRead rate) 0))
+      ready ok model localEq pt stage ?_).weaken (by simp [beforeRead,FuelStep.before,Remote.Reserve.localCost])
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
     have mem := memberOfBoundary mem body (fun h => nomatch h)
@@ -195,9 +265,9 @@ private theorem runPlan {steps : List FuelStep}
         unfold Remote.Models at body; rw [Trace.eval] at body
         obtain ⟨abi,stk,mem,room,_,_,cont⟩ := body
         rw [stk,mem] at point
-        exact atRead (ret:=.jump ret) (d:=d)
+        exact atReadBy (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
-          ready effects initial depth addr listed member seen read point staged abi check True.intro room
+          ready addr rule point staged abi check True.intro room
           (fun small warm _ subPt subStage => (ih last (cont n small warm) subPt subStage tailPlan).weaken limit)
     · next d short suffix eq =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
@@ -207,11 +277,22 @@ private theorem runPlan {steps : List FuelStep}
         obtain ⟨abi,stk,mem,small,room,_,_,cont⟩ := body
         rw [stk,mem] at point
         rw [mem] at small
-        exact atRead (ret:=.direct (StaticRead.Resume.after pc' short) short)
+        exact atReadBy (ret:=.direct (StaticRead.Resume.after pc' short) short)
           (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
-          ready effects initial depth addr listed member seen read point staged abi check small room
+          ready addr rule point staged abi check small room
           (fun small warm _ subPt subStage => (ih last (cont n small warm) subPt subStage tailPlan).weaken limit)
+
+theorem priceScheduleRuns {rate : Header → Nat}
+    (ready : Remote.Ready j f held)
+    (prediction : FundedReads j f held rate r prog methods)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (model : Remote.Models j f held Q tr xs t ws prog)
+    (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
+    (computed : priceSchedule rate methods tr = some budget) :
+    Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
+  obtain ⟨steps,plan,rfl⟩ := Option.map_eq_some_iff.mp computed
+  exact runPricedPlan ready prediction ok model pt stage plan
 
 /-- A computed price covers all local work from the given lifted entry,
     all read calls (including EIP-150), and the successful terminal.
@@ -226,6 +307,8 @@ theorem readEstimateRuns
     (computed : readEstimate methods tr = some budget) :
     Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
   obtain ⟨steps,plan,h⟩ := Option.bind_eq_some_iff.mp computed
-  exact estimate_runs h (runPlan ready effects initial depth prediction ok model pt stage plan)
+  apply estimate_runs h
+  rw [← beforeRead_token]
+  exact runPricedPlan ready (prediction.funded effects initial depth) ok model pt stage (by simpa only [beforeRead_token, readPlan] using plan)
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls
