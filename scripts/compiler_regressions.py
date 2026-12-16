@@ -167,6 +167,8 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_remote_math.py")
         run(sys.executable, "-B", "scripts/test_fixed_read_series.py")
         run(sys.executable, "-B", "scripts/test_fixed_mixed_read.py")
+        run(sys.executable, "-B", "scripts/test_fixed_mixed_calls.py")
+        run(sys.executable, "-B", "scripts/test_fixed_rounding.py")
         run(sys.executable, "-B", "scripts/test_fixed_sends.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")

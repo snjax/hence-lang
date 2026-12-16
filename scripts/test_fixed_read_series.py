@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fixed_fixture import fixed_builds
 from test_fixed_remote import BASE, reject_candidate
 from test_fixed_remote_math import certified_reads
-from backend import fixed_prefix, fixed_remote
+from backend import fixed_formula, fixed_prefix, fixed_remote
 
 
 def swapped_targets(folder):
@@ -23,6 +23,23 @@ def swapped_targets(folder):
 
     with patch.object(fixed_prefix, "discover", reversed_slots):
         reject_candidate(BASE / "QuotedMarket.lean", folder / "badTargets", index=0)
+
+
+def wrong_formula(folder):
+    # A changed constant preserves the stack shape and every ABI. A new
+    # lift must still prove the checked expression at both continuations.
+    discover = fixed_formula.discover
+
+    def change(*args):
+        plans, savings = discover(*args)
+        pair, = plans
+        assert pair.formula and "997 " in pair.formula.body
+        assert savings == {"quoteX": -21, "quoteY": -21, "sellX": -33, "sellY": -33}
+        body = pair.formula.body.replace("997 ", "996 ")
+        return (replace(pair, formula=replace(pair.formula, body=body)),), savings
+
+    with patch.object(fixed_formula, "discover", change):
+        reject_candidate(BASE / "QuotedMarket.lean", folder / "badFormula", index=0)
 
 
 def reserves(folder):
@@ -83,3 +100,4 @@ if __name__ == "__main__":
         reserves(Path(tmp))
         preview(Path(tmp))
         swapped_targets(Path(tmp))
+        wrong_formula(Path(tmp))

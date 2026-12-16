@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend import fixed, fixed_dispatch, fixed_prefix, fixed_remote, fixed_sends, fixed_update_image
+from backend import fixed, fixed_dispatch, fixed_formula, fixed_prefix, fixed_remote, fixed_sends, fixed_update_image
 from backend import fixed_updates, lift, lift_remote
 from backend.fixed_update_image import compile_runtime
 
@@ -160,6 +160,53 @@ def paired_requests(n, *, cached=2, widths=None):
 
 
 class RemoteImage(unittest.TestCase):
+    def test_shared_formula(self):
+        # Two pairs of external endpoints, unrelated selectors and constants.
+        # Each action measures a fresh delta. The views take a calldata input.
+        def plans(change=""):
+            data = paired_requests(2)
+            for row in data["remotes"]:
+                row.update(inputs=1, types=["uint256"], result=["temp", 4], after=[
+                    ["mul", ["arg", 0], ["lit", 73]],
+                    ["mul", ["temp", 2], ["temp", 0]],
+                    ["add", ["temp", 3], ["temp", 1]]])
+            for row in data["sends"]:
+                first, take, pay = row["following"]
+                tests = [["sub", ["temp", 2], ["temp", 0]],
+                         ["mul", ["temp", 3], ["lit", 73 + int(change == "fee")]],
+                         ["mul", ["temp", 4], ["temp", int(change == "reserve")]],
+                         ["add", ["temp", 5], ["temp", 1]]]
+                if change == "live":
+                    tests.append(["lt", ["temp", 5], ["temp", 6]])
+                payout = dict(pay, args=["sender", "temp6"], before=tests)
+                row.update(reads=[0, 1, 3], following=[
+                    first, take, dict(first, target=row["target"]), payout])
+            data["methods"] = {k: (sel, int(view), view) for k, (sel, _, view) in data["methods"].items()}
+            return data
+
+        for change in ("fee", "reserve", "live", ""):
+            with self.subTest(change=change):
+                data = plans(change)
+                reads = [fixed_remote.Read.parse(r) for r in data["remotes"]]
+                sends = [fixed_sends.Send.parse(r) for r in data["sends"]]
+                pairs, _ = fixed_prefix.discover(reads, sends)
+                self.assertEqual(len(pairs), 1)
+                shared, delta = fixed_formula.discover(pairs, reads, sends)
+                self.assertEqual(bool(shared[0].formula), not change)
+                self.assertEqual(bool(delta), not change)
+                image = compile_runtime(fixed_updates.Updates([]), **data, expected_calls=0)
+                self.assertEqual(image.code.count(b"\x60\x49"), 2 if change in ("live", "reserve") else 1)
+                self.assertEqual(compile_runtime(fixed_updates.Updates([]), **data, match_code=image.code), image)
+                if not change:
+                    with patch.object(fixed_formula, "discover", return_value=(pairs, {})):
+                        private = compile_runtime(fixed_updates.Updates([]), **data, expected_calls=0)
+                    self.assertLess(len(image.code), len(private.code))
+                    self.assertEqual(compile_runtime(fixed_updates.Updates([]), **data, match_code=private.code), private)
+                    for i, pc in enumerate(image.body_pc):
+                        trace = lift_remote.trace(image.code, pc, effects=i >= 2, mixed=i >= 2, arithmetic=True)
+                        self.assertEqual(trace.count("(.calc .add "), 1)
+                        self.assertEqual(trace.count("(.calc .sub "), int(i >= 2))
+
     def test_shared_view_action_prefix(self):
         for widths in ([1, 1], [0, 0], [0, 1, 1], [2, 0, 2]):
             n = len(widths)
