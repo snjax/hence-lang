@@ -97,23 +97,33 @@ def routing(tags, mode, encoding, weights):
     return total
 
 
+def linear_widths(code, count, *, guarded=True):
+    """Read only structural hints. Never trust a destination from this image."""
+    pc = 10 if guarded else 5
+    widths = []
+    for _ in range(count):
+        if code[pc:pc+2] != b"\x80\x63" or pc + 7 >= len(code) or code[pc+7] not in (0x60, 0x61):
+            return ()
+        width = code[pc+7] - 0x5f
+        widths.append(width)
+        pc += 9 + width
+    if pc > len(code) or (guarded and code[3] != pc):
+        return ()
+    return tuple(widths)
+
+
 def linear_order(code, tags, *, guarded=True):
     """Guess a permutation from a linear prefix for independent recompilation.
 
     Only take selector order as a hint. Jump targets, guards and bodies must
     be generated locally and the complete image must match byte for byte.
     """
-    start = 10 if guarded else 5
-    for size in (10, 11):  # DUP1 PUSH4 EQ PUSH1/2 JUMPI
-        end = start + size * len(tags)
-        if len(code) >= end and (not guarded or code[3] == end):
-            pcs = range(start, end, size)
-            if not all(code[i+7] == 0x5f + size - 9 for i in pcs):
-                continue
-            order = [int.from_bytes(code[i+2:i+6], "big") for i in pcs]
-            if set(order) == set(tags):
-                return order
-    return None
+    pc = 10 if guarded else 5
+    order = []
+    for width in linear_widths(code, len(tags), guarded=guarded):
+        order.append(int.from_bytes(code[pc+2:pc+6], "big"))
+        pc += 9 + width
+    return order if set(order) == set(tags) else None
 
 
 def chain_order(tags, mode, *, weights=None, code=None, reference=None, guarded=True, absolute=False):

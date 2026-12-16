@@ -36,10 +36,12 @@ class Runtime:
         """Lean Bucket.Plan fields shared by both certificate generators."""
         if self.mode not in bucket.MODES:
             raise ValueError("invalid routing mode")
-        if self.encoding not in ("indexed", "absolute", "linear8", "linear16"):
+        # Lean checks the exact compact width from the landing PC of each arm.
+        encoding = "linear8" if self.encoding == "linearMixed" else self.encoding
+        if encoding not in ("indexed", "absolute", "linear8", "linear16"):
             raise ValueError("invalid routing encoding")
         mode = f".divisor {self.mode}" if isinstance(self.mode, int) else "." + self.mode
-        extra = "" if self.encoding == "indexed" else f", encoding := .{self.encoding}"
+        extra = "" if encoding == "indexed" else f", encoding := .{encoding}"
         return f"mode := {mode}{extra}"
 
     @property
@@ -88,13 +90,14 @@ end {namespace}
         entries = ", ".join(f"⟨{tag},{pc}⟩" for tag, pc, _, _ in self.route_arms)
         tags = [tag for tag, _, _, _ in self.arms]
         widths = [width for _, _, _, width in self.route_arms]
+        mode = "" if self.guarded else " false"
         return f"""def code : EVM.Bytes := {list(self.code)}
 def table : Bucket.Plan := {{ {self.routing}, methods := [{entries}], fallback := none }}
 def rows : List FixedEntry.Row := table.methods.zip {widths}
 
 theorem destinations : EVM.jumpdests code = {generate.jumpdests(self.code)} := by decide +kernel
 theorem wiring : {methods}.map (fun d => FixedEntry.tag d.header) = {tags} := by decide +kernel
-theorem entry : FixedEntry.Checked code table ({methods}.map DSL.Fixed.Endpoint.header) rows :=
+theorem entry : FixedEntry.Checked code table ({methods}.map DSL.Fixed.Endpoint.header) rows{mode} :=
   ⟨by verify_gated_router destinations,rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩"""
 
 
@@ -121,21 +124,23 @@ def _catalogue(updates, getters, methods, order, reads, calls):
     return {name: rows[name] for name in names}
 
 
-def _prefix(targets, mode, width, absolute, guarded=True):
+def _prefix(targets, mode, width, absolute, guarded=True, wide=()):
     if not width:
         return bucket.prefix(targets, None, mode, gate=guarded, sized_arms=True, absolute=absolute)
-    miss = (10 if guarded else 5) + (9 + width) * len(targets)
+    miss = (10 if guarded else 5) + (9 + width) * len(targets) + len(wide)
     gate = f"5f5c60{miss:02x}57" if guarded else ""
     code = bytearray.fromhex(gate + "5f3560e01c")
     for tag, pc in targets.items():
         code.extend(b"\x80\x63" + tag.to_bytes(4, "big"))  # DUP1 PUSH4 selector
-        code.extend((0x14, 0x5f + width))  # EQ PUSH1/2 destination
-        code.extend(pc.to_bytes(width, "big"))
+        size = 2 if tag in wide else width
+        code.extend((0x14, 0x5f + size))  # EQ PUSH1/2 destination
+        code.extend(pc.to_bytes(size, "big"))
         code.append(0x57)
     return bytes(code) + bucket.refusal(None)
 
 
-def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True):
+def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True,
+          mixed_jumps=False):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -163,7 +168,15 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
             expected_calls = sum(weights.values())
 
     def assemble(mode, width, order=tags):
-        return _assemble(body, methods, names, order, mode, width, guarded)
+        image = _assemble(body, methods, names, order, mode, width, guarded, mixed_jumps)
+        if image[3] == "linearMixed" and match_code is None:
+            # PUSH1 and PUSH2 cost the same at execution. Relocation also
+            # changes zero bytes in the constructor, so price both images.
+            wide = _assemble(body, methods, names, order, mode, 2, guarded)
+            if len(wide[0]) <= 24576 and (fixed_dispatch.deployment(wide[0], creation_plan)
+                                          < fixed_dispatch.deployment(image[0], creation_plan)):
+                return wide
+        return image
 
     default = assemble(mode, width)
     mismatch = match_code is not None and default[0] != match_code
@@ -175,13 +188,14 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
     return default
 
 
-def _assemble(body, methods, names, tags, mode, width, guarded=True):
+def _assemble(body, methods, names, tags, mode, width, guarded=True, mixed_jumps=False):
     # Absolute jump destinations save a shift and need no padding. Only
     # the start of the last collision chain has to fit in one byte.
     absolute = not width
+    wide = set()
     while True:
         try:
-            stub = _prefix(dict.fromkeys(tags, 0), mode, width, absolute, guarded)
+            stub = _prefix(dict.fromkeys(tags, 0), mode, width, absolute, guarded, wide)
         except bucket.BranchOverflow:
             if not absolute:
                 raise
@@ -191,14 +205,22 @@ def _assemble(body, methods, names, tags, mode, width, guarded=True):
         data, labels, targets = bucket.fixed_layout(body, methods, stub, names, reject_pc=reject)
         arms = tuple((tag, labels[names[name]], labels[names[name]+".body"], 4 + 32*n)
                      for name, (tag, n, _) in methods.items())
-        if width == 1 and max(targets.values()) >= 256:
-            # Widen the whole dispatcher, then relocate every body reference.
-            width = 2
-            continue
-        prefix = _prefix({tag: targets[tag] for tag in tags}, mode, width, absolute, guarded)
+        if width == 1:
+            # Widening one immediate can push the next landing over PC 255.
+            # Start narrow and relink until the set stops growing.
+            needed = {tag for tag, pc in targets.items() if pc >= 256}
+            if needed != wide:
+                if not mixed_jumps or len(needed) == len(tags):
+                    width, wide = 2, set()
+                else:
+                    wide = needed
+                continue
+        prefix = _prefix({tag: targets[tag] for tag in tags}, mode, width, absolute, guarded, wide)
         if len(prefix) != len(stub):
             raise ValueError("invalid runtime size")
         encoding = "absolute" if absolute else ("indexed", "linear8", "linear16")[width]
+        if wide:
+            encoding = "linearMixed"
         return prefix + data[len(stub):], mode, arms, encoding, tuple(tags)
 
 
@@ -208,7 +230,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False, direct=Fals
     image.emit(bucket.fixed_gate(label, tag, n))
     image.emit(checks)
     if not view and not (local and direct):
-        # The router has checked that the transient word is zero.
+        # Gated entry checks the transient word. A direct history keeps it zero.
         # A local body cannot yield to a callback, but an early TSTORE
         # still enforces the static exception before any business checks.
         image.emit("0 0 TSTORE" if local else "1 0 TSTORE")
@@ -304,7 +326,7 @@ def _math_replay(calls):
 
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
-                    zero_transfer_percent=0, guarded=True):
+                    zero_transfer_percent=0, guarded=True, mixed_jumps=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -318,8 +340,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     inline external reads (including reads between calls) only if both
     runtime bytes and deploy gas are no worse. A forecast can amortize
     unsharing the strict CALL helper as well. For local methods, compare
-    a shared load and return against inline exits. Replay only needs match_code.
+    a shared load and return against inline exits. mixed_jumps also considers
+    compact linear dispatch with a separate PUSH width per destination.
+    Replay only needs match_code.
     """
+    if type(mixed_jumps) is not bool:
+        raise ValueError("expected a boolean mixed jumps option")
     if type(guarded) is not bool:
         raise ValueError("expected a boolean entry guard")
     if type(zero_transfer_percent) is not int or not 0 <= zero_transfer_percent <= 100:
@@ -332,6 +358,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     if not guarded and (calls or reads):
         raise ValueError("direct entry requires local methods without external calls")
     methods = _catalogue(updates, getters, methods, order, reads, calls)
+    if match_code is not None:
+        widths = fixed_dispatch.linear_widths(match_code, len(methods), guarded=guarded)
+        mixed_jumps = len(set(widths)) > 1
     # A different number of stack temporaries can change the prefix plan,
     # cached slots and layout choices. Search the original plans on replay.
     optimized = calls
@@ -342,14 +371,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         batches.append(calls)
     for batch in batches:
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
-                      creation_plan, call_weights, batch != calls, zero_transfer_percent, guarded)
+                      creation_plan, call_weights, batch != calls, zero_transfer_percent, guarded, mixed_jumps)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
 
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
-            creation_plan, call_weights, round_up, zero_transfer_percent, guarded):
+            creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -369,7 +398,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              retain_indexed=retain_indexed, joins=joins, direct=direct)
 
         def link(body):
-            return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded)
+            return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded,
+                         mixed_jumps)
 
         # A continuation is a normal part of each independently lifted trace.
         # Compare total gas, including method-specific adapter jumps.

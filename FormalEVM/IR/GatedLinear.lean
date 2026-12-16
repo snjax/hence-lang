@@ -31,16 +31,22 @@ theorem route (i : Input) (ok : check c p base = true) :
   obtain ⟨head,arms⟩ := Bool.and_eq_true_iff.mp ok
   exact (extract head).trans (Region.route Bucket.Method.tag landing p.methods arms)
 
-/-- PUSH1 saves one byte per entry when every target fits in a byte. -/
-def miss1 (p : Bucket.Plan) (base : Nat := 5) := base+5 + 10 * p.methods.length
+/-- The compact encoding uses PUSH1 wherever the actual landing PC fits.
+    Both comparisons cost 22 gas. The original all-PUSH2 path is independent. -/
+def span (m : Bucket.Method) := if landing m < 256 then 10 else 11
+
+def miss1 (p : Bucket.Plan) (base : Nat := 5) := base+5 + (p.methods.map span).sum
 
 def branch1 (c : Bytes) (pc : Nat) (m : Bucket.Method) :=
   sees c pc [.op 0x80,.lit 4 m.tag,.op 0x14,.lit 1 (landing m),.op 0x57] &&
     decide ((landing m) ∈ jumpdests c)
 
+def compact (c : Bytes) (pc : Nat) (m : Bucket.Method) :=
+  if landing m < 256 then branch1 c pc m else Region.branch c pc m.tag (landing m)
+
 def dispatch1 (c : Bytes) (dest : Nat) : Nat → List Bucket.Method → Bool
   | pc, [] => decide (pc = dest)
-  | pc, m::ms => branch1 c pc m && dispatch1 c dest (pc+10) ms
+  | pc, m::ms => compact c pc m && dispatch1 c dest (pc + span m) ms
 
 def check1 (c : Bytes) (p : Bucket.Plan) (base : Nat := 5) :=
   GatedBucket.header c base && dispatch1 c (miss1 p base) (base+5) p.methods
@@ -62,6 +68,12 @@ private theorem compare1 {pc x : Nat} {m : Bucket.Method} (ok : branch1 c pc m =
   · simp only [eq,Ne.symm eq,flag,↓reduceIte]
     exact .refl _
 
+private theorem compareCompact {pc x : Nat} {m : Bucket.Method} (ok : compact c pc m = true) :
+    Path c i ⟨pc,[x],[]⟩ 22 ⟨if x = m.tag then landing m else pc + span m,[x],[]⟩ := by
+  by_cases small : landing m < 256 <;> simp only [compact, span, small, ↓reduceIte] at ok ⊢
+  · exact compare1 ok
+  · exact Region.test ok
+
 private theorem arms1 {pc dest x : Nat} (ms : List Bucket.Method) (ok : dispatch1 c dest pc ms = true) :
     Path c i ⟨pc,[x],[]⟩ (charge Bucket.Method.tag x ms)
       ⟨((lookup Bucket.Method.tag x ms).map landing).getD dest,[x],[]⟩ := by
@@ -72,7 +84,7 @@ private theorem arms1 {pc dest x : Nat} (ms : List Bucket.Method) (ok : dispatch
     exact .refl _
   | cons m ms ih =>
     obtain ⟨one,more⟩ := Bool.and_eq_true_iff.mp ok
-    have path := compare1 (i := i) (x := x) one
+    have path := compareCompact (i := i) (x := x) one
     by_cases eq : x = m.tag
     · rw [ite_eq_left eq] at path
       simpa [charge,lookup,eq] using path
