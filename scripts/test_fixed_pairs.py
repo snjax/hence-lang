@@ -44,6 +44,12 @@ class Pairs(unittest.TestCase):
             self.assertEqual(out, fixed_update_image.compile_runtime(**options, match_code=out.code))
             self.assertEqual((out.action_indices, out.send_indices), ((0, 4, 5), (1,)))
             code, pcs = out.code, out.body_pc
+            # Only the grant writes unconditionally after its ABI checks.
+            self.assertFalse(code.startswith((lift.LOCAL, lift.ACQUIRE), pcs[0] + 9))
+            for entry in (pcs[4] + 18, pcs[5] + 9):
+                self.assertTrue(code.startswith(lift.LOCAL, entry))
+                with self.assertRaisesRegex(ValueError, "direct write"):
+                    lift.trace(code, entry + len(lift.LOCAL), effects=True)
             lift_remote.trace(code, pcs[1], effects=True, mixed=True, arithmetic=True)
             self.assertIn(".hashPair", lift.read_memory(code, pcs[3] + 18))
             grant, spend, local = [lift.guarded(code, pcs[i], arithmetic=True) for i in out.action_indices]

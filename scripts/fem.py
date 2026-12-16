@@ -217,10 +217,11 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --gas "
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --zero-transfer-percent, --gas "
                              "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
+                               zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),
                                allow_constructor_suffix=getattr(args, "allow_constructor_suffix", False),
                                gas=getattr(args, "gas", False))
     candidate = None
@@ -345,6 +346,9 @@ def main():
                          help="Fixed or accounts with 1–64 methods: use a method name for known selectors "
                               "(including reverts) or 0x1234abcd=N for an unknown selector. Right-pad short "
                               "inputs with zeros. Unlisted weights are zero. Total defaults to the count sum.")
+        cmd.add_argument("--zero-transfer-percent", type=int, metavar="PCT", default=0,
+                         help="Fixed: estimated fraction of indexed balance transfers with amount 0 "
+                              "(integer 0–100). Requires a call forecast. Affects optimization only.")
         cmd.add_argument("--expected-calls", type=int, metavar="N",
                          help="Fixed or accounts with 1–64 methods: optimize deploy + N calls. "
                               "Without weights assume uniform hits. Compare indexed layouts above 22 methods "
@@ -448,6 +452,10 @@ def main():
     roles.add_argument("client", type=Path)
     roles.add_argument("package", type=Path)
     roles.add_argument("--peer", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"), default=[])
+    roles.add_argument("--pair-scope", type=Path, metavar="CLIENT.json",
+                       help="prove key separation for the mixed-table client of --peer roles")
+    roles.add_argument("--peer-scope", type=Path, metavar="PROVIDERS.json",
+                       help="prove key separation for setup and child calls at each mixed-table --peer")
     roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
                        default=[], help="bind reads and bool-returning calls to a verified Accounts provider")
     for command in (roles, certify):
@@ -486,6 +494,13 @@ def main():
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
     if getattr(args, "allow_constructor_suffix", False) and args.engine != "fixed":
         parser.error("--allow-constructor-suffix requires --engine fixed")
+    if getattr(args, "zero_transfer_percent", 0):
+        if args.engine != "fixed":
+            parser.error("--zero-transfer-percent requires --engine fixed")
+        if not 0 <= args.zero_transfer_percent <= 100:
+            parser.error("--zero-transfer-percent must be between 0 and 100")
+        if args.expected_calls is None and not args.call_weight:
+            parser.error("--zero-transfer-percent requires --expected-calls or --call-weight")
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
         parser.error("--expected-calls must be nonnegative")
     try:
@@ -516,6 +531,7 @@ def main():
                                          pair_scope=args.pair_scope,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
+                                         zero_transfer_percent=args.zero_transfer_percent,
                                          call_weights=method_weights(args.call_weight))
         if args.command == "link-token":
             from fixed_token_link import link
@@ -525,7 +541,8 @@ def main():
             from fixed_roles import link
             return link(args.client, args.package, args.peer, args.token, args.out,
                         trust=args.trust, accounts=args.account, products=args.product,
-                        distinct=args.distinct, funded=args.funded)
+                        distinct=args.distinct, funded=args.funded, pair_scope=args.pair_scope,
+                        peer_scope=args.peer_scope)
         if args.command == "link":
             if args.peer_engine == "accounts":
                 from fixed_accounts_link import link

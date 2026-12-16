@@ -1,0 +1,206 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "totalSupply",
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "allowance",
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "transfer",
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "approve",
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "transferFrom",
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "Transfer",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "name": "",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "Approval",
+      "type": "event"
+    }
+  ],
+  "assumptions_sha256": "2adbd7bd401211d5dc2ea8f56d72ba589d3faa983603b159ae7274e03170ac4b",
+  "hardfork": "Cancun",
+  "history_sha256": "ca83ba53c8e91ec91ec6f84521a0cd0bb4713abf371410605ea8211e9d66f1b5",
+  "images": {
+    "baseline": {
+      "creation_sha256": "2e01a56cfdf279c01f7932802f8fb269b0a8a09ba112dd8aaae945889323b0f6",
+      "init_B": 526,
+      "native_obligations": 6,
+      "runtime_B": 482,
+      "runtime_sha256": "c832c7b97599984ac39b372036741826221bff77461f3b09a73ac6a4a4a324bf",
+      "trust_sha256": "dd81bd6c06ef2e5dfb6dbba82c081ce2d5c8cb3748f673fea2ca55714864407c"
+    },
+    "candidate": {
+      "creation_sha256": "1e5fbaa5217d0e2106039e85c152df8d5ded7ed8169ed7c88578c6541acc07fe",
+      "init_B": 543,
+      "native_obligations": 6,
+      "runtime_B": 499,
+      "runtime_sha256": "f71f7533edd2a9372051db03c6851bf389d3f5e3bafc60954e6f853a8d3acc6a",
+      "trust_sha256": "03f267ffab4681370aca5bc8d1f6d40aacabb2c9739ff11273c54d250e7f25e3"
+    }
+  },
+  "requests_sha256": "1783b711dc86b712bc6475f79fdbe0cc82686ebc302838efd8f05bc40e14eddf",
+  "source_sha256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742",
+  "strict_static": true,
+  "supply": "1000000000000000000000000",
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}

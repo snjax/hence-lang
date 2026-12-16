@@ -9,6 +9,10 @@ import FormalEVM.IR.Auto.Batch.Invariant
 namespace FormalEVM.IR.Auto.Batch.AddressTail
 open DSL.Fixed EVM Lean Elab Tactic
 
+theorem issued {owner supply : Nat} (h : owner < 2^160) :
+    sumsTo (fun k => if k = owner then supply else 0) supply :=
+  Accounts.Sum.resize Accounts.Sum.zero h (by simp)
+
 theorem resize {funds : Nat → Nat} {supply owner amount total : Nat}
     (prev : sumsTo funds supply) (width : owner < 2^160)
     (equal : total + funds owner = supply + amount) :

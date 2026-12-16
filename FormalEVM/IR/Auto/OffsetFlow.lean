@@ -82,7 +82,8 @@ def action (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat) (t
     let atPC := Bucket.body m.pc size
     decide (m.tag = tag) && gate c m.pc size (GatedBucket.rejectPC p) &&
     ((test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels true false tr (atPC+4)) ||
-     (test c atPC [.op 95,.op 95,.op 93] && flow c labels false false tr (atPC+3)))
+     (test c atPC [.op 95,.op 95,.op 93] && flow c labels false false tr (atPC+3)) ||
+     (tr.forcesWrite && flow c labels false false tr atPC))
 
 theorem action_eq (c : Bytes) (p : Bucket.Plan) (labels : List Nat) (tag size : Nat)
     (tr : FrameProof.Flow) :

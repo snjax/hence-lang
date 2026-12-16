@@ -33,9 +33,10 @@ def check_abi(package):
         assert [p["indexed"] for p in event["inputs"]] == [True, True, False]
 
 
-def exercise(rpc, package):
+def exercise(rpc, package, *, token_package=None):
     check_abi(package)
-    f, assets, pool, data, log = launch(rpc, package, deploy_gas=1_000_000)
+    f, assets, pool, data, log = launch(
+        rpc, package, deploy_gas=1_000_000, token_package=token_package)
     actors = owner, alice, spender = rpc.call("eth_accounts")[:3]
     amounts = (SUPPLY, SUPPLY-17)
     deposits = list(zip(assets, amounts, (7, 13), strict=True))
@@ -57,6 +58,7 @@ def exercise(rpc, package):
         reads.extend((pool, data(BALANCE, u), n) for u, n in shares.items())
         reads.extend((pool, data(ALLOWANCE, u, v), n) for (u, v), n in limits.items())
         for asset, n, left in deposits:
+            reads.append((asset, data("totalSupply()"), SUPPLY))
             balances = {owner: SUPPLY-n, pool: 0 if withdrawn else n, alice: n if withdrawn else 0, spender: 0}
             reads.extend((asset, data(BALANCE, u), v) for u, v in balances.items())
             reads.extend((asset, data(ALLOWANCE, u, pool), left if u == owner else 0) for u in actors)

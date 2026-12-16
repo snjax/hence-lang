@@ -189,6 +189,7 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
           repeat' first | apply And.intro | intro
           all_goals try simp_all only [↓reduceIte, Normalize.liftNone, Normalize.liftSome,
             DSL.Fixed.Flow.bind, true_and, EVM.modulus]
+          all_goals try normalize_noop
           all_goals try normalize_event_steps (true, false) [Normalize.bindAssoc, Accounts.liftedFailure,
             Normalize.liftNone, Normalize.liftSome, assign, $[$rules:ident],*]
           all_goals try

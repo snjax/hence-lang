@@ -135,6 +135,37 @@ external send(dst : address, n : uint256) =>
 
 В одном обновлении допустимо одно событие. Аргументы можно брать из входов метода, `msg.sender`, `msg.time` и констант. Компилятор добавляет событие в ABI. При проверке байткода Lean сопоставляет весь журнал с описанием, включая адрес контракта, сигнатуру, индексированные поля и данные. Успешный перевод себе создаёт запись, откат сохраняет прежний журнал.
 
+## Начальный выпуск в профиле fixed
+
+В [Points.lean](Points.lean) весь выпуск получает тот, кто создал контракт. При развёртывании через фабрику это адрес фабрики. Импорт `FormalEVM.DSL.Fixed.Balances` даёт функцию `singleBalance` и инвариант `sumsTo`.
+
+```lean
+state supply : Nat
+state balances : Nat[address]
+invariant sumsTo s.balances s.supply
+
+constructor(initial : uint256) =>
+  return { supply := initial, balances := singleBalance msg.sender initial }
+```
+
+`singleBalance owner amount` задаёт баланс `amount` для `owner` и ноль для остальных адресов. Компилятор поддерживает начальное зачисление создателю из аргумента конструктора или константы. Для этого не требуется обход адресов. Инвариант связывает сумму всех балансов с выпуском.
+
+`Points` предоставляет `totalSupply`, `balanceOf` и `transfer`. Успешный перевод возвращает `true` и публикует `Transfer`. Даже при переводе себе требуется достаточный баланс. [Token.lean](Token.lean) добавляет таблицу разрешений `Nat[address, address]` с нулевыми начальными значениями и методы `allowance`, `approve`, `transferFrom`. Вызов `approve` заменяет лимит и публикует `Approval`. Перевод по разрешению уменьшает лимит, кроме максимального `uint256` (`unless max`).
+
+```sh
+python3 -B scripts/fem.py build examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
+python3 -B scripts/fem.py verify examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
+python3 -B scripts/fem.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native
+python3 -B scripts/fem.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native
+python3 -B scripts/test_fixed_credit_replay.py .work/Token
+```
+
+Оба примера работают без внешних вызовов. Для `Points` теорема [Timed.Total](../../FormalEVM/IR/Auto/Batch/Total.lean) охватывает любую конечную историю прямых вызовов после успешного создания вне адресов предкомпилятов, включая откаты и произвольный запас газа.
+
+Для `Token` теорема [PairHistory.Total](../../FormalEVM/IR/Auto/Batch/PairHistory.lean) дополнительно требует, чтобы все используемые пары (владелец, получатель разрешения) входили в одну область и разные пары в ней занимали разные ключи хранилища. Эти условия перечислены в `assumptions.json`. Для заданного набора запросов их можно проверить через [`--pair-scope`](#переводы-долей-по-разрешению). Условие о поведении внешних контрактов автоматически снимает доказательство [Coverage.NoPeers](../../FormalEVM/IR/Auto/Batch/LocalSeries.lean).
+
+Последняя команда повторно проверяет сертификат `Token` и требует отклонить пять изменений конструктора, включая подмену получателя и смещение таблицы балансов. Эти проверки входят в `python3 -B scripts/compiler_regressions.py --linked` и работают без Anvil. С `FIXED_ANVIL=1` дополнительно выполняются вызовы `Token` на Anvil.
+
 ## Расход газа на выбор метода
 
 Профили `fixed` и `accounts` поддерживают оптимизацию по ожидаемой нагрузке. Если известно ожидаемое число вызовов контракта за весь срок работы, передай `--expected-calls N` в `build` или `certify`.
@@ -435,6 +466,31 @@ python3 -B scripts/verify_pair_bundle.py examples/fixed/SharePool.lean .work/Sha
 Таблица учитывает дочерние вызовы проверенных токенов. Для расчёта стоимости транзакции отдельно добавляются базовая стоимость и передача calldata. Команда `fem.py verify` с флагом `--gas` для каталога `package/` выдаёт отдельный отчёт по всем 13 методам, включая шесть локальных.
 
 Для проверки в Anvil запусти `python3 -B scripts/test_share_pool_funding.py .work/ShareFunded`, подставив каталог результата с `RoleLink.lean`. Тест передаёт каждому из семи методов ровно указанный бюджет и сверяет вложенные вызовы, события и остатки с ожидаемыми значениями.
+
+## Пул и два токена из DSL
+
+Оба адреса в [SharePool](SharePool.lean) можно связать с независимыми экземплярами [Token](Token.lean). Один пакет используется дважды. У каждого адреса собственные балансы и разрешения.
+
+```sh
+python3 -B scripts/fem.py build examples/fixed/SharePool.lean .work/PoolLocal \
+  --engine fixed --trust native --expected-calls 100
+python3 -B scripts/fem.py build examples/fixed/Token.lean .work/TokenLocal \
+  --engine fixed --trust native --allow-constructor-suffix \
+  --expected-calls 100 --zero-transfer-percent 20
+python3 -B scripts/fem.py link-roles examples/fixed/SharePool.lean .work/PoolLocal \
+  --peer coinX examples/fixed/Token.lean .work/TokenLocal \
+  --peer coinY examples/fixed/Token.lean .work/TokenLocal --distinct coinX coinY \
+  --pair-scope examples/fixed/SharePool.scope.json --peer-scope examples/fixed/Token.scope.json \
+  --trust native --out .work/PoolTokens.lean
+python3 -B scripts/test_share_pool_dsl_token.py .work/PoolLocal .work/TokenLocal \
+  --check-scope examples/fixed
+```
+
+В `PoolTokens.lean` Lean проверяет код создания, исполняемый код и ABI каждого пакета. Из успешного развёртывания пула выводится различие адресов. Нужны установленные по ним образы и отдельный адрес пула. [Сертификат вызовов](../../FormalEVM/IR/Auto/Batch/PairService.lean) связывает запросы пула с методами токена, включая отправителя, аргументы и результат исполнения. Если родительский вызов откатился после удачного перевода, [следующий вызов](../../FormalEVM/IR/Auto/Batch/PairBooks.lean) видит остатки до этого перевода.
+
+[Начальное состояние токена](../../FormalEVM/IR/Auto/Batch/PairOrigin.lean) можно получить из его развёртывания и серии прямых вызовов, например `approve`. Хранилище в конце этой серии должно совпадать с хранилищем в начале работы пула. Дальше теорема охватывает прямые вызовы пула и обращения пула к токенам. Независимые транзакции с токенами между вызовами пула в эту серию не входят.
+
+Из файлов [пула](SharePool.scope.json) и [токенов](Token.scope.json) Lean выводит два множества пар адресов и проверяет разделимость ячеек в каждом. Для `transferFrom` отправителем вложенного запроса служит пул. Суммы, порядок и число вызовов могут меняться. Условие применения доказательства — все затронутые пары, включая предварительные разрешения, входят в соответствующее множество. Без файлов разделимость остаётся предпосылкой. Последняя команда сверяет файлы с вызовами в Anvil Cancun. Это отдельный тест. Доказательства формулы обмена и достаточности газа выше пока относятся к встроенному образу ERC‑20.
 
 ## Вызовы с изменением состояния токена
 

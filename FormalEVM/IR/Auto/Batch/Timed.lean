@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.Deploy
+import FormalEVM.IR.Auto.Batch.InitialCredit
 import FormalEVM.IR.Auto.Batch.Nonzero
 import FormalEVM.IR.Auto.Batch.Distinct
 import FormalEVM.IR.Auto.Batch.Deadline
@@ -20,6 +21,7 @@ structure Plan where
   timed : Bool := true
   distinct : Distinct.Pairs := []
   allowSuffix : Bool := false
+  credit : InitialCredit.Plan := none
 
 abbrev Plan.acceptsLength (p : Plan) (len : Nat) : Prop :=
   acceptsSize p.allowSuffix (32*p.types.length) len
@@ -39,7 +41,13 @@ def Plan.schedule (p : Plan) (c : Bytes) :=
     site c p.clock [.op 0x42] && Deadline.checked c (p.clock+1) p.delay p.slot &&
       decide (p.slot ∉ p.writes.map Binding.key)
   else decide (p.delay = 0 ∧ p.slot = 0)
-def Plan.stop (p : Plan) := endPC p.writes p.write
+def Plan.tailPC (p : Plan) := endPC p.writes p.write
+def Plan.stop (p : Plan) := InitialCredit.after p.credit p.tailPC
+
+def Plan.separate (p : Plan) : Bool :=
+  match p.credit with
+  | none => true
+  | some (base,_) => p.keys.all (· < base)
 
 def checked (c rt : Bytes) (p : Plan) : Bool :=
   let off := p.stop + 5
@@ -50,18 +58,24 @@ def checked (c rt : Bytes) (p : Plan) : Bool :=
     site c 0 (head (c.length + 32*n) p.allowSuffix) && site c 15 (loader (rt.length + 32*n) off) &&
     guards c p.types 24 rt.length && Nonzero.guards c rt.length n p.nonzero (after p.types 24) &&
     Distinct.guards c rt.length n p.distinct p.pairs &&
-    p.schedule c && stores c rt.length n p.writes p.write && site c p.stop (final rt.length) &&
+    p.schedule c && (stores c rt.length n p.writes p.write &&
+      InitialCredit.checked c rt.length n p.credit p.tailPC && p.separate) &&
+    site c p.stop (final rt.length) &&
     decide (p.writes.map Binding.key).Nodup
 
 def start (r : Request) := Deployment.initial r.addr.val r.access
 def stamp (p : Plan) (r : Request) :=
   if p.timed then (start r).store {} p.slot (r.now.val+p.delay) else start r
-def state (p : Plan) (r : Request) (args : List Nat) :=
+def prefixState (p : Plan) (r : Request) (args : List Nat) :=
   apply r.sender.val args p.writes (stamp p r)
+
+def state (p : Plan) (r : Request) (args : List Nat) :=
+  InitialCredit.apply r.sender.val args p.credit (prefixState p r args)
 
 def writeFee (p : Plan) (r : Request) (args : List Nat) :=
   (if p.timed then Deadline.paid (start r) r.now.val p.delay p.slot else 0) +
-    paid r.sender.val args p.writes (stamp p r) + 5
+    (paid r.sender.val args p.writes (stamp p r) +
+      InitialCredit.paid r.sender.val args p.credit (prefixState p r args)) + 5
 
 def receipt (c rt : Bytes) (p : Plan) (data : Bytes) (r : Request) : Deployment.Receipt :=
   let base := intrinsic (c ++ data) r
@@ -86,10 +100,10 @@ def receipt (c rt : Bytes) (p : Plan) (data : Bytes) (r : Request) : Deployment.
 
 variable {c rt : Bytes} {p : Plan} {r : Request}
 
-theorem zeroRefund (distinct : p.timed = true → p.slot ∉ p.writes.map Binding.key)
+private theorem prefixRefund (distinct : p.timed = true → p.slot ∉ p.writes.map Binding.key)
     (keys : (p.writes.map Binding.key).Nodup) (args : List Nat) :
-    (state p r args).refund = 0 := by
-  unfold state
+    (prefixState p r args).refund = 0 := by
+  unfold prefixState
   rw [refund keys]
   · cases ht : p.timed
     · simp [stamp,ht,start,Deployment.initial]
@@ -102,10 +116,29 @@ theorem zeroRefund (distinct : p.timed = true → p.slot ∉ p.writes.map Bindin
     simp only [stamp,ht,↓reduceIte]
     rw [Storage.State.store_other _ _ diff]; rfl
 
+private theorem zeroRefund (distinct : p.timed = true → p.slot ∉ p.writes.map Binding.key)
+    (keys : (p.writes.map Binding.key).Nodup) (separate : p.separate = true) (args : List Nat) :
+    (state p r args).refund = 0 := by
+  have base := prefixRefund (r := r) distinct keys args
+  cases h : p.credit with
+  | none => simpa only [state,h,InitialCredit.apply] using base
+  | some pair =>
+    obtain ⟨offset,src⟩ := pair
+    have free : offset + r.sender.val ∉ p.keys := by
+      simp only [Plan.separate,h,List.all_eq_true,decide_eq_true_eq] at separate
+      exact fun mem => (Nat.not_lt_of_ge (Nat.le_add_right ..)) (separate _ mem)
+    have clean : (prefixState p r args).current (offset + r.sender.val) = 0 := by
+      cases t : p.timed <;>
+        simp only [Plan.keys,t,↓reduceIte,Bool.false_eq_true,List.mem_cons,not_or] at free
+      · simp only [prefixState,stamp,t,Bool.false_eq_true,↓reduceIte,untouched free]; rfl
+      simp only [prefixState,stamp,t,↓reduceIte,untouched free.2,Storage.State.store_other _ _ free.1]
+      rfl
+    simp [state,h,InitialCredit.apply,Storage.State.store,Storage.refundDelta,base,clean]
+
 theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
     World.Execution.Creation.run (c ++ data) r = receipt c rt p data r := by
   simp only [checked,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨valid,deposit⟩,length⟩,suffix⟩,safe⟩,jump⟩,rejects⟩,h⟩,l⟩,g⟩,nz⟩,pairs⟩,schedule⟩,w⟩,f⟩,keys⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨valid,deposit⟩,length⟩,suffix⟩,safe⟩,jump⟩,rejects⟩,h⟩,l⟩,g⟩,nz⟩,pairs⟩,schedule⟩,⟨⟨w,credit⟩,separate⟩⟩,f⟩,keys⟩ := ok
   have bad := rejectAppend data safe rejects
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp bad).2
   have arm : World.Execution.Gate.Deny (c ++ data) denial := by
@@ -160,12 +193,16 @@ theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
             · simp only [ht,Bool.false_eq_true,↓reduceIte,decide_eq_true_eq] at schedule
               have fits : r.now.val + p.delay < modulus := by simp [schedule.1]
               rw [ite_eq_left fits]
-              obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
+              obtain ⟨_,writes,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
                 r.sender.val r.addr.val w words data
+              obtain ⟨_,last,lastBound⟩ := InitialCredit.save (i := ⟨[],r.value⟩)
+                (s := prefixState p r (decode p.types.length args)) r.sender.val r.addr.val
+                credit words r.sender.isLt data
+              have rest := writes.trans last
               have all := rest.trans (Storage.Path.ofPure out)
-              have empty := zeroRefund (p := p) (r := r) (by simp [ht]) keys (decode p.types.length args)
-              simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,Bool.false_eq_true,↓reduceIte,
-                Nat.zero_add,Nat.add_zero] at all bound empty halt ⊢
+              have empty := zeroRefund (p := p) (r := r) (by simp [ht]) keys separate (decode p.types.length args)
+              simp only [Plan.stop,Plan.tailPC,Plan.write,state,prefixState,stamp,writeFee,Plan.clockFee,ht,Bool.false_eq_true,↓reduceIte,
+                Nat.zero_add,Nat.add_zero] at all bound lastBound empty halt ⊢
               exact (Segment.pure r paired).install size valid empty (by omega) all halt
             simp only [ht,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at schedule
             obtain ⟨⟨clock,d⟩,distinct⟩ := schedule
@@ -176,10 +213,14 @@ theorem run (ok : checked c rt p = true) (data : Bytes) (r : Request) :
             · next fits =>
               obtain ⟨_,first,lim⟩ := Deadline.save (s := start r) (i := ⟨[],r.value⟩)
                 (m := rt ++ args) r.sender.val r.addr.val data d dest r.now fits
-              obtain ⟨_,rest,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
+              obtain ⟨_,writes,bound⟩ := save (i := ⟨[],r.value⟩) (s := stamp p r)
                 r.sender.val r.addr.val w words data
-              have empty := zeroRefund (p := p) (r := r) (fun _ => distinct) keys (decode p.types.length args)
-              simp only [Plan.stop,Plan.write,state,stamp,writeFee,Plan.clockFee,ht,↓reduceIte] at rest bound out halt empty ⊢
+              obtain ⟨_,last,lastBound⟩ := InitialCredit.save (i := ⟨[],r.value⟩)
+                (s := prefixState p r (decode p.types.length args)) r.sender.val r.addr.val
+                credit words r.sender.isLt data
+              have rest := writes.trans last
+              have empty := zeroRefund (p := p) (r := r) (fun _ => distinct) keys separate (decode p.types.length args)
+              simp only [Plan.stop,Plan.tailPC,Plan.write,state,prefixState,stamp,writeFee,Plan.clockFee,ht,↓reduceIte] at rest bound lastBound out halt empty ⊢
               have all := (first.trans rest).trans (Storage.Path.ofPure out)
               exact ready.install size valid empty (by omega) all halt
             · next over =>

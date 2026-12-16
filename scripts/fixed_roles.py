@@ -448,12 +448,20 @@ def replay(items, fields, token, trust, *, accounts=(), products=(), distinct=()
 
 
 def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), products=(), distinct=(),
-         funded=False):
+         funded=False, pair_scope=None, peer_scope=None):
     if funded:
         require_tokens(tokens, peers, accounts)
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
     distinct = tuple(distinct)
     validate(fields, distinct, products=products, token_only=tokens and not peers and not accounts)
+    if peers and views.pair_layout(client.read_text()):
+        if tokens or accounts or products:
+            raise ValueError("mixed-table Fixed peers cannot be combined with other role types or --product")
+        import fixed_pair_link
+        return fixed_pair_link.link(client, package, peers, out, trust, distinct,
+                                    pair_scope=pair_scope, peer_scope=peer_scope)
+    if pair_scope is not None or peer_scope is not None:
+        raise ValueError("--pair-scope and --peer-scope require mixed-table --peer links")
     inputs = [(client, package)] + [(Path(path), Path(directory)) for _, path, directory in peers]
     token = None
     if tokens:

@@ -47,6 +47,31 @@ class MoveLayout(unittest.TestCase):
                 self.assertIn(".log 3", direct)
                 self.assertEqual(".go " in spend, image is joint)
 
+    def test_zero_forecast(self):
+        for unlimited in (False, True):
+            opts = catalogue(unlimited=unlimited)
+            compile = fixed_update_image.compile_runtime
+            for n in (0, 1):
+                self.assertEqual(compile(**opts, expected_calls=n),
+                                 compile(**opts, expected_calls=n, zero_transfer_percent=100))
+            for n, topics in ((100, 1), (100_000, 2)):
+                out = compile(**opts, expected_calls=n, zero_transfer_percent=20)
+                self.assertEqual(out.code.count(bytes.fromhex(generate.TRANSFER[2:])), topics)
+                self.assertEqual(out, compile(**opts, match_code=out.code))
+                grant, delegated, direct = paths(out)
+                self.assertNotIn(".branch ", grant)
+                for trace, writes in ((delegated, 3), (direct, 2)):
+                    self.assertEqual(trace.count(".branch "), 1)
+                    self.assertEqual(trace.count(".log"), 2)
+                    self.assertEqual(trace.count(".store"), writes)
+            default = compile(**opts, call_weights={"approve": 200})
+            self.assertEqual(default, compile(**opts, call_weights={"approve": 200}, zero_transfer_percent=100))
+        for percent in (-1, 101, True, 1.5):
+            with self.assertRaisesRegex(ValueError, "percentage"):
+                compile(**opts, expected_calls=100, zero_transfer_percent=percent)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            compile(**opts, zero_transfer_percent=10)
+
     def test_distinct_exits(self):
         for difference in ("ack", "base", "order", "tag"):
             opts = catalogue()
@@ -75,6 +100,8 @@ class MoveLayout(unittest.TestCase):
                 gas = []
                 for name, caller, args, topic in (
                         ("send", owner, (agent, 1), generate.TRANSFER),
+                        ("send", owner, (owner, 0), generate.TRANSFER),
+                        ("transferFrom", agent, (owner, agent, 0), generate.TRANSFER),
                         ("approve", owner, (agent, 5), generate.APPROVAL),
                         ("transferFrom", agent, (owner, owner, 2), generate.TRANSFER),
                         ("transferFrom", agent, (owner, agent, 3), generate.TRANSFER)):
@@ -94,6 +121,11 @@ class MoveLayout(unittest.TestCase):
             old, new = (exercise(image.code) for image in compare(opts))
             self.assertTrue(all(a <= b for a, b in zip(new, old, strict=True)), (old, new))
             self.assertLess(sum(new), sum(old))
+            for n in (100, 100_000):
+                image = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20)
+                forecast = exercise(image.code)
+                self.assertLess(forecast[1], new[1] - 2000)
+                self.assertLess(forecast[2], new[2] - 6000)
 
 
 if __name__ == "__main__":

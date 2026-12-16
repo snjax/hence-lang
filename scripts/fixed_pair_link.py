@@ -1,0 +1,215 @@
+"""Compose mixed-table packages. Prove each role against its own DSL and actual image."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import auto_trust
+import fixed_pair_scope
+import fixed_roles
+import fixed_upgrade
+import fixed_views as views
+
+
+MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope",
+           "IR.Auto.Batch.Apart")
+
+
+def assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None):
+    fixed_roles.validate(fields, distinct)
+    if len(fields) != len(indices) or set(indices) != set(range(1, len(items))):
+        raise ValueError("one local provider for each external role is required")
+    for i, (source, _, files) in enumerate(items):
+        if not views.pair_layout(source):
+            raise ValueError("this link requires both a balance and an allowance table in each package")
+        policy = json.loads(files.get("assumptions.json", "{}"))
+        if bool(policy.get("calls") or policy.get("staticcalls")) != (i == 0):
+            raise ValueError("expected an external client and local providers")
+    versions = ["Client", *(f"Provider{i}" for i in range(1, len(items)))]
+    imports, parts, proofs, specs, names, abi = fixed_upgrade.scope(items, versions, MODULES)
+    closed = auto_trust.Tactics(trust).closed
+    client = "_root_." + names[0]
+    actions = fixed_roles.ACTIONS
+    prefix, layout = views.inference_layout("Client", True)
+    role_names = ", ".join(f"role{i}" for i in range(len(fields)))
+    parts.append(f"""
+namespace FormalEVM.Request
+open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+def targets (s : {client}.State) : List Nat := [{", ".join("s." + f for f in fields)}]
+def addresses (s : {client}.State) :=
+  (infer_targets {client}.methods using {prefix} at s) ++
+  (infer_call_targets {client}.methods using {layout} at s)
+def requests :=
+  (infer_interfaces {client}.methods using {prefix}) ++
+  (infer_call_interfaces {client}.methods using {layout})""")
+    for i, field in enumerate(fields):
+        parts.append(f"def role{i} := infer_role {client}.State.{field} from addresses with requests")
+    parts.append(f"def roles := [{role_names}]")
+    proofs.append(f"""
+namespace FormalEVM.PairLink
+open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+theorem fixed : FixedPeers targets {client}.methods := by
+  first
+  | verify_peers {client}.methods with targets {actions} {actions}
+  | fail "an external address field is missing or changes on a successful path"
+theorem routed : Routes roles targets {client}.methods := by
+  verify_routes {client}.methods with targets and roles [{role_names}, {actions[1:-1]}]""")
+    clauses, evidence, binders, args, inputs = [], [], [], [], []
+    laws, proved = {}, {}
+    for i, (v, ns, boot, runtime, _) in enumerate(specs):
+        parts.append(f"def init{i} : Bytes := {boot}\ndef image{i} : Bytes := {runtime}")
+        binders.append(f"p{i} r{i} gs{i} rd{i} wr{i}")
+        args.extend(f"{v}.{n}" for n in ("creationPlan", "router", "groups", "pairReadIds", "pairWriteIds"))
+        decl = f"""init{i} image{i} p{i} _root_.{ns}.init {v}.slots {v}.pairBase
+      {v}.condition r{i} {v}.events _root_.{ns}.methods gs{i} rd{i} wr{i}"""
+        inputs.append(decl)
+        clauses += [f"Batch.PairCertificate {decl}",
+                    f"p{i}.allowSuffix = {str(views._suffix_hint(bytes(boot))).lower()}"]
+        evidence += [f"{v}.certified", "rfl"]
+        if i:
+            clauses += [f"Batch.PairHistory.Total {decl}", f"IR.Auto.Coverage.NoPeers _root_.{ns}.methods gs{i}"]
+            evidence += [f"{v}.certified.total", "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)"]
+            effect = f"PairHistory.Responds image{i} {v}.slots {v}.pairBase"
+            laws[i] = (f"{effect} {v}.condition r{i} {v}.events _root_.{ns}.methods "
+                       f"gs{i} rd{i} wr{i}")
+            proved[i] = (f"{effect} {v}.Safe {v}.router {v}.events _root_.{ns}.methods "
+                         f"{v}.groups {v}.pairReadIds {v}.pairWriteIds")
+    parts.append("def images := [" + ", ".join(f"image{i}" for i in indices) + "]")
+    clauses += [f"FixedPeers targets {client}.methods", f"Routes roles targets {client}.methods"]
+    evidence += ["fixed", "routed"]
+    for left, right in distinct:
+        clauses.append(f"Timed.DeployedApart init0 image0 p0 {client}.init {client}.State.{left} {client}.State.{right}")
+        evidence.append(f'Client.certified.installed.deployedApart (by first | verify_apart {client}.init '
+                        f'| fail "could not verify --distinct {left} {right}")')
+    services = []
+    for k, (field, i) in enumerate(zip(fields, indices, strict=True)):
+        check = f"role{k}.all (fun h => decide (h ∈ _root_.{names[i]}.methods.map Endpoint.header)) = true"
+        clauses += [check, f"Remote.Service ({laws[i]}) role{k} image{i}"]
+        evidence += [f"matches{k}", f"service{k}"]
+        proofs.append(f"""theorem matches{k} : {check} := by
+  first | {closed} | fail "provider ABI mismatch at {field}"
+theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
+  {versions[i]}.certified.service matches{k}""")
+        h = "h" if i == len(laws) else ".inl h"
+        for _ in range(1, i):
+            h = f".inr ({h})"
+        services.append(f"service{k}.weaken (fun _ _ _ _ _ h => {h})" if len(laws) > 1 else f"service{k}")
+
+    def combined(effects):
+        if len(effects) == 1:
+            return effects[1]
+        return "fun a b j f o => " + " ∨ ".join(f"{law} a b j f o" for law in effects.values())
+
+    clauses += ["Remote.Supplies roles images", f"Remote.Services ({combined(laws)}) roles images",
+                f"Batch.PairHistory.WithRoles {inputs[0]} targets images",
+                f"Batch.PairHistory.WithServices {inputs[0]} targets images ({combined(laws)})"]
+    evidence += ["supplied", "services", "Client.certified.withRoles fixed routed supplied",
+                 "Client.certified.withServices fixed routed supplied services"]
+    for i in laws:
+        proofs.append(f"""theorem leaf{i} : World.Execution.Coverage.localOnly image{i} = true := by
+  {closed}""")
+    for i in laws:
+        # Only the code running at a visited address can update its book.
+        # Compose the same replay rule over the disjunction of all providers.
+        branches = []
+        for j in laws:
+            if i == j:
+                branches.append(f"(PairHistory.here leaf{i})")
+            else:
+                if specs[i][3] == specs[j][3]:
+                    raise ValueError("ambiguous provider models for identical runtime bytes. "
+                                     "Reuse one source and package for the matching roles")
+                branches.append(f"(PairHistory.elsewhere leaf{j} (by {closed}))")
+        branch = branches.pop()
+        for term in reversed(branches):
+            branch = f"(PairHistory.LocalAt.branch {term} {branch})"
+        clauses.append(laws[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1) +
+                       f" ({combined(laws)})")
+        evidence.append(f"tracked{i}")
+        clauses.append(f"Batch.PairHistory.FromHistory {inputs[i]} ({combined(laws)})")
+        evidence.append(f"PairHistory.fromHistory ({{}} : _root_.{names[i]}.State) "
+                        f"{versions[i]}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) tracked{i}")
+        statement = proved[i].replace("PairHistory.Responds", "PairHistory.Tracks", 1)
+        proofs.append(f"""theorem tracked{i} : {statement} ({combined(proved)}) :=
+  PairHistory.tracks {branch}""")
+    for rows, label, ids, predicate, lemma in (
+        (requests, "clientInputs", [0], "Covered", "requests"),
+        (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
+    ):
+        if rows is None:
+            continue
+        parts.append(f"def {label} : List PairScope.Request := [\n  {fixed_pair_scope.literals(rows)}]")
+        for i in ids:
+            v = versions[i]
+            cond = f"PairScope.{predicate} _root_.{names[i]}.methods"
+            clauses.append(f"Batch.{cond} rd{i} wr{i} {label}")
+            proofs.append(f"""theorem scope{i} : {cond} {v}.pairReadIds {v}.pairWriteIds {label} := by
+  apply PairScope.{lemma}
+  {closed}""")
+            evidence.append(f"scope{i}")
+    claim = " ∧\n    ".join(clauses)
+    parts.append(f"""def Delivery : Prop :=
+  ∃ {" ".join(binders)},
+    {claim}
+#eval IO.println ("ABI " ++ (Lean.toJson [{", ".join(v + ".abi.json" for v in versions)}]).compress)
+end FormalEVM.Request
+""")
+    witnesses = ",\n    ".join(evidence)
+    chain = "True.intro"
+    for service in reversed(services):
+        chain = f"And.intro ({service}) ({chain})"
+    proofs.append(f"""theorem supplied : Remote.Supplies roles images :=
+  Remote.suppliesOfChecks (by {closed})
+theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
+theorem verified : Delivery := by
+  refine ⟨{", ".join(args)}, ?_⟩
+  rw [{", ".join("← " + v + ".safe_eq" for v in versions)}]
+  exact ⟨{witnesses}⟩
+end FormalEVM.PairLink
+""")
+    binding = """
+namespace FormalEVM.Request
+set_option maxRecDepth 64000
+theorem delivered : Delivery := PairLink.verified
+#print axioms delivered
+end FormalEVM.Request
+"""
+    return (json.dumps(abi), "\n".join([*imports, *parts]), "\n".join(proofs), binding,
+            (*versions, "PairLink"))
+
+
+def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None):
+    requests = fixed_pair_scope.read(pair_scope) if pair_scope is not None else None
+    peer_requests = fixed_pair_scope.read(peer_scope) if peer_scope is not None else None
+    inputs, fields, indices = [(client, package)], [], []
+    for field, source, folder in peers:
+        provider = (Path(source), Path(folder))
+        if provider not in inputs[1:]:
+            inputs.append(provider)
+        fields.append(field)
+        indices.append(inputs.index(provider, 1))
+
+    def replay(items, policy):
+        abi, expected, proof, binding, namespaces = assemble(
+            items, fields, indices, policy, distinct, requests=requests, peer_requests=peer_requests)
+        with TemporaryDirectory() as folder:
+            files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
+            report = auto_trust.check(files, Path(folder), expected,
+                                      "import Expected\nimport Certificate\n" + binding,
+                                      policy, namespaces)
+        return expected + proof + binding, report
+
+    views.join(inputs, trust, out, MODULES, replay)
+    print("Verified client history and Fixed provider receipts for", ", ".join(fields))
+    if distinct:
+        print("Verified distinct addresses on deployment for", ", ".join(f"{a} and {b}" for a, b in distinct))
+    if requests is not None:
+        print("Verified client key separation from", len(requests), "requests")
+    if peer_requests is not None:
+        print("Verified provider key separation from", len(peer_requests),
+              "requests for prior and child calls within the inferred key set")
+    print("Requires installed images and separated keys covering the accessed pairs. "
+          "Replays each provider from its initial state or deployment and prior direct calls, including parent rollbacks.")

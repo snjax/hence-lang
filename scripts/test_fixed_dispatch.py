@@ -42,7 +42,7 @@ def scaled(tags):
 def boundary(last_slot, tag=TAGS[2]):
     # A PUSH2 for the final slot instead of PUSH1 moves the next entry
     # from PC 255 to PC 256 before widening both branches.
-    writes = [[0, ["lit", 1 << 32]]] + [[i, ["arg", 0]] for i in (*range(1, 33), last_slot)]
+    writes = [[0, ["lit", 1 << 56]]] + [[i, ["arg", 0]] for i in (*range(1, 33), last_slot)]
     fill = dict(name="fill", selector=TAGS[1], types=["uint256"], tests=[], writes=writes, logs=[])
     save = fill | dict(name="save", selector=tag, writes=[[0, ["arg", 0]]])
     return compile_runtime(fixed_updates.Updates([fill, save]), order=["save", "fill"])
@@ -201,11 +201,10 @@ class Dispatch(unittest.TestCase):
                 actions = [dict(name=f"f{i}", selector=i+1, types=["uint256"], tests=[],
                                 writes=[[i, ["arg", 0]]], logs=[]) for i in range(n)]
                 out = compile_runtime(fixed_updates.Updates(actions))
-                # Every local action has a static guard and its own STOP.
-                self.assertEqual(out.code.count(bytes.fromhex("5f5f5d")), n)
+                # SSTORE itself enforces write protection on plain setters.
+                self.assertNotIn(bytes.fromhex("5f5f5d"), out.code)
                 for body in out.body_pc:
-                    self.assertTrue(out.code.startswith(bytes.fromhex("5f5f5d"), body))
-                    self.assertTrue(out.code.startswith(bytes.fromhex("600435"), body + 3))
+                    self.assertTrue(out.code.startswith(bytes.fromhex("600435"), body))
                 self.assertEqual(out.code.count(bytes.fromhex("5500")), n)
 
     def test_indexed(self):

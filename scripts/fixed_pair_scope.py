@@ -43,6 +43,9 @@ def obligation(name, files, trust, rows, suffix):
     boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
     inputs = f"""{boot} {code} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes"""
+    from fixed_pair_certificate import local_claim
+    local = json.loads(files["assumptions.json"])["profile"] == "local"
+    _, claim, witness = local_claim(dsl, local)
     requests = literals(rows)
     spec = f"""
 namespace FormalEVM.Request
@@ -54,7 +57,7 @@ def ScopeDelivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {inputs} ∧
     Batch.PairHistory.Total {inputs} ∧
-    p.allowSuffix = {str(suffix).lower()} ∧
+    {claim}p.allowSuffix = {str(suffix).lower()} ∧
     Batch.PairScope.Covered {dsl}.methods reads writes requests
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
@@ -69,7 +72,7 @@ theorem covered : PairScope.Covered {dsl}.methods pairReadIds pairWriteIds Reque
   {closed}
 end FormalEVM.ScopeProof
 """
-    binding = """
+    binding = f"""
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
@@ -77,7 +80,7 @@ theorem delivered : ScopeDelivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
-  exact ⟨FixedRequest.certified, FixedRequest.certified.total, rfl, ScopeProof.covered⟩
+  exact ⟨FixedRequest.certified, FixedRequest.certified.total, {witness}rfl, ScopeProof.covered⟩
 #print axioms delivered
 end FormalEVM.Request
 """

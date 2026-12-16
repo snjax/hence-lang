@@ -1,4 +1,4 @@
-"""Compiler-only controls. No protocol, SMT solver, Anvil or benchmark fixtures."""
+"""Compiler regression checks. Linked checks use Anvil only with FIXED_ANVIL=1."""
 import argparse
 import os
 import subprocess
@@ -110,6 +110,23 @@ def run(*cmd):
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
+def initial_balance_controls():
+    lake_build.build("FormalEVM.DSL.Fixed.Balances")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/FixedSingleBalance.lean", check=True)
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/TestStaticEffect.lean", check=True)
+    run(sys.executable, "-B", "scripts/test_fixed_constructor_credit.py")
+    run(sys.executable, "-B", "scripts/test_fixed_points.py")
+    with TemporaryDirectory(dir=ROOT / ".work") as tmp:
+        package = Path(tmp) / "Token"
+        run(sys.executable, "-B", "scripts/fem.py", "build", "examples/fixed/Token.lean",
+            package, "--engine", "fixed", "--trust", "native",
+            "--expected-calls", "100", "--zero-transfer-percent", "20")
+        run(sys.executable, "-B", "scripts/test_fixed_credit_replay.py", package)
+        run(sys.executable, "-B", "scripts/test_fixed_zero_replay.py", package)
+        if os.environ.get("FIXED_ANVIL") == "1":
+            run(sys.executable, "-B", "scripts/test_fixed_token.py", "--package", package, "--skip-zero")
+
+
 def controls(linked):
     import check
 
@@ -138,7 +155,7 @@ def controls(linked):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true",
-                        help="also replay arithmetic certificates and CLI constructor controls")
+                        help="also replay linked certificates, constructor and balance checks")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
@@ -159,7 +176,7 @@ def main():
     subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
                    env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
-    for name in ("test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
+    for name in ("test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
@@ -176,6 +193,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_continuations.py")
         run(sys.executable, "-B", "scripts/test_fixed_sender_link.py")
         run(sys.executable, "-B", "scripts/test_fixed_constructor_cli.py", "--linked")
+        initial_balance_controls()
         run(sys.executable, "-B", "scripts/test_fixed_local_moves.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")

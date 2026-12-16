@@ -17,8 +17,9 @@ PULL = "transferFrom(address,address,uint256)"
 SEND = "transfer(address,uint256)"
 
 
-def exercise(rpc, package, *, history_only=False):
-    f, assets, pool, data, log = launch(rpc, package, deploy_gas=1_000_000)
+def exercise(rpc, package, *, history_only=False, token_package=None):
+    f, assets, pool, data, log = launch(
+        rpc, package, deploy_gas=1_000_000, token_package=token_package)
     x, y = assets
     owner, alice, stranger = rpc.call("eth_accounts")[:3]
     if not history_only:
@@ -41,6 +42,7 @@ def exercise(rpc, package, *, history_only=False):
         reads = [(pool, data(PUBLIC["totalShares"]), sum(shares.values()))]
         reads.extend((pool, data(BALANCE, u), shares.get(u, 0)) for u in (*shares, stranger, pool, 0, 2**160-1))
         for a in assets:
+            reads.append((a, data("totalSupply()"), SUPPLY))
             reads.extend((a, data(BALANCE, u), w[a]) for u, w in wallets.items())
             reads.extend((a, data("allowance(address,address)", u, pool), w[a]) for u, w in limits.items())
         rpc.check([("eth_call", [{"to": dst, "data": payload}, "latest"], "0x"+word(amount))
@@ -117,7 +119,9 @@ def exercise(rpc, package, *, history_only=False):
     call(alice, "addLiquidity", minted, dx, dy-1)
     first, second = call(alice, "addLiquidity", minted, dx, dy)
     assert not check_call(first, "CALL", pool, x, data(PULL, alice, pool, dx), TRUE)
-    error = data("ERC20InsufficientAllowance(address,uint256,uint256)", pool, 0, dy)
+    # Token.lean has no typed errors. The nested call must still revert.
+    error = "0x" if token_package is not None else data(
+        "ERC20InsufficientAllowance(address,uint256,uint256)", pool, 0, dy)
     assert not check_call(second, "CALL", pool, y, data(PULL, alice, pool, dy), error, False)
     approve(alice, y, 100_000)
     for n in (minted, 23):  # The second deposit must accumulate, not overwrite.

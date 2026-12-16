@@ -17,6 +17,26 @@ theorem overwrite (f : Nat → Nat) (x a b : Nat) : assign (assign f x a) x b = 
 theorem observe (f : Nat → Nat) (x y v : Nat) :
     assign f x v y = if y = x then v else f y := rfl
 
+/-- A skipped transfer cannot rely on modular arithmetic. The checked
+    credit still needs a word bound, even when the amount is zero. -/
+theorem noDebit (n : Nat) : DSL.Checked.sub n 0 = some n := by simp [DSL.Checked.sub]
+theorem noCredit (n : Nat) (h : n < 2^256) : DSL.Checked.add n 0 = some n := by
+  simp [DSL.Checked.add, h]
+theorem sameCell (f : Nat → Nat) (k x : Nat) :
+    (if x = k then f k else f x) = f x := by split <;> simp_all
+theorem sameStore (f : Nat → Nat) (k n : Nat) (h : f k = n) : assign f k n = f := by
+  subst n
+  funext x
+  exact sameCell f k x
+theorem freeDebit (n : Nat) : DSL.Fixed.finiteDebit n 0 = 0 := by simp [DSL.Fixed.finiteDebit]
+
+macro "normalize_noop" : tactic => `(tactic|
+  (simp only [noDebit, freeDebit]
+   try simp_all only [Nat.reducePow]
+   simp (disch := first | assumption | omega | grind only) only
+     [Nat.reducePow, noDebit, noCredit, sameCell, sameStore, freeDebit, DSL.Fixed.Normalize.liftSome,
+      DSL.Fixed.Flow.bind, ↓reduceIte, and_self, true_and, and_true]))
+
 /-- Resolve the credit against the result of the debit. The coincidence
     split belongs to symbolic replay and emits no comparison at runtime.
     The ordinary scalar proof remains the first choice for other methods. -/
@@ -40,6 +60,7 @@ elab "replay_address_updates " store:ident " with " events:ident " using " "[" e
           all_goals by_cases same : w 4 = f.sender.val
           all_goals try simp_all only [↓reduceIte, DSL.Fixed.Normalize.liftNone, DSL.Fixed.Normalize.liftSome,
             DSL.Fixed.Flow.bind, Eventful.succeeded, Update.replyResult, $[$rules:ident],*]
+          all_goals try normalize_noop
           all_goals try normalize_events [overwrite, assign, $[$rules:ident],*]
           all_goals try split <;> omega
           all_goals try grind only
