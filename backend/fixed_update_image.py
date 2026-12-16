@@ -571,7 +571,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)
     # State values consumed by arithmetic and event payloads need
     # canonical word bounds beyond simple correspondence with storage.
-    bounded = any(any(t[0] in fixed_updates.ARITHMETIC for t in r["tests"]) or
+    bounded = any("senderBase" in r or any(t[0] in fixed_updates.ARITHMETIC for t in r["tests"]) or
                   any(x[0] == "slot" for log in r["logs"] for _, x in log["args"])
                   for r in updates.rows.values())
     send_names = {r.name for r in calls}

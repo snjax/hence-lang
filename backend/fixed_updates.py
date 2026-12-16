@@ -409,6 +409,18 @@ class Updates:
         self.rows = {r["name"]: r for r in rows}
         if len(self.rows) != len(rows):
             raise ValueError("ambiguous update labels")
+        for row in self.rows.values():
+            if "senderBase" not in row:
+                continue
+            base = row["senderBase"]
+            if type(base) is not int or not 0 < base <= 2**256 - 2**160:
+                raise ValueError("invalid address range for local move")
+            if (row["types"] != ["address", "uint256"] or row["tests"] or row["writes"]
+                    or row.get("before") or row.get("ack")
+                    or any(kind not in ("arg", "caller", "time", "lit")
+                           or (kind == "arg" and (type(i) is not int or i not in (0, 1)))
+                           for log in row["logs"] for _, (kind, i) in log["args"])):
+                raise ValueError("unsupported local move plan")
 
     @property
     def names(self):
@@ -421,5 +433,11 @@ class Updates:
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject))
+        if "senderBase" in row:
+            # Read dst after the debit so aliases still check available funds.
+            # No call can observe the debit, and a failed credit rolls it back.
+            for address, op in (("CALLER", "SUB!"), ("4 LOAD", "ADD!")):
+                key = f"{address} {row['senderBase']} ADD"
+                emit(f"36 LOAD {key} SLOAD {checked.GUARDS[op]} {reject} {key} SSTORE")
         emit_effects(row, emit, reject, done, event, stage=stage, defer_inputs=defer_inputs,
                      planned=self.plans.get(name))
