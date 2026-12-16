@@ -22,16 +22,23 @@ def images(*, first_write=False, change_tag=False):
         rows.append(dict(a, name=name, types=[], writes=[], reads=[int(first_write)], following=[b, last]))
     methods = {r["name"]: (0xb3d55660+i, 0, False) for i, r in enumerate(rows)}
     windows, costs = fixed_sends.call_windows([fixed_sends.Send.parse(row) for row in rows])
-    tag = None if first_write or change_tag else take["tag"]
+    tag = None if change_tag else take["tag"]
     assert windows == {2: fixed_sends.CallWindow(tag, (0, int(not first_write)))}
-    assert costs == {"east": -43, "west": -43}
+    overhead = 43 + int(first_write and tag is not None)
+    assert costs == {"east": -overhead, "west": -overhead}
 
     def build(**kw):
         return fixed_update_image.compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kw)
 
     shared, direct = build(expected_calls=0), build(expected_calls=10_000)
     assert shared.code.count(b"\x5a\xf1") == 1 and direct.code.count(b"\x5a\xf1") == 2
-    assert shared.code.count(bytes.fromhex("abc12345")) == (2 if first_write and not change_tag else 1)
+    assert shared.code.count(bytes.fromhex("abc12345")) == 1
+    if first_write and not change_tag:
+        plan = fixed_sends.call_windows
+        with patch.object(fixed_sends, "call_windows", lambda *a, **kw: plan(*a, **kw, share_first=False)):
+            old = build(expected_calls=0)
+        assert len(shared.code) < len(old.code)
+        assert build(match_code=old.code) == old
     assert len(shared.code) < len(direct.code)
     for image in (shared, direct):
         assert build(match_code=image.code) == image
@@ -39,7 +46,7 @@ def images(*, first_write=False, change_tag=False):
             trace = lift_remote.trace(image.code, pc, effects=True, mixed=True)
             assert trace.count(".move .direct ") == 2 and trace.count("(.direct ") == 1
     delta = fixed_dispatch.deployment(direct.code, None) - fixed_dispatch.deployment(shared.code, None)
-    crossover = (delta + 42)//43
+    crossover = (delta + overhead-1)//overhead
     assert build(expected_calls=crossover-1) == shared
     assert build(expected_calls=crossover) == direct
     assert build(call_weights={"east": crossover}) == direct
@@ -75,7 +82,7 @@ def read_pair(*, context="self", different=False):
     return shared, direct
 
 
-def compare_gas(rpc, pair, *, reads=False):
+def compare_gas(rpc, pair, *, reads=False, first_write=False):
     from allowance_fixture import create, word
     from backend.constructor import creation
     from fixed_token_fixture import TRUE, check_call
@@ -98,11 +105,13 @@ def compare_gas(rpc, pair, *, reads=False):
                 payload = f"0x{0xaabbccdd+i:08x}"+word(owner)+word(1)
                 assert not check_call(last, "CALL", client, peers[i], payload, TRUE)
                 continue
+            if first_write:
+                first, read = read, first
             assert not check_call(read, "STATICCALL", client, peers[i], "0xe1e2e3e4", TRUE)
-            payload = "0xabc12345"+word(owner)+word(1)
-            for frame, peer in ((first, peers[1-i]), (last, peers[i])):
-                assert not check_call(frame, "CALL", client, peer, payload, TRUE)
-        assert gas[0] - gas[1] == ((58, 69)[i] if reads else 43), gas
+            payload = "0xabc12345"+word(owner)
+            assert not check_call(first, "CALL", client, peers[1-i], payload+word(client if first_write else 1), TRUE)
+            assert not check_call(last, "CALL", client, peers[i], payload+word(1), TRUE)
+        assert gas[0] - gas[1] == ((58, 69)[i] if reads else 43+int(first_write)), gas
 
 
 def settlement(*, late=False, padding=0, after=False):
@@ -143,6 +152,34 @@ def settlement(*, late=False, padding=0, after=False):
                 if after:
                     assert trace.index("(.move ") < trace.rindex(".next .load")
     return old, current
+
+
+def caller_snapshot():
+    # The caller's entry and the scalar supply are staged simultaneously.
+    # The quota and the peer should each be loaded only once.
+    slot, n = ["slot", 2], ["arg", 0]
+    payment = dict(target=0, tag=0xabc12345, args=["sender", "temp1"],
+                   before=[["div", ["temp", 0], slot]])
+    effect = dict(tests=[["add", ["slot", 3], n], ["add", slot, n]],
+                  writes=[[2, ["temp", 3]], [3, ["temp", 2]]], logs=[])
+    row = dict(name="mint", types=["uint256"], reads=[0], writes=[], target=0,
+               tag=0xe1e2e3e4, args=["self"], before=[["lt", ["lit", 0], slot]],
+               following=[payment], senderBase=3, effect=effect)
+
+    def build(**kw):
+        return fixed_update_image.compile_runtime(fixed_updates.Updates([]), methods={"mint": (0xb3d55660, 1, False)},
+                                                  sends=[row], **kw)
+
+    emit = fixed_sends.emit
+    with patch.object(fixed_sends, "emit", lambda *a, **kw: emit(*a, **(kw | dict(cache_books=False)))):
+        old = build()
+    current = build()
+    assert len(current.code) < len(old.code)
+    for image in (old, current):
+        assert build(match_code=image.code) == image
+        trace = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True, arithmetic=True)
+        assert trace.count(".next .load") == (3 if image == current else 6)
+        assert (".calc .div " in trace) == (image == old)
 
 
 def compare_slots(rpc, images):
@@ -365,6 +402,7 @@ if __name__ == "__main__":
     read_pair(context="sender")
     read_pair(different=True)
     snapshot_facts()
+    caller_snapshot()
     early = settlement()
     late = settlement(late=True)
     settlement(after=True)
@@ -372,13 +410,14 @@ if __name__ == "__main__":
     for first in (False, True):
         for changed in (False, True):
             pair = images(first_write=first, change_tag=changed)
-            if not first and not changed and os.environ.get("FIXED_ANVIL") == "1":
+            if not changed and os.environ.get("FIXED_ANVIL") == "1":
                 from allowance_fixture import chain
                 with chain.anvil() as node:
-                    compare_gas(node, pair)
-                    compare_gas(node, reads, reads=True)
-                    compare_slots(node, early)
-                    compare_slots(node, late)
+                    compare_gas(node, pair, first_write=first)
+                    if not first:
+                        compare_gas(node, reads, reads=True)
+                        compare_slots(node, early)
+                        compare_slots(node, late)
     with fixed_builds("DSL.Fixed.Peer"), TemporaryDirectory() as temp:
         replay(Path(temp))
         guarded_arithmetic(Path(temp))

@@ -268,7 +268,7 @@ class CallWindow:
     owner: tuple[int, int]
 
 
-def call_windows(calls, *, relocate=False):
+def call_windows(calls, *, relocate=False, share_first=True):
     """Factor repeated payment widths within mixed actions, then reuse across methods.
 
     Count physical sites, so aliases of the same body pay for the same
@@ -287,10 +287,10 @@ def call_windows(calls, *, relocate=False):
         # Only build a batch helper for widths repeated within an action.
         if len({i for i, _, _ in uses}) == len(uses):
             continue
-        # After a previous call, offset zero has already been allocated.
-        # The first request needs the selector before appending at MSIZE.
+        # When the first request shares its selector, start its argument
+        # buffer at offset 32 explicitly. Subsequent words can use MSIZE.
         tag = uses[0][2]
-        if not all(j and selector == tag for _, j, selector in uses):
+        if not all((j or share_first) and selector == tag for _, j, selector in uses):
             tag = None
         owner = max(uses, key=lambda u: len(groups[u[0]])) if relocate else uses[0]
         windows[n] = CallWindow(tag, owner[:2])
@@ -299,6 +299,8 @@ def call_windows(calls, *, relocate=False):
             # add PUSH + JUMP, so prefer the site reached by most aliases.
             for call, _ in groups[i]:
                 costs[call.name] -= 16 if (i, j) == owner[:2] else 27
+                # PUSH1 32 instead of MSIZE costs one extra gas.
+                costs[call.name] -= int(j == 0 and n > 0 and tag is not None)
     return windows, costs
 
 
@@ -553,7 +555,8 @@ def _cache(call, budget, reuse):
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
-         exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None, reuse_checks=True):
+         exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
+         reuse_checks=True, cache_books=True):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -575,10 +578,11 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         common = next((p for p in prefixes if p.sequence == i), None)
         keys = _shared(group, i, arm, emit, retained=retained, common=common)
         budget = 0
-        # Do not displace the snapshot emitter for local logs or multiple
-        # simultaneous writes. It has its own rules for reusing staged data.
+        # Keep the local snapshot emitter for logs and multiple writes.
+        # Caller-indexed effects already stage every write in this emitter,
+        # and _headroom accounts for all those simultaneous operands.
         snapshot = call.effect and (call.effect["logs"] or len(call.effect["writes"]) > 1)
-        if live_targets and call.reads and not snapshot:
+        if live_targets and call.reads and (not snapshot or (cache_books and call.sender_base is not None)):
             budget = max(0, _headroom(call, len(keys), live=True))
         cached = _target_cache(call, keys, budget)
         pending_targets = cached.copy()
@@ -593,8 +597,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 call.before and call.effect and not call.effect["logs"]):
             pending = _cache(call, max(0, _headroom(call, len(keys))), reuse)
         elif mixed_slots and call.reads and call.effect and budget > len(cached):
-            # Reserve room for every retained destination. Snapshot effects
-            # (logs or multiple writes) have a separate emitter and no budget.
+            # Reserve room for every retained destination.
             pending = _mixed_slots(call, budget - len(cached))
             budget -= len(pending)
 
@@ -739,7 +742,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 emit("DUP2 0 STORE" if batch else f"{step.tag} 0 STORE")
             for k, src in enumerate(() if helper else step.args, 1):
                 if k > len(previous) or src != previous[k - 1]:
-                    offset = "MSIZE" if compact and k > peak else 32*k
+                    reserve_tag = j == 0 and k == 1 and joined and join_calls[width].tag is not None
+                    offset = "MSIZE" if compact and k > peak and not reserve_tag else 32*k
                     operand = source(src)
                     if live_targets and k == len(step.args) and _last_word(call, step, depth):
                         assert operand == "DUP1"
