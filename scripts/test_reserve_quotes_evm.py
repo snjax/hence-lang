@@ -36,7 +36,7 @@ def peer_code():
     return image.link()
 
 
-def exercise(rpc, package):
+def exercise(rpc, package, *, budgets=None):
     evm = TokenChain(rpc)
     user = rpc.call("eth_accounts")[1]
     abi = json.loads((package / "abi.json").read_bytes())
@@ -93,6 +93,18 @@ def exercise(rpc, package):
         for n in (0, 1, 73, 10_001, MAX):
             check(client, tokens, live, n)
     check(client, tokens, live, 257, tail="ffaa")
+    if budgets is not None:
+        from test_fixed_funding import bound_transaction, check_trace
+        assert set(budgets) == {signature(e) for e in methods}
+        for i, tag in enumerate(tags):
+            method = f"sell{'XY'[i]}(uint256)"
+            bound = budgets[method]
+            tx = bound_transaction(user, client, tag + word(257), bound)
+            expected = quote("quoteIn", amounts[i], 257, amounts[1-i], 997)
+            assert rpc.query(tx) == (True, "0x" + word(expected))
+            assert check_trace(rpc, method, tx, bound, 2) == 0
+            receipt = rpc.send(tx)
+            assert receipt["status"] == "0x1" and receipt["logs"] == []
     for tag in tags:
         tx = dict(evm.base, to=client, data=tag+word(257))
         execute(rpc, dict(tx, value="0x1"), (False, "0x"))

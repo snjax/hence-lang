@@ -29,6 +29,9 @@ def exercise(rpc, bundle):
     if "supply(uint256,uint256)" in expected:
         from test_fixed_product import exercise as swaps
         return swaps(rpc, package, budgets=budgets((bundle / "TokenLink.lean").read_text()))
+    if set(expected) == {"sellX(uint256)", "sellY(uint256)"}:
+        from test_reserve_quotes_evm import exercise as quotes
+        return quotes(rpc, package, budgets=budgets((bundle / "TokenLink.lean").read_text()))
     f = TokenFixture(rpc, package, expected)
     payer, left, right = rpc.call("eth_accounts")[1:4]
     client = f.install(f.deployer, f.token)
