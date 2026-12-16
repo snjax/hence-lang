@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_dispatch, fixed_formula, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -333,7 +333,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up):
 
-    def candidate(lock_local, *, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
+    def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
@@ -347,7 +347,31 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                              read_helpers=read_helpers, reuse_checks=reuse_checks,
                              cache_books=cache_books, pair_effects=pair_effects)
-        return _link(image, methods, names, expected_calls, match_code, creation_plan, call_weights)
+
+        def link(body):
+            return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
+
+        # A continuation is a normal part of each independently lifted trace.
+        # Compare total gas, including method-specific adapter jumps.
+        if costs is None or inline_calls or len(calls) < 2:
+            return link(image)
+        merged = fixed_continuations.merge(image, fixed_sends._groups(calls, share_mixed=share_mixed and compact))
+        if merged is None:
+            return link(image)
+        body, penalty = merged
+        shared = link(body)
+        if match_code is not None:
+            return shared if shared is not None and shared[0] == match_code else link(image)
+        try:
+            plain = link(image)
+        except fixed_dispatch.RuntimeTooLarge:
+            plain = None
+        if plain is None or fixed_dispatch.prefer_direct(
+                plain, shared, methods, creation_plan, expected_calls, call_weights, penalty):
+            for name, delta in penalty.items():
+                costs[name] = costs.get(name, 0) + delta
+            return shared
+        return plain
 
     # Compare only pure query groups. Stateful requests have continuations
     # with SSTORE and lock release, whose costs differ from a word return.
@@ -501,7 +525,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         if layout.get("prefixes") and options != variants[0]:
             continue
         try:
-            choice = candidate(False, **layout, **options)
+            gains = gains.copy()
+            choice = candidate(False, costs=gains, **layout, **options)
         except (fixed_dispatch.RuntimeTooLarge, fixed_sends.InlineTooDeep):
             continue
         if choice is None:
