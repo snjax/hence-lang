@@ -114,4 +114,33 @@ reject_seed 11
 reject_seed 12
 reject_seed 13
 
+-- Both methods acknowledge success. Only the second needs two peers.
+contract Tickets (s, msg) {
+  state first, second : address
+  state tickets : Nat[address]
+
+  external transfer(dst : address, n : uint256) : bool =>
+    update s { tickets[msg.sender] -= n, tickets[dst] += n }
+
+  external deposit(n : uint256) : bool => do
+    requireTrue s.first Coin.transferFrom(msg.sender, msg.self, n)
+    requireTrue s.second Coin.transferFrom(msg.sender, msg.self, n)
+    update s { tickets[msg.sender] += n }
+}
+
+def localOnly := [Tickets.methods[0]]
+
+example : Dependencies (fun _ _ => False) localOnly := by
+  verify_requests localOnly with []
+
+example : Dependencies (fun s r => r.target ∈ [s.first, s.second]) Tickets.methods := by
+  verify_requests Tickets.methods with [send]
+
+-- Restricting the policy to the first peer must reject the continuation.
+example : True := by
+  fail_if_success
+    have wrong : Dependencies (fun s r => r.target = s.first) Tickets.methods := by
+      verify_requests Tickets.methods with [send]
+  trivial
+
 end TestRoleSeed
