@@ -438,14 +438,16 @@ def main():
     roles.add_argument("--peer", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"), default=[])
     roles.add_argument("--account", action="append", nargs=3, metavar=("FIELD", "SOURCE", "PACKAGE"),
                        default=[], help="bind reads and bool-returning calls to a verified Accounts provider")
-    roles.add_argument("--token", action="append", metavar="FIELD", default=[])
-    roles.add_argument("--distinct", action="append", nargs=2, metavar=("LEFT", "RIGHT"), default=[],
-                       help="prove that successful deployment assigns different addresses to two "
-                            "--token, --peer or --account fields. Repeat for each pair")
-    roles.add_argument("--product", action="append", nargs=5, default=[],
-                       metavar=("METHOD", "INPUT", "OUTPUT", "FEE", "SCALE"),
-                       help="prove the product rule for a swap between two --token fields "
-                            "(e.g. sellX coinX coinY 997 1000). Repeat for each method")
+    for command in (roles, certify):
+        command.add_argument("--token", action="append", metavar="FIELD", default=[],
+                             help="link an address field to the certified ERC20 image. Repeat for each token")
+        command.add_argument("--distinct", action="append", nargs=2, metavar=("LEFT", "RIGHT"), default=[],
+                             help="prove that successful deployment assigns different addresses to two "
+                                  "linked fields. Repeat for each pair")
+        command.add_argument("--product", action="append", nargs=5, default=[],
+                             metavar=("METHOD", "INPUT", "OUTPUT", "FEE", "SCALE"),
+                             help="prove the product rule for a swap between two --token fields "
+                                  "(e.g. sellX coinX coinY 997 1000). Repeat for each method")
     roles.add_argument("--funded", action="store_true",
                        help="also certify sufficient frame gas for token methods, including "
                             "interleaved reads and payments (only --token roles)")
@@ -483,6 +485,7 @@ def main():
                 order, query, posts, sends = rules.order, rules.query, rules.posts, rules.sends
             return fixed_certify.certify(args.source, args.directory, query, order=order, posts=posts, sends=sends,
                                          trust=args.trust, link_token=args.link_token, funded=args.funded,
+                                         tokens=args.token, products=args.product, distinct=args.distinct,
                                          creation=args.creation, runtime=args.runtime,
                                          expected_calls=args.expected_calls,
                                          call_weights=method_weights(args.call_weight))

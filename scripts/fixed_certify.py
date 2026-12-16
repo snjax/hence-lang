@@ -6,6 +6,7 @@ import auto_trust
 import fixed_funding as fuel
 import fixed_property as prop
 import fixed_post as post
+import fixed_roles as roles
 import fixed_token_link as token
 import fixed_views as views
 
@@ -24,16 +25,21 @@ def extension(name, imports, spec, proof, binding, files, trust, scope):
 
 
 def certify(source, directory, query, *, order="nondecreasing", trust=None, link_token=False, funded=False,
-            creation=None, runtime=None, posts=(), sends=(), expected_calls=None, call_weights=None):
+            creation=None, runtime=None, posts=(), sends=(), expected_calls=None, call_weights=None,
+            tokens=(), products=(), distinct=()):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
-    if funded and not link_token:
-        raise ValueError("--funded requires --link-token")
+    if link_token and tokens:
+        raise ValueError("choose either --link-token or --token FIELD")
+    if (products or distinct) and not tokens:
+        raise ValueError("--product and --distinct require --token FIELD")
+    if funded and not (link_token or tokens):
+        raise ValueError("--funded requires --link-token or --token FIELD")
     if (creation or runtime) and not link_token:
         raise ValueError("--creation and --runtime require --link-token")
-    if query is None and not posts and not sends and not link_token:
-        raise ValueError("certify needs a measure, --post, --sends or --link-token")
+    if query is None and not (posts or sends or link_token or tokens):
+        raise ValueError("certify needs a measure, --post, --sends, --link-token or --token FIELD")
     modules = []
     if query is not None:
         prop.observable(query)
@@ -47,13 +53,17 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         for method, expr in sends:
             post.inputs(method, expr, sends=True)
         modules.extend([*post.SENDS_MODEL, post.SENDS_LINK])
-    if link_token:
+    if link_token or tokens:
         init = token.literal(creation or token.DEFAULT / "token.creation.hex")
         peer = token.literal(runtime or token.DEFAULT / "token.runtime.hex")
-        token_modules = token.MODULES + (fuel.MODULES if funded else ())
-        modules.extend(token_modules)
+        if tokens:
+            roles.validate(tokens, distinct, products=products, token_only=True)
+            modules.extend(roles.modules((), products, distinct, funded=funded))
+        else:
+            token_modules = token.MODULES + (fuel.MODULES if funded else ())
+            modules.extend(token_modules)
         if sends:
-            modules.append(post.TOKEN_SENDS)
+            modules.extend((post.TOKEN_SENDS, *token.MODULES))
     program = source.read_text()
     views.build_modules(*views.MIXED, *modules, *views.shared_modules(program))
     files = views.generate_package("build", source, directory, trust, program, mixed_built=True,
@@ -67,14 +77,20 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         jobs.append(extension(f"Post{i}", *parts, files, trust, "FixedModel"))
     for i, (method, expr) in enumerate(sends, 1):
         parts = post.obligation(source, method, expr, trust, files, delivery="SendDelivery", sends=True,
-                                token_image=(init, peer) if link_token else None)
+                                token_image=(init, peer) if link_token or tokens else None)
         jobs.append(extension(f"Sends{i}", *parts, files, trust, "FixedModel"))
-    if link_token:
+    if link_token or tokens:
         if "assumptions.json" not in files:
             raise ValueError("token link requires a Fixed client with external requests")
-        token.require_acknowledgements(files)
-        boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
+        if link_token:
+            token.require_acknowledgements(files)
         table = fuel.proposal(program, source.stem, files) if funded else None
+    if tokens:
+        parts = roles.obligation((program, source.stem, files), tokens, (init, peer), trust,
+                                 products=products, distinct=distinct, table=table)
+        jobs.append(extension("RoleLink", *parts, files, trust, "RoleLink"))
+    if link_token:
+        boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
         parts = token.obligation("_root_." + source.stem, boot, code, init, peer, trust,
                                  scope="FixedRequest", delivery="TokenDelivery", table=table,
                                  grouped=fuel.grouped_reads(files))
@@ -101,6 +117,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         print(f"Post{i}.lean proves {expr} on successful calls to {method}.")
     for i, (method, expr) in enumerate(sends, 1):
         print(f"Sends{i}.lean proves ordered calls with true ABI replies for {method} on success: {expr}.")
+    if tokens:
+        roles.announce(tokens, products, distinct, table, tokens=tokens)
     if link_token:
         token.announce()
         fuel.announce(table)

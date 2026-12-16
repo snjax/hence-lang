@@ -124,6 +124,41 @@ def fee_quotes(folder):
     print("Rejected altered fee", flush=True)
 
 
+def token_roles(folder, client):
+    """Link both assets and prove a product rule per direction in one compile."""
+    out, fail = folder / "roles", folder / "failed"
+    args = ["--engine", "fixed", "--trust", "native", "--funded",
+            "--token", "coinX", "--token", "coinY", "--distinct", "coinX", "coinY",
+            "--product", "sellX", "coinX", "coinY", "997", "1000",
+            "--product", "sellY", "coinY", "coinX", "997", "1000"]
+    check(["certify", client, out, *args])
+    assert {p.name for p in out.iterdir()} == {"package", "RoleLink.lean", "RoleLink.lean.trust.json"}
+    proof = (out / "RoleLink.lean").read_bytes()
+    report = json.loads((out / "RoleLink.lean.trust.json").read_bytes())
+    assert report["policy"] == "native" and report["sourceProofSHA256"] == sha256(proof).hexdigest()
+    assert {f["provider"] for f in report["additional"]} == {"native_decide"}
+    assert {f["name"].split(".")[1] for f in report["additional"]} == {"FixedRequest", "RoleLink"}
+    package = out / "package"
+    base = (package / "Certificate.lean").read_bytes().removeprefix(b"import Expected\n")
+    assert proof.count(base) == 1 and b"ClientDSL" not in proof
+    statement = proof.decode().split("def RoleDelivery : Prop :=", 1)[1].split("#eval", 1)[0]
+    boot, code = (list(bytes.fromhex((package / f"{k}.hex").read_text())) for k in ("creation", "runtime"))
+    assert statement.count(f"Timed.ProductHistory {boot} {code} pc ") == 2
+    assert f"Timed.DeployedApart {boot} {code} pc " in statement
+    assert "Timed.DialogueHistory" in statement and f"funded {code} rc ic" in statement
+    for x, y in (("X", "Y"), ("Y", "X")):
+        state = f"_root_.{client.stem}.State"
+        assert f'"sell{x}" {state}.coin{x} {state}.coin{y} 997 1000' in statement
+    assert b"theorem delivered : RoleDelivery := RoleLink.verified" in proof
+    print("Both asset roles, distinct deployment, history, product rules and gas certified", flush=True)
+    # The base and first product are valid. Rejection of the second product
+    # must leave neither an incomplete package nor a partial trust report.
+    check(["certify", client, fail, *args[:-2], "998", "1000"],
+          "could not verify --product sellY coinY coinX 998 1000")
+    assert not fail.exists() and set(folder.iterdir()) == {out}
+    print("Rejected the second fee without publishing any files", flush=True)
+
+
 def exercise(folder, product):
     contract, expr, trust = ("Product", "x*y", "z3") if product else ("Deposits", "total", "native")
     client = folder / f"{contract}.lean"
@@ -191,9 +226,13 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fee", action="store_true", help="check exact fee quotes in both directions")
     mode.add_argument("--product", action="store_true", help="use Product with Z3 instead of Deposits")
+    mode.add_argument("--roles", type=Path, nargs="?", const=ROOT / "examples/fixed/DistinctMarket.lean",
+                      help="check the combined token roles and fee rules on a market")
     with TemporaryDirectory() as tmp:
         args = parser.parse_args()
         if args.fee:
             fee_quotes(Path(tmp))
+        elif args.roles:
+            token_roles(Path(tmp), args.roles.resolve())
         else:
             exercise(Path(tmp), args.product)

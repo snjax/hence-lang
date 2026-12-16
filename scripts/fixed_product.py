@@ -19,7 +19,7 @@ def validate(products, fields, token_only):
             raise ValueError("--product expects decimal integers 0 <= FEE <= SCALE and SCALE > 0")
 
 
-def obligations(products, abi, client, boot, code):
+def obligations(products, abi, client, boot, code, *, base="Client"):
     # Interface.json preserves DSL order for every function, including views.
     # The witness also checks the index against the actual name and inputs in Lean.
     methods = [row for row in abi if row["type"] == "function"]
@@ -37,10 +37,14 @@ def obligations(products, abi, client, boot, code):
         params = f"{client}.State.{src} {client}.State.{dst} {int(fee)} {int(scale)}"
         claim = (f"Timed.ProductHistory {boot} {code} pc {client}.init targets images "
                  f'{client}.methods {endpoint} "{method}" {params}')
+        # Avoid error recovery on a mismatched division deep inside the
+        # dialogue. Report the requested endpoint and rate at the rule level.
         lemma = f"""
-theorem {name} : Timed.ProductRule Client.code Client.router {client}.methods
-    Client.groups Client.slots Client.events targets images {endpoint} {params} := by
-  verify_product {client}.methods with targets images
+theorem {name} : Timed.ProductRule {base}.code {base}.router {client}.methods
+    {base}.groups {base}.slots {base}.events targets images {endpoint} {params} := by
+  first
+  | verify_product {client}.methods with targets images
+  | fail "could not verify --product {method} {src} {dst} {int(fee)} {int(scale)}"
 """
-        witness = f"Client.certified.productHistory fixed routed providers catalog ordered (by rfl) {name}"
+        witness = f"{base}.certified.productHistory fixed routed providers catalog ordered (by rfl) {name}"
         yield claim, witness, lemma

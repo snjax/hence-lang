@@ -28,7 +28,7 @@ def require_tokens(token, peers, accounts):
         raise ValueError("--funded requires --token roles only, without --peer or --account")
 
 
-def validate(fields, distinct=()):
+def validate(fields, distinct=(), *, products=(), token_only=False):
     if not fields or len(set(fields)) != len(fields):
         raise ValueError("supply a unique field for every external role")
     if not all(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", f) for f in fields):
@@ -44,6 +44,8 @@ def validate(fields, distinct=()):
         if pair in seen:
             raise ValueError(f"duplicate --distinct pair {left} {right}")
         seen.add(pair)
+    if products:
+        fixed_product.validate(products, fields, token_only)
 
 
 def injections(terms):
@@ -101,7 +103,7 @@ def account_models(accounts, start):
     return {start + i: f"Book{start + accounts.index(model)}" for i, model in enumerate(accounts)}
 
 
-def observations(client, code, fields, names, books):
+def observations(client, code, fields, names, books, base):
     # One ordered execution. Every invocation has a provider law, including
     # calls later followed by a revert. Entry-state answers are an additional
     # corollary only for endpoints proven free of mutable external requests.
@@ -135,12 +137,12 @@ def answers (s : {client}.State) (j : World.Execution.State) (f : World.Frame) (
   {answers}"""
     claims = [f"Interfaces requests {client}.methods",
               "Remote.Services providerLaw roles images",
-              f"Timed.BoundRoles rc {client}.methods gc Client.slots targets images providerLaw",
-              f"Timed.ThreadedRoles rc {client}.methods gc Client.slots targets images providerLaw",
-              f"""Timed.BoundAnswers {code} rc {client}.methods gc Client.slots
-      (Views.ready Client.slots ic) requests targets answers"""]
-    witnesses = ["uses", "laws", "Client.certified.boundRoles routed laws",
-                 "Client.certified.threadedRoles routed laws", "results"]
+              f"Timed.BoundRoles rc {client}.methods gc {base}.slots targets images providerLaw",
+              f"Timed.ThreadedRoles rc {client}.methods gc {base}.slots targets images providerLaw",
+              f"""Timed.BoundAnswers {code} rc {client}.methods gc {base}.slots
+      (Views.ready {base}.slots ic) requests targets answers"""]
+    witnesses = ["uses", "laws", f"{base}.certified.boundRoles routed laws",
+                 f"{base}.certified.threadedRoles routed laws", "results"]
     glue = f"""
 theorem uses : Interfaces requests {client}.methods := by
   unfold Interfaces
@@ -148,27 +150,40 @@ theorem uses : Interfaces requests {client}.methods := by
     [requests, List.nil_append, List.cons_append, {ACTIONS[1:-1]}]
 theorem laws : Remote.Services providerLaw roles images :=
   ⟨{", ".join(injections(services))}, trivial⟩
-theorem results : Timed.BoundAnswers Client.code Client.router {client}.methods Client.groups
-    Client.slots Client.ready requests targets answers := by
-  apply (Client.certified.reads ⟨fixed,uses⟩).answers
+theorem results : Timed.BoundAnswers {base}.code {base}.router {client}.methods {base}.groups
+    {base}.slots {base}.ready requests targets answers := by
+  apply ({base}.certified.reads ⟨fixed,uses⟩).answers
   intro a j f final tr path
   exact {answer_proof}
 """
     return declarations, claims, witnesses, glue
 
 
-def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None):
-    if table is not None:
+def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None, extension=False):
+    if extension or table is not None:
         require_tokens(token, items[1:], accounts)
     distinct = tuple(distinct)
-    validate(fields, distinct)
-    versions = ["Client"] + [f"Peer{i}" for i in range(len(items)-1)]
-    if products:
-        fixed_product.validate(products, fields, token and len(items) == 1 and not accounts)
-        if not interleaved(items[0][2]):
-            raise ValueError("--product requires interleaved token reads and payments")
+    validate(fields, distinct, products=products, token_only=token and len(items) == 1 and not accounts)
+    if products and not interleaved(items[0][2]):
+        raise ValueError("--product requires interleaved token reads and payments")
     dependencies = modules(accounts, products, distinct, funded=table is not None)
-    imports, parts, proofs, specs, names, abi = scope(items, versions, dependencies)
+    if extension:
+        # The base modules already publish the trusted DSL under its original
+        # name. Import Expected for the role claim and Certificate only for its
+        # proof. No DSL rescoping or re-elaboration of the bytecode certificate.
+        (_, name, files), = items
+        if "assumptions.json" not in files:
+            raise ValueError("token roles require a Fixed client with external requests")
+        versions, names = ["FixedRequest"], [name]
+        imports = dict.fromkeys("import FormalEVM." + m for m in dependencies)
+        parts, proofs, abi = [], [], [json.loads(files["abi.json"])]
+        boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
+        specs = [(versions[0], name, boot, code, "TotalWithPeers")]
+        delivery = "RoleDelivery"
+    else:
+        versions = ["Client"] + [f"Peer{i}" for i in range(len(items)-1)]
+        imports, parts, proofs, specs, names, abi = scope(items, versions, dependencies)
+        delivery = "Delivery"
     if specs[0][-1] != "TotalWithPeers" or any(s[-1] != "Total" for s in specs[1:]):
         raise ValueError("expected a remote Fixed client and local getter providers")
     first_book = len(items) - 1
@@ -177,7 +192,7 @@ def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=
         raise ValueError("role count differs from provider count")
     closed = auto_trust.Tactics(trust).closed
     client = "_root_." + names[0]
-    _, _, boot, code, _ = specs[0]
+    base, _, boot, code, _ = specs[0]
     targets = ", ".join("s." + f for f in fields)
     roles = [f"role{i}" for i in range(len(fields))]
     decls = [f"""
@@ -186,20 +201,20 @@ open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 def targets (s : {client}.State) : List Nat := [{targets}]
 def addresses (s : {client}.State) :=
-  (infer_targets {client}.methods using Client.slots at s) ++
-  (infer_call_targets {client}.methods using Client.slots at s)
+  (infer_targets {client}.methods using {base}.slots at s) ++
+  (infer_call_targets {client}.methods using {base}.slots at s)
 def requests :=
-  (infer_interfaces {client}.methods using Client.slots) ++
-  (infer_call_interfaces {client}.methods using Client.slots)"""]
+  (infer_interfaces {client}.methods using {base}.slots) ++
+  (infer_call_interfaces {client}.methods using {base}.slots)"""]
     for name, field in zip(roles, fields, strict=True):
         decls.append(f"def {name} := infer_role {client}.State.{field} from addresses with requests")
     decls.append(f"def roles := [{', '.join(roles)}]")
-    claims = [f"""Timed.Certified {boot} {code} pc {client}.init Client.slots ic rc
-      Client.events {client}.methods gc (Views.ready Client.slots ic)""",
-              "(∀ a, ic a → Client.condition a)", f"FixedPeers targets {client}.methods",
+    claims = [f"""Timed.Certified {boot} {code} pc {client}.init {base}.slots ic rc
+      {base}.events {client}.methods gc (Views.ready {base}.slots ic)""",
+              f"(∀ a, ic a → {base}.condition a)", f"FixedPeers targets {client}.methods",
               f"Routes roles targets {client}.methods"]
     variables = ["pc ic rc gc"]
-    witnesses = ["Client.certified", "fun _ h => h.2", "fixed", "routed"]
+    witnesses = [f"{base}.certified", "fun _ h => h.2", "fixed", "routed"]
     glue = [f"""
 namespace FormalEVM.RoleLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
@@ -295,33 +310,33 @@ theorem mutableRoutes : Timed.TokenRoutes tokenABI tokenTargets {client}.methods
         # The predictive claim uses only strict acknowledgements. Arbitrary
         # read replies instead use the observed TokenThread relation below.
         if not interleaved(items[0][2]):
-            claims.append(f"""Timed.BoundTokenEffects {code} rc {client}.methods gc Client.slots
-      (Views.ready Client.slots ic) tokenABI tokenTargets""")
+            claims.append(f"""Timed.BoundTokenEffects {code} rc {client}.methods gc {base}.slots
+      (Views.ready {base}.slots ic) tokenABI tokenTargets""")
             witnesses.append("payments")
             combined = f"effects{first_token}"
             for i in range(first_token + 1, len(roles)):
                 combined = f"(TokenPeer.Effects.append {combined} effects{i})"
             glue.append(f"""
-theorem payments : Timed.BoundTokenEffects Client.code Client.router {client}.methods
-    Client.groups Client.slots Client.ready tokenABI tokenTargets := by
+theorem payments : Timed.BoundTokenEffects {base}.code {base}.router {client}.methods
+    {base}.groups {base}.slots {base}.ready tokenABI tokenTargets := by
   refine Timed.AllTokenEffects.boundFor ?_ mutableRoutes
-  apply Client.certified.allTokenEffects {combined}
-  · intro a b; cases a; cases b; simp [Client.slots]
+  apply {base}.certified.allTokenEffects {combined}
+  · intro a b; cases a; cases b; simp [{base}.slots]
   · verify_token_actions {client}.methods
 """)
     decls.append(f"def images := [{', '.join(codes)}]")
     if token_only:
-        claims.append(f"Timed.TokenThread rc {client}.methods gc Client.slots targets images")
+        claims.append(f"Timed.TokenThread rc {client}.methods gc {base}.slots targets images")
         claims.append(f"Timed.TokenHistory {boot} {code} pc {client}.init targets images")
-        witnesses.extend(["ledger", "Client.certified.tokenHistory fixed routed providers catalog"])
+        witnesses.extend(["ledger", f"{base}.certified.tokenHistory fixed routed providers catalog"])
         glue.append(f"""
 theorem catalog : Timed.Calls.checkRoles roles images = true := by {closed}
-theorem ledger : Timed.TokenThread Client.router {client}.methods Client.groups Client.slots targets images :=
-  Client.certified.tokenThread routed catalog
+theorem ledger : Timed.TokenThread {base}.router {client}.methods {base}.groups {base}.slots targets images :=
+  {base}.certified.tokenThread routed catalog
 """)
         if interleaved(items[0][2]):
             claims.append(f"Timed.DialogueHistory {boot} {code} pc {client}.init targets images {client}.methods")
-            witnesses.append("Client.certified.dialogueHistory fixed routed providers catalog ordered")
+            witnesses.append(f"{base}.certified.dialogueHistory fixed routed providers catalog ordered")
             glue.append(f"""
 theorem ordered : ∀ d ∈ {client}.methods, Dialogue.Ordered d := by
   verify_dialogues {client}.methods
@@ -338,61 +353,74 @@ theorem bookServices : Remote.Services (Timed.Calls.accountOrToken {model}) role
 theorem distinctBook : {book}.code ≠ Token.code := by {closed}
 """)
         claims.append(f"Timed.AccountHistory {boot} {code} pc {client}.init targets images {model}")
-        witnesses.append("Client.certified.accountHistory fixed routed providers bookServices distinctBook")
+        witnesses.append(f"{base}.certified.accountHistory fixed routed providers bookServices distinctBook")
     if products:
-        for claim, witness, lemma in fixed_product.obligations(products, abi[0], client, boot, code):
+        for claim, witness, lemma in fixed_product.obligations(products, abi[0], client, boot, code, base=base):
             claims.append(claim)
             witnesses.append(witness)
             glue.append(lemma)
     for left, right in distinct:
         claims.append(f"Timed.DeployedApart {boot} {code} pc {client}.init {client}.State.{left} "
                       f"{client}.State.{right}")
-        witnesses.append(f"Client.certified.deployedApart (by verify_apart {client}.init)")
+        witnesses.append(f"{base}.certified.deployedApart (by verify_apart {client}.init)")
     if table is not None:
-        definitions, _, _, proof = fuel.statements(client, "Client", table, closed,
+        definitions, _, _, proof = fuel.statements(client, base, table, closed,
                                                    grouped=fuel.grouped_reads(items[0][2]))
         decls.append(definitions)
         claims.append(f"funded {code} rc ic")
         witnesses.append("schedule")
         glue.append(f"""
-theorem schedule : funded Client.code Client.router Client.Safe := by{proof}
+theorem schedule : funded {base}.code {base}.router {base}.Safe := by{proof}
 """)
-    declared, results, derived, evidence = observations(client, code, fields, names, books)
+    declared, results, derived, evidence = observations(client, code, fields, names, books, base)
     decls.append(declared)
     claims.extend(results)
     witnesses.extend(derived)
     glue.append(evidence)
     claims += ["Remote.Supplies roles images",
                f"""Timed.TotalWithChecks (fun world ns => Remote.pins world ns images = true)
-      {boot} {code} pc {client}.init Client.slots ic rc {client}.methods gc
-      (Views.ready Client.slots ic) targets"""]
-    witnesses += ["providers", "Client.certified.totalWithRoles fixed routed providers"]
+      {boot} {code} pc {client}.init {base}.slots ic rc {client}.methods gc
+      (Views.ready {base}.slots ic) targets"""]
+    witnesses += ["providers", f"{base}.certified.totalWithRoles fixed routed providers"]
     statement = " ∧\n    ".join(claims)
     abis = ", ".join([v + ".abi.json" for v in versions] +
                      [book + ".publicABI" for book in books.values()])
-    decls.append(f"""def Delivery : Prop :=
+    abi_expr = f"{base}.abi.json" if extension else f"(Lean.toJson [{abis}])"
+    decls.append(f"""def {delivery} : Prop :=
   ∃ {" ".join(variables)},
     {statement}
-#eval IO.println ("ABI " ++ (Lean.toJson [{abis}]).compress)
+#eval IO.println ("ABI " ++ {abi_expr}.compress)
 end FormalEVM.Request
 """)
     providers = "True.intro"
     for i in reversed(range(len(roles))):
         providers = f"And.intro serves{i} ({providers})"
     glue.append(f"""theorem providers : Remote.Supplies roles images := {providers}
-theorem verified : Delivery :=
+theorem verified : {delivery} :=
   ⟨{"_, " * (4 * len(items))}{", ".join(witnesses)}⟩
 end FormalEVM.RoleLink
 """)
-    binding = """
+    binding = f"""
 namespace FormalEVM.Request
 set_option maxRecDepth 64000
-theorem delivered : Delivery := RoleLink.verified
+theorem delivered : {delivery} := RoleLink.verified
 #print axioms delivered
 end FormalEVM.Request
 """
-    return (json.dumps(abi), "\n".join([*imports, *parts, *decls]),
-            "\n".join([*proofs, *glue]), binding, (*versions, "RoleLink"))
+    texts = ("\n".join(imports) + "\n", "\n".join([*parts, *decls]), "\n".join([*proofs, *glue]), binding)
+    return texts, abi, (*versions, "RoleLink")
+
+
+def assemble(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None):
+    (imports, spec, proof, binding), abi, namespaces = _parts(
+        items, fields, token, trust, accounts=accounts, products=products, distinct=distinct, table=table)
+    return json.dumps(abi), imports + spec, proof, binding, namespaces
+
+
+def obligation(item, fields, token, trust, *, products=(), distinct=(), table=None):
+    parts, _, _ = _parts([item], fields, token, trust, products=products, distinct=distinct,
+                         table=table, extension=True)
+    return parts
 
 
 def replay(items, fields, token, trust, *, accounts=(), products=(), distinct=(), table=None):
@@ -412,9 +440,7 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
         require_tokens(tokens, peers, accounts)
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
     distinct = tuple(distinct)
-    validate(fields, distinct)
-    if products:
-        fixed_product.validate(products, fields, tokens and not peers and not accounts)
+    validate(fields, distinct, products=products, token_only=tokens and not peers and not accounts)
     inputs = [(client, package)] + [(Path(path), Path(directory)) for _, path, directory in peers]
     token = None
     if tokens:
@@ -449,6 +475,10 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
 
     join(inputs, trust, out, modules(books, products, distinct, funded=funded),
          verify_roles, before_publish=recheck)
+    announce(fields, products, distinct, table, tokens=tokens, books=books)
+
+
+def announce(fields, products, distinct, table, *, tokens, books=()):
     print("Verified external roles:", ", ".join(fields))
     fuel.announce(table)
     if distinct:
@@ -456,14 +486,14 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
         print("Verified distinct addresses on deployment for", pairs)
     if products:
         print("Verified product rules for", ", ".join(row[0] for row in products))
-    if accounts:
+    if books:
         if len(set(account_models(books, 0).values())) == 1:
             print("The joint history uses initially represented books, conserved supply and distinct "
                   "slots for observed allowance pairs and token keys.")
         else:
             print("Different Accounts packages give per-call effects only. Each child requires a "
                   "represented book, agreement at each read or spent pair, and conservation for writes.")
-    if tokens and not accounts:
+    if tokens and not books:
         print("Certified token reads and writes use the ordered observed child frames. "
               "This requires the initial token representation and separated keys.")
     print("Deployment must match the listed runtime images. Getter and token effects require "

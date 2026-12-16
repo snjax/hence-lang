@@ -2,7 +2,9 @@
 import contextlib
 import io
 import json
+from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -61,9 +63,50 @@ class ProductRoles(unittest.TestCase):
                           f'{c}.methods {endpoint} "{method}" {params}', expected)
             self.assertIn(f"theorem product{i} : Timed.ProductRule Client.code Client.router {c}.methods\n"
                           f"    Client.groups Client.slots Client.events targets images {endpoint} {params} := by\n"
-                          f"  verify_product {c}.methods with targets images", proof)
+                          f"  first\n  | verify_product {c}.methods with targets images", proof)
             self.assertIn(f"Client.certified.productHistory fixed routed providers catalog ordered (by rfl) product{i}",
                           proof)
+
+    def test_certify_reuses_base(self):
+        # A role proof must use the same DSL and base certificate as the
+        # package, even if another extension is requested concurrently.
+        with TemporaryDirectory() as tmp:
+            source, out = Path(tmp) / "Routing.lean", Path(tmp) / "certified"
+            source.write_text(CLIENT[0])
+            files = CLIENT[2] | {"Expected.lean": "base statement", "Request.lean": "base binding"}
+            args = ["fem", "certify", str(source), str(out), "--engine", "fixed", "--trust", "native",
+                    "--post", "left", "alpha == result.alpha", "--token", FIELDS[0], "--token", FIELDS[1],
+                    "--distinct", *FIELDS, "--product", *RULE, "--product", *OTHER]
+            with (patch.object(sys, "argv", args), patch.object(roles.views, "build_modules"),
+                  patch.object(roles.views, "generate_package", return_value=files) as generate,
+                  patch.object(roles.auto_trust, "check", side_effect=RuntimeError("audit failed")) as checker,
+                  contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+                fem.main()
+            generate.assert_called_once()
+            checker.assert_called_once()
+            self.assertIs(checker.call_args.args[0], files)
+            jobs = checker.call_args.kwargs["extensions"]
+            self.assertEqual([job[0] for job in jobs], ["Post1", "RoleLink"])
+            _, spec, proof, request, audit = jobs[1]
+            self.assertIn("import Expected\n", spec)
+            self.assertNotIn("import Certificate", spec)
+            self.assertIn("import Certificate\n", proof)
+            self.assertNotIn("namespace FormalEVM.FixedRequest", proof)
+            self.assertIn("FixedRequest.certified.productHistory", proof)
+            self.assertIn("RoleDelivery := RoleLink.verified", request)
+            self.assertEqual(audit.namespaces, {"RoleLink", "FixedRequest"})
+            self.assertFalse(out.exists())
+
+    def test_certify_invalid_options(self):
+        for options, error in ((["--product", *RULE], "--product"), (["--distinct", *FIELDS], "--distinct"),
+                               (["--token", "alpha", "--link-token"], "--link-token"),
+                               (["--token", "alpha", "--runtime", "bad.hex"], "--runtime"),
+                               (["--token", "alpha", "--product", *RULE], "--product")):
+            args = ["fem", "certify", "Routing.lean", "invalid-output", "--engine", "fixed", *options]
+            with (self.subTest(options=options), patch.object(sys, "argv", args),
+                  contextlib.redirect_stderr(io.StringIO()) as log, self.assertRaises(SystemExit)):
+                fem.main()
+            self.assertIn(error, log.getvalue())
 
     def test_optional(self):
         _, spec, proof, *_ = roles.assemble([CLIENT], FIELDS, TOKEN, None)
