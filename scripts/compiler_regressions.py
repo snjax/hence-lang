@@ -132,7 +132,11 @@ def controls(linked):
 
     modules = ["DSL.Fixed.Measure", "DSL.Fixed.Property", "DSL.Fixed.Contract", "Automation.Solver"]
     modules.extend(["DSL.Fixed.Arithmetic", "IR.Auto.InferArithmetic"])
-    probes = ["FixedMeasure", "FixedProperties"]
+    # A plain compiler release also ships replay and client replacement.
+    # Build their entry modules even when the example has no recorded history.
+    modules.extend(["IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.ValueReplay",
+                    "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
+    probes = ["FixedMeasure", "FixedProperties", "ModelReplay", "ValueReplay"]
     modules.extend(["IR.Auto.WorldProperty", "IR.Auto.FrameGas", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])

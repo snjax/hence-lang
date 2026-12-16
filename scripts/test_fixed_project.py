@@ -36,6 +36,18 @@ class TestProject(unittest.TestCase):
         self.assertEqual(set(pool.requests), set(pool.history.requests[0]))
         self.assertEqual(set(pool.peer_requests), set(pool.history.requests[1]))
         self.assertEqual(pool.history.report()["replays"][0]["gasUsed"], 3552682)
+        # The public claim must use the read/write groups bound by the
+        # client's PairCertificate. Concrete IDs are local to its witness.
+        for client, tables in ((pool, True), (plan, False)):
+            _, claim, proof, _ = client.history.replays[0].render(
+                0, client.rules.tokens, client.indices, client.paths[0].stem, "native_decide",
+                slots="Client.scalarSlots" if tables else "Client.slots", tables=tables)
+            self.assertIn("Batch.ProjectReplay.firstDivergence ", claim)
+            self.assertEqual("Batch.ProjectReplay.withTables " in claim, tables)
+            self.assertNotIn("Client.pairReadIds", claim)
+            self.assertNotIn("Client.pairWriteIds", claim)
+            self.assertEqual("rd0 wr0 trace0" in claim, tables)
+            self.assertEqual("Client.pairReadIds Client.pairWriteIds trace0" in proof, tables)
         self.assertEqual([len(r.steps) for r in history.replays], [63, 117])
         replay = project.fixed_project_replay
         for data in (b"", b"index\tx\tx\n1\t1\t2", b"index\tx\n2\t1", b"index\tx\n",
