@@ -66,7 +66,7 @@ def rejected(rpc, request, labels, route, *, token, slot, reply, error=None):
 
 
 def routed_denials(rpc, m, tx, routes):
-    """Check registry and pricing reads, nested observations, rollback and decoder charges."""
+    """Check route reads and arithmetic, nested observations, rollback and costs."""
     pool, factory = v1.address(m.p[0]), v1.address(m.f)
     asset, peer = m.t[1], m.p[1]
     query = v1.calldata(m.s, "getExchange", [asset])
@@ -76,6 +76,7 @@ def routed_denials(rpc, m, tx, routes):
     assert rpc.query(tx(m.p[0], "factoryAddress", [])) == v1.result(m.f)
     view_call = (v1.push(int(view, 16)) + bytes.fromhex("5f52")  # memory[28:32] = selector
                  + bytes.fromhex("5f5f6004601c335afa50"))  # STATICCALL caller, no output
+    eth = v1.balance(rpc, m.p[0])
     word = v1.word(peer)
     checks = 0
     failures = [(b"", 0xf3, 32), (word[:31], 0xf3, 32), (word, 0xfd, 32), (b"", 0xfe, 32)]
@@ -109,7 +110,7 @@ def routed_denials(rpc, m, tx, routes):
                 assert len(resumes) == sum(call[1] == pool for call in previous) + 1
                 resume = resumes[-1]
                 # Check each nested view independently, including the one inside a
-                # successful quote before the final failed balanceOf.
+                # successful quote before the final balanceOf.
                 views = []
                 for step in steps:
                     if step["depth"] == 2 and step["op"] == "STATICCALL":
@@ -146,21 +147,39 @@ def routed_denials(rpc, m, tx, routes):
             dirty = v1.word((1 << 160) | peer)
             check(factory, query, [], failures + [(dirty, 0xf3, 59)])
         check(target, data, previous, failures)
-        if row["path"] != "Input":
-            # A successful quote may itself contain calls. Keep its complete
-            # subtree when the next STATICCALL to balanceOf fails. A zero
-            # quote is still a valid ABI word, even for an untrusted peer.
+        # A valid uint256 reply can still fail the arithmetic in the caller.
+        # Cost from STATICCALL return to REVERT includes the decoder, jump,
+        # operand setup, checked arithmetic and shared rejection block.
+        arithmetic = 38 + 101 + 5
+        if row["path"] == "Input":
+            cost = arithmetic + 31
+            # The middle reserve fits after multiplying by 1000. Adding 997
+            # for one sold token is the operation that crosses the bound.
+            boundary = v1.MAX // 1000
+            assert boundary * 1000 <= v1.MAX < boundary * 1000 + 997
+            check(target, data, previous, [(v1.word(n), 0xf3, cost) for n in (0, boundary, v1.MAX)])
+            continue
+
+        # Keep the whole peer subtree when balanceOf or the subsequent
+        # calculation fails. Zero is a valid ABI word from an untrusted peer.
+        def quoted(n, cases):
             original = rpc.call("eth_getCode", target, "latest")
             try:
-                code = view_call + bytes.fromhex("5f5f5260205ff3")
+                code = view_call + v1.push(n) + bytes.fromhex("5f5260205ff3")
                 rpc.call("anvil_setCode", target, "0x" + code.hex())
-                prefix = previous + [("STATICCALL", pool, target, data, 0, None, v1.result(0)[1]),
+                prefix = previous + [("STATICCALL", pool, target, data, 0, None, v1.result(n)[1]),
                                      ("STATICCALL", target, pool, view, 0, "execution reverted", "0x")]
-                check(v1.address(m.t[0]), v1.calldata(m.s, "balanceOf", [m.p[0]]), prefix, failures)
+                check(v1.address(m.t[0]), v1.calldata(m.s, "balanceOf", [m.p[0]]), prefix, cases)
             finally:
                 rpc.call("anvil_setCode", target, original)
-    assert checks == 4 * 5 + 8 * 4 + 4 * 4
-    print(f"Verified {checks} failed registry and pricing reads with blocked views, gas and rollback")
+
+        quoted(0, failures + [(v1.word(0), 0xf3, 38 + 41)])  # early empty reserve
+        quoted(1, [(v1.word(v1.MAX), 0xf3, arithmetic + 47)])  # numerator overflow
+        for quote in (eth, eth + 1):  # zero denominator and reserve underflow
+            quoted(quote, [(v1.word(1), 0xf3, arithmetic + 47)])
+    reads, prices = 4 * 5 + 8 * 4 + 4 * 4, 4 * 3 + 4 * 4
+    assert checks == reads + prices
+    print(f"Verified {reads} read failures and {prices} price failures with blocked views, gas and rollback")
 
 
 def exercise(plan, strict):

@@ -27,14 +27,16 @@ variable {a : Ambient} {s : State} {rs : List Answer} {tr : Trace}
     {xs : List Action} {ts : List Ty} {ys : List Expr}
 
 set_option maxHeartbeats 2000000 in
-theorem priceBlock (e : Exact) {x y n : Expr} {u w amount : Nat}
-    (pre : Ambient.Clean s)
+/-- Split the whole checked arithmetic block once. The caller selects its
+    postcondition, including an exact plan equality or an admission relation.
+    The failure branch works with any remaining action sequence. -/
+theorem priceCases (e : Exact) {x y n : Expr} {u w amount : Nat}
     (hx : Eval c vs x u) (hy : Eval c vs y w) (hn : Eval c vs n amount)
-    (k : Nat → Verdict)
+    (P : Option Service.Plan → Result → Prop)
+    (stopped : P (done rs tr []) (.failure .empty))
     (next : ∀ p, p < 2^256 → Eval c vs (Build.result e x y n) p →
-      Matches a s (run c (live rs tr vs) xs ts ys) (k p)) :
-    Matches a s (run c (live rs tr vs) (Build.arithmetic e x y n xs) ts ys)
-      (priceThen s rs tr k (price e u w amount)) := by
+      P (run c (live rs tr vs) xs ts ys) (.success p)) :
+    P (run c (live rs tr vs) (Build.arithmetic e x y n xs) ts ys) (price e u w amount) := by
   cases e with
   | input =>
     simp [Build.arithmetic,Term.fits,run_check,run_demand,Build.result,Build.top,Build.bottom,
@@ -42,12 +44,12 @@ theorem priceBlock (e : Exact) {x y n : Expr} {u w amount : Nat}
     by_cases H : 0 < u ∧ 0 < w ∧ amount * 997 * w < 2^256 ∧ u * 1000 + amount * 997 < 2^256
     · obtain ⟨hu,hw,top,bottom⟩ := H
       have nz : u * 1000 ≠ 0 := by omega
-      simp [hu,hw,Nat.ne_of_gt hu,Nat.ne_of_gt hw,top,bottom,nz,priceThen]
+      simp [hu,hw,Nat.ne_of_gt hu,Nat.ne_of_gt hw,top,bottom,nz]
       apply next _ (Nat.lt_of_le_of_lt (Nat.div_le_self ..) top)
       intro tail
       simp [Build.result,Build.top,Build.bottom,Expr.eval,hx tail,hy tail,hn tail,nz]
     · rw [ite_eq_right H]
-      repeat' first | exact Matches.done pre _ _ _ _ | omega | split
+      repeat' first | exact stopped | omega | split
   | output =>
     simp [Build.arithmetic,Term.fits,run_check,run_demand,Build.result,Build.top,Build.bottom,
       Expr.eval,hx.now,hy.now,hn.now,price]
@@ -60,15 +62,33 @@ theorem priceBlock (e : Exact) {x y n : Expr} {u w amount : Nat}
         · simp [z]
         have := Nat.div_lt_self (Nat.pos_of_ne_zero z) gt
         omega
-      simp [hu,hw,Nat.ne_of_gt hu,Nat.ne_of_gt (Nat.zero_lt_of_lt hw),Nat.le_of_lt hw,top,bottom,nz,priceThen]
+      simp [hu,hw,Nat.ne_of_gt hu,Nat.ne_of_gt (Nat.zero_lt_of_lt hw),Nat.le_of_lt hw,top,bottom,nz]
       apply next _ fit
       intro tail
       simp [Build.result,Build.top,Build.bottom,Expr.eval,hx tail,hy tail,hn tail,Nat.le_of_lt hw,nz]
     · rw [ite_eq_right H]
       by_cases lt : amount < w
       · simp [lt,Nat.le_of_lt lt]
-        repeat' first | exact Matches.done pre _ _ _ _ | omega | split
+        repeat' first | exact stopped | omega | split
       · simp [lt]
-        exact Matches.done pre _ _ _ _
+        exact stopped
+
+theorem priceBlock (e : Exact) {x y n : Expr} {u w amount : Nat}
+    (pre : Ambient.Clean s)
+    (hx : Eval c vs x u) (hy : Eval c vs y w) (hn : Eval c vs n amount)
+    (k : Nat → Verdict)
+    (next : ∀ p, p < 2^256 → Eval c vs (Build.result e x y n) p →
+      Matches a s (run c (live rs tr vs) xs ts ys) (k p)) :
+    Matches a s (run c (live rs tr vs) (Build.arithmetic e x y n xs) ts ys)
+      (priceThen s rs tr k (price e u w amount)) := by
+  exact priceCases e hx hy hn (fun plan r => Matches a s plan (priceThen s rs tr k r))
+    (Matches.done pre _ _ _ _) next
+
+theorem priceDenied (e : Exact) {x y n : Expr} {u w amount : Nat} {why : Failure}
+    (hx : Eval c vs x u) (hy : Eval c vs y w) (hn : Eval c vs n amount)
+    (failed : price e u w amount = .failure why) :
+    run c (live rs tr vs) (Build.arithmetic e x y n xs) ts ys = done rs tr [] :=
+  priceCases e hx hy hn (fun plan r => r = .failure why → plan = done rs tr [])
+    (fun _ => rfl) (fun _ _ _ h => by contradiction) failed
 
 end FormalEVM.DSL.Exchange.Full.Trade

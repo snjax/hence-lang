@@ -175,6 +175,11 @@ def main():
             assert second_read["bySignature"] == {name: "balanceOf" for name in signatures if "Output" in name}
             assert second_read["requires"] == ["decodedPeerQuote", "gasToStaticCall", "completedChild"]
             assert second_read["reasons"] == ["revert", "exception", "empty", "short"]
+            prices = routes["priceFailures"]
+            assert prices["bySignature"] == {
+                name: "input" if "Input" in name else "output" for name in signatures}
+            assert prices["requires"] == ["gasToStaticCall", "decodedPricingReads"]
+            assert prices["reasons"] == ["invalidReserves", "arithmeticOverflow"]
             for signature, row in signatures.items():
                 lookup = signature.startswith("tokenToToken")
                 assert row["stage"] == ("afterFactory" if lookup else "afterLock")
