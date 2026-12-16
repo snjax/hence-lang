@@ -49,6 +49,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Indexed.runtime", "IR.Auto.GuardedArms.runtime", "IR.Auto.uniqueTags",
     "IR.Bucket.routePrefix", "IR.Bucket.prefixCost", "IR.Checked.Update.Gated.certify",
     "IR.Auto.FrameProof.Remote.Trace.sound", "IR.Auto.FrameProof.Remote.link",
+    "IR.Auto.FrameProof.Remote.readScale", "IR.Auto.FrameProof.Remote.Sequence.scaleBlock",
+    "IR.Auto.FrameProof.Remote.guardedSubtract", "IR.Auto.FrameProof.Remote.positiveDifference",
     "IR.Auto.FrameProof.symbolic", "ThreePool.localWrites", "ThreePool.applyEvents",
     "ThreePool.proposalEvents", "ThreePool.amplification", "ThreePool.freeze",
     "ThreePool.schedule", "IR.Auto.FrameProof.Arithmetic.resume",

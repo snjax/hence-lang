@@ -142,6 +142,15 @@ def _layout(read):
             yield fixed_updates.source_word(v)
             stack.append(v)
 
+    # Track facts by logical operand, before mapping any live word to a DUP.
+    # All rows in the post-call phase are pure. No fact about a storage
+    # value or remote answer is imported from an earlier call.
+    positive = set()
+    strict = set()
+
+    def known(v):
+        return v[1] > 0 if v[0] == "lit" else v in positive
+
     def tests(rows, post):
         binding = 1
         for op, left, right in rows:
@@ -160,11 +169,29 @@ def _layout(read):
                 stack.pop()
                 return True
 
-            short = op == "mul" and b[0] == "lit" and b[1] > 0 and a[0] != "lit"
-            yield from fixed_updates.requirements([(op, operand(a), operand(b))], "@reject JUMPI",
-                                                  depth=len(stack), flip_mul=True,
-                                                  consume=consume, scale=short)
+            # Omit a check only on the continuation of a dominating guard.
+            # Lean checks these plain EVM instructions against checked DSL
+            # operations, independently of the scheduler's facts.
+            difference = op == "sub" and (b, a) in strict
+            if difference or (op == "div" and known(b)):
+                depth = len(stack)
+                rhs = fixed_updates.source_word(operand(b), depth)
+                lhs = fixed_updates.source_word(operand(a), depth + 1)
+                yield f"{rhs} {lhs} {op.upper()}"
+            else:
+                short = op == "mul" and b[0] == "lit" and b[1] > 0 and a[0] != "lit"
+                yield from fixed_updates.requirements([(op, operand(a), operand(b))], "@reject JUMPI",
+                                                      depth=len(stack), flip_mul=True,
+                                                      consume=consume, scale=short)
+            if op == "lt":
+                if a == ("lit", 0) and (post or b[0] == "arg"):
+                    positive.add(b)
+                if post:
+                    strict.add((a, b))
             if op in fixed_updates.ARITHMETIC:
+                if (difference or (op == "mul" and known(a) and known(b)) or
+                        (op == "add" and (known(a) or known(b)))):
+                    positive.add(("temp", binding))
                 stack.append(("temp", binding))
                 binding += 1
 

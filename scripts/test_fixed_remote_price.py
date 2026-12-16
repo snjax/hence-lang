@@ -46,7 +46,7 @@ class RemotePrice(unittest.TestCase):
                 self.assertEqual(after.count("(.branch "), 1)
                 self.assertLess(after.index(".mload "), after.index("(.branch "))
                 self.assertLess(after.index("(.branch "), after.index("(.calc "))
-                self.assertEqual(re.findall(r"\.calc \.(\w+) ", after),
+                self.assertEqual(re.findall(r"\.(?:calc|binary) \.(add|sub|div|mul)\b", after),
                                  [op for op, _, _ in row["after"][1:]])
                 self.assertIn(".reply", after)
             # Match Remote.arithmeticMul in DSL push order, including literals.
@@ -54,6 +54,32 @@ class RemotePrice(unittest.TestCase):
             rows[0]["after"][1][1] = ["lit", 998]
             with self.assertRaisesRegex(ValueError, "runtime.hex differs"):
                 build(rows, match_code=image.code)
+
+    def test_guards_must_dominate_the_exact_difference(self):
+        rows = prices()
+        def replay():
+            image = build(rows)
+            return lift_remote.trace(image.code, image.body_pc[1], arithmetic=True)
+        after = rows[1]["after"]
+        # Checked subtraction and division may both be elided under arg < y.
+        hint = replay()
+        self.assertIn("(.binary .sub)", hint)
+        self.assertIn("(.binary .div)", hint)
+        for guard in (["le", ["arg", 0], ["temp", 0]],
+                      ["lt", ["temp", 0], ["arg", 0]],
+                      ["lt", ["arg", 0], ["slot", 1]]):
+            with self.subTest(guard=guard):
+                after[0] = guard
+                hint = replay()
+                self.assertIn(".calc .sub ", hint)
+                self.assertIn(".calc .div ", hint)
+        # Even after a strict comparison, multiplication by zero can
+        # invalidate the fact that the divisor is positive.
+        after[0] = ["lt", ["arg", 0], ["temp", 0]]
+        after[4][1] = ["lit", 0]
+        hint = replay()
+        self.assertIn("(.binary .sub)", hint)
+        self.assertIn(".calc .div ", hint)
 
     def test_load_once_at_first_use(self):
         rows = prices()
@@ -132,8 +158,8 @@ class RemotePrice(unittest.TestCase):
 
     def test_return_sources(self):
         rows = prices()
-        for result, tail in ((["temp", 0], "60205ff3"), (["temp", 1], "835f5260205ff3"),
-                             (["arg", 0], "855f5260205ff3"), (["caller", 0], "335f5260205ff3")):
+        for result, tail in ((["temp", 0], "60205ff3"), (["temp", 1], "845f5260205ff3"),
+                             (["arg", 0], "865f5260205ff3"), (["caller", 0], "335f5260205ff3")):
             with self.subTest(result=result):
                 image = build([dict(rows[0], result=result), rows[1]])
                 hint = lift_remote.trace(image.code, image.body_pc[0], arithmetic=True)

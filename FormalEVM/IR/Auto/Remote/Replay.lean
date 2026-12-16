@@ -264,6 +264,24 @@ theorem readScale
       (x*k < modulus → tail.eval data i e clock held Q ((x*k)::xs) t ws prog)) := by
   prove_scale_block Trace.eval xs x k width pos
 
+/-- A sum stays opaque to the simplifier unless a known nonzero operand
+    discharges its zero test. Expanding every sum to a conjunction would
+    destroy the branch hypothesis for a checked DIV with unknown operands. -/
+theorem nonzeroLeft {x y : Nat} (h : x ≠ 0) : x + y ≠ 0 :=
+  fun z => h (Nat.add_eq_zero_iff.mp z).1
+
+theorem nonzeroRight {x y : Nat} (h : y ≠ 0) : x + y ≠ 0 :=
+  fun z => h (Nat.add_eq_zero_iff.mp z).2
+
+theorem guardedSubtract {x y : Nat} (hx : x < 2^256) (h : y < x) :
+    (x+2^256-y)%2^256 = x-y := subValue hx (Nat.le_of_lt h)
+
+theorem reverseStrict {x y : Nat} (h : y < x) : ¬ x < y :=
+  Nat.not_lt_of_ge (Nat.le_of_lt h)
+
+theorem positiveDifference {x y : Nat} (h : y < x) : x-y ≠ 0 :=
+  Nat.ne_of_gt (Nat.sub_pos_of_lt h)
+
 /-- Replay a strict read with guarded arithmetic. First discharge the path
     conditions, then project the output record under the resulting bounds. -/
 macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
@@ -278,7 +296,8 @@ macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
       apply viaAdmitted
       intro data bound
       remote_simp [admitted, fromWords, List.range_succ, cleanWord, ne_eq, bound, bounds,
-        Nat.pos_iff_ne_zero, timeBound,
+        Nat.pos_iff_ne_zero, timeBound, guardedSubtract, positiveDifference, reverseStrict,
+        nonzeroLeft, nonzeroRight, Nat.mul_ne_zero,
         arithmeticMul, arithmeticAdd, arithmeticDiv, arithmeticSub,
         DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound,
         Option.bind_eq_bind, checkedBind, refusedBind, $[$rules:ident],*]
