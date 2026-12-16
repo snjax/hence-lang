@@ -20,6 +20,9 @@ WORD = b"""contract SameSlot {
 }"""
 
 SCALE = WORD.replace(b"= b\n}", b"= b / 11\n}")
+# Additional work in the first handler makes keeping the literal shared
+# cheaper on the worst path, even though it is used in only one handler.
+SHARED = SCALE.replace(b"b / 256", b"b / 256 + 1")
 
 
 # These inputs exercise all three places a shift can follow the value test.
@@ -61,6 +64,13 @@ def alter_literal(image):
     image.runtime = b"\x60\x0c" + image.runtime[2:]
 
 
+def copy_literal(image):
+    # DUP1 reads the local literal instead of the argument below the selector.
+    at = image.starts[1]
+    assert image.runtime[at:at+3] == bytes.fromhex("600b82")
+    image.runtime = image.runtime[:at+2] + b"\x80" + image.runtime[at+3:]
+
+
 def keep_selector(image):
     # DUP1 copies the selected tag instead of exposing the common operand.
     at = image.starts[0]
@@ -75,8 +85,27 @@ def shrink(image):
     image.runtime = bytes(code)
 
 
+def order_controls():
+    # One nonzero selector byte makes the second method cheaper to call
+    # even though its body is longer. Explicit ordering still takes priority.
+    bodies = [bytes.fromhex("6004355f52595ff3"), bytes.fromhex("60043560081c5f52595ff3")]
+
+    def run(tags, order, *, balance=True):
+        code, entries, _ = auto_compact.make(
+            tags, [1, 1], lambda k, *_: bodies[k], order=order,
+            grouped=True, fused=True, masked=True, preload=True, balance=balance)
+        return entries.index(min(entries)), len(code)
+
+    assert run([0x01010101, 1], [1, 0])[0] == 1
+    assert run([0x01010101, 1], [1, 0], balance=False)[0] == 0
+    assert run([0x01010101, 0x02020202], [0, 1])[0] == 0
+    # The terminal comparison must reject padded calldata.
+    assert run([0x01010100, 0x02020202], [0, 1])[0] == 1
+
+
 def main():
     controls()
+    order_controls()
     for sizes, tags in (([0, 0], [1, 2]), ([1, 2], [1, 2]), ([1, 1], [0, 2]), ([1, 1], [1, 256])):
         try:
             auto_compact.make(tags, sizes, lambda *_: b"\0", grouped=True, fused=True, masked=True)
@@ -106,13 +135,16 @@ def main():
             assert image.runtime[at+len(image.preload)] == op
             trial(root/("bad_"+label), f"Wrong shift {label}", raw, fault=wrong_shift,
                   reject=True, reason="decide")
-        trial(root/"kept", "Stale selector used as argument", ODD, fault=keep_selector, reject=True)
+        trial(root/"kept", "Stale selector used as argument", WORD, fault=keep_selector, reject=True)
         candidate = trial(root/"uniform", "Common gate with heterogeneous types", TYPED)
         original = trial(root/"fused", "Per-method gates", TYPED, router="fused")
         assert candidate.uniform and len(candidate.runtime) == len(original.runtime) - 7
         trial(root/"changed", "Corrupted common calldata threshold", TYPED, fault=shrink,
               reject=True, reason="decide")
-        for suffix, raw, fault in (("word", WORD, redirect), ("scale", SCALE, alter_literal)):
+        local = trial(root/"local", "Literal deferred into taken branch", SCALE)
+        assert local.preload == bytes.fromhex("602435") and local.terminal == 0
+        trial(root/"wrong_local", "Wrong shared word", SCALE, fault=copy_literal, reject=True)
+        for suffix, raw, fault in (("word", WORD, redirect), ("scale", SHARED, alter_literal)):
             image = trial(root/suffix, f"Shared operand {suffix}", raw)
             assert image.preload and image.runtime[image.starts[0]] == 0x50
             trial(root/("wrong_"+suffix), f"Changed {suffix}", raw, fault=fault, reject=True)

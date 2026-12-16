@@ -4,6 +4,9 @@ Handlers inherit [selector] except the fused last arm. The optional shared
 operand(s) are below this selector, also available in the last arm.
 All offsets are indexed by source position, even after reordering.
 """
+from itertools import permutations
+
+from backend.auto_guards import path_charge
 
 
 def _straight(code):
@@ -17,7 +20,66 @@ def _straight(code):
     return pc == len(code)
 
 
-def _hoist(order, arity, emit):
+def _word_fee(code):
+    """Exact variable part of a scalar return. Ignore the common memory tail."""
+    if not code.endswith(bytes.fromhex("5f52595ff3")):
+        return None
+    code = code[:-5]
+    pc = 0
+    while pc < len(code):
+        op = code[pc]
+        # Keep storage, logs and other state-dependent charges out of the model.
+        if not (0x5f <= op <= 0x9f or op in (1, 2, 3, 4, 6, 0x33, 0x35) or 0x10 <= op <= 0x1c):
+            return None
+        pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
+    return path_charge(code) if pc == len(code) else None
+
+
+def _balance(tags, order, prefix, bodies):
+    """Minimize the worst hit for equal weights without increasing the sum.
+
+    All proposals have identical size and zero-byte counts. Exclude aliases
+    (sharing depends on the terminal), and keep all destinations in PUSH1.
+    """
+    n = len(order)
+    if (len(set(bodies.values())) != n
+            or 14 + len(prefix) + 10*n + sum(map(len, bodies.values())) + n + 4 > 255):
+        return order
+    fees = {}
+    for k in order:
+        fee = _word_fee(bodies[k])
+        if fee is None:
+            return order
+        # Inputs have the same shape. For identical argument words the
+        # only varying intrinsic charge is the selector (4/16 gas per byte).
+        fees[k] = fee - 12 * tags[k].to_bytes(4, "big").count(0)
+
+    # An ordinary branch pays 22 for each comparison and one for JUMPDEST.
+    # The terminal XOR costs 19 and consumes the selector. If its literal
+    # moves into a taken arm, use PUSH1 DUP3 to reach below the selector
+    # instead of POP. That literal then costs nothing on all other paths.
+    literal = order[-1] if len(prefix) == 5 else None
+
+    def cost(seq):
+        shared = 3 if seq[-1] == literal else 0
+        hits = [shared + 22*(i+1) + 1 + fees[k] + (3 if k == literal else 2)
+                for i, k in enumerate(seq[:-1])]
+        hits.append(22*(n-1) + 19 + fees[seq[-1]])
+        return max(hits), sum(hits)
+
+    before = best = cost(order)
+    result = order
+    # Bounded to eight selectors. Ascending tags break ties between
+    # improvements independently of their declaration order.
+    for seq in permutations(sorted(order, key=tags.__getitem__)):
+        if tags[seq[-1]] % 256:
+            score = cost(seq)
+            if score[1] <= before[1] and score < best:
+                result, best = list(seq), score
+    return result
+
+
+def _hoist(order, arity, emit, rank_tags):
     """Cache a common CALLDATALOAD below the selector on all paths.
 
     The terminal arm can also have a PUSH1 before its load. Move that
@@ -27,22 +89,31 @@ def _hoist(order, arity, emit):
     bodies = {k: emit(k, 1, 1) for k in order}
     end = bodies[last]
     if len(end) < 3 or end[0] != 0x60:
-        return b"", emit
+        return b"", emit, order
     width = 5 if end[2] == 0x60 else 3
     prefix = end[:width]
     if (len(prefix) != width or prefix[-3] != 0x60 or prefix[-1] != 0x35
             or prefix[-2] not in range(4, 4+32*arity, 32)
             or any(not bodies[k].startswith(prefix[-3:]) for k in order[:-1])
             or not all(map(_straight, bodies.values()))):
-        return b"", emit
+        return b"", emit, order
+
+    literal = last if width == 5 else None
+    if rank_tags is not None:
+        order = _balance(rank_tags, order, prefix, bodies)
+        last = order[-1]
+        if literal != last:
+            prefix, width = prefix[-3:], 3
 
     def shared(k, _denied, _reject):
+        if k == literal and k != last:
+            return bodies[k][:2] + b"\x82" + bodies[k][5:]
         # The selector is dead after the taken comparison. POP exposes
         # the common operand in two gas instead of copying it with DUP2.
         # The suffix is compiled for a fresh stack under that operand.
         return bodies[k][width:] if k == last else b"\x50" + bodies[k][3:]
 
-    return prefix, shared
+    return prefix, shared, order
 
 
 def _mask(tags):
@@ -58,7 +129,8 @@ def _mask(tags):
 
 
 def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=False,
-         local=False, grouped=False, relocations=None, preload=False, precheck=False):
+         local=False, grouped=False, relocations=None, preload=False, precheck=False,
+         balance=False):
     """emit(index, denied, reject) yields a terminating handler as bytes.
 
     JUMP targets use one byte. Raise ValueError to let the caller choose
@@ -108,7 +180,8 @@ def make(tags, arities, emit, *, denied=False, order=None, fused=False, masked=F
     fold_size = fused and not grouped and arities[last] != 0
     cache = b""
     if common and preload and n > 1:
-        cache, emit = _hoist(order, arities[0], emit)
+        cache, emit, order = _hoist(order, arities[0], emit, tags if balance else None)
+        last = order[-1]
     mask = _mask(tags) if masked else b""
     if precheck:
         if not cache:

@@ -21,6 +21,24 @@ def profile(raw, args, outputs):
             dict(name=f"paid{j}", input=data, value=1, expect="revert", output="0x"),
             dict(name=f"short{j}", input=data[:-2], expect="revert", output="0x"),
         ]
+    # Price one successful call per selector, then change only the first
+    # weight. A skewed profile should be free to restore the original order.
+    hits = [c for c in calls if c["name"].startswith("ok")]
+    for weight, winner in ((1, "default"), (16, "original")):
+        hits[0]["weight"] = weight
+        with TemporaryDirectory(dir=WORK) as tmp:
+            path, report = auto_tune.select(Path(tmp), raw, parsed, obj(dict(version=1, calls=hits)))
+            base, prior = (report["candidates"][k] for k in ("default", "original"))
+            assert base["deploy"] == prior["deploy"]
+            assert base["runtimeBytes"] == prior["runtimeBytes"]
+            assert max(base["gas"].values()) < max(prior["gas"].values())
+            assert sum(base["gas"].values()) < sum(prior["gas"].values())
+            assert report["winner"] == winner and score(report)["total"] < max(base["total"], prior["total"])
+            print(f"arity {len(args)}, first weight {weight}: {winner} wins at {score(report)['total']}",
+                  flush=True)
+            if winner == "original":
+                audit(path, raw, parsed, create=True)
+
     seen = None
     for rejections in (False, True):
         # Keep the exact same transactions. Only the cost function changes.

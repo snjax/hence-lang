@@ -28,7 +28,8 @@ several table sizes and selector distributions. The fifth reverses
 the success and rejection weights on two more contracts with one and
 two arguments. It checks identical outputs for the same transactions,
 checks the selected layout in each profile and requires Lean to reject
-a shortened calldata threshold.
+a shortened calldata threshold. It also increases the frequency of one
+method sixteenfold and checks that keeping the original order costs less.
 The benchmark runs
 `scripts/fem.py build SOURCE DIRECTORY --engine auto` for each contract
 with default trust. Use `--packages DIR` to run the independent
@@ -45,7 +46,7 @@ and last commands there. The baseline retains the full JSON and summary.
 | Contract | Runtime bytes | Deployment gas | Successful calls, sum | Reverted calls, sum |
 |---|---:|---:|---:|---:|
 | FractionalMeter | 110 → 73 | 76,839 → 69,031 | 166,484 → 166,382 | 198,803 → 198,731 |
-| ParcelIndex | 116 → 77 | 78,077 → 69,895 | 257,116 → 257,060 | 170,990 → 171,100 |
+| ParcelIndex | 116 → 77 | 78,077 → 69,895 | 257,116 → 257,040 | 170,990 → 171,076 |
 | SpotValue | 83 → 52 | 70,855 → 64,489 | 108,053 → 107,998 | 150,998 → 150,980 |
 
 A quotient by a binary constant can use a short shift even when no
@@ -53,7 +54,7 @@ remainder is requested. The scheduler also tries two upper-bound checks
 as shifts followed by OR. Candidate selection compares both code length and
 execution costs. Invariant matching folds constant expressions before
 looking for redundant checks. Against the baseline, 19 successful calls
-cost less and 4 cost the same. Of the 24 rejected calls, 12 cost less, 4
+cost less and 4 cost more. Of the 24 rejected calls, 12 cost less, 4
 the same and 8 more. All reference images and gas measurements stayed
 unchanged.
 
@@ -99,8 +100,10 @@ The following table isolates routing changes using ParcelIndex.
 | Binary quotients, 3832bda | 95 | 73,785 | 257,100 | 170,990 | 501,875 |
 | Common gate, cada311 | 81 | 70,759 | 257,020 | 171,028 | 498,807 |
 | Common gate with preload, e5719e1 | 77 | 69,895 | 257,068 | 171,100 | 498,063 |
-| Drop selector, dc31732 (default) | 77 | 69,895 | 257,060 | 171,100 | 498,055 |
+| Drop selector, dc31732 | 77 | 69,895 | 257,060 | 171,100 | 498,055 |
 | Early rejection via `--workload`, 5ef2df0 | 78 | 70,111 | 257,120 | 170,559 | 497,790 |
+| Balanced selector order (default) | 77 | 69,895 | 257,040 | 171,076 | 498,011 |
+| Balanced early rejection via `--workload` | 78 | 70,111 | 257,100 | 170,556 | 497,767 |
 | Solar gas, runs 1 | 79 | 70,391 | 257,252 | 170,561 | 498,204 |
 
 The shared length and nonpayable check maps bad calls to the absent
@@ -109,27 +112,42 @@ selectors. The new pass can lift one common unsigned argument, optionally
 with a one-byte literal, before this gate. It accepts straight-line method
 bodies with matching loads. Lean checks the final instruction prefix, the
 selector comparisons, the stack delivered to each arm and each result.
-Each distinct nonterminal arm replaces a three-byte argument load with
-a single POP. After the comparison, discarding the selector exposes the
+For a nonterminal arm that starts with the common load, a single POP
+replaces three bytes. After the comparison, discarding the selector exposes the
 argument below it and costs one gas less than DUP2.
 
-Compared with 3832bda each district or batch invocation saves five gas
-and page is unchanged. Rejections increase by 9, 17 or 39 gas. Compared
-with the common gate alone, preload saves 864 gas at deployment and
-costs 112 extra per complete run. Keeping the 81-byte version becomes
-cheaper than the default on the eighth run of this stateless workload.
+### Balancing equally frequent calls
+
+For distinct straight-line scalar returns that share a calldata load, the
+compiler minimizes the maximum successful call cost subject to no increase
+in their sum. It compares equal arguments, accounting for the intrinsic
+cost of the selector bytes. A final XOR consumes the selector and avoids
+the JUMPDEST. A one-byte literal specific to that method can move into a
+different branch with PUSH1 DUP3, reading the common word below the
+selector. This keeps the size and count of zero bytes unchanged. The
+original order wins ties if already optimal. Among equally good
+improvements, the lowest selector sequence wins. The existing Lean checker
+verifies each body against the actual stack and its corresponding DSL method.
+
+Relative to dc31732, `batch` costs 25 less, `page` costs 15 less and
+`district` costs 35 more per successful call. Every rejection costs
+three less. The most expensive successful transaction fell from 21,717
+to 21,715. Compared with the common gate alone, preload saves 864 gas
+at deployment and costs 68 extra per complete run. Keeping the 81-byte
+version becomes cheaper on the thirteenth run of this stateless workload.
 It remains available with `--router grouped`.
 
-With explicit `--workload`, the optimizer can also reject short or paid
-calls before reading the shared argument and selector. On these 20
-transactions, that saves 78 gas on each of seven rejections. It adds
-five gas to each of 12 successful calls and to the full-size unknown
-selector, plus 216 at deployment. For this contract the branch therefore
-pays for itself with at least four short or paid calls out of 20.
+With explicit `--workload`, the optimizer also measures the original order
+and can reject short or paid calls before reading the shared argument and
+selector. On these 20 transactions, early rejection saves 75 gas on each
+of seven rejections. It adds five gas to each of 12 successful calls and
+to the full-size unknown selector, plus 216 at deployment. For this
+contract the branch pays for itself with at least four short or paid calls
+out of 20.
 
-The optimizer priced nine distinct images on the same inputs and picked
-the 78-byte image for 497,790 gas at weight 1. At weight 8 it picked
-the same image for 3,491,543 gas versus 3,495,175 for the default.
+The optimizer priced eleven distinct images on the same inputs and picked
+the 78-byte image for 497,767 gas at weight 1. At weight 8 it picked
+the same image for 3,491,359 gas versus 3,494,823 for the default.
 To reproduce the second choice, run the following after the toolchain
 setup. Change `weight` to 1 for the single-run profile.
 
@@ -163,7 +181,7 @@ recorded separately.
 |---|---:|---:|---:|
 | solc | 3/3 | 23/23 | 14/24 |
 | Solar | 3/3 | 19/23 | 14/24 |
-| Lithe | 3/3 | 23/23 | 14/24 |
+| Lithe | 3/3 | 19/23 | 14/24 |
 
 * [summary.tsv](summary.tsv) picks the single image per family minimizing
   one successful deployment plus all calls in order. Each transaction uses
@@ -173,9 +191,9 @@ recorded separately.
   transaction, potentially combining different settings. Positive
   `auto_minus_best` means auto costs more. Auto beat the best of the 17
   on 19 of 23 successful calls and 10 of 24 rejected calls. The four
-  successful exceptions were `ParcelIndex.batch`, where Solar used 20
-  less gas per call. Among single reference images, the cheapest sums
-  for successful calls alone were 166,478, 257,144 and 108,103 gas in the
+  successful exceptions were `ParcelIndex.district`, where Solar used 10
+  and Lithe used 24 less gas per call. Among single reference images,
+  the cheapest sums for success were 166,478, 257,144 and 108,103 gas in the
   contract order above. Auto reduced deployment gas by 928, 496 and
   1,360 against the cheapest deployment per contract in the same order.
 * [measurements.json](measurements.json) includes source and bytecode hashes,

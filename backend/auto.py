@@ -772,7 +772,7 @@ def allocate(spec, invariants, compact, pinned, *, pack=False, fixed=()):
 
 
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
-                weights=None, early_exits=False, pack=False, fixed=()):
+                weights=None, early_exits=False, pack=False, fixed=(), balance=True):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -899,7 +899,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                     order=order+[last], fused=mode in ("fused", "local", "grouped"),
                     masked=mode == "fused" or (mode == "grouped" and uniform),
                     local=mode == "local", grouped=mode == "grouped",
-                    precheck=precheck,
+                    precheck=precheck, balance=balance and weights is None,
                     preload=(router is None or precheck) and not errors and not heads
                             and all(ty == "uint" for m in methods for ty in m["inputs"]),
                     relocations=(lambda k: tuple(handlers[k])) if fast_guards else None)
