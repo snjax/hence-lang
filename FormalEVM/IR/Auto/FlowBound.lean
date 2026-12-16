@@ -37,49 +37,95 @@ def Flow.localLimit : Flow → Option Nat
   | .memory _ => none
 
 variable {j : State} {f : World.Frame} {pc cap : Nat} {xs ws : List Nat}
-    {Q : LocalPost} {t : Storage.State} {tr : Flow} {locked : Bool}
+    {Q : LocalPost} {t : Storage.State} {tr : Flow} {locked ack : Bool}
 
-private def Terminal (j : State) (q : Process) : Prop :=
-  ∀ gas, 104 ≤ gas → payment j q gas ≠ some ⟨j,.exception,0,[]⟩
+/-- A true ABI word costs 13 gas plus at most one new word of memory.
+Reserve the release on either path, just as for a STOP-only entry. -/
+def exitCap (ack : Bool) : Nat := 104 + if ack then 16 else 0
+
+private def Terminal (j : State) (ack : Bool) (q : Process) : Prop :=
+  ∀ gas, exitCap ack ≤ gas → payment j q gas ≠ some ⟨j,.exception,0,[]⟩
 
 private theorem rejected (ok : Region.sees (j.ledger.code f.codeAt) pc
     [.op 91,.op 95,.op 95,.op 253] = true) (lim : xs.length ≤ 1022) :
-    Within (locked := locked) j f true j (Terminal j) 0 pc xs ws t := by
+    Within (locked := locked) j f true j (Terminal j ack) 0 pc xs ws t := by
   simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
   apply Within.stop
   intro p pt _ gas high
+  unfold exitCap at high
   rw [pt.billRevert j ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ lim,debit,ite_eq_right (by omega)]
   simp
 
-private theorem released (ready : Ready j f true)
-    (ok : Region.sees (j.ledger.code f.codeAt) pc (finishOps locked false) = true)
-    (lim : xs.length ≤ 1022) :
-    Within (locked := locked) j f true j (Terminal j) 0 pc xs ws t := by
-  cases locked
-  · simp only [finishOps,replyOps,Bool.false_eq_true,ite_false,Region.sees,
-      Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
-    apply Within.stop
-    intro p pt _ gas _
-    have k := pt.fund gas
-    have step : EVM.step (image (Remote.fund p gas)) (Pure.input (Remote.fund p gas).env)
-        (Remote.fund p gas).cpu = .halt 0 false [] := by
-      rw [k.code,k.cpu]
+private theorem paidReply {p : Process}
+    (ok : Region.sees (image p) p.cpu.pc (replyOps ack) = true)
+    (lim : p.cpu.stack.length ≤ 1022) (high : (if ack then 16 else 0) ≤ p.env.gas) :
+    eval j p ≠ some ⟨j,.exception,0,[]⟩ := by
+  cases ack
+  · simp only [replyOps,Bool.false_eq_true,ite_false,Region.sees,Bool.and_eq_true,
+      decide_eq_true_eq,and_true] at ok
+    have stop : EVM.step (image p) (Pure.input p.env) p.cpu = .halt 0 false [] := by
       simp only [EVM.step,ok]
-    unfold payment
-    rw [halt (halt_pure step (Nat.zero_le _)) j]
+    rw [halt (halt_pure stop (Nat.zero_le _)) j]
     simp [World.Execution.close]
-  simp only [finishOps,replyOps,↓reduceIte,Bool.false_eq_true,Region.sees,
-    Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+  let pc := p.cpu.pc
+  let xs := p.cpu.stack
+  let mem := p.cpu.memory
+  change xs.length ≤ 1022 at lim
+  change 16 ≤ p.env.gas at high
+  change Region.sees (image p) pc (replyOps true) = true at ok
+  simp only [replyOps,ite_true,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+  obtain ⟨⟨one,lit⟩,off,store,⟨size,len⟩,base,ret⟩ := ok
+  let m := put mem 0 (EVM.write 32 1)
+  have path : EVM.Path (image p) (Pure.input p.env) ⟨pc,xs,mem⟩
+      (3+(2+((3+expand mem 0 32)+(3+(2+0))))) ⟨pc+7,0::32::xs,m⟩ := by
+    refine .cons (Proof.Steps.push1 one lit) (by simp; omega) ?_
+    refine .cons (b := ⟨pc+3,0::1::xs,mem⟩) (by simp only [EVM.step,off]) (by simp; omega) ?_
+    refine .cons (b := ⟨pc+4,xs,m⟩) (by simp only [EVM.step,store]; rfl) (by simp; omega) ?_
+    refine .cons (Proof.Steps.push1 size len) (by simp; omega) ?_
+    exact .cons (b := ⟨pc+7,0::32::xs,m⟩) (by simp only [EVM.step,base]) (by simp; omega) (.refl _)
+  have extra : expand mem 0 32 ≤ 3 := expand_le mem 0
+  have fits : 0 + 32 ≤ m.length := by
+    simp [m,put,show (EVM.write 32 1).isEmpty = false from rfl,write_length]
+    omega
+  rw [(Gate.Linear.pure (p:=p) path).paid (by omega) j]
+  rw [halt (halt_pure (cost:=0) (revert:=false) (data:=EVM.slice m 0 32) ?_ (Nat.zero_le _)) j]
+  · simp [World.Execution.close]
+  change EVM.step (image p) (Pure.input p.env) ⟨pc+7,0::32::xs,m⟩ = _
+  simp only [EVM.step,ret,paidMemory fits]
+
+private theorem released (ready : Ready j f true)
+    (ok : Region.sees (j.ledger.code f.codeAt) pc (finishOps locked ack) = true)
+    (lim : xs.length ≤ 1022) :
+    Within (locked := locked) j f true j (Terminal j ack) 0 pc xs ws t := by
   apply Within.stop
   intro p pt _ gas high
-  rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 lim,debit,ite_eq_right (by omega)]
-  simp
+  unfold exitCap at high
+  unfold payment
+  have k := pt.fund gas
+  cases locked
+  · apply paidReply (ack:=ack)
+    · rw [k.code,k.cpu]; exact ok
+    · rw [k.cpu]; exact lim
+    · change _ ≤ gas; omega
+  simp only [finishOps, ite_true, Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ok
+  let q := Remote.fund p gas
+  have release : Gate.Release (image q) q.cpu.pc := by
+    rw [k.code,k.cpu]; exact ⟨ok.1,ok.2.1,ok.2.2.1⟩
+  have path := release.path_rw (p:=q) (by rw [k.cpu]; exact lim)
+    (by rw [k.env]; exact ready.writable rfl)
+  rw [path.paid (show 104 ≤ gas by omega)]
+  apply paidReply (ack:=ack)
+  · change Region.sees (image q) (q.cpu.pc+3) (replyOps ack) = true
+    rw [k.code,k.cpu]; exact ok.2.2.2
+  · change q.cpu.stack.length ≤ 1022
+    rw [k.cpu]; exact lim
+  · change _ ≤ gas - 104; omega
 
 private theorem Emit.within {ops : Emit} (ready : Ready j f true)
-    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked false pc = true)
+    (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked ack pc = true)
     (proof : ops.evalFrom (words (Pure.input f)) (Pure.input f) (context j f)
       j.ledger.state.timestamp.val Q xs t ws) :
-    Within (locked := locked) j f true j (Terminal j) (ops.limit ws.length) pc xs ws t := by
+    Within (locked := locked) j f true j (Terminal j ack) (ops.limit ws.length) pc xs ws t := by
   induction ops generalizing pc xs ws t with
   | nil =>
     rw [evalFrom] at proof
@@ -101,8 +147,8 @@ private theorem simple {op : EmitOp} {tail : Flow}
     (step : op.eval (words (Pure.input f)) (Pure.input f) (context j f)
       j.ledger.state.timestamp.val (fun ys u _ => FrameProof.Models j f Q tail ys u) xs t [])
     (ih : ∀ ys u, FrameProof.Models j f Q tail ys u →
-      Within (locked := locked) j f true j (Terminal j) cap (op.after pc) ys [] u) :
-    Within (locked := locked) j f true j (Terminal j) (emitLimit 0 op + cap) pc xs [] t := by
+      Within (locked := locked) j f true j (Terminal j ack) cap (op.after pc) ys [] u) :
+    Within (locked := locked) j f true j (Terminal j ack) (emitLimit 0 op + cap) pc xs [] t := by
   refine Within.emitScoped ready (by cases op <;> trivial) ok step ?_
   intro ys u zs h eq
   change zs.length = emitWords 0 op at eq
@@ -111,10 +157,10 @@ private theorem simple {op : EmitOp} {tail : Flow}
   exact ih _ _ h
 
 private theorem Flow.within (ready : Ready j f true)
-    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked false pc = true)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked ack pc = true)
     (proof : FrameProof.Models j f Q tr xs t)
     (bound : tr.localLimit = some cap) :
-    Within (locked := locked) j f true j (Terminal j) cap pc xs [] t := by
+    Within (locked := locked) j f true j (Terminal j ack) cap pc xs [] t := by
   unfold FrameProof.Models at proof
   induction tr generalizing pc xs t cap with
   | emit ops =>
@@ -202,33 +248,32 @@ private theorem Flow.within (ready : Ready j f true)
 
 /-- The numerical estimate bounds both consumption and the required gas,
 on successful and reverting paths alike. -/
-def BoundedReceipt (j : State) (f : World.Frame) (Q : LocalPost) (budget : Nat) : Prop :=
+def BoundedReceipt (j : State) (f : World.Frame) (Q : LocalPost) (budget : Nat) (ack : Bool := false) : Prop :=
   ∃ cost need rev t, cost ≤ need ∧ need ≤ budget ∧ Q rev t ∧ ∀ gas,
-    run j {f with gas} = result j (patch j f.owner t) rev cost need gas
+    run j {f with gas} = result j (patch j f.owner t) rev cost need gas ack
 
 /-- At or above the reported ceiling, the semantic result (possibly a
 deliberate rejection) determines the exit and the complete final journal. -/
 theorem BoundedReceipt.runs {budget gas : Nat}
-    (receipt : BoundedReceipt j f Q budget) (enough : budget ≤ gas) :
+    (receipt : BoundedReceipt j f Q budget ack) (enough : budget ≤ gas) :
     ∃ cost rev t, cost ≤ budget ∧ Q rev t ∧ run j {f with gas} =
-      some ⟨patch j f.owner t, if rev then .reverted [] else .returned [],gas-cost,[]⟩ := by
+      some ⟨patch j f.owner t, if rev then .reverted [] else .returned (successBytes ack),gas-cost,[]⟩ := by
   obtain ⟨cost,need,rev,t,price,upper,post,proof⟩ := receipt
   refine ⟨cost,rev,t,Nat.le_trans price upper,post,?_⟩
   rw [proof,result,ite_eq_right (by omega)]
-  rfl
 
 private theorem Prefix.boundTail {p : Bucket.Plan} {h : DSL.Fixed.Header}
     {extra budget fee after : Nat} {start : Process}
     (path : Prefix p h pc j f extra)
     (native : World.Calls.precompile f.codeAt = false)
-    (ready : Ready j f true) (receipt : Receipt j f Q)
+    (ready : Ready j f true) (receipt : Receipt j f Q ack)
     (pt : Point j f locked after [] [] (project j f.owner) start)
     (bill : payment j (proc f ⟨pc,[],[]⟩ j 0) = debit j [] fee fee (payment j start))
-    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked false after = true)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked ack after = true)
     (model : FrameProof.Models j f Q tr [] (project j f.owner))
     (priced : tr.localLimit = some cap)
-    (upper : FixedEntry.fee p f h + extra + fee + cap + 104 ≤ budget) :
-    BoundedReceipt j f Q budget := by
+    (upper : FixedEntry.fee p f h + extra + fee + cap + exitCap ack ≤ budget) :
+    BoundedReceipt j f Q budget ack := by
   obtain ⟨cost,need,rev,t,price,post,proof⟩ := receipt
   refine ⟨cost,need,rev,t,price,?_,post,proof⟩
   obtain ⟨q,⟨g,n,le,cap',_,_,invoice⟩,final⟩ :=
@@ -247,11 +292,11 @@ theorem Prefix.bounded {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budget : 
     (native : World.Calls.precompile f.codeAt = false)
     (ready : Ready j f true)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
-    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) true false (pc+4) = true)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) true ack (pc+4) = true)
     (model : FrameProof.Models j f Q tr [] (project j f.owner))
     (priced : tr.localLimit = some cap)
-    (upper : FixedEntry.fee p f h + extra + 105 + cap + 104 ≤ budget) :
-    BoundedReceipt j f Q budget := by
+    (upper : FixedEntry.fee p f h + extra + 105 + cap + exitCap ack ≤ budget) :
+    BoundedReceipt j f Q budget ack := by
   have rw := ready.writable rfl
   refine path.boundTail native ready
     (path.acquire lock native rw (Flow.sound rfl rfl ready.free rw ok model))
@@ -272,17 +317,17 @@ private theorem probeBill (probe : Gate.Release (j.ledger.code f.codeAt) pc)
   · exact hp.paid (Nat.le_of_not_lt (by assumption)) _
 
 /-- Writable local code may keep the transient slot at zero. The same
-segment bound applies and the terminal STOP needs no lock release. -/
+segment bound applies and the terminal reply needs no lock release. -/
 theorem Prefix.boundedProbe {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budget : Nat}
     (path : Prefix p h pc j f extra)
     (native : World.Calls.precompile f.codeAt = false)
     (ready : Ready j f true)
     (probe : Gate.Release (j.ledger.code f.codeAt) pc)
-    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) false false (pc+3) = true)
+    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) false ack (pc+3) = true)
     (model : FrameProof.Models j f Q tr [] (project j f.owner))
     (priced : tr.localLimit = some cap)
-    (upper : FixedEntry.fee p f h + extra + 104 + cap + 104 ≤ budget) :
-    BoundedReceipt j f Q budget := by
+    (upper : FixedEntry.fee p f h + extra + 104 + cap + exitCap ack ≤ budget) :
+    BoundedReceipt j f Q budget ack := by
   have rw := ready.writable rfl
   refine path.boundTail native ready
     (path.probe probe native rw ready.free (Flow.sound rfl rfl ready.free rw ok model))
