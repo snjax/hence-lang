@@ -1,3 +1,5 @@
+import FormalEVM.IR.Auto.Progress
+import FormalEVM.ThreePool.Ready
 import FormalEVM.ThreePool.MoveGas
 import FormalEVM.ThreePool.ReadGas
 
@@ -8,8 +10,38 @@ namespace ThreePoolGas
 open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed
 open DSL.ThreePool ThreePool ThreePool.ReadGas Lean
 
-private def method (h : DSL.Fixed.Header) : Json :=
+-- Bind the rule to the same code, initial-state invariant, program and
+-- coverage partition used by the exporter. There is no numeric witness
+-- in an existential Prop. Only the two policy decisions are executable.
+open World.Execution in
+theorem localProgress {idx : Nat} {d : DSL.Fixed.Endpoint Pool} {a : Pool}
+    {j : World.Execution.State} {f : World.Frame} {r : DSL.Fixed.Result Pool}
+    (image : j.ledger.code f.codeAt = code)
+    (native : World.Calls.precompile f.codeAt = false) (direct : f.codeAt = f.owner)
+    (initial : ThreePool.Ready a (project j f.owner)) (free : ¬Gate.locked j f.owner)
+    (row : methods[idx]? = some d) (hit : Coverage.Hit f d) (allow : Coverage.Allows f d)
+    (policy : Coverage.eligible ThreePool.groups idx f.readOnly = true)
+    (done : FrameProof.Remote.program d a j f = .done r) :
+    ∃ t cost need, Coverage.Charge j f t (.returned (FrameProof.payload r.values)) cost need :=
+  ThreePool.complete.progress ThreePool.Ready.supplied image native direct initial free row hit
+    allow policy done
+
+-- Only the PC 0 prefix through the selector and ABI envelope checks.
+-- Do not count either the action's TSTORE or any body cost in this field.
+def entryFee (p : Bucket.Plan) (h : DSL.Fixed.Header) :=
+  Calls.frameEstimate p { h with view := true } 0
+
+theorem entryFee_eq {p : Bucket.Plan} {h : DSL.Fixed.Header} {f : World.Frame}
+    (hit : Region.sig (World.Pure.input f) = FixedEntry.tag h)
+    (allow : Region.allowed h.size (World.Pure.input f)) :
+    entryFee p h = FixedEntry.fee p f h :=
+  Calls.frameEstimate_eq (p := p) (h := { h with view := true }) (budget := 0) hit allow
+
+private def method (h : DSL.Fixed.Header) (idx : Nat) : Json :=
   Json.mkObj [("signature",toJson h.canonical), ("selector",toJson (FixedEntry.tag h)),
+    ("entryFee",toJson (entryFee plan h)),
+    ("local",toJson (Coverage.eligible ThreePool.groups idx false)),
+    ("staticLocal",toJson (Coverage.eligible ThreePool.groups idx true)),
     ("view",toJson h.view), ("minCalldataBytes",toJson h.size)]
 
 private def row (rate : DSL.Fixed.Header → Nat) (b : Calls.ReadEstimate) : Json :=
@@ -26,6 +58,8 @@ private def moveGroup : Json :=
     [("signature",toJson b.signature), ("body",toJson b.body), ("frame",toJson b.frame)]
   Json.mkObj [("indices",toJson sequenceRows), ("rows",toJson rows)]
 
+#print axioms localProgress
+#print axioms entryFee_eq
 #print axioms MoveGas.checked
 #print axioms Calls.MoveEstimate.runs
 #print axioms Coins.checked
@@ -36,7 +70,8 @@ private def moveGroup : Json :=
 
 #eval IO.println ("READ_GAS " ++ (Json.mkObj [
   ("client",toJson (code.map UInt8.toNat)), ("coin",toJson (Token.code.map UInt8.toNat)),
-  ("lp",toJson (CurveLP.code.map UInt8.toNat)), ("methods",toJson (methods.map (method ·.header))),
+  ("lp",toJson (CurveLP.code.map UInt8.toNat)),
+  ("methods",toJson (methods.zipIdx.map fun (d,i) => method d.header i)),
   ("moves",moveGroup), ("coins",group remoteRows Calls.queryCost Coins.checked),
   ("shares",group virtualRows Shares.peer.rate Shares.checked)]).compress)
 
