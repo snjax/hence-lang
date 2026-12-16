@@ -47,9 +47,9 @@ def fixed_gate(label, tag, count):
     return f"{label}.landing: {prologue} {label}: DEST POP VALUE {size} @reject JUMPI {label}.body:"
 
 
-def fixed_layout(image, methods, stub, names=None):
+def fixed_layout(image, methods, stub, names=None, *, reject_pc=None):
     """Resolve the body against a trial prefix without changing the input image."""
-    miss = stub[3]  # PUSH0 TLOAD PUSH1 reject JUMPI
+    miss = stub[3] if reject_pc is None else reject_pc  # optional PUSH0 TLOAD PUSH1 reject JUMPI
     space = ["0"] * miss + ["reject:"] + ["0"] * (len(stub) - miss)
     image = replace(image, source=space + image.source, labels={})
     data = image.link()
@@ -157,13 +157,18 @@ def _compact(rows, start, scale):
     return rows[:last] + rows[last+1:] + [rows[last]]
 
 
+def table_miss(gate, absolute):
+    """The indexed head aligns its first refusal to a multiple of four."""
+    return (49 if gate else 44) if absolute else (56 if gate else 48)
+
+
 def prefix(targets, fallback, mode, *, gate=False, sized_arms=False, absolute=False,
            compact_tail=False):
     """Emit code before arbitrary external JUMPDESTs. Targets map selectors to absolute PCs."""
-    if absolute and not gate:
-        raise ValueError("absolute table requires a gated dispatcher")
+    if absolute and not gate and not (sized_arms and fallback is None):
+        raise ValueError("absolute table requires a gated or local Fixed dispatcher")
     scale = 1 if absolute else 4
-    miss = 49 if absolute else 56 if gate else 48
+    miss = table_miss(gate, absolute)
     code = bytearray(miss) + refusal(fallback)
     table = [miss // scale] * 32
     rows = [(k, g) for k, g in enumerate(groups(targets, mode, sized_arms=sized_arms)) if g]
@@ -181,10 +186,9 @@ def prefix(targets, fallback, mode, *, gate=False, sized_arms=False, absolute=Fa
     if gate:
         reject = miss if fallback is None else miss + 7
         code[:5] = bytes((0x5f, 0x5c, 0x60, reject, 0x57))
-        head = front(mode, table, absolute=absolute)
-        code[5:5+len(head)] = head
-    else:
-        code[:48] = front(mode, table)
+    start = 5 if gate else 0
+    head = front(mode, table, absolute=absolute)
+    code[start:start+len(head)] = head
     return bytes(code)
 
 

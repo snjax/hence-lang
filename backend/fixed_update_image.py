@@ -23,6 +23,7 @@ class Runtime:
     send_indices: tuple[int, ...] = ()
     dispatch_tags: tuple[int, ...] = ()
     round_up: bool = False
+    guarded: bool = True
 
     @property
     def route_arms(self):
@@ -120,11 +121,12 @@ def _catalogue(updates, getters, methods, order, reads, calls):
     return {name: rows[name] for name in names}
 
 
-def _prefix(targets, mode, width, absolute):
+def _prefix(targets, mode, width, absolute, guarded=True):
     if not width:
-        return bucket.prefix(targets, None, mode, gate=True, sized_arms=True, absolute=absolute)
-    miss = 10 + (9 + width) * len(targets)
-    code = bytearray.fromhex(f"5f5c60{miss:02x}575f3560e01c")
+        return bucket.prefix(targets, None, mode, gate=guarded, sized_arms=True, absolute=absolute)
+    miss = (10 if guarded else 5) + (9 + width) * len(targets)
+    gate = f"5f5c60{miss:02x}57" if guarded else ""
+    code = bytearray.fromhex(gate + "5f3560e01c")
     for tag, pc in targets.items():
         code.extend(b"\x80\x63" + tag.to_bytes(4, "big"))  # DUP1 PUSH4 selector
         code.extend((0x14, 0x5f + width))  # EQ PUSH1/2 destination
@@ -133,7 +135,7 @@ def _prefix(targets, mode, width, absolute):
     return bytes(code) + bucket.refusal(None)
 
 
-def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights):
+def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -161,37 +163,39 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
             expected_calls = sum(weights.values())
 
     def assemble(mode, width, order=tags):
-        return _assemble(body, methods, names, order, mode, width)
+        return _assemble(body, methods, names, order, mode, width, guarded)
 
     default = assemble(mode, width)
     mismatch = match_code is not None and default[0] != match_code
     if fixed_dispatch.supported(len(tags)) and (expected_calls is not None or mismatch):
-        return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code, weights)
+        return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code, weights,
+                                     guarded=guarded)
     if len(default[0]) > 24576:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     return default
 
 
-def _assemble(body, methods, names, tags, mode, width):
+def _assemble(body, methods, names, tags, mode, width, guarded=True):
     # Absolute jump destinations save a shift and need no padding. Only
     # the start of the last collision chain has to fit in one byte.
     absolute = not width
     while True:
         try:
-            stub = _prefix(dict.fromkeys(tags, 0), mode, width, absolute)
+            stub = _prefix(dict.fromkeys(tags, 0), mode, width, absolute, guarded)
         except bucket.BranchOverflow:
             if not absolute:
                 raise
             absolute = False
             continue
-        data, labels, targets = bucket.fixed_layout(body, methods, stub, names)
+        reject = len(stub) - len(bucket.refusal(None)) if width else bucket.table_miss(guarded, absolute)
+        data, labels, targets = bucket.fixed_layout(body, methods, stub, names, reject_pc=reject)
         arms = tuple((tag, labels[names[name]], labels[names[name]+".body"], 4 + 32*n)
                      for name, (tag, n, _) in methods.items())
         if width == 1 and max(targets.values()) >= 256:
             # Widen the whole dispatcher, then relocate every body reference.
             width = 2
             continue
-        prefix = _prefix({tag: targets[tag] for tag in tags}, mode, width, absolute)
+        prefix = _prefix({tag: targets[tag] for tag in tags}, mode, width, absolute, guarded)
         if len(prefix) != len(stub):
             raise ValueError("invalid runtime size")
         encoding = "absolute" if absolute else ("indexed", "linear8", "linear16")[width]
@@ -300,8 +304,8 @@ def _math_replay(calls):
 
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
-                    zero_transfer_percent=0):
-    """Joint gated router. `methods` is fixed.load(...)[0] for mixed tables.
+                    zero_transfer_percent=0, guarded=True):
+    """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
     alphabetically sorted catalogue. The default order is getters, local updates,
@@ -316,6 +320,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     unsharing the strict CALL helper as well. For local methods, compare
     a shared load and return against inline exits. Replay only needs match_code.
     """
+    if type(guarded) is not bool:
+        raise ValueError("expected a boolean entry guard")
     if type(zero_transfer_percent) is not int or not 0 <= zero_transfer_percent <= 100:
         raise ValueError("zero transfer percentage must be an integer from 0 to 100")
     if zero_transfer_percent and expected_calls is None and call_weights is None:
@@ -323,6 +329,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
+    if not guarded and (calls or reads):
+        raise ValueError("direct entry requires local methods without external calls")
     methods = _catalogue(updates, getters, methods, order, reads, calls)
     # A different number of stack temporaries can change the prefix plan,
     # cached slots and layout choices. Search the original plans on replay.
@@ -334,14 +342,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         batches.append(calls)
     for batch in batches:
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
-                      creation_plan, call_weights, batch != calls, zero_transfer_percent)
+                      creation_plan, call_weights, batch != calls, zero_transfer_percent, guarded)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
 
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
-            creation_plan, call_weights, round_up, zero_transfer_percent):
+            creation_plan, call_weights, round_up, zero_transfer_percent, guarded):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -361,7 +369,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              retain_indexed=retain_indexed, joins=joins, direct=direct)
 
         def link(body):
-            return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights)
+            return _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded)
 
         # A continuation is a normal part of each independently lifted trace.
         # Compare total gas, including method-specific adapter jumps.
@@ -605,7 +613,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if match_code is not None and calls and (linked is None or linked[0] != match_code):
         # Regenerate earlier strict CALL packages before stack reuse.
         linked = candidate(False, reuse=False, compact=False)
-    if match_code is not None and updates.rows and (linked is None or linked[0] != match_code):
+    if guarded and match_code is not None and updates.rows and (linked is None or linked[0] != match_code):
         # Earlier packages acquired the lock even for local actions. Replay
         # the whole previous layout, including shared releases and jump widths.
         linked = candidate(True, reuse=False, compact=False)
@@ -623,7 +631,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   for r in updates.rows.values())
     send_names = {r.name for r in calls}
     send_indices = tuple(i for i, name in enumerate(methods) if name in send_names)
-    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding, send_indices, dispatch_tags, round_up)
+    return Runtime(code, mode, arms, indices, bounded, remote_indices, encoding, send_indices, dispatch_tags, round_up, guarded)
 
 
 def infer(module, methods, storage, *, indices=None):

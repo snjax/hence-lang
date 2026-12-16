@@ -97,22 +97,26 @@ def routing(tags, mode, encoding, weights):
     return total
 
 
-def linear_order(code, tags):
+def linear_order(code, tags, *, guarded=True):
     """Guess a permutation from a linear prefix for independent recompilation.
 
     Only take selector order as a hint. Jump targets, guards and bodies must
     be generated locally and the complete image must match byte for byte.
     """
+    start = 10 if guarded else 5
     for size in (10, 11):  # DUP1 PUSH4 EQ PUSH1/2 JUMPI
-        end = 10 + size * len(tags)
-        if len(code) >= end and code[3] == end:
-            order = [int.from_bytes(code[i+2:i+6], "big") for i in range(10, end, size)]
+        end = start + size * len(tags)
+        if len(code) >= end and (not guarded or code[3] == end):
+            pcs = range(start, end, size)
+            if not all(code[i+7] == 0x5f + size - 9 for i in pcs):
+                continue
+            order = [int.from_bytes(code[i+2:i+6], "big") for i in pcs]
             if set(order) == set(tags):
                 return order
     return None
 
 
-def chain_order(tags, mode, *, weights=None, code=None, reference=None):
+def chain_order(tags, mode, *, weights=None, code=None, reference=None, guarded=True, absolute=False):
     """Reorder comparisons only within each chain, keeping interleaving canonical.
 
     Use the locally compiled table to locate selector literals on replay.
@@ -128,9 +132,9 @@ def chain_order(tags, mode, *, weights=None, code=None, reference=None):
         if weights is not None:
             ranked = sorted(group, key=lambda t: -weights[t])
         else:
-            scale = 1 if reference[3] == 49 else 4
+            scale = 1 if absolute else 4
             # JUMPDEST + (DUP1 PUSH4 selector EQ PUSH2 dest JUMPI)*
-            pc = scale * reference[11 + k] + 3
+            pc = scale * reference[(11 if guarded else 6) + k] + 3
             ranked = [int.from_bytes(code[i:i+4], "big")
                       for i in range(pc, pc + 11 * len(group), 11)]
             if set(ranked) != set(group):
@@ -157,7 +161,7 @@ def alternatives(tags, default, assemble):
             yield assemble(mode, 0)
 
 
-def choose(tags, default, assemble, plan, calls, match_code, weights=None):
+def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True):
     """Choose by deployment + N * average routing gas, breaking ties by routing gas.
 
     During package verification, recover only the selector order and infer
@@ -211,8 +215,9 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None):
         if image != default and not eligible(*row):
             continue
         linear = image[3].startswith("linear")
-        order = (linear_order(match_code, tags) if linear
-                 else chain_order(tags, image[1], code=match_code, reference=image[0]))
+        order = (linear_order(match_code, tags, guarded=guarded) if linear
+                 else chain_order(tags, image[1], code=match_code, reference=image[0],
+                                  guarded=guarded, absolute=image[3] == "absolute"))
         if order and order != tags:
             image = assemble(image[1], int(linear), order)
         if image[0] == match_code:
