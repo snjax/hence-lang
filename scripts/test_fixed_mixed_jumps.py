@@ -1,9 +1,10 @@
 """Opt-in compact linear dispatch, including legacy replay and direct entry."""
 import os
 import subprocess
+import sys
 import unittest
 
-from test_fixed_dispatch import ROOT, getters, fixed_dispatch
+from test_fixed_dispatch import ROOT, getters, fixed_dispatch, constructor
 
 TAGS = [*range(1, 16), 0x12340000]  # the final selector also needs a short-data gate
 PROFILE = dict(expected_calls=100, call_weights={f"g{i}": 4 if i < 8 else 3 for i in range(16)})
@@ -48,6 +49,34 @@ class MixedJumps(unittest.TestCase):
                              getters(tags, expected_calls=100, mixed_jumps=True))
         with self.assertRaisesRegex(ValueError, "boolean"):
             getters(TAGS, mixed_jumps=1)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Cancun receipts")
+    def test_anvil_landing_and_gas(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+            plan = dict(types=[], bindings=[(slot, "lit", slot+17) for slot in range(len(TAGS))])
+            calls = [f"{tag:08x}" for tag in TAGS] + ["", "12", "1234", "123400", "ffffffff"]
+            for gate in (False, True):
+                fees = {}
+                for mixed in (False, True):
+                    image = getters(TAGS, **PROFILE, guarded=gate, mixed_jumps=mixed, creation_plan=plan)
+                    init = constructor.creation(image.code, **plan)
+                    receipt = rpc.send(dict(base, data="0x"+init.hex()))
+                    self.assertEqual(receipt["status"], "0x1")
+                    target = receipt["contractAddress"]
+                    variable = fixed_dispatch.deployment(image.code, plan)
+                    prices = {"deploy": int(receipt["gasUsed"], 16) - variable}
+                    for i, raw in enumerate(calls):
+                        tx = dict(base, to=target, data="0x" + raw)
+                        hit = i < len(TAGS)
+                        self.assertEqual(rpc.query(tx), (hit, f"0x{i+17:064x}" if hit else "0x"))
+                        receipt = rpc.send(tx)
+                        self.assertEqual(receipt["status"], "0x1" if hit else "0x0")
+                        prices[raw] = int(receipt["gasUsed"], 16)
+                    fees[mixed] = prices
+                self.assertEqual(fees[False], fees[True])
 
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for kernel checks")
     def test_lean_accepts_both_encodings_and_rejects_edits(self):
