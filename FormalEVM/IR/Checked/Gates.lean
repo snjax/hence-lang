@@ -40,8 +40,9 @@ theorem reorder {reject : Nat} {c : Bytes} {rows rs : List Row}
 /-- Reuse an existing service certificate when every method has a
     nonzero final selector byte. Avoid normalizing the entire image
     to convert between the two routing modes in the kernel. -/
-theorem sized {c : Bytes} {p : Bucket.Plan} (h : GatedBucket.check c p = true) :
-    GatedBucket.check c p true = true := by
+theorem sized {c : Bytes} {p : Bucket.Plan} {guarded : Bool}
+    (h : GatedBucket.check c p false guarded = true) :
+    GatedBucket.check c p true guarded = true := by
   simp only [GatedBucket.check,Bool.and_eq_true] at h ⊢
   refine ⟨⟨h.1.1,List.all_eq_true.mpr ?_⟩,h.2⟩
   intro m mem

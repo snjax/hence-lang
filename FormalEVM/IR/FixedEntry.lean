@@ -3,7 +3,7 @@ import FormalEVM.World.Reject
 import FormalEVM.DSL.Fixed.Core
 import FormalEVM.EVM.Keccak
 
-/-! Fixed-width ABI products with a shared transient gate. The table checks
+/-! Fixed-width ABI products with an optional shared transient gate. The table checks
     canonical signatures AND the wire width of each product. Value and length
     are checked before decoding addresses, bools and signed indices. -/
 namespace FormalEVM.IR.FixedEntry
@@ -15,19 +15,22 @@ def shape (h : Header) := (tag h,h.size)
 abbrev Row := Bucket.Method × Nat
 def wire (r : Row) := (r.1.tag,r.2)
 
-structure Checked (c : Bytes) (plan : Bucket.Plan) (headers : List Header) (rows : List Row) : Prop where
-  router : GatedBucket.check c plan true = true
+/-- Omitting the gate verifies only the selector and ABI path. This is
+    insufficient for callbacks into a busy contract. The default and all
+    consumers of the gate installation proof require the gate. -/
+structure Checked (c : Bytes) (plan : Bucket.Plan) (headers : List Header) (rows : List Row) (guarded : Bool := true) : Prop where
+  router : GatedBucket.check c plan true guarded = true
   closed : plan.fallback = none
   layout : rows.map Prod.fst = plan.methods
   covers : (headers.map shape).Perm (rows.map wire)
-  gates : rows.all (fun r => Bucket.gate c r.1.pc r.2 (GatedBucket.rejectPC plan)) = true
+  gates : rows.all (fun r => Bucket.gate c r.1.pc r.2 (GatedBucket.rejectPC plan guarded)) = true
 
-variable {c : Bytes} {plan : Bucket.Plan} {hs : List Header} {rows : List Row}
+variable {guarded : Bool} {c : Bytes} {plan : Bucket.Plan} {hs : List Header} {rows : List Row}
     {h : Header} {i : Input} {j : State} {f : World.Frame}
 
-theorem Checked.binding (ok : Checked c plan hs rows) (mem : h ∈ hs) :
+theorem Checked.binding (ok : Checked c plan hs rows guarded) (mem : h ∈ hs) :
     ∃ m ∈ plan.methods, tag h = m.tag ∧
-      Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan) = true := by
+      Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true := by
   have eq := ok.covers.mem_iff.mp (List.mem_map_of_mem (f := shape) mem)
   obtain ⟨⟨m,n⟩,member,e⟩ := List.mem_map.mp eq
   have q : m.tag = tag h ∧ n = h.size := Prod.mk.inj e
@@ -35,17 +38,17 @@ theorem Checked.binding (ok : Checked c plan hs rows) (mem : h ∈ hs) :
   exact ⟨m,ok.layout ▸ List.mem_map_of_mem (f := Prod.fst) member,same.symm,
     List.all_eq_true.mp ok.gates _ member⟩
 
-theorem Checked.tags (ok : Checked c plan hs rows) :
+theorem Checked.tags (ok : Checked c plan hs rows guarded) :
     (hs.map tag).Perm (plan.methods.map Bucket.Method.tag) := by
   have h := ok.covers.map Prod.fst
   rw [← ok.layout,List.map_map]
   rw [List.map_map,List.map_map] at h
   exact h
 
-theorem Checked.distinct (ok : Checked c plan hs rows) : (hs.map tag).Nodup :=
+theorem Checked.distinct (ok : Checked c plan hs rows guarded) : (hs.map tag).Nodup :=
   ok.tags.nodup_iff.mpr (GatedBucket.distinct ok.router).1
 
-theorem Checked.absent (ok : Checked c plan hs rows) :
+theorem Checked.absent (ok : Checked c plan hs rows guarded) :
     Bucket.select plan i = none ↔ ∀ d ∈ hs, Region.sig i ≠ tag d := by
   rw [GatedBucket.absent_iff]
   constructor
@@ -57,12 +60,12 @@ theorem Checked.absent (ok : Checked c plan hs rows) :
     obtain ⟨d,member,e⟩ := List.mem_map.mp a
     exact fun hit => miss d member (hit.trans e.symm)
 
-theorem Checked.unknown (ok : Checked c plan hs rows)
+theorem Checked.unknown (ok : Checked c plan hs rows guarded)
     (code : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
     (miss : ∀ d ∈ hs, Region.sig (World.Pure.input f) ≠ tag d) :
-    run j f = if f.gas < GatedBucket.fee plan f + 5 then some ⟨j,.exception,0,[]⟩
-      else some ⟨j,.reverted [],f.gas - (GatedBucket.fee plan f + 5),[]⟩ :=
+    run j f = if f.gas < GatedBucket.fee plan f guarded + 5 then some ⟨j,.exception,0,[]⟩
+      else some ⟨j,.reverted [],f.gas - (GatedBucket.fee plan f guarded + 5),[]⟩ :=
   GatedBucket.denied ok.router code native free (ok.absent.mpr miss) (.inr ok.closed)
 
 /-- A short calldata hit is rejected while the selector is still on the
@@ -83,14 +86,14 @@ theorem charge_eq (p : Bucket.Plan) (n : Nat) (i : Input) :
     if 4 ≤ i.data.length then Bucket.gateCost n else 0 :=
   (amount _).property
 
-def fee (p : Bucket.Plan) (f : World.Frame) (h : Header) :=
-  115 + charge p h.size (World.Pure.input f)
+def fee (p : Bucket.Plan) (f : World.Frame) (h : Header) (guarded : Bool := true) :=
+  GatedBucket.gateFee guarded + charge p h.size (World.Pure.input f)
 
 /-- Replay the optional prefix from its actual jump destination. -/
-private theorem prologue {m : Bucket.Method} (ok : Checked c plan hs rows)
+private theorem prologue {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
     (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag) :
     Path c i ⟨GatedLinear.landing m,[m.tag],[]⟩ (if Region.sig i % 256 = 0 then 22 else 0)
-      ⟨if 4 ≤ i.data.length then m.pc else GatedBucket.rejectPC plan,[m.tag],[]⟩ := by
+      ⟨if 4 ≤ i.data.length then m.pc else GatedBucket.rejectPC plan guarded,[m.tag],[]⟩ := by
   by_cases last : m.tag % 256 = 0
   · have raw := List.all_eq_true.mp (Bool.and_eq_true_iff.mp
       (Bool.and_eq_true_iff.mp ok.router).1).2 m mem
@@ -124,11 +127,11 @@ private theorem prologue {m : Bucket.Method} (ok : Checked c plan hs rows)
     simp only [hit,last,full,GatedLinear.landing,↓reduceIte]
     exact .refl _
 
-theorem Checked.path {m : Bucket.Method} (ok : Checked c plan hs rows)
+theorem Checked.path {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
     (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag)
-    (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan) = true) :
-    Path c i ⟨5,[],[]⟩ (charge plan h.size i)
-      ⟨if Region.allowed h.size i then Bucket.body m.pc h.size else GatedBucket.rejectPC plan,
+    (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true) :
+    Path c i ⟨GatedBucket.startPC guarded,[],[]⟩ (charge plan h.size i)
+      ⟨if Region.allowed h.size i then Bucket.body m.pc h.size else GatedBucket.rejectPC plan guarded,
         remaining i,[]⟩ := by
   have selected := (GatedBucket.selected ok.router).mpr ⟨mem,hit⟩
   have head := GatedBucket.toLanding i ok.router
@@ -142,42 +145,42 @@ theorem Checked.path {m : Bucket.Method} (ok : Checked c plan hs rows)
       fun a => full (Nat.le_trans (Nat.le_add_right _ _) a.2)
     simpa only [charge_eq,remaining,full,bad,↓reduceIte,Nat.add_zero,hit] using pre
 
-theorem Checked.allowedPath {m : Bucket.Method} (ok : Checked c plan hs rows)
+theorem Checked.allowedPath {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
     (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag)
-    (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan) = true)
+    (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true)
     (allow : Region.allowed h.size i) :
-    Path c i ⟨5,[],[]⟩ (charge plan h.size i) ⟨Bucket.body m.pc h.size,[],[]⟩ := by
+    Path c i ⟨GatedBucket.startPC guarded,[],[]⟩ (charge plan h.size i) ⟨Bucket.body m.pc h.size,[],[]⟩ := by
   have full : 4 ≤ i.data.length := Nat.le_trans (Nat.le_add_right _ _) allow.2
   simpa only [allow,remaining,full,↓reduceIte] using ok.path (h := h) mem hit gate
 
-theorem Checked.enter (ok : Checked c plan hs rows)
+theorem Checked.enter (ok : Checked c plan hs rows guarded)
     (code : j.ledger.code f.codeAt = c) (free : j.ledger.state.transient f.owner 0 = 0)
     (mem : h ∈ hs) (hit : Region.sig (World.Pure.input f) = tag h) :
     ∃ m ∈ plan.methods, tag h = m.tag ∧
-      Gate.Linear (start j f) (fee plan f h)
-        (next (start j f) (fee plan f h)
+      Gate.Linear (start j f) (fee plan f h guarded)
+        (next (start j f) (fee plan f h guarded)
           ⟨if Region.allowed h.size (World.Pure.input f) then Bucket.body m.pc h.size
-            else GatedBucket.rejectPC plan,remaining (World.Pure.input f),[]⟩ j) := by
+            else GatedBucket.rejectPC plan guarded,remaining (World.Pure.input f),[]⟩ j) := by
   obtain ⟨m,member,eq,guard⟩ := ok.binding mem
   have sig := hit.trans eq
-  exact ⟨m,member,eq,GatedBucket.prepend ok.router code free (ok.path (h := h) member sig guard)⟩
+  exact ⟨m,member,eq,GatedBucket.prependAt ok.router code free (ok.path (h := h) member sig guard)⟩
 
-theorem Checked.malformed (ok : Checked c plan hs rows)
+theorem Checked.malformed (ok : Checked c plan hs rows guarded)
     (code : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
     (mem : h ∈ hs) (hit : Region.sig (World.Pure.input f) = tag h)
     (bad : ¬Region.allowed h.size (World.Pure.input f)) :
-    run j f = if f.gas < fee plan f h + 5 then some ⟨j,.exception,0,[]⟩
-      else some ⟨j,.reverted [],f.gas - (fee plan f h + 5),[]⟩ := by
+    run j f = if f.gas < fee plan f h guarded + 5 then some ⟨j,.exception,0,[]⟩
+      else some ⟨j,.reverted [],f.gas - (fee plan f h guarded + 5),[]⟩ := by
   obtain ⟨_,_,_,path⟩ := ok.enter code free mem hit
   simp only [bad,↓reduceIte] at path
-  have deny := (GatedBucket.installed ok.router).deny
+  have deny := GatedBucket.rejection ok.router
   rw [← code] at deny
   rw [World.Execution.run,native]
   simp only [Bool.false_eq_true,↓reduceIte]
   let i := World.Pure.input f
-  let q := next (start j f) (fee plan f h) ⟨GatedBucket.rejectPC plan,remaining i,[]⟩ j
-  have visible : Gate.Deny (image q) (GatedBucket.rejectPC plan) := by
+  let q := next (start j f) (fee plan f h guarded) ⟨GatedBucket.rejectPC plan guarded,remaining i,[]⟩ j
+  have visible : Gate.Deny (image q) (GatedBucket.rejectPC plan guarded) := by
     simp only [image,q,next,start]; exact deny
   exact Gate.Deny.linear (q := q) (s := remaining i) (m := []) visible path rfl
     (by unfold remaining; split <;> simp) j
