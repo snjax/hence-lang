@@ -117,6 +117,16 @@ def bad_shift(path, data, image, init):
     print("Rejected modified SHR in Lean", flush=True)
 
 
+def derived_view(base):
+    # A biased upper lane is read as high + 1. Commuting that addition
+    # when normalizing a quotient must preserve the derived location.
+    raw = (Path(__file__).resolve().parents[1] / "examples/auto/curves/Rate.fem").read_bytes()
+    raw = raw.replace(b"112", b"96").replace(b"price()", b"ratio()")
+    folder, data, image, _ = stage(base, "biased", raw)
+    assert image.packing == (auto_pack.Pair("budget", "units", 96, 1),)
+    check.audit(folder, raw, data, create=True)
+
+
 def main(linked, gas):
     boundaries()
     check.WORK.mkdir(exist_ok=True)
@@ -144,6 +154,7 @@ def main(linked, gas):
         if linked:
             auto_upgrade.upgrade(first / "source.fem", first, second / "source.fem", second)
             bad_shift(first, data, image, init)
+            derived_view(base)
 
 
 if __name__ == "__main__":

@@ -1151,6 +1151,10 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             # output word bound via the DIV operand's Nat.div_le_self.
             yield indent + normalize
             yield indent + "all_goals try simp (disch := omega) only [ltYes, ltNo]"
+        # Normalization may commute an addition inside a derived location
+        # (e.g. decoding a biased packed denominator). Infer that layout from
+        # the goal instead of requiring it to be definitionally unchanged.
+        layout = "" if kind == "view" and hints.quotients and hints.image.packing else " (l := layout)"
         yield indent + "all_goals repeat' apply And.intro"
         yield indent + "all_goals"
         yield indent + "  first"
@@ -1159,7 +1163,7 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
                 yield indent + "  | assumption"
             yield indent + "  | unfold DSL.Equations"
         else:
-            yield indent + "  | apply namedEquations (l := layout) rfl"
+            yield indent + f"  | apply namedEquations{layout} rfl"
         # A positive guard can expose a delayed underfunded equation in
         # Frame.close only after ltYes/ltNo discharged the previous guard.
         # Reducing that equation may also expose the returned quotient
@@ -1171,7 +1175,7 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         if hints.image.banks:
             yield from field_equations(hints.image, indent, pure, owners=hints.owners)
         else:
-            yield indent + f"all_goals first | exact absentState (l := layout) rfl | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch{pure}]"
+            yield indent + f"all_goals first | exact absentState{layout} rfl | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch{pure}]"
         if floors:
             yield indent + normalize
         # Constraints become arithmetic goals only after namedEquations
