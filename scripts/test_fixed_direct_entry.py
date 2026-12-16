@@ -2,8 +2,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import fixed_pair_certificate as pairs
 import fixed_views as v
+import fixed_pair_certificate as pairs
 import lake_build
 import verify
 from test_fixed_pair_certificate import GRANTS, TICKETS
