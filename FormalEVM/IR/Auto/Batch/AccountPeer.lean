@@ -62,7 +62,7 @@ theorem values (cert : Methods cols rt ds (Funded cols))
   · exact outcome plain (fun _ _ _ h => h) img native hit ready.1
   · have two : d.header.inputs.length = 2 := by rw [←eq]; rfl
     have ok := ready.2 two
-    exact outcome pair (fun _ _ _ h => h.2 ok.1 ok.2) img native hit ready.1
+    exact outcome pair (fun _ _ _ h => h.2 (fun _ => ok.1) ok.2) img native hit ready.1
 
 /-! Mutating requests use the same checked endpoint table as local invocations.
 The client is msg.sender. Only delegated writes need an incoming allowance
