@@ -74,8 +74,10 @@ No price law, token names, or endpoint indices are built into this step. -/
 theorem measuredExchange {pool x y trader : World.Address} {first reserve last amount paid : Nat}
     {before after : World.Address → Nat → Nat} {tr : Transcript}
     (separate : x ≠ y)
-    (left : ∀ who, Tracks pool x who tr → FlowBalance pool x who tr (before x who) (after x who))
-    (right : ∀ who, Tracks pool y who tr → FlowBalance pool y who tr (before y who) (after y who))
+    (left : ∀ who : World.Address, Tracks pool x who.val tr →
+      FlowBalance pool x who.val tr (before x who.val) (after x who.val))
+    (right : ∀ who : World.Address, Tracks pool y who.val tr →
+      FlowBalance pool y who.val tr (before y who.val) (after y who.val))
     (shape : tr =
       [(⟨x.val,TokenPeer.interface .balanceOf,[pool.val]⟩,.returned [first]),
        (⟨y.val,TokenPeer.interface .balanceOf,[pool.val]⟩,.returned [reserve]),
@@ -91,16 +93,16 @@ theorem measuredExchange {pool x y trader : World.Address} {first reserve last a
     (amount ≤ before x trader.val ∧ after x trader.val = before x trader.val - amount) ∧
     after y trader.val = before y trader.val + paid := by
   subst tr
-  have src := left pool.val (by track_balance [])
+  have src := left pool (by track_balance [])
   -- In a self-transfer the two balance reads agree, regardless of amount.
   have other : trader ≠ pool := by
     intro same
     subst trader
     normalize_balances [separate, Ne.symm separate] at src
     exact (Nat.ne_of_gt positive) (gain (by omega))
-  have dst := right pool.val (by track_balance [])
-  have userIn := left trader.val (by track_balance [])
-  have userOut := right trader.val (by track_balance [])
+  have dst := right pool (by track_balance [])
+  have userIn := left trader (by track_balance [])
+  have userOut := right trader (by track_balance [])
   normalize_balances [separate, Ne.symm separate, other, Ne.symm other] at src, dst, userIn, userOut
   exact ⟨other,src,dst,userIn,userOut⟩
 
@@ -123,7 +125,7 @@ macro "verify_product " table:ident " with " fields:ident images:ident : tactic 
     simp only [Surface.message, addresses, first, second, Nat.zero_add] at trace
     obtain ⟨other, src, dst, userIn, userOut⟩ :=
       measuredExchange (before := balance opening) (after := balance o.pending)
-        separate (paid x left) (paid y right) trace
+        separate (fun who => paid x left who.val) (fun who => paid y right who.val) trace
         (by intro eq; simp only [eq, Nat.sub_self, Nat.zero_mul, Nat.zero_div]; done)
         (by with_reducible assumption)
     refine ⟨other,?_⟩

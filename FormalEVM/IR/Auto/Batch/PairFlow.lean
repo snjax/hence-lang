@@ -23,7 +23,7 @@ def ExchangeFlow (x y : σ → Nat) (fee scale : Nat) (s : σ) (f : World.Frame)
           Sends.ack ⟨x s,TokenPeer.interface .transferFrom,[user,pool,amount]⟩,
           (⟨x s,TokenPeer.interface .balanceOf,[pool]⟩,.returned [last]),
           Sends.ack ⟨y s,TokenPeer.interface .transfer,[user,paid]⟩] ∧
-      first ≤ last ∧ 0 < paid ∧ minimum ≤ paid ∧ paid ≤ reserve ∧
+      first ≤ last ∧ 0 < paid ∧ minimum ≤ paid ∧ paid ≤ reserve ∧ (last = first → paid = 0) ∧
       DSL.Checked.ProductBound first reserve (last - first) paid last (reserve - paid) fee scale
 
 def ExchangeRule (d : Endpoint σ) (x y : σ → Nat) (fee scale : Nat) :=
@@ -34,11 +34,12 @@ theorem exchangeBound {x y z q fee scale : Nat}
     (gain : x ≤ z) (rate : fee ≤ scale) (positive : 0 < scale)
     (denom : x * scale + (z - x) * fee ≠ 0)
     (quote : q = (z - x) * fee * y / (x * scale + (z - x) * fee)) :
-    q ≤ y ∧ DSL.Checked.ProductBound x y (z - x) q z (y - q) fee scale := by
+    q ≤ y ∧ (z = x → q = 0) ∧ DSL.Checked.ProductBound x y (z - x) q z (y - q) fee scale := by
   have ok : DSL.Checked.div ((z - x) * fee * y) (x * scale + (z - x) * fee) = some q := by
     rw [DSL.Checked.div, ite_eq_right denom, quote]
   have le := ((DSL.Checked.div_product_iff ok q).mpr (Nat.le_refl _)).1
-  exact ⟨le,DSL.Checked.productBound (Nat.add_sub_of_le gain).symm (Nat.sub_add_cancel le)
+  exact ⟨le,by intro eq; simp [quote, eq],
+    DSL.Checked.productBound (Nat.add_sub_of_le gain).symm (Nat.sub_add_cancel le)
     rate positive denom quote⟩
 
 macro "verify_exchange " table:ident : tactic =>
