@@ -135,7 +135,8 @@ private structure Call where
   read : Bool
   before : List Update.Test
 
-private partial def sequence (withBook : Bool) (ctx : Expr) (slots : Array Expr) (params : Params) (temps : Array Expr) (body : Expr)
+private partial def sequence (ctx : Expr) (slots operands : Array Expr) (params : Params)
+    (temps : Array Expr) (body : Expr)
     (completeCalls : List Call → Array Expr → Expr → MetaM (Option Inferred))
     (acc : List Call := []) (before : List Update.Test := []) : MetaM (Option Inferred) := do
   unless body.isAppOf ``Bind.bind do throwError "expected an external call followed by a local result"
@@ -170,14 +171,10 @@ private partial def sequence (withBook : Bool) (ctx : Expr) (slots : Array Expr)
     let rest ← normalize (mkApp body.appArg! reply)
     -- Consecutive requests may have local predicates or calculations between
     -- them. Keep these on the next step so they run only after this reply.
-    -- The final continuation has its own set of allowed storage sources.
-    -- In particular, a book cell is only readable after all external calls.
-    if !rest.isAppOf ``Bind.bind ||
-        (withBook && !hasSend rest && (rest.find? (·.isConstOf ``readWord)).isNone) then
-      return ← completeCalls acc.reverse values rest
-    Update.withTemps ctx (params.map Prod.fst) slots values rest fun next tests suffix => do
+    if !rest.isAppOf ``Bind.bind then return ← completeCalls acc.reverse values rest
+    Update.withTemps ctx (params.map Prod.fst) operands values rest fun next tests suffix => do
       if suffix.isAppOf ``Bind.bind then
-        sequence withBook ctx slots params next suffix completeCalls acc tests.toList
+        sequence ctx slots operands params next suffix completeCalls acc tests.toList
       else
         completeCalls acc.reverse values rest
   if read then
@@ -203,11 +200,10 @@ private def callerValue (book state post sender : Expr) : MetaM Expr := do
 
 /-- Use a single symbolic slot after the scalar prefix. This is an operand
 index, not a storage layout or a bound on the domain of the book. -/
-private def lowerBook (book state ctx encode d result : Expr) (args slots temps : Array Expr) :
+private def lowerBook (book state ctx encode d result : Expr) (args operands temps : Array Expr) :
     MetaM Expr := do
   let sender := mkApp (mkConst ``Context.sender) ctx
-  let slots := slots.push (mkApp2 book state sender)
-  Update.withTemps ctx args slots temps result fun values tests body => do
+  Update.withTemps ctx args operands temps result fun values tests body => do
     let done ← whnf body
     unless done.isAppOf ``Flow.done do throwError "expected a local result after external calls"
     let post ← mkAppM ``Result.state #[done.appArg!]
@@ -217,7 +213,7 @@ private def lowerBook (book state ctx encode d result : Expr) (args slots temps 
     -- the specialized post-state to the normal write and log lowering.
     let encoded ← mkListLit (mkConst ``Nat) (fields.push cell).toList
     let terminal := Lean.mkLambda `_ .default (← inferType state) encoded
-    let plan ← Update.lowerContinuation ctx terminal d body args slots values true
+    let plan ← Update.lowerContinuation ctx terminal d body args operands values true
     mkAppM ``Update.Plan.mk #[← mkAppM ``Update.Plan.header #[plan], toExpr tests.toList,
       ← mkAppM ``Update.Plan.writes #[plan], ← mkAppM ``Update.Plan.logs #[plan]]
 
@@ -243,15 +239,20 @@ private def infer? (state ctx encode : Expr) (book : Option Expr) (slots : Array
       let pre ← whnf body.appFn!.appArg!
       if pre.isAppOf ``Flow.done then
         body ← normalize (mkApp body.appArg! pre.appArg!)
-    Update.withPrefix ctx vars slots body fun temps leading rest => do
-      sequence book.isSome ctx slots params temps rest fun calls temps result => do
+    -- All arithmetic and predicates share the same entry-state cell across
+    -- calls. Keep authority and external addresses restricted to scalar slots.
+    let operands := match book with
+      | some projection => slots.push (mkApp2 projection state (mkApp (mkConst ``Context.sender) ctx))
+      | none => slots
+    Update.withPrefix ctx vars operands body fun temps leading rest => do
+      sequence ctx slots operands params temps rest fun calls temps result => do
         let first :: following := calls | throwError "missing external request"
         let more ← following.mapM fun c => mkAppM ``SendStep.mk #[toExpr c.target,c.tag,toExpr c.args,toExpr c.before]
         let tail ← mkListLit (mkConst ``SendStep) more
         let reads := (calls.zipIdx.filterMap fun (c,i) => if c.read then some i else none)
         let effect ← if book.isSome || result.isAppOf ``Bind.bind || !leading.isEmpty then
             let post ← match book with
-              | some projection => lowerBook projection state ctx encode d result vars slots temps
+              | some projection => lowerBook projection state ctx encode d result vars operands temps
               | none => Update.lowerContinuation ctx encode d result vars slots temps true
             pure (some (← mkAppM ``Prod.mk #[toExpr leading.toList,post]))
           else pure none
