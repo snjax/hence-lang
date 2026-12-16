@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.Remote.Sequence.LocalBound
-import FormalEVM.IR.Auto.Batch.ReadPlan
+import FormalEVM.IR.Auto.Batch.MoveCost
 
 /-! Backward funding for a lifted chain of ERC-20 getters and transfers.
     The logical prediction advances each token book immediately. The checker
@@ -10,44 +9,6 @@ open FrameProof.Remote (Point payment fund calldata)
 open FrameProof.Remote.Sequence (Trace Kind)
 set_option maxHeartbeats 1200000
 set_option maxRecDepth 16000
-
-private def live : Trace → Bool
-  | .revert => false
-  | _ => true
-
-private def exits (tr : Trace) := tr.frontier.filter live
-
-private def lastExit : Trace → Option Nat
-  | .done => some 104
-  | _ => none
-
-private def nextMove : Trace → Option (AbiCall.Ack × Trace)
-  | .move mode _ _ tail => some (mode,tail)
-  | _ => none
-
-private def nextQuery : Trace → Option (StaticRead.Resume × Trace)
-  | .invoke _ ret tail => some (.jump ret,tail)
-  | .direct _ tail => some (.direct 0 false,tail)
-  | _ => none
-
-/-- Different local paths may feed the same remaining call schedule.
-    No live continuation is dropped when their plans disagree. -/
-def movePlan : List Header → Trace → Option (List FuelStep)
-  | [], tr => do
-    let n ← tr.localLimit
-    let k ← commonPlan (exits tr) lastExit
-    return [.localPath (n+k) (n+k)]
-  | h::hs, tr => do
-    let n ← tr.localLimit
-    if h.view then
-      let (resume,rest) ← Branch.highest FuelStep.before (planAfter nextQuery (movePlan hs)) (exits tr)
-      return .localPath n n :: .read h resume :: rest
-    else
-      let (mode,rest) ← Branch.highest FuelStep.before (planAfter nextMove (movePlan hs)) (exits tr)
-      return .localPath n n :: .move h mode :: rest
-
-def moveEstimate (methods : List Header) (tr : Trace) :=
-  (movePlan methods tr).bind (fun steps => estimate steps)
 
 variable {σ : Type} {j entry : State} {f : World.Frame}
   {Q : Remote.Postcondition σ} {pc d ret : Nat} {xs ws scratch : List Nat}
@@ -168,17 +129,29 @@ private theorem liveExit {edge : Trace} (mem : edge ∈ tr.frontier)
   rw [Trace.eval] at model
   exact absurd model.2 pr
 
+private def boundary : Trace → Prop
+  | .invoke .. | .direct .. | .move .. | .done | .revert | .reason => True
+  | _ => False
+
+private theorem atBoundary {edge : Trace} (mem : edge ∈ tr.frontier) : boundary edge := by
+  induction tr <;> simp only [Trace.frontier,List.mem_cons,List.mem_append] at mem
+  case branch left right => exact Or.elim mem left right
+  all_goals first
+    | subst edge; trivial
+    | solve | apply_assumption; exact mem
+    | rcases mem with rfl|mem <;> first | trivial | apply_assumption; exact mem
+
 private theorem finishRuns (ready : Remote.Ready j f true)
-    (edge : tr.AtEdge j f Q (.done r) p) (fee : commonPlan (exits tr) lastExit = some budget) :
-    Remote.Reserve.Runs (payment entry p) budget (Returned Q r) := by
+    (edge : tr.AtEdge j f Q (.done r) p) :
+    Remote.Reserve.Runs (payment entry p) 104 (Returned Q r) := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
-  have mem := liveExit mem model (fun h => nomatch h)
-  have fee := commonPlan_at fee mem
-  unfold lastExit at fee
-  split at fee <;> try contradiction
-  next eq =>
-    cases Option.some.inj fee
-    simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+  have valid := atBoundary mem
+  have ended : edge = .done := by
+    unfold Remote.Sequence.Models at model
+    cases edge <;> try contradiction
+    all_goals first | rfl | simp [Trace.eval] at model
+  subst edge
+  · simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     unfold Remote.Sequence.Models at model
     rw [Trace.eval] at model
     split at model <;> try contradiction
@@ -186,74 +159,83 @@ private theorem finishRuns (ready : Remote.Ready j f true)
       rw [pt.billDone entry ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room]
       exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model.2⟩)
 
-private theorem runMoves {steps : List FuelStep}
+theorem runMoves
     (ready : Remote.Ready j f true) (initial : Ready peers keys f.owner j book)
     (depth : j.depth + 1 ≤ 1024) (sender : f.owner.val ≠ 0)
     (prediction : PredictedMoves peers keys f.owner r book prog methods)
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
-    (pt : Point j f true pc xs ws t p) (plan : movePlan methods tr = some steps) :
-    Remote.Reserve.Runs (payment entry p) (steps.foldr FuelStep.before 0) (Returned Q r) := by
-  induction prediction generalizing j steps tr pc xs t ws p with
+    (pt : Point j f true pc xs ws t p) (plan : Covers methods tr budget) :
+    Remote.Reserve.Runs (payment entry p) budget (Returned Q r) := by
+  induction prediction generalizing j budget tr pc xs t ws p with
   | done =>
-    simp only [movePlan,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
-    obtain ⟨n,nval,k,hk,rfl⟩ := plan
+    obtain ⟨n,nval,limit⟩ := plan
     exact (tr.runs ready ok model nval pt (by intro h;contradiction)
-      (fun _ edge => finishRuns ready edge hk)).weaken
-        (by simp [FuelStep.before,Remote.Reserve.localCost])
+      (fun _ edge => finishRuns ready edge)).weaken limit
   | @query book req target n k headers addr listed isView supported seen read tail ih =>
     have effects := TokenPeer.effects supported
     have member : req.method ∈ [req.method] := by simp
-    simp only [movePlan,isView,ite_true,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
-    obtain ⟨price,localEq,⟨resume,rest⟩,shared,rfl⟩ := plan
-    refine (tr.runs (budget:=queryBudget req.method resume (rest.foldr FuelStep.before 0))
-      ready ok model localEq pt (by intro h; contradiction) ?_).weaken (by simp [FuelStep.before,Remote.Reserve.localCost])
+    obtain ⟨price,b,localEq,total,shared⟩ := plan
+    refine (tr.runs (budget:=b) ready ok model localEq pt (by intro h; contradiction) ?_).weaken total
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
-    have mem := liveExit mem body (fun h => nomatch h)
-    obtain ⟨more,actual,call,tailPlan,limit⟩ := Branch.forkPlan_at shared mem
+    have valid := atBoundary mem
+    have funds := shared _ (liveExit mem body (fun h => nomatch h))
+    simp only [isView,↓reduceIte] at funds
+    have call : ∃ resume more, nextQuery edge = some (resume,more) := by
+      unfold Remote.Sequence.Models at body
+      cases edge <;> try contradiction
+      all_goals first | exact ⟨_,_,rfl⟩ | simp [Trace.eval,Remote.Token.valid,isView] at body
+    obtain ⟨resume,more,call⟩ := call
+    obtain ⟨suffixGas,limit,tailPlan⟩ := funds _ _ call
     unfold nextQuery at call
     split at call <;> try contradiction
-    · next d ret suffix eq =>
+    · next d ret suffix =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
         obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard
         unfold Remote.Sequence.Models at body; rw [Trace.eval] at body
         obtain ⟨_,abi,stk,mem,room,_,_,cont⟩ := body
         rw [stk,mem] at point
+        refine Remote.Reserve.Runs.weaken ?_ limit
         exact atRead (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check True.intro room
-          (fun small warm _ subPt _ => (ih ready initial depth last (cont n small warm) subPt tailPlan).weaken limit)
-    · next d suffix eq =>
+          (fun small warm _ subPt _ => ih ready initial depth last (cont n small warm) subPt tailPlan)
+    · next d suffix =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
         obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard
         unfold Remote.Sequence.Models at body; rw [Trace.eval] at body
         obtain ⟨_,abi,stk,mem,room,_,_,cont⟩ := body
         rw [stk,mem] at point
+        refine Remote.Reserve.Runs.weaken ?_ limit
         exact atRead (ret:=.direct (StaticRead.Resume.after pc' false) false)
           (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
           ready effects initial depth addr listed member seen read point staged abi check (by simp [StaticRead.Resume.fits]) room
-          (fun small warm _ subPt _ => (ih ready initial depth last (cont n small warm) subPt tailPlan).weaken limit)
+          (fun small warm _ subPt _ => ih ready initial depth last (cont n small warm) subPt tailPlan)
 
   | @send book req target m post k headers step tail ih =>
     have isView : req.method.view = false := by
       rw [step.tag]
       rcases step.method with rfl|rfl <;> rfl
-    simp only [movePlan,isView,Bool.false_eq_true,ite_false,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
-    obtain ⟨price,localEq,⟨ack,rest⟩,shared,rfl⟩ := plan
-    refine (tr.runs (budget:=moveBudget ack (rest.foldr FuelStep.before 0))
-      ready ok model localEq pt (by intro h;contradiction) ?_).weaken
-      (by simp [FuelStep.before,Remote.Reserve.localCost])
+    obtain ⟨price,b,localEq,total,shared⟩ := plan
+    refine (tr.runs (budget:=b) ready ok model localEq pt (by intro h; contradiction) ?_).weaken total
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,t,guard,body,point,_⟩ := edge
-    have mem := liveExit mem body (fun h => nomatch h)
-    obtain ⟨more,actual,call,tailPlan,limit⟩ := Branch.forkPlan_at shared mem
+    have valid := atBoundary mem
+    have funds := shared _ (liveExit mem body (fun h => nomatch h))
+    simp only [isView,Bool.false_eq_true,↓reduceIte] at funds
+    have call : ∃ ack more, nextMove edge = some (ack,more) := by
+      unfold Remote.Sequence.Models at body
+      cases edge <;> try contradiction
+      all_goals first | exact ⟨_,_,rfl⟩ | simp [Trace.eval,Remote.readOK,isView] at body
+    obtain ⟨ack,more,call⟩ := call
+    obtain ⟨suffixGas,limit,tailPlan⟩ := funds _ _ call
     unfold nextMove at call
     split at call <;> try contradiction
-    next mode d ret suffix eq =>
+    next mode d ret suffix =>
       obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
       subst more ack
       obtain ⟨check,last⟩ := Bool.and_eq_true_iff.mp guard
@@ -261,10 +243,11 @@ private theorem runMoves {steps : List FuelStep}
       rw [Trace.eval] at body
       obtain ⟨_,abi,stk,mem,room,_,cont⟩ := body
       rw [stk,mem] at point
+      refine Remote.Reserve.Runs.weaken ?_ limit
       refine atMove (mode:=mode) (d:=d) (ret:=ret) (xs:=stack.drop mode.consumed)
         (scratch:=memory.drop (req.args.length+1)) ready initial depth sender step point abi check room ?_
       intro j' ready' tokens fits img ctx v u cur logs _ point'
-      refine (ih ready' tokens fits (by rw [img]; exact last) ?_ point' tailPlan).weaken limit
+      refine ih ready' tokens fits (by rw [img]; exact last) ?_ point' tailPlan
       unfold Remote.Sequence.Models
       rw [ctx,←logs]
       have eq : {t with warm:=u.warm,refund:=u.refund,logs:=u.logs} = u := by
@@ -283,7 +266,6 @@ theorem moveEstimateRuns
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
     (pt : Point j f true pc xs ws t p) (computed : moveEstimate methods tr = some budget) :
     Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
-  obtain ⟨steps,plan,h⟩ := Option.bind_eq_some_iff.mp computed
-  exact estimate_runs h (runMoves ready initial depth sender prediction ok model pt plan)
+  exact runMoves ready initial depth sender prediction ok model pt (orderedMoves.sound computed)
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls

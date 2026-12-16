@@ -78,5 +78,23 @@ example : Calls.moveEstimate [] (.log 0 .done) = none := by decide +kernel
 example : Calls.moveEstimate [] (.mload .done) = none := by decide +kernel
 example : Calls.moveEstimate [] .revert = none := by decide +kernel
 
+-- Different lengths, including an arm without calls, are valid only
+-- for the optional schedule. Any absent live price rejects the tree.
+example : Calls.moveTreeEstimate (.branch 0 single pair) =
+    (Calls.moveEstimate [spend,spend] pair).map (· + 10) := by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 pair single) =
+    (Calls.moveEstimate [spend,spend] pair).map (· + 10) := by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 .done single) =
+    (Calls.moveEstimate [send] single).map (· + 10) := by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 .revert single) =
+    (Calls.moveEstimate [send] single).map (· + 10) := by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 single (.move .direct 0 0 (.mload .done))) = none :=
+  by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 (.invoke 0 0 (.mload .done)) single) = none :=
+  by decide +kernel
+example : Calls.moveTreeEstimate .revert = none := by decide +kernel
+example : Calls.moveTreeEstimate (.branch 0 .reason single) = none := by decide +kernel
+
 #print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.moveEstimateRuns
+#print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.optionalMoves
 end TestMoveLocal
