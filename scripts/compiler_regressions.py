@@ -162,6 +162,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true",
                         help="also replay linked certificates, constructor and balance checks")
+    parser.add_argument("--upgrade-projects", nargs=2, type=Path, metavar=("OLD", "NEW"),
+                        help="also replay a SharePool upgrade against two existing project bundles")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
@@ -175,6 +177,8 @@ def main():
         lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
     controls(args.linked)
+    upgrade = (["--packages", *(p.resolve() for p in args.upgrade_projects)] if args.upgrade_projects else [])
+    run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade)
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):

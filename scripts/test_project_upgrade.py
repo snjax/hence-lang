@@ -13,26 +13,33 @@ import verify_project_upgrade as up
 
 ROOT = up.views.fixed.ROOT
 POOL = ROOT / "examples/fixed/Pool.json"
+NEXT = POOL.with_name("PoolV2.json")
 
 
-def replacement(directory):
-    spec = {key: str(POOL.parent / value) for key, value in json.loads(POOL.read_bytes()).items()}
-    client = Path(spec["client"])
-    old = client.read_text()
-    getter = "  view totalShares() : uint256 => s.supply\n"
-    assert old.count(getter) == 1 and "totalSupply(" not in old
-    later = directory / client.name
-    later.write_text(old.replace(getter, getter + getter.replace("totalShares", "totalSupply")))
-    path = directory / POOL.name
-    path.write_text(json.dumps(spec | {"client": str(later)}))
+def alternate(directory):
+    spec = {key: str(NEXT.parent / value) for key, value in json.loads(NEXT.read_bytes()).items()}
+    path = directory / NEXT.name
+    path.write_text(json.dumps(spec))
     return path
 
 
 class TestTransition(unittest.TestCase):
+    def test_example(self):
+        old = up.project.read(POOL)
+        new = up.project.read(NEXT)
+        getter = "  view totalSupply() : uint256 => s.supply\n"
+        self.assertEqual(new.paths[0].read_text().count(getter), 1)
+        self.assertEqual(new.paths[0].read_text().replace(getter, ""), old.paths[0].read_text())
+        self.assertEqual(old.paths[1:], new.paths[1:])
+        self.assertEqual(old.roles, new.roles)
+        self.assertEqual(old.rules, new.rules)
+        self.assertEqual(old.requests, new.requests)
+        self.assertEqual(old.peer_requests, new.peer_requests)
+
     def test_roles(self):
         old = up.read(POOL, (), "native")
         with TemporaryDirectory() as folder:
-            path = replacement(Path(folder))
+            path = alternate(Path(folder))
             new = up.read(path, (), "native")
             rows = up.compatible(old, new)
             self.assertEqual(rows, list(dict.fromkeys(old[0].requests)))
@@ -56,7 +63,7 @@ class TestTransition(unittest.TestCase):
             root = Path(folder)
             project = root / "project"
             project.mkdir()
-            path = replacement(root)
+            path = alternate(root)
             alias = root / "alias"
             alias.symlink_to(project)
             path.write_text(json.dumps(json.loads(path.read_bytes()) | {"rules": "alias/rules"}))
@@ -109,16 +116,15 @@ def check_roles(proof):
 
 
 def linked(folder, packages):
-    new = replacement(folder)
     if packages:
         first, second = [p.resolve() for p in packages]
     else:
         first, second = folder / "old", folder / "new"
-        for path, package in [(POOL, first), (new, second)]:
+        for path, package in [(POOL, first), (NEXT, second)]:
             up.project.run("build", path, package, "native")
     proof = folder / "Upgrade.lean"
     subprocess.run([sys.executable, "-B", "scripts/verify_project_upgrade.py", POOL, first,
-                    new, second, "--trust", "native", "--out", proof], check=True, cwd=ROOT)
+                    NEXT, second, "--trust", "native", "--out", proof], check=True, cwd=ROOT)
     check_artifacts(folder, proof, first, second)
     check_roles(proof.read_text())
     print("SharePool 13 -> 14 methods checked. Swapped role addresses and altered deliveries were rejected.")
