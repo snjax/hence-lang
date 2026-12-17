@@ -1052,7 +1052,7 @@ MARKET_TESTS = (
     "trade", "reserve", "trades", "price_inputs", "price_limits",
     "quote_result", "quote_gas", "swap_gas", "peer_gas", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
-    "proportion", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",
+    "proportion", "lp_limits", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
     "trade_entry", "routes", "route_guard", "route_budget", "impact", "wire_table", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
     "token_composition",
