@@ -17,6 +17,11 @@ UNRELATED = (
     "Exchange.PriceKernel", "Exchange.PriceExit",
     "Market.Request", "IR.Auto.ServicePerform", "Exchange.Proportion", "Market.Proportion",
 )
+LEDGERS = (
+    "IR.Auto.ServiceJournal", "IR.Auto.ServiceTopology", "IR.Auto.ServiceRoots",
+    "IR.Auto.TokenPeers", "IR.Auto.TokenOrigins", "IR.Auto.ServiceUniversal",
+    "IR.Auto.Batch.JournalWhole", "IR.Auto.Batch.ForecastSeries",
+)
 FEE = "DSL.Exchange.Fee"
 PROGRAM = "DSL.Exchange.Program"
 CHECK = "DSL.Exchange.Full"
@@ -30,7 +35,7 @@ def imports(name):
 
 
 def graph():
-    for name in UNRELATED:
+    for name in (*UNRELATED, *LEDGERS):
         assert not {FEE, "DSL.Exchange.Source", "DSL.Exchange.Actions"} & imports(name), name
     for name in ("Market.PeerCall", "Market.Request", "Market.FindReturn"):
         assert "DSL.Exchange.Interfaces" in imports(name), name
@@ -46,7 +51,7 @@ def graph():
         assert {FEE, PROGRAM, CHECK, "DSL.Exchange.Source", "DSL.LP.Source",
                 "DSL.Exchange.Price", "DSL.Exchange.Quote", "Exchange.Price",
                 "IR.Auto.ServicePayEth", *UNRELATED} <= imports(name), name
-    print(f"Market imports OK: {len(UNRELATED)} fee-independent modules, both translations retained")
+    print(f"Market imports OK: {len(UNRELATED) + len(LEDGERS)} fee-independent modules, both translations retained")
 
 
 def reprice(root):
@@ -93,7 +98,7 @@ def lake(rebuild=False):
     # Use a private copy of a warm build. No artifact or trace is changed by
     # the test. Lake itself checks all source inputs including include_str.
     stable = ("Exchange.Factory", "Market.Peer", "IR.Auto.ServicePerform", "Market.Proportion",
-              "Exchange.PriceKernel", "Exchange.PriceExit")
+              "Exchange.PriceKernel", "Exchange.PriceExit", *LEDGERS)
     work = ws.ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:

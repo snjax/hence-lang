@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceNetwork
+import FormalEVM.IR.Auto.ServiceTopology
 import FormalEVM.World.GateStatic
 
 /-! Interleave calls to any linked service roots in the same world. Code coverage

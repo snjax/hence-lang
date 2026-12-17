@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceJournal
+import FormalEVM.IR.Auto.ServiceTotalHistory
 
 /-! The public goal quantifies over inputs only. One replay supplies the
     ordered receipts, DSL state sequence and per-frame observations. -/

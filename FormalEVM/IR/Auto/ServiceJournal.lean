@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Access
-import FormalEVM.IR.Auto.ServiceTotalHistory
+import FormalEVM.IR.Auto.ServiceStateHistory
 import FormalEVM.World.CodeNetwork
 
 /-! Service invocations sharing the entire reversible world. The input to

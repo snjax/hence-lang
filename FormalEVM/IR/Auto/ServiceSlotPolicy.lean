@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceDispatchPolicy
 import FormalEVM.IR.Auto.ServiceRoots
 
 /-! A permit selects a subset of successful service calls whose certified
