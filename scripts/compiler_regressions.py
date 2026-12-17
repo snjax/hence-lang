@@ -228,7 +228,8 @@ def main():
         subprocess.run([sys.executable, "-B", f"scripts/test_fixed_{name}.py"], cwd=ROOT,
                        env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
-    for name in ("test_pool_scenario", "test_fixed_packed", "test_fixed_move_layout", "test_fixed_skip_unlimited",
+    for name in ("test_pool_workspace",
+                 "test_pool_scenario", "test_fixed_packed", "test_fixed_move_layout", "test_fixed_skip_unlimited",
                  "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",
                  "test_fixed_share_payments", "test_fixed_project_inputs", "test_value_replay"):
