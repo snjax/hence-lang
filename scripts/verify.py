@@ -172,6 +172,15 @@ theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
 """
 
 
+def native_image(name, data):
+    """Render literal big-endian bytes for native image comparisons."""
+    # EVM.write already specifies the order and the width, including any
+    # leading zeros. Bound the size of each Nat and the recursion in write.
+    chunks = (data[i:i + 256] for i in range(0, len(data), 256))
+    parts = (f"EVM.write {len(chunk)} 0x{chunk.hex()}" for chunk in chunks)
+    return f"def {name} : EVM.Bytes := " + (" ++ ".join(parts) or "[]") + "\n"
+
+
 def environment(folder):
     return dict(os.environ, LEAN_PATH=os.pathsep.join(
         [str(folder), str(ROOT / ".lake/build/lib/lean")]))
@@ -212,7 +221,7 @@ def _check_modules(env, *modules):
 
 
 def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(), diagnostics=None,
-           extension_diagnostics=None):
+           extension_diagnostics=None, independent_request=False):
     env = environment(folder)
     if trust_audit is not None:
         env["FEM_SOLVER_PYTHON"] = sys.executable
@@ -255,6 +264,8 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
     # Materialise once so that both passes also work with generated batches.
     # All workers need disjoint filenames, including the unprefixed base.
     extensions = tuple(extensions)
+    if independent_request and extensions:
+        raise ValueError("Independent replay requires no extensions")
     prefixes = {prefix for prefix, *_ in extensions}
     if "" in prefixes or len(prefixes) != len(extensions):
         raise ValueError("Duplicate replay module prefix")
@@ -264,7 +275,7 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
         return [pool.submit(elaborate, prefix + "Expected", spec)
                 for prefix, spec, *_ in extensions]
 
-    with ThreadPoolExecutor(max_workers=2 if extensions else 1) as pool:
+    with ThreadPoolExecutor(max_workers=2 if extensions or independent_request else 1) as pool:
         # Overlap independent statements only while waiting for the producer.
         # Never wait for it while holding a Lake lock.
         specs = None
@@ -278,6 +289,13 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
             _expected_abi(package, expected_report)
         if specs is None:
             specs = statements(pool)
+        # Some generators build the delivery proof solely from Expected.
+        # Compile the empty wrapper in parallel, still replaying all modules.
+        request = None
+        if independent_request:
+            if package["Certificate.lean"] != "import Expected\n":
+                raise ValueError("Independent replay requires an import-only certificate")
+            request = pool.submit(elaborate, "Request", binding)
         certificate, proved = elaborate("Certificate", package["Certificate.lean"])
         before = {"Expected": statement, "Certificate": proved}
         jobs = [pool.submit(check_extension, job, spec)
@@ -286,7 +304,7 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
         # dispatches all three base modules. Otherwise overlap the first
         # two base checks with the elaboration of the delivery proof.
         replay_inputs = None if jobs else pool.submit(_check_modules, env, *before)
-        request_report, delivered = elaborate("Request", binding)
+        request_report, delivered = request.result() if request is not None else elaborate("Request", binding)
         if replay_inputs is None:
             _check_modules(env, *before, "Request")
         else:

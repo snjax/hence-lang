@@ -301,7 +301,7 @@ def replay_report(history, trust, requests=None):
                 certificateSHA256=trust["sourceProofSHA256"])
 
 
-def trace_binding(history, requests=None):
+def trace_binding(history, requests=None, *, image=literal):
     # Keep the literal images in the statement. Execution must use these
     # exact bytes even when the caller supplied different peer image files.
     queries = lp_queries(history)
@@ -309,8 +309,8 @@ def trace_binding(history, requests=None):
     definition, claim, _, _ = history.render(
         0, ROLES, PROVIDERS, "DSL.ThreePool", "native_decide", targets="ThreePool.peerAddresses",
         slots="ThreePool.storage", replay=f"Batch.LeafReplay.firstDivergence [{model}, ServiceTrace.projectToken 1 trace0]")
-    coins = literal("init1", peer_image(ROOT / "backend/token.creation.hex"))
-    lp = literal("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
+    coins = image("init1", peer_image(ROOT / "backend/token.creation.hex"))
+    lp = image("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
     defs = ("open IR.Auto IR.Auto.Batch\ndef init0 := boot\ndef image0 := body\n"
             "def image1 := coinImage\ndef image2 := lpImage\n" + coins + lp + definition + "\n")
     addresses = history.workload.addresses
@@ -554,19 +554,22 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
         raise ValueError("--native-images requires --link-peers")
     compare = "native_decide" if native_images else "decide +kernel"
     init, runtime = images(files)
-    body = literal("body", runtime)
+    # Pack only for native journal replay. Kernel reduction of large Nats is
+    # expensive, and existing standalone deliveries retain their exact source.
+    image = verify.native_image if native_images and history is not None else literal
+    body = image("body", runtime)
     # Share exactly equal bytes, including in the statement. An independent
     # or altered deployment still goes to Lean in full for comparison.
     if native_images and runtime and len(init) - len(runtime) <= 512 and init.endswith(runtime):
         prefix = list(init[:-len(runtime)])
         literals = body + f"\ndef boot : EVM.Bytes := {prefix} ++ body\n"
     else:
-        literals = literal("boot", init) + "\n" + body
+        literals = image("boot", init) + "\n" + body
     imports = defs = claim = proof = ""
     if peers is not None:
         lp, coin = peers
         imports = "import FormalEVM.ThreePool.Linked\n"
-        defs = literal("lpImage", lp) + literal("coinImage", coin)
+        defs = image("lpImage", lp) + image("coinImage", coin)
         claim = "  ThreePool.Linked boot body lpImage coinImage ∧\n"
         proof = f"""  have lpBytes : lpImage = CurveLP.code := by {compare}
   have coinBytes : coinImage = Token.code := by {compare}
@@ -575,7 +578,7 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
         if history is None:
             proof += "  refine ⟨ThreePool.link (by native_decide), ?_⟩\n"
     if history is not None:
-        mod, extra, prop, step = trace_binding(history, requests)
+        mod, extra, prop, step = trace_binding(history, requests, image=image)
         imports += mod
         defs += extra
         claim += prop
@@ -735,6 +738,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         try:
             abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit,
+                                independent_request=True,
                                 diagnostics=computed if history is not None else None).encode()
         except SystemExit as failure:
             # Only improve rejection diagnostics. The certificate must still elaborate in full.

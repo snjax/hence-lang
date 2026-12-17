@@ -14,9 +14,9 @@ MODULES = ("Expected", "Certificate", "Request")
 
 
 class Replay(TestCase):
-    def exercise(self, fault=None, target=None, extra=(), *, package=None):
+    def exercise(self, fault=None, target=None, extra=(), *, package=None, independent=False):
         if package is None:
-            package = {"Certificate.lean": "", "abi.json": "[]"}
+            package = {"Certificate.lean": "import Expected\n" if independent else "", "abi.json": "[]"}
         self.steps = []
         checked = []
         overlap = Barrier(2, timeout=5)
@@ -40,6 +40,8 @@ class Replay(TestCase):
                 package.set_result({"Certificate.lean": "", "abi.json": target})
             if fault == "late_abi" and obj.stem == "Request":
                 package["abi.json"] = '["changed"]'
+            if fault == "independent" and obj.stem in {"Request", "Certificate"}:
+                overlap.wait()
             if fault == "overlap" and obj.stem in {"PropertyExpected", "Certificate"}:
                 overlap.wait()
             if fault == "elaborate" and obj.stem == target:
@@ -62,7 +64,7 @@ class Replay(TestCase):
 
         with TemporaryDirectory() as tmp, patch.object(verify.lake_build, "read", run):
             jobs = ((prefix, "", "", "", None) for prefix in extra)
-            result = verify.replay(package, Path(tmp), "", "", extensions=jobs)
+            result = verify.replay(package, Path(tmp), "", "", extensions=jobs, independent_request=independent)
         self.assertCountEqual(checked, [prefix + m for prefix in ("", *extra) for m in MODULES])
         self.assertEqual(result, "[]\n")
 
@@ -103,6 +105,30 @@ class Replay(TestCase):
         with self.assertRaisesRegex(ValueError, "producer failed"):
             self.exercise(package=failed)
         self.assertEqual(self.steps, ["Expected"])
+
+    def test_independent(self):
+        self.exercise("independent", independent=True)
+        for fault, target, message in (
+                ("elaborate", "Certificate", "elaboration failed"),
+                ("elaborate", "Request", "elaboration failed"),
+                ("omit", "Certificate", "Replay failed"),
+                ("error", "Request", "Replay failed"),
+                ("rewrite_first", None, "Replay input changed"),
+                ("axiom", None, "Unexpected axioms")):
+            with self.subTest(fault=fault), self.assertRaisesRegex(SystemExit, message):
+                self.exercise(fault, target, independent=True)
+        with self.assertRaisesRegex(ValueError, "import-only"):
+            self.exercise(package={"Certificate.lean": "import Expected\n#eval 42\n"}, independent=True)
+        with self.assertRaisesRegex(ValueError, "no extensions"):
+            self.exercise(extra=("Property",), independent=True)
+
+    def test_native_image(self):
+        # Explicit widths must preserve zero runs across chunk boundaries.
+        self.assertEqual(verify.native_image("boot", b""), "def boot : EVM.Bytes := []\n")
+        data = bytes(range(256)) + bytes(256) + b"\x00\xff\x00"
+        self.assertEqual(verify.native_image("boot", data),
+                         f"def boot : EVM.Bytes := EVM.write 256 0x{bytes(range(256)).hex()} ++ "
+                         f"EVM.write 256 0x{'0' * 512} ++ EVM.write 3 0x00ff00\n")
 
     def test_shared_image(self):
         # Each module must be replayed exactly once, including both final requests.
