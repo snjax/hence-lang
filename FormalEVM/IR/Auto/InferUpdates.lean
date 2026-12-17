@@ -159,7 +159,6 @@ def emissions (ctx : Expr) (args : Array Expr) (r : Expr)
     let event ← whnf event
     if event.hasFVar then throwError "expected a static event signature"
     logs := logs.push (← mkAppM ``Emission.mk #[event,toExpr fields.toList])
-  if logs.size > 1 then throwError "expected at most one event per update"
   mkListLit (mkConst ``Emission) logs.toList
 
 private def Scope.finish (env : Scope) (encode d body : Expr) (tests : Array Test)

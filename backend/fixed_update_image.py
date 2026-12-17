@@ -301,8 +301,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     # payload, indexed topics and storage writes stay in each caller.
     uses = {}
     for name, row in updates.rows.items():
-        for log in row["logs"]:
-            suffix = fixed_updates.event_tail(log, row.get("log_offset", 0))
+        if (suffix := fixed_updates.final_event(row)) is not None:
             uses.setdefault((suffix, row.get("ack", False)), []).append(name)
     tails = {}
     for i, ((_, ack), owners) in enumerate(uses.items()):

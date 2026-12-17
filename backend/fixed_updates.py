@@ -159,11 +159,24 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
             yield f"{resolve(b, depth)} {resolve(a, depth+1)} {compare} {reject}"
 
 
+def _payload_size(log):
+    return 32 * sum(not indexed for indexed, _ in log["args"])
+
+
 def _effects(writes, logs, depth, offset=0, *, reuse=False, stream_top=False, consume_field=None):
     """Preserve simultaneous assignment and log arguments in the pre-state."""
-    if len(logs) > 1:
-        raise ValueError("expected at most one log")
-    args = logs[0]["args"] if logs else ()
+    # LOG copies its window immediately. Append each prefix to the memory
+    # checked by EmitOp.logFrom, keeping every temporary live until the
+    # final event. No SSTORE or external call intervenes between snapshots.
+    for log in logs[:-1]:
+        yield from _snapshot((), log, depth, offset)
+        offset += _payload_size(log)
+    yield from _snapshot(writes, logs[-1] if logs else None, depth, offset, reuse=reuse,
+                         stream_top=stream_top, consume_field=consume_field)
+
+
+def _snapshot(writes, log, depth, offset, *, reuse=False, stream_top=False, consume_field=None):
+    args = log["args"] if log is not None else ()
     data = [v for indexed, v in args if not indexed]
     topics = [v for indexed, v in reversed(args) if indexed]
     slots = {k for k, _ in writes}
@@ -220,14 +233,21 @@ def _effects(writes, logs, depth, offset=0, *, reuse=False, stream_top=False, co
             pending = [(k, x) for k, x in pending if x != v]
             if i < len(data):
                 yield f"{offset+i*32} STORE"
-    if logs:
-        yield event_tail(logs[0], offset)
+    if log is not None:
+        yield event_tail(log, offset)
 
 
 def event_tail(log, offset=0):
     topics = sum(bool(indexed) for indexed, _ in log["args"])
-    size = 32 * (len(log["args"]) - topics)
-    return f"{log['tag']} {size} {offset} LOG{1 + topics}"
+    return f"{log['tag']} {_payload_size(log)} {offset} LOG{1 + topics}"
+
+
+def final_event(row):
+    """Only a terminal LOG with the same memory window can share an exit."""
+    logs = row["logs"]
+    if logs:
+        offset = row.get("log_offset", 0) + sum(map(_payload_size, logs[:-1]))
+        return event_tail(logs[-1], offset)
 
 
 def effects(row, reject, depth=0, *, flip_mul=True, reuse=False, scale=True, positive=None):
@@ -387,14 +407,22 @@ def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=Fa
     parts = planned
     if stage and parts is None:
         parts = staged_event(row, reject, defer_inputs=defer_inputs)
-    for part in parts or effects(row, reject, flip_mul=False):
-        if event is not None and part == event_tail(row["logs"][0], row.get("log_offset", 0)):
-            label, first = event
-            if not first:
-                emit(f"@{label} JUMP")
-                return
-            emit(f"{label}: DEST")
+    parts = parts or effects(row, reject, flip_mul=False)
+    if event is not None:
+        # Identical indexed-only logs can have identical tails even within
+        # one action. Place the jump by position, never by first match.
+        *parts, last = parts
+        if last != final_event(row):
+            raise ValueError("inconsistent event exit")
+    for part in parts:
         emit(part)
+    if event is not None:
+        label, first = event
+        if not first:
+            emit(f"@{label} JUMP")
+            return
+        emit(f"{label}: DEST")
+        emit(last)
     emit(done)
 
 
@@ -408,7 +436,7 @@ def _indexed_row(row):
     limit = 2**160 if pair else 2**256 - 2**160
     if type(base) is not int or not 0 < base <= limit:
         raise ValueError("invalid address range for local move")
-    if (row.get("before") or type(row.get("ack", False)) is not bool or len(row["logs"]) > 1
+    if (row.get("before") or type(row.get("ack", False)) is not bool
             or any(kind not in ("arg", "caller", "time", "lit")
                    or (kind == "arg" and (type(i) is not int or not 0 <= i < len(row["types"])))
                    for log in row["logs"] for _, (kind, i) in log["args"])):
@@ -479,7 +507,7 @@ def _pair_effects(row, emit, reject):
 
 def indexed_log(row):
     """Can the arguments used for the writes also feed the final LOG3?"""
-    if not row["logs"] or ("senderBase" not in row and "pairBase" not in row):
+    if len(row["logs"]) != 1 or ("senderBase" not in row and "pairBase" not in row):
         return False
     if row.get("log_offset", 0) != (64 if "pairBase" in row else 0):
         return False
@@ -563,8 +591,8 @@ def joint_moves(rows, *, size_keys=False, delegated_first=False, skip_unlimited=
     """Merge the two checked balance writes and LOG across different memory frames."""
     uses = {}
     for name, row in rows.items():
-        for log in row["logs"]:
-            key = event_tail(log), row.get("ack", False)
+        if row["logs"]:
+            key = event_tail(row["logs"][-1]), row.get("ack", False)
             uses.setdefault(key, []).append(name)
     joins, costs = {}, {}
     for i, names in enumerate(uses.values()):
@@ -638,8 +666,7 @@ def joint_replies(rows, joins, *, early_topic=False):
                   if plan.joint and plan.joint[1] and rows[name].get("ack")), None)
     if owner is None:
         return None
-    counts = Counter((event_tail(log, row.get("log_offset", 0)), row.get("ack", False))
-                     for row in rows.values() for log in row["logs"])
+    counts = Counter((final_event(row), row.get("ack", False)) for row in rows.values())
     grants = [name for name, row in rows.items()
               if "pairBase" in row and not row["tests"] and row.get("ack")
               and indexed_log(row) and counts[event_tail(row["logs"][0], 64), True] == 1]
