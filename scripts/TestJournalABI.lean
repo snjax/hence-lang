@@ -41,4 +41,21 @@ private def data (a : Nat) :=
 #guard !toLP (data (2^160))
 #guard !toLP [0xe1,0x43,0x0e,0x06]
 
+-- The local history also admits failed calls. Only the dynamic method
+-- with an accepted ABI head can reach the external owner query.
+private def wire (bs : Bytes) :=
+  requestsExcept [⟨303,image,some []⟩,⟨404,[],none⟩] 303
+    (CurveLP.Accepts .set_name) sample [call 101 202 [] 0 0 true,
+    call 101 404 [255] 0 1 true,call 101 303 bs 1 2 false]
+
+private def rename := [0xe1,0x43,0x0e,0x06] ++ EVM.write 64 0
+#guard wire []
+#guard wire (data 123)
+#guard wire (data (2^160))
+#guard wire ((data 123).take 67)
+#guard wire (rename.take 67)
+#guard !wire rename
+#guard !wire (rename ++ [1])
+#guard wire ([0xe1,0x43,0x0e,0x07] ++ EVM.write 64 0)
+
 end FormalEVM.TestJournalABI

@@ -97,16 +97,21 @@ def requestsWithABI (roots : List Root) (token : Address) (hs : List Header)
   tagged roots a xs && xs.all fun i =>
     i.frame.owner != token || hs.any fun h => Leaf.matchesHeader h i.frame
 
-def Within (dep : Option Deployment) (roots : List Root) (token : Address) (hs : List Header) :=
-  ∀ a, dep = some a → ∀ xs, requestsWithABI roots token hs a xs = true →
-    ∀ qs k, driveJournal a.entry xs = some (qs,k) → ∀ f ∈ visits qs, checkedFrame token hs f
+def Within (dep : Option Deployment) (token : Address) (hs : List Header)
+    (allow : Admission) (miss : Frame → Prop) :=
+  ∀ a, dep = some a → ∀ xs, allow a xs = true →
+    ∀ qs k, driveJournal a.entry xs = some (qs,k) → ∀ f ∈ visits qs, f.owner = token →
+      allows hs f ∨ miss f
 
 /-- Discharge coverage of the entire journal from the role certificate. -/
-theorem within {Scope : Type} {c : Leaf.Catalog Scope}
+theorem within {Scope : Type} {c : Leaf.Catalog Scope} {allow : Admission} {miss : Frame → Prop}
+    (sound : SoundInputs roots allow)
+    (admit : ∀ a xs, allow a xs = true → ∀ i ∈ xs, i.frame.owner = token →
+      allows hs i.frame ∨ miss i.frame)
     (mixed : MixedFromActivation init rt plan ctor encode inv router ds groups pre targets codes
       (localABI c.profile.code hs) peers txs roots)
     (present : installed init rt peers txs token c = true) :
-    Within (deploy ((init,rt)::peers) txs roots) roots token hs := by
+    Within (deploy ((init,rt)::peers) txs roots) token hs allow miss := by
   obtain ⟨d,s,fee,_,found,created,_,_,all⟩ := mixed
   simp only [installed,found,Option.any_some,decide_eq_true_eq] at present
   intro a deployed xs ok qs k played
@@ -119,9 +124,7 @@ theorem within {Scope : Type} {c : Leaf.Catalog Scope}
     intro calls fit
     obtain ⟨rs,last,_,ran,steps,_⟩ := all {} calls fit
     exact ⟨rs,last,ran,nested steps ((Creation.others present.1).1.trans present.2.2)⟩
-  obtain ⟨direct,extra⟩ := Bool.and_eq_true_iff.mp ok
-  have admitted : requests roots d.request.addr xs = true := direct
-  obtain ⟨_,_,ran,children⟩ := total.journal (requests.sound admitted)
+  obtain ⟨_,_,ran,children⟩ := total.journal (sound _ _ ok)
   cases Option.some.inj (ran.symm.trans played)
   intro f m
   obtain ⟨q,member,atFrame⟩ := List.mem_flatMap.mp m
@@ -131,10 +134,8 @@ theorem within {Scope : Type} {c : Leaf.Catalog Scope}
     rw [ServiceRoots.journalOrder played] at seen
     obtain ⟨i,mem,eq⟩ := List.mem_map.mp seen
     rw [← show i.frame = q.frame from congrArg Prod.fst eq]
-    intro owner
-    have hit := List.all_eq_true.mp extra i mem
-    simpa only [allows,owner,bne_self_eq_false,Bool.false_or,List.any_eq_true] using hit
+    exact admit _ _ ok i mem
   · obtain ⟨x,mem,rfl⟩ := List.mem_map.mp below
-    exact children q member x mem
+    exact fun owner => .inl (children q member x mem owner)
 
 end FormalEVM.IR.Auto.Batch.JournalReplay
