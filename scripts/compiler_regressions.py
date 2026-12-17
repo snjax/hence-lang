@@ -151,7 +151,7 @@ def controls(linked):
         probes.extend(["ServiceNetwork", "ServiceRoots", "ServiceLeaves", "ServiceSlotPolicy", "ServiceVisits",
                        "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "ServiceRootInputs", "FundedInputs", "TokenPeers", "JournalTree"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity",
-                        "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectCertificate"])
+                        "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
         modules.extend(["IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults"])

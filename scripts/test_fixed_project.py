@@ -117,10 +117,14 @@ class TestProject(unittest.TestCase):
             rec = client.history.replays[0]
             audit, checked, applied = rec.network(
                 0, client.rules.tokens, client.indices, ["clientArgs", "peerArgs"], {1: " false"},
-                "Client.certified" if tables else "Client.paired", "native_decide")
+                "Client.certified" if tables else "Client.paired", "native_decide", ["Customer", "Asset"])
             self.assertIn("ProjectNetwork.Certified init0 image0 [(init1, image1)]", audit)
             self.assertEqual(audit.count("ProjectNetwork.provider "), len(client.indices))
             self.assertEqual(applied.count("ProjectNetwork.providerRule "), len(client.indices))
+            self.assertIn("ProjectNetwork.Replayed init0 image0 [(init1, image1)]", audit)
+            self.assertEqual(audit.count("ProjectNetwork.providerResult "), len(client.indices))
+            self.assertIn("ProjectNetwork.clientKeys _root_.Customer.methods", checked)
+            self.assertIn("_root_.Asset.methods Provider1.pairReadIds Provider1.pairWriteIds", checked)
             for name in client.rules.tokens:
                 addr = rec.workload.addresses[name]
                 self.assertIn(f"Bootstrap.starts 1 {addr} trace0", checked)
@@ -360,8 +364,10 @@ def replay(package, tmp, anvil, source):
             assert cert.count(b"ProjectNetwork.providerRule ") == 2 * len(manifest["roles"])
             for i in range(2):
                 assert f"theorem trace{i}Checked ".encode() in cert
-                assert f"ProjectNetwork.certify trace{i}Ready ".encode() in cert
+                assert f"ProjectNetwork.complete trace{i}Ready ".encode() in cert
+                assert f"theorem trace{i}Executed ".encode() in cert
                 assert f"ProjectReplay.requests trace{i} 1".encode() in cert
+            assert cert.count(b"ProjectNetwork.Replayed ") == 2
             assert cert.count(b"Batch.ProjectReplay.firstDivergence ") == 4
             assert cert.count(b"Batch.ProjectReplay.binds ") == 4
             assert [r["gasUsed"] for r in history["replays"]] == [3749019, 6306827]

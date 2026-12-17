@@ -430,7 +430,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             clauses.append(claim)
             proofs.append(proof)
             evidence.append(term)
-            claim, proof, term = replay.network(k, fields, indices, inputs, modes, cert, closed)
+            claim, proof, term = replay.network(k, fields, indices, inputs, modes, cert, closed, names)
             clauses.append(claim)
             proofs.append(proof)
             evidence.append(term)
@@ -510,7 +510,7 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
         modules["import FormalEVM.IR.Auto.Batch.PairObserved"] = None
         if observed.replays:
             modules["import FormalEVM.IR.Auto.Batch.ModelReplay"] = None
-            modules["import FormalEVM.IR.Auto.Batch.ProjectCertificate"] = None
+            modules["import FormalEVM.IR.Auto.Batch.ProjectReceipts"] = None
     modules.update(imports)
     expected = "\n".join([*modules, spec_head, spec_tail])
     proof = proof_head + "\n" + proof_tail

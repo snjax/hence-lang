@@ -258,7 +258,7 @@ def generate_many(sources, trust, *, extra_modules=()):
     views.build_modules(*views.MIXED, *extra_modules,
                         *(m for plan, _ in sources for m in link.dependencies(plan.rules)),
                         *(("IR.Auto.Batch.PairObserved",) if any(p.history for p, _ in sources) else ()),
-                        *(("IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.ProjectCertificate") if any(p.history and p.history.replays
+                        *(("IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.ProjectReceipts") if any(p.history and p.history.replays
                                                                 for p, _ in sources) else ()),
                         *(m for p in programs for m in views.address_modules(p)),
                         *(m for p in programs for m in views.shared_modules(p)))
@@ -372,7 +372,8 @@ def run(action, source, directory, trust):
         for i, r in enumerate(plan.history.replays):
             print(f"Trace {i}: checked {len(r.steps)} receipts, {r.workload.nested} children, "
                   f"{sum(r.used)} gas, including deployments.")
-        print("Exact gas applies only to these traces. See Linked.lean for the general premises.")
+        print("Admission, key separation and exact gas checked for these traces. "
+              "See Linked.lean for the general premises.")
     else:
         print("Requires deployed images, valid activation, covered and separated keys and local-only direct calls.")
         print("Receipts may revert. No gas guarantee. See Linked.lean for the exact premises.")

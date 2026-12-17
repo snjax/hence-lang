@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.ProjectNetwork
+import FormalEVM.IR.Auto.Batch.ProjectReceipts
 
 namespace TestProjectNetwork
 open FormalEVM DSL.Fixed IR.Auto.Batch ProjectReplay
@@ -96,6 +96,24 @@ private def deep (call : Transaction) := [token,second,router,outer,call,deploy]
 #guard !Bootstrap.starts 1 303 (deep twice)
 #guard !go (deep {twice with children := twice.children.take 1}) [(1,303)] extended
 
+-- The same executable test used on the generated client and provider proofs.
+private def executed (ts : List Transaction) (test : ProjectNetwork.Test := fun _ _ => true)
+    (roles : List (Nat × World.Address) := [(1,303),(2,404)]) :=
+  ProjectNetwork.replay (image code).1 code [image code,image relay] roles ts test
+private def live (t : Transaction) := [token,router,deploy,t]
+#guard executed (live forward)
+#guard executed interleaved (roles := [(1,303),(1,505)])
+#guard !executed (live forward) (roles := [(1,303)])
+#guard !executed (live forward) (fun _ _ => false)
+#guard !executed (live {forward with children := []})
+#guard !executed (live {forward with used := forward.used + 1})
+#guard !executed (live {forward with result := .reverted []})
+#guard !executed (live {forward with limit := 20000})
+#guard !executed (live {forward with deploy := some 1})
+#guard !executed (live {forward with input := []})
+#guard !executed (live {forward with target := 202})
+
 #print axioms Bootstrap.created
 #print axioms ProjectNetwork.linked
+#print axioms ProjectNetwork.complete
 end TestProjectNetwork

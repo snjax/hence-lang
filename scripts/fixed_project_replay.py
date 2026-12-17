@@ -98,7 +98,7 @@ class Replay:
     def roles(self, fields, indices):
         return [(i, self.workload.addresses[f]) for f, i in zip(fields, indices, strict=True)]
 
-    def network(self, index, fields, indices, inputs, modes, certificate, closed):
+    def network(self, index, fields, indices, inputs, modes, certificate, closed, names):
         """Use the checked activation as a common starting point for all future requests."""
         tag = f"trace{index}"
         ns = "Batch.ProjectReplay.ProjectNetwork"
@@ -108,6 +108,9 @@ class Replay:
         images = f"((init0, image0) :: {others})"
         proof = [f"theorem {tag}Ready : {ns}.available {images} {peers} {tag} = true := by {closed}"]
         model = f"({ns}.main {inputs[0]})"
+        result = f"({ns}.clientResult {inputs[0]})"
+        keys = f"({ns}.clientKeys _root_.{names[0]}.methods Client.pairReadIds Client.pairWriteIds)"
+        resolve = f"{ns}.resolveClient"
         rule = f"({ns}.clientRule {certificate})"
         for pos, (i, address) in enumerate(roles):
             start = f"{tag}Start{pos}"
@@ -116,13 +119,19 @@ class Replay:
             member = "(.tail _ " * pos + "(.head _)" + ")" * pos
             policy = (f"(fun _ => by rfl) (fun _ => clearImage{i})" if modes[i] else
                       "(by intro h; contradiction) (by intro h; contradiction)")
-            provider = f"({ns}.provider {images} {tag} {i} {address} {inputs[i]}{modes[i]})"
-            model = f"({ns}.combine {model}\n      {provider})"
+            args = f"{images} {tag} {i} {address} {inputs[i]}{modes[i]}"
+            model = f"({ns}.combine {model}\n      ({ns}.provider {args}))"
+            result = f"({ns}.combine {result}\n      ({ns}.providerResult {args}))"
+            keys = (f"({ns}.join {keys}\n      ({ns}.providerKeys {tag} {address} "
+                    f"_root_.{names[i]}.methods Provider{i}.pairReadIds Provider{i}.pairWriteIds))")
+            resolve = f"({ns}.Resolves.both {resolve} {ns}.resolveProvider)"
             instance = (f"({ns}.providerRule (i := {i}) (x := {address}) Provider{i}.certified "
                         f"{policy} (by rfl) {member} {start})")
             rule = f"({ns}.Applies.both {rule}\n      {instance})"
-        claim = f"{ns}.Certified init0 image0 {others} {peers} {tag} {model}"
-        return claim, "\n".join(proof), f"{ns}.certify {tag}Ready {rule}"
+        params = f"init0 image0 {others} {peers} {tag}"
+        proof.append(f"theorem {tag}Executed : {ns}.replay {params} {keys} = true := by {closed}")
+        claim = f"({ns}.Certified {params} {model} ∧\n      {ns}.Replayed {params} {result})"
+        return claim, "\n".join(proof), f"{ns}.complete {tag}Ready {rule} {tag}Executed {resolve}"
 
     def render(self, index, fields, indices, client, closed, *, targets="targets",
                slots="Client.slots", tables=False, replay="Batch.ProjectReplay.firstDivergence"):
