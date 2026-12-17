@@ -14,6 +14,7 @@ import pool_workspace as ws
 UNRELATED = (
     "Exchange.Factory", "Market.Peer", "Market.PeerAssembly", "Market.PeerCall",
     "Market.PeerQuote", "Market.Find", "Market.FindReturn", "IR.Auto.ServiceFind",
+    "Exchange.PriceKernel", "Exchange.PriceExit",
     "Market.Request", "IR.Auto.ServicePerform", "Exchange.Proportion", "Market.Proportion",
 )
 FEE = "DSL.Exchange.Fee"
@@ -35,18 +36,64 @@ def graph():
         assert "DSL.Exchange.Interfaces" in imports(name), name
     for name in ("Exchange.Price", "Market.Proportion"):
         assert "Exchange.Push" in imports(name), name
+    # The block proof and the expansion of DSL guards can run in parallel.
+    for name in ("Exchange.Price", "IR.Auto.QuoteReplay"):
+        assert {FEE, "DSL.Exchange.Rate", "Exchange.PriceKernel", "Exchange.PriceExit"} <= imports(name)
+        assert "DSL.Exchange.Price" not in imports(name)
     for name in ("DSL.Exchange.Extended", "DSL.Exchange.Liquidity.Terms"):
         assert {FEE, PROGRAM} <= imports(name) and CHECK not in imports(name), name
     for name in ("Market.Replay", "Market.StateHistory", "Market.RootInputs"):
         assert {FEE, PROGRAM, CHECK, "DSL.Exchange.Source", "DSL.LP.Source",
-                "Exchange.Price", "IR.Auto.ServicePayEth", *UNRELATED} <= imports(name), name
+                "DSL.Exchange.Price", "DSL.Exchange.Quote", "Exchange.Price",
+                "IR.Auto.ServicePayEth", *UNRELATED} <= imports(name), name
     print(f"Market imports OK: {len(UNRELATED)} fee-independent modules, both translations retained")
 
 
-def lake():
+def reprice(root):
+    """Check the new source against both linked price routines and eight stale operands."""
+    import sys
+    sys.path.insert(0, str(ws.ROOT / "backend"))
+    from price import Image, emit
+
+    def routines(net, scale):
+        image = Image()
+        image.emit("reject: DEST 0 0 REVERT")
+        emit(image, net=net, scale=scale)
+        image.emit("reply: DEST 0 STORE 32 0 RETURN")
+        return image.link(), image.labels
+
+    code, labels = routines(998, 1000)
+    old, old_labels = routines(997, 1000)
+    wrong, wrong_labels = routines(997, 1001)
+    assert labels == old_labels == wrong_labels and len(old) == len(code) == len(wrong)
+    positions = [i for i, (a, b) in enumerate(zip(code, wrong, strict=True)) if a != b]
+    assert len(positions) == 8
+    source = f"""import FormalEVM.IR.Auto.QuoteReplay
+import FormalEVM.DSL.Exchange.Quote
+open FormalEVM Exchange.Price
+{market_fee.market.literal("compiled", "EVM.Bytes", code)}
+{market_fee.market.literal("stale", "EVM.Bytes", old)}
+def accepted (bs : EVM.Bytes) : Bool :=
+  check bs {labels["priceInput"]} {labels["reject"]} {labels["reply"]} .input &&
+  check bs {labels["priceOutput"]} {labels["reject"]} {labels["reply"]} .output
+#guard (swapNet, swapScale) == (998, 1000)
+example : accepted compiled = true := by decide +kernel
+#guard !accepted stale
+"""
+    for i in positions:
+        source += f"#guard !accepted (compiled.set {i} {wrong[i]})\n"
+    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.QuoteReplay",
+                    "FormalEVM.DSL.Exchange.Quote"], cwd=root, check=True)
+    subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=root,
+                   input=source, text=True, check=True)
+    print("Repriced DSL accepted both new blocks and rejected the old code and 8 single edits")
+
+
+def lake(rebuild=False):
     # Use a private copy of a warm build. No artifact or trace is changed by
     # the test. Lake itself checks all source inputs including include_str.
-    stable = ("Exchange.Factory", "Market.Peer", "IR.Auto.ServicePerform", "Market.Proportion")
+    stable = ("Exchange.Factory", "Market.Peer", "IR.Auto.ServicePerform", "Market.Proportion",
+              "Exchange.PriceKernel", "Exchange.PriceExit")
     work = ws.ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:
@@ -64,10 +111,12 @@ def lake():
             else:
                 assert result.returncode == 0, result.stdout
 
-        fresh(*stable, "DSL.Exchange")
+        fresh(*stable, "DSL.Exchange", "Exchange.Price")
         market_fee.configure(root, (998, 1000), (997, 1000))
         fresh(*stable)
-        fresh("DSL.Exchange", stale=FEE)
+        fresh("Exchange.Price", stale=FEE)
+        if rebuild:
+            reprice(root)
         abi = root / "FormalEVM/DSL/Exchange/Interfaces.lean"
         with abi.open("a") as f:
             f.write("\n-- invalidate ABI consumers\n")
@@ -78,7 +127,8 @@ def lake():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lake", action="store_true", help="also check a warm local Lake build")
+    parser.add_argument("--reprice", action="store_true", help="also rebuild and test the changed pricing rules")
     args = parser.parse_args()
     graph()
-    if args.lake:
-        lake()
+    if args.lake or args.reprice:
+        lake(args.reprice)

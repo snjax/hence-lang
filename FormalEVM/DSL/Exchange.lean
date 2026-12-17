@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Exchange.Exact
 import FormalEVM.DSL.Exchange.Interfaces
 import FormalEVM.DSL.Exchange.Fee
 import FormalEVM.DSL.LP
@@ -13,10 +14,6 @@ def factory (s : State) := s (.scalar "factory")
 
 inductive Direction where
   | ethToToken | tokenToEth
-  deriving Repr, DecidableEq
-
-inductive Exact where
-  | input | output
   deriving Repr, DecidableEq
 
 def quoteName : Direction → Exact → String

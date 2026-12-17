@@ -1,32 +1,11 @@
-import FormalEVM.DSL.Exchange.Price
-import FormalEVM.Proof.Arithmetic
+import FormalEVM.DSL.Exchange.Rate
+import FormalEVM.Exchange.PriceExit
 
 namespace FormalEVM.Exchange.Price
 open EVM DSL.Exchange
 set_option maxHeartbeats 800000
 
-/-- Values at the unique conditional jump in each routine. A nonzero word
-    rejects the call. Both operands are consumed only after the check. -/
-structure Operands where
-  bad : Nat
-  a : Nat
-  b : Nat
-
-def evaluate : Exact → Nat → Nat → Nat → Operands
-  | .input, x, y, n =>
-    let t := swapNet*n % modulus
-    let a := y*t % modulus
-    let b := (t + swapScale*x % modulus) % modulus
-    ⟨flag (swapScale > b/x) ||| (a/y/swapNet ^^^ n), a, b⟩
-  | .output, x, y, n =>
-    let a := x*(swapScale*n % modulus) % modulus
-    let v := (y+modulus-n) % modulus
-    let b := swapNet*v % modulus
-    ⟨(swapNet ^^^ b/v) ||| (a/x/swapScale ^^^ n), a, b⟩
-
-def result : Exact → Nat → Nat → Nat
-  | .input, a, b => a/b
-  | .output, a, b => (1+a/b) % modulus
+def evaluate := Kernel.evaluate swapNet swapScale
 
 /-- A positive multiplicand must survive the round trip. The zero divisor
     case is ruled out by the same equality, since EVM DIV then gives zero. -/
@@ -71,7 +50,7 @@ private theorem input (x y n : Nat) (pos : 0 < n) :
   have reverse : (n*swapNet*y%modulus)/y/swapNet = n ↔ 0 < y ∧ n*swapNet*y < modulus := by
     rw [Nat.div_div_eq_div_mul,Nat.mul_comm y,Nat.mul_assoc,reverseProduct pos]
     simp
-  simp only [evaluate,price,result,eq,sum,Nat.or_eq_zero_iff,Proof.flag_zero,Proof.xor_zero,reverse]
+  simp only [evaluate,Kernel.evaluate,price,result,eq,sum,Nat.or_eq_zero_iff,Proof.flag_zero,Proof.xor_zero,reverse]
   by_cases fit : 0 < y ∧ n*swapNet*y < modulus
   · have small := Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right (n*swapNet) fit.1) fit.2
     simp only [sumGuard small]
@@ -106,7 +85,7 @@ private theorem output (x y n : Nat) (fitY : y < modulus) (pos : 0 < n ∨ 0 < x
     · rw [Nat.div_div_eq_div_mul,Nat.mul_comm x n,Nat.mul_assoc,reverseProduct hn]
       simp
     · simp [Nat.eq_zero_of_not_pos hn,pos.resolve_left hn]
-  simp only [evaluate,price,result,eq,Nat.or_eq_zero_iff,Proof.xor_zero,reverse]
+  simp only [evaluate,Kernel.evaluate,price,result,eq,Nat.or_eq_zero_iff,Proof.xor_zero,reverse]
   simp only [eq_comm (a := swapNet), reverseProduct (by decide : 0 < swapNet)]
   by_cases fit : 0 < x ∧ x*n*swapScale < modulus
   · simp only [difference fitY fit.1 fit.2]
