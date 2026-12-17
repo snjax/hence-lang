@@ -20,6 +20,7 @@ import fixed_roles
 import fixed_upgrade as upgrade
 import fixed_upgrade_books as books
 import fixed_views as views
+import guarded_providers
 from verify import unique
 from verify_pair_bundle import compare
 
@@ -155,15 +156,12 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
         inputs = {}
         for i, (v, name, _, code, _) in enumerate(self.peer_specs, 1):
             mode, _ = fixed_pair_certificate.entry_proof(bytes(code), local=True)
-            binders.append(f"plan{i} router{i} groups{i} rd{i} wr{i}")
-            witnesses.extend(f"{v}.{key}" for key in ("creationPlan", "router", "groups", "pairReadIds", "pairWriteIds"))
+            p = inputs[i] = guarded_providers.Provider(i, v, name, mode)
+            binders.append(p.binders)
+            witnesses.extend(p.witnesses)
             conditions.append(f"← {v}.safe_eq")
-            args = (f"EarlierPeers.creation{i} EarlierPeers.runtime{i} plan{i} _root_.{name}.init "
-                    f"{v}.slots {v}.pairBase {v}.condition router{i} {v}.events _root_.{name}.methods "
-                    f"groups{i} rd{i} wr{i}{mode}")
-            claims.append(f"PairCertificate {args}")
+            claims.append(f"PairCertificate {p.args()}")
             terms.append(f"{v}.certified")
-            inputs[i] = v, args, mode
             if not self.peer_requests:  # Otherwise the account checker already proves this.
                 self.proof += (f"theorem leaf{i} : World.Execution.Coverage.localOnly EarlierPeers.runtime{i} "
                                f"= true := by {closed}\n")
@@ -174,7 +172,8 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
                f"{records} rootDeploy)")
         ns = "ProjectReplay.ProjectNetwork"
         for pos, (i, d) in enumerate(zip(self.plan.indices, deploys, strict=True)):
-            v, args, mode = inputs[i]
+            p = inputs[i]
+            v, args, mode = p.v, p.args(), p.mode
             member, policy = network.role_evidence(pos, i, mode)
             active = f"(ProjectReplay.ProjectSymbolic.active valid rolesMatch {member})"
             rule = (f"({ns}.throughRule (i := {i}) (x := {d}.addr) upgradedCoverage "
@@ -223,7 +222,8 @@ theorem proxyCoverage : {images}.all
         txs = f"({ps}.history {images} {records} rootDeploy)"
         model = term = None
         for pos, (i, d) in enumerate(peers):
-            v, args, mode = self.provider_inputs[i]
+            p = self.provider_inputs[i]
+            v, args, mode = p.v, p.args(), p.mode
             member, policy = network.role_evidence(pos, i, mode)
             audit = f"({host}.via proxyConfig {txs} {d}.addr {args})"
             rule = (f"({host}.viaRule (cfg := proxyConfig) (i := {i}) (x := {d}.addr) "
@@ -247,23 +247,40 @@ theorem proxyCoverage : {images}.all
             proof += f"{host}.blocked proxyConfig, "
             earlier = fixed_proxy.implementation("Earlier", name)
             newer = fixed_proxy.implementation("Later", later)
-            claim += f"""PairProxy.GuardedProject proxyConfig proxyInit pE _root_.{name}.init
+            providers = guarded_providers.proofs(
+                self.provider_inputs, peers, images, txs, records, network=("proxyPeers", "proxyInit", runtime))
+            leaves = ", ".join(f"leaf{i}" for i in dict.fromkeys(self.plan.indices))
+            tokens = "[" + ", ".join(f"({i}, {d}.addr)" for i, d in peers) + "]"
+            claim += f"""(PairProxy.GuardedProject proxyConfig proxyInit pE _root_.{name}.init
       {earlier} {newer} migrate EarlierPeers.targets EarlierPeers.images ∧
+    ∀ {binders} : {ps}.Deploy,
+      {ps}.GuardedNetwork proxyConfig proxyInit proxyPeers pE _root_.{name}.init
+        {earlier} {newer} migrate {records} rootDeploy {tokens} {first} {first + 1}
+        EarlierPeers.targets {providers.domains} {providers.result}) ∧
     """
             for version, client in [("Earlier", name), ("Later", later)]:
                 self.proof += f"""
 theorem {version}Width : PairProxy.ReplyBound _root_.{client}.methods 100 := by
   verify_reply_bound
 """
-            proof += f"""PairProxy.GuardedUniversal.project
-        (PairProxy.Delivers.universal
+            proof += f"""{ps}.withNetwork
+      (PairProxy.GuardedMixed.project
+        (PairProxy.Delivers.mixedUniversal
           (PairProxy.delivers (PairProxy.Model.verified Earlier.certified)
             (PairProxy.Model.verified Later.certified) compatible
             (PairProxy.relay ({host}.protects proxyConfig Earlier.certified)
               ({host}.protects proxyConfig Later.certified)) EarlierWidth LaterWidth)
           (PairProxy.Model.verified Earlier.certified) ({host}.template Earlier.certified proxyChecked))
         (t₂ := LaterPeers.targets) (roles := EarlierPeers.roles)
-        ⟨fixedEarlier, routesEarlier, fixedLater, routesLater, fun _ => rfl, supplied.1⟩, """
+        ⟨fixedEarlier, routesEarlier, fixedLater, routesLater, fun _ => rfl, supplied.1⟩)
+      (fun linkedProxy {binders} =>
+        {ps}.guardedNetwork (a := {providers.concrete_model}) linkedProxy
+          ({host}.template Earlier.certified proxyChecked) (by decide +kernel)
+          (l := EarlierInit) (r := LaterInit) (by rfl) (by rfl) (by rfl)
+          (by simp only [EarlierPeers.images, List.all_cons, List.all_nil, {leaves}, Bool.and_true])
+          ({ps}.family ({host}.template Earlier.certified proxyChecked) proxyCoverage
+            (fun valid rolesMatch => {providers.rule}))
+          {providers.resolve}), """
         return claim, proof
 
     def claim(self, args, specs):
@@ -337,7 +354,7 @@ class ProviderProxy(fixed_proxy.Template):
 
 class GuardedProxy(ProviderProxy):
     gated = True
-    modules = ("IR.Auto.Batch.GuardedRoles", "IR.Auto.Batch.GuardedUpgrade")
+    modules = ("IR.Auto.Batch.GuardedNetwork", "IR.Auto.Batch.GuardedUpgrade", "IR.Auto.Batch.GuardedFunding")
 
 
 def migration(plans, groups, trust, requests, *, proxy=None):
@@ -436,9 +453,10 @@ def verify(old, first, new, second, *, trust=None, out=None, proxy_config=None, 
         print("Provider DSL histories also span upgrade() on the generated proxy, including failed calls.")
         print("Both journals require admission and combined key separation per provider, including discarded visits.")
         if proxy.gated:
-            print("Locked entries fail, including upgrade(). After successful creation, pinned peer and")
-            print("implementation images and separate pair keys cover every direct zero-value, fee-free")
-            print("request sequence, including retries, rollback and migration. Cross-version economics are excluded.")
+            print("Locked entries fail, including reads and upgrade(). GuardedNetwork derives admission for")
+            print("funded direct requests interleaved across the proxy and its declared local providers.")
+            print("Deployment, role and constructor checks are required. Key collisions yield conflict witnesses")
+            print("instead of DSL correspondence for the affected scope. Cross-version economics are excluded.")
         else:
             print("Client DSL equivalence under delegation and cross-version economics are outside this theorem.")
     else:

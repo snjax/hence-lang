@@ -60,13 +60,14 @@ private theorem ofSeries {net : List Bundle.Item} {xs : List ServiceReplay.Reque
 def providerCodes (images : Images) (declared : List (Nat × Address)) :=
   declared.map fun role => (images[role.1]?.getD ([],[])).2
 
-private theorem pinned (ready : Ready images declared j item) :
+theorem pinnedRoles {all : List (Nat × Address)} (ready : Ready images all j item)
+    (subset : declared ⊆ all) :
     Remote.pins j.ledger.code (declared.map (fun role => role.2.val)) (providerCodes images declared) = true ∧
     ∀ x ∈ declared.map Prod.snd, Calls.precompile x = false ∧ j.ledger.code x ∈ providerCodes images declared := by
   have each (role : Nat × Address) (mem : role ∈ declared) :
       Calls.precompile role.2 = false ∧ j.ledger.code role.2 = (images[role.1]?.getD ([],[])).2 :=
-    ⟨(ready.linked _ (role_mem mem)).native,ready.installed _ (role_mem mem)⟩
-  clear ready
+    ⟨(ready.linked _ (role_mem (subset mem))).native,ready.installed _ (role_mem (subset mem))⟩
+  clear ready subset
   constructor
   · induction declared with
     | nil => rfl
@@ -124,7 +125,7 @@ theorem activated {d : Start} {s : EVM.Storage.State} {fee : Nat}
   unfold Timed.invoke Start.request at initial
   rw [width] at initial
   have picked := selected z initial
-  obtain ⟨pins,localCodes⟩ := pinned ready
+  obtain ⟨pins,localCodes⟩ := pinnedRoles ready (List.Subset.refl _)
   rw [matching,← picked] at pins
   let start := Creation.activate d.request.addr rt s d.peers {}
   let root := client d boot rt s fee

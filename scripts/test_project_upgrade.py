@@ -192,7 +192,10 @@ class TestTransition(unittest.TestCase):
                 self.assertEqual(claim.count("ProjectNetwork.Guarded.via "), 2)
                 self.assertIn("Guarded.Blocked proxyConfig.gatedRuntime", claim)
                 self.assertIn("PairProxy.GuardedProject", claim)
-                self.assertIn("PairProxy.GuardedUniversal.project", rule)
+                self.assertIn("ProjectSymbolic.GuardedNetwork", claim)
+                self.assertEqual(claim.count("ProjectNetwork.providerResult "), 2)
+                self.assertEqual(rule.count("ProjectNetwork.providerRule "), 2)
+                self.assertIn("PairProxy.GuardedMixed.project", rule)
                 self.assertIn("fixedEarlier, routesEarlier, fixedLater, routesLater", rule)
                 self.assertNotIn("proxyConfig.runtime", claim)
                 self.assertEqual(rule.count("Guarded.protects proxyConfig"), 2)
@@ -311,7 +314,8 @@ private def tx (addr : World.Address) (name : String) (xs : List Nat) (sender :=
   {frame := ⟨addr,addr,sender,0,data,1000000,false⟩, opening := some {}}
 """
     runtime = "proxyConfig.gatedRuntime" if gated else "proxyConfig.runtime"
-    source += PROXY_JOURNALS.replace("proxyConfig.runtime", runtime) if proxy else """
+    source += (PROXY_JOURNALS.replace("proxyConfig.runtime", runtime)
+               .replace("-- network inputs", NETWORK_INPUTS if gated else "")) if proxy else """
 private def sampled {α : Type} (ds : List (DSL.Fixed.Endpoint α)) (inputs : List PairScope.Request) :=
   let ids := fun names : List String =>
     ds.zipIdx.filterMap fun (d,i) => if names.contains d.header.name then some i else none
@@ -349,6 +353,19 @@ private def journals : Option Bool := do
 end FormalEVM.Request
 """
     up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
+
+
+NETWORK_INPUTS = """let allCalls := xs ++ [denied,short,ready] ++ ys
+  let peers : List (Nat × World.Address) := [(1,303),(1,404)]
+  let check := ProjectReplay.ProjectSymbolic.networkFunding pool peers j
+  guard (check allCalls)
+  guard (!check [tx proxyConfig.first "totalSupply()" []])
+  guard (!check [tx 505 "approve(address,uint256)" [pool.val,3]])
+  guard (!check [{approve with frame := {approve.frame with owner := pool}}])
+  guard (!check [{seed with opening := none}])
+  let (full,last) ← driveJournal j allCalls
+  guard (full.length == 16 && (ServiceRoots.selected pool full).length == 10)
+  guard (last.ledger.state.current pool Proof.Account.Proxy.tag == 1)"""
 
 
 PROXY_JOURNALS = """
@@ -399,6 +416,7 @@ private def journals : Option Bool := do
   let outputs := [0,2,4,5,6].filterMap (fun i => rs[i]?.map (fun q => q.receipt.exit))
   guard (outputs == [100,200,190,280,110].map plus)
   guard (z.ledger.state.current pool Proof.Account.Proxy.tag == 1)
+  -- network inputs
   let keys := Provider.keys [] 303 Provider1DSL.Token.methods [2] [4,5] qs rs
   return keys.length == 8 && keys.all (· == (author.val,pool.val)) &&
     PairScope.check (fun key => LP.limit key.1 key.2) keys
@@ -432,7 +450,10 @@ def linked(folder, packages, *, reserve=False, proxy=False, gated=False):
         if gated:
             assert "Guarded.Blocked proxyConfig.gatedRuntime" in text
             assert "PairProxy.GuardedProject" in text
-            assert "PairProxy.Delivers.universal" in text
+            assert text.count("ProjectNetwork.providerResult ") == 2
+            assert text.count("ProjectSymbolic.providerDomain ") == 2
+            assert "ProjectSymbolic.GuardedNetwork" in text
+            assert "PairProxy.Delivers.mixedUniversal" in text
             assert "PairProxy.ReadySeries" not in text
             assert text.count("verify_reply_bound") == 2
         assert "(2, proxyConfig.first), (3, proxyConfig.second)" in text
@@ -452,9 +473,10 @@ def check_network(text, indices):
     assert "ProjectReplay.ProjectNetwork.continuation " + args + ")\n" in text
     assert text.count("ProjectNetwork.through LaterImage ") == len(indices)
     assert text.count("ProjectNetwork.throughRule ") == len(indices)
+    families = 3 if "Guarded.viaRule " in text else 2 if "Proxy.viaRule " in text else 1
     for i in set(indices):
         assert text.count(f"theorem leaf{i} : World.Execution.Coverage.localOnly EarlierPeers.runtime{i} ") == 1
-        assert text.count(f" leaf{i} (by rfl)") == indices.count(i) * (2 if "Proxy.viaRule " in text or "Guarded.viaRule " in text else 1)
+        assert text.count(f" leaf{i} (by rfl)") == indices.count(i) * families
     for pos, i in enumerate(indices):
         assert f"peer{pos}.addr EarlierPeers.creation{i} EarlierPeers.runtime{i} plan{i} " in text
         assert f"(i := {i}) (x := peer{pos}.addr) upgradedCoverage Provider{i}.certified " in text

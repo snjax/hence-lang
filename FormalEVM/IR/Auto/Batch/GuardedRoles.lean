@@ -70,11 +70,11 @@ def GuardedProject (d : Config) (wrapper : EVM.Bytes) (plan : Timed.Plan)
     rt = d.gatedRuntime ∧ ∃ a, Timed.invoke ctor req (decode plan.types.length data) = .done a ∧
       Timed.Exact (left.slots a) s ∧
       (Remote.pins j.ledger.code (targets a) codes = true →
-      ∀ xs, Requests req.addr xs → apart (footprint left right xs) = true →
-        GatedExecutes left right extend d req.addr (footprint left right xs) j xs (.inl a))
+      ∀ xs, LocalRequests req.addr j xs → apart (mixedKeys req.addr left right xs) = true →
+        GatedExecutes left right extend d req.addr (mixedKeys req.addr left right xs) j xs (.inl a))
 
-theorem GuardedUniversal.project {wrapper : EVM.Bytes} {plan : Timed.Plan} {ctor : Constructor α}
-    (h : GuardedUniversal d wrapper plan ctor left right extend)
+theorem GuardedMixed.project {wrapper : EVM.Bytes} {plan : Timed.Plan} {ctor : Constructor α}
+    (h : GuardedMixed d wrapper plan ctor left right extend)
     (routes : RoutedUpgrade left right extend t₁ t₂ roles codes) :
     GuardedProject d wrapper plan ctor left right extend t₁ codes := by
   intro req data rt s fee peers j created code
