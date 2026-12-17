@@ -146,6 +146,11 @@ def inputs(work, package, rows):
     assert extra["prefixHistory"]["methods"] == extra["localHistory"]["methods"] + ["set_name"]
     assert extra["prefixHistory"]["domain"] == "JournalReplay.direct"
     assert extra["prefixHistory"]["stop"] == "JournalReplay.Diagnosed"
+    stable = extra["stableRole"]
+    assert stable["theorem"] == "JournalReplay.StableRole" and stable["confirmedInTrace"]
+    assert stable["excluded"] == "pool as top-level sender to LP"
+    assert "JournalReplay.handoffConfirmed" in proof.read_text()
+    assert "JournalReplay.stableRole" in proof.read_text()
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}

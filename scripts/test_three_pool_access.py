@@ -14,6 +14,9 @@ def main(package):
     assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (64, 47, 6143985)
     assert replay["journals"]["contracts"] == ["pool", "lp", "coin0", "coin1", "coin2"]
     assert replay["journals"]["selectors"] == "all"
+    stable = replay["journals"]["inputs"]["stableRole"]
+    assert stable["theorem"] == "JournalReplay.StableRole" and stable["confirmedInTrace"]
+    assert stable["excluded"] == "pool as top-level sender to LP"
     joint = replay["journals"]["inputs"]["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}

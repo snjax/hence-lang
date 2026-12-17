@@ -91,7 +91,7 @@ def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
                      "FormalEVM.IR.Auto.Batch.JournalCheck", "FormalEVM.CurveLP.Text",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport",
-                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalPrefix",
+                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalHandoff",
                      "FormalEVM.CurveLP.Wire")
 
 
@@ -134,6 +134,11 @@ def initializations(history):
                 and len(t["input"]) >= 74):
             bases.append(dict(transaction=start + 1, issuer="0x" + t["input"][34:74].lower()))
     return bases
+
+
+def pool_handoff(history):
+    bases = initializations(history)
+    return len(bases) == 2 and bases[1]["issuer"] == history.workload.addresses["pool"].lower()
 
 
 def read_requests(path):
@@ -267,6 +272,13 @@ def replay_report(history, trust, requests=None):
         pool="Projected", coins="Accounted or TokenConflict", lp="AuthoredHistory or allowance collision",
         stop="first unsupported request reaches a precompile",
         onlyAt=dict(target="lp", method="set_name", issuer="different from pool"))
+    inputs["stableRole"] = dict(
+        theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
+        setup="successful retained LP call assigning issuer to pool after activation",
+        confirmedInTrace=pool_handoff(history), field="issuer", holder="pool",
+        scope="every direct suffix with zero value and no fee, arbitrary calldata and keep",
+        excluded="pool as top-level sender to LP", nested="all routed calls",
+        result="complete journal and unchanged issuer or distinct colliding LP allowance keys")
     inputs["probed"] = dict(
         inputs["automatic"], domain="JournalReplay.complete", calldata="any on pool, coins and LP",
         selected=True, diagnostic=dict(
@@ -355,6 +367,9 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
 """
     bases = initializations(history)
     handoff = bases[0]["transaction"]
+    confirmed = pool_handoff(history)
+    witness = (f"JournalReplay.handoffConfirmed deployment lpAddress CurveLP.textSource.key "
+               f"(JournalReplay.inputs (trace0.drop {handoff})) = true ∧\n  " if confirmed else "")
     workload = (f"JournalReplay.inputs (trace0.drop {handoff})" if requests is None else
                 "[\n  " + ",\n  ".join(requests[0]) + "]")
     defs += f"""def deployment := JournalReplay.deploy [(init0,image0),(init1,image1),(init2,image2)]
@@ -422,7 +437,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
-  deployment.any (fun a => JournalReplay.complete a journalInputs) = true ∧
+  JournalReplay.StableRole deployment lpAddress CurveLP.textSource.key ∧
+  {witness}deployment.any (fun a => JournalReplay.complete a journalInputs) = true ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
   JournalReplay.Partitioned deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
@@ -544,6 +560,17 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     (IR.Auto.Batch.JournalReplay.requestsExcept.sound registered
       (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
         (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
+  have safeFit : IR.Auto.Batch.JournalReplay.fits CurveLP.code ThreePool.lpMethods ThreePool.roles
+      [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
+  have restricted := ThreePool.certified.boundRoles routes
+    (IR.Auto.Batch.JournalReplay.fits.services safeFit peers.2)
+  have inner := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog)
+    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
+    ThreePool.fixedPeers restricted active journals present (by native_decide)
+    (ThreePool.certified.network routes network) access
+    (IR.Auto.Batch.JournalReplay.requestsExcept.sound registered
+      (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
+        (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
   have cert := CurveLP.installedText
   unfold CurveLP.InstalledText at cert
   have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory (fun _ => CurveLP.External.rejection)
@@ -551,7 +578,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     localProof, probe.1, ?_, ?_, IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix foreign.2,
-    selectedJournal.probed, admissible, catalog,
+    ?_, """ + ("?_, " if confirmed else "") + """selectedJournal.probed, admissible, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -566,7 +593,12 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
     exact certifiedPrefix
-  · unfold deployment init0 image0 at combined ⊢
+  · unfold deployment init0 image0
+    rw [bootBytes,bodyBytes]
+    exact IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
+      inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
+      (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
+""" + ("  · native_decide\n" if confirmed else "") + """  · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
@@ -591,7 +623,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n"
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
             "import FormalEVM.IR.Auto.Batch.ServiceLeaves\n"
-            "import FormalEVM.IR.Auto.Batch.JournalPrefix\n"
+            "import FormalEVM.IR.Auto.Batch.JournalHandoff\n"
             "import FormalEVM.CurveLP.Wire\n"
             "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)

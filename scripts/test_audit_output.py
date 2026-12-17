@@ -49,7 +49,7 @@ class LeanBatch(unittest.TestCase):
             ValueReplay CompareReplay MemoryBranch EmitInv
         """.split())
         extra = set("""
-            TextAudit JournalABI JournalSelfProbe LedgerClosure LedgerMiss LedgerWire
+            TextAudit JournalABI JournalSelfProbe Protected LedgerClosure LedgerMiss LedgerWire
             FixedDialogue FixedChecked FixedMax FixedMin FixedState TimedProperty Assumed
             InferRemote InferSends FixedPeer TokenPeer TokenSends RoleTokens RoleHistory
             RoleBalances RoleAssets RoleAccounts Ordered TokenCoverage TokenValues
