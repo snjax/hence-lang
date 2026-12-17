@@ -43,12 +43,38 @@ class Image:
     def emit(self, text):
         self.source.extend(text.split())
 
+    def prepared(self):
+        """Assemble invariant runs once before trying alternative prefix lengths.
+
+        Keep references, alignment and tables symbolic. Every trial still
+        starts with fresh labels and converges independently in link().
+        """
+        source = []
+        run = bytearray()
+        for op in self.source:
+            if type(op) is bytes:
+                run.extend(op)
+            elif op in OPS:
+                run.append(OPS[op])
+            elif op.endswith(":") or op.startswith("@") or op in ("ALIGN2", "TABLE"):
+                if run:
+                    source.append(bytes(run))
+                    run.clear()
+                source.append(op)
+            else:
+                run.extend(push(int(op, 0)))
+        if run:
+            source.append(bytes(run))
+        return Image(source)
+
     def link(self, table=None):
         for _ in range(len(self.source)):
             labels = {}
             code = bytearray()
             for op in self.source:
-                if op.endswith(":"):
+                if type(op) is bytes:
+                    code.extend(op)
+                elif op.endswith(":"):
                     name = op[:-1]
                     if name in labels:
                         raise ValueError("duplicate label " + name)
@@ -67,7 +93,7 @@ class Image:
                     code.extend(push(int(op, 0)))
             if self.labels == labels:
                 for op in self.source:
-                    if op.startswith("@") and op[1:] not in labels:
+                    if type(op) is not bytes and op.startswith("@") and op[1:] not in labels:
                         raise ValueError("undefined label " + op)
                 if table and any(labels[k] % 2 for k in table):
                     raise ValueError("misaligned dispatch target")

@@ -91,6 +91,32 @@ class Dispatch(unittest.TestCase):
         self.check_linear(narrow, [TAGS[2], TAGS[1]], 1, 30)
         self.check_linear(wide, [TAGS[2], TAGS[1]], 2, 32)
 
+    def test_prepared_relocations(self):
+        # Include both directions, an alias, a prefix relocation and a
+        # forward jump which grows by one byte on crossing PC 255.
+        body = generate.Image()
+        body.emit("g.landing: start: DEST 0 @reject JUMPI @end JUMP 0xabcd POP end: DEST @start JUMP")
+        prepared = body.prepared()
+        self.assertNotEqual(prepared.source, body.source)
+        methods = {"g": (TAGS[0], 0, True)}
+        widths = set()
+        for size in range(237, 261):
+            for miss in (0, 5, size - 1):
+                raw = generate.Image(["0"] * miss + ["reject:"] + ["0"] * (size - miss) + body.source)
+                code = raw.link()
+                trial = bucket.fixed_layout(prepared, methods, bytes(size), reject_pc=miss)
+                self.assertEqual(trial, (code, raw.labels, {TAGS[0]: size}))
+                widths.add(raw.labels["end"] - size)
+        self.assertGreater(len(widths), 1)
+        self.assertEqual((prepared.labels, body.labels), ({}, {}))
+        table = generate.Image()
+        table.emit("TABLE 1 0xff ADD ALIGN2 arm: DEST 0 0 REVERT")
+        self.assertEqual(table.prepared().link(["arm"] * 32), table.link(["arm"] * 32))
+        for text, reason in (("0 @absent JUMP", "undefined label"),
+                             ("a: DEST 0 a: STOP", "duplicate label")):
+            with self.assertRaisesRegex(ValueError, reason):
+                generate.Image(text.split()).prepared().link()
+
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for kernel checks")
     def test_router_bytes(self):
         source = ["import FormalEVM.IR.GatedBucket", "open FormalEVM IR",
@@ -288,6 +314,23 @@ class Dispatch(unittest.TestCase):
                     self.assertEqual(getters(tags, **args), image)
                 self.assertLess(count, calls.call_count)
             self.assertEqual(getters(tags, match_code=image.code), image)
+
+    def test_reuse_selector_search(self):
+        # A collision in the low table triggers the default hash search.
+        # Several bodies are ranked for this ABI, including a packed entry.
+        tags = (1, 2, 3, 4, 6, 33)
+        args = dict(guarded=False, expected_calls=100, packed_entry=True, place_methods=True)
+        with patch.object(bucket, "choose", wraps=bucket.choose) as search, \
+             patch.object(generate, "push", wraps=generate.push) as push:
+            image = getters(tags, **args)
+            self.assertEqual(search.call_count, 1)
+            count = push.call_count
+            push.reset_mock()
+            with patch.object(generate.Image, "prepared", lambda image: image):
+                self.assertEqual(getters(tags, **args), image)
+            self.assertLess(count, push.call_count)
+            self.assertEqual(search.call_count, 2)  # No state shared across builds.
+        self.assertEqual(getters(tags, guarded=False, match_code=image.code), image)
 
     def test_filter_wrong_bodies_before_ranking(self):
         # Include an unsized selector ending in zero, mixed PUSH1/2 PCs,

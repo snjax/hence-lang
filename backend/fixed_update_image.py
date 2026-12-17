@@ -6,6 +6,7 @@ Lean definitions. A mixed runtime exposes the action subset to the caller and
 leaves getters and external queries for separate proofs.
 """
 from dataclasses import dataclass
+from functools import cache
 from itertools import product
 import json
 from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_sized, fixed_stack, fixed_updates, generate, lift
@@ -178,7 +179,7 @@ def _body_hint(code, methods, guarded):
 
 
 def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True,
-          mixed_jumps=False, place_methods=False, minimax_dispatch=False, price_headers=False):
+          mixed_jumps=False, place_methods=False, minimax_dispatch=False, price_headers=False, *, choose_mode=None):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -195,7 +196,7 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
         if not low[0] and all(len(group) <= 1 for group in low):
             mode = "low"
         else:
-            mode = bucket.choose(tags, False, sized_arms=True)
+            mode = (choose_mode or bucket.choose)(tuple(tags), False, sized_arms=True)
     if expected_calls is not None and (type(expected_calls) is not int or expected_calls < 0):
         raise ValueError("expected calls must be a nonnegative integer")
 
@@ -208,6 +209,7 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
     # Within a single body, only the length of the router and the rejection
     # destination affect the relocation fixed point. A new selector order or
     # bit slice still needs its own prefix. Never share across body variants.
+    body = body.prepared()
     layouts = {}
 
     def assemble(mode, width, order=tags):
@@ -644,6 +646,9 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     sources = {}
     replay_stack = not guarded and match_code is not None and fixed_stack.hint(match_code)
     hint = None if packed_entry else _body_hint(match_code, methods, guarded)
+    # The baseline table depends on the validated selector order alone.
+    # Keep this memo local; every alternative body is still linked and priced.
+    choose_mode = cache(bucket.choose)
 
     def candidate(lock_local, *, costs=None, windows=False, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -712,7 +717,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                     if len(data) != len(match_code) or data[len(stub):] != match_code[len(stub):]:
                         return None
                 result = _link(source, methods, names, expected_calls, match_code, creation_plan,
-                               call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch, price_headers)
+                               call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch, price_headers,
+                               choose_mode=choose_mode)
                 if sized_entry and fold and result[3] == "absolute":
                     sources[result[0]] = source, names
                 return result

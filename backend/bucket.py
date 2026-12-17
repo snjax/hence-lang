@@ -50,7 +50,7 @@ def fixed_gate(label, tag, count):
 def fixed_layout(image, methods, stub, names=None, *, reject_pc=None):
     """Resolve the body against a trial prefix without changing the input image."""
     miss = stub[3] if reject_pc is None else reject_pc  # optional PUSH0 TLOAD PUSH1 reject JUMPI
-    space = ["0"] * miss + ["reject:"] + ["0"] * (len(stub) - miss)
+    space = [b"\x5f" * miss, "reject:", b"\x5f" * (len(stub) - miss)]
     image = replace(image, source=space + image.source, labels={})
     data = image.link()
     targets = {tag: image.labels[(names[name] if names is not None else name) + ".landing"]
@@ -204,11 +204,14 @@ def costs(tags, fallback, mode, *, sized_arms=False, max_depth=None):
     return hits, failed, sum(map(bool, buckets))
 
 
+def weighted_hits(hits, weights):
+    return sum(hits.values()) if weights is None else sum(g * weights[t] for t, g in hits.items())
+
+
 def score(tags, fallback, mode, weights=None, *, sized_arms=False, max_depth=None):
     hits, failed, occupied = costs(tags, fallback, mode, sized_arms=sized_arms, max_depth=max_depth)
     size = len(prefix(dict.fromkeys(tags, 0), 0 if fallback else None, mode, sized_arms=sized_arms))
-    return {"bytes": size, "hits": hits, "sum": sum(g * (1 if weights is None else weights[t])
-                                                    for t, g in hits.items()),
+    return {"bytes": size, "hits": hits, "sum": weighted_hits(hits, weights),
             "worst": max(hits.values()), "empty": failed[0], "unknownMax": max(failed),
             "occupied": occupied}
 

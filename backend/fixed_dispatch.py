@@ -71,7 +71,10 @@ def hits(tags, mode, encoding, weights=None):
         # Selector extraction, then 22 gas per comparison in dispatch order.
         return sum((11 + 22 * i) * (1 if weights is None else weights[tag])
                    for i, tag in enumerate(tags, 1))
-    total = bucket.score(tags, False, mode, weights, sized_arms=True)["sum"]
+    # The candidate has already been assembled. Do not emit a second
+    # dummy prefix just to recover the sum of hit costs.
+    prices, _, _ = bucket.costs(tags, False, mode, sized_arms=True)
+    total = bucket.weighted_hits(prices, weights)
     n = len(tags) if weights is None else sum(weights[tag] for tag in tags)
     return total - 6 * n if encoding in ("absolute", "sizedAbsolute") else total
 
