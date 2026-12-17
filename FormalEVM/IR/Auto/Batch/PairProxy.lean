@@ -205,7 +205,7 @@ theorem authorized (installed : Installed d.runtime q.entry q.frame)
   rw [Option.some.inj (ran.symm.trans (adminRun installed.native installed.image hit))]
   exact activate_iff d _ _ hit
 
-private theorem target {v : Bool} (bit : (project j f.owner).current tag = v.toNat) :
+theorem target {v : Bool} (bit : (project j f.owner).current tag = v.toNat) :
     (child d j f).codeAt = if v then d.second else d.first := by
   change Fin.ofNat (2^160) (d.word ((project j f.owner).current tag)) = _
   rw [bit,d.link]
