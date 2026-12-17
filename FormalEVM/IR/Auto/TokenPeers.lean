@@ -41,7 +41,7 @@ def peer (target : Address) (keys : Token.Scope) : LeafSpec DSL.State where
     intro c live
     exact (congrFun slots c.slot).trans (rep c live)
   certify := by
-    rintro j f a s ⟨image,valid,rep⟩ own atCode scope ran
+    rintro j f a s ⟨image,valid,rep⟩ own atCode scope _ ran
     have input : TokenReceipts.Inputs keys s j f :=
       ⟨valid,by rw [own]; exact rep,scope j⟩
     have result := TokenReceipts.executed ran (atCode ▸ image) input

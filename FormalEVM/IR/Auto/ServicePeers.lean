@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.ServicePreflight
 import FormalEVM.World.LeafHistory
+import FormalEVM.World.CodeNetwork
 
 /-! Recover all receipts once for finite service histories. Reuse the normal
     admission and activation checks and compose additional leaf certificates
@@ -79,6 +80,13 @@ inductive Sequence (l : LeafSpec α) : α → List RecordedCall → α → Prop
       (tail : Sequence l (if q.keep && q.receipt.exit.success then u else s) qs v) :
       Sequence l s (q :: qs) v
 
+theorem Sequence.discard {l : LeafSpec α} {q : RecordedCall} {s t}
+    (h : Sequence l s (q :: qs) t)
+    (discard : q.keep = false ∨ q.receipt.exit.success = false) : Sequence l s qs t := by
+  cases h with
+  | cons _ _ _ _ tail =>
+    rcases discard with h | h <;> simpa [h] using tail
+
 def Linked (l : LeafSpec α) (s : α) (qs : List RecordedCall) (k : State) : Prop :=
   (∀ q ∈ qs, Watched l.inspect q.entry (start q.entry q.frame) q.receipt) ∧
     ∃ v, Sequence l s qs v ∧ l.ready k v
@@ -93,10 +101,31 @@ theorem Request.leafReady (i : Request) (j : State) (o : Outcome)
     simp only [Attempt.finish,exit,Bool.and_true,Bool.and_false,
       Bool.false_eq_true,ite_false,ite_true] <;> assumption
 
-theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
+/-- Carry the execution-prefix witness to each actual child, including
+    children below a failed or discarded call. No DSL predicate is assumed. -/
+private theorem visited {f : Frame} {a : Outcome} (tree : Watched Executed j (start j f) a) :
+    Watched (fun u g _ => Coverage.Descendant j f u g) j (start j f) a := by
+  suffices aux : ∀ {k p o}, Watched Executed k p o → ∀ {g}, Coverage.Descendant j f k g →
+      Coverage.Reached (start k g) p → Watched (fun u h _ => Coverage.Descendant j f u h) k p o
+    from aux tree .root .start
+  intro k p o walk
+  induction walk with
+  | halt h => intros; exact .halt h
+  | next h _ ih => intro g node path; exact .next h (ih node (path.next h))
+  | enter h ran _ _ _ child rest =>
+    intro g node path
+    have seen := node.enter path h
+    obtain ⟨_,actual⟩ := ran.ran
+    exact .enter h ran seen (child seen .start)
+      (rest node (path.returned h (Coverage.Probe.completed ran.supported actual)))
+
+theorem linkAt (l : LeafSpec α) {s : α} (initial : l.ready j s)
     (played : driveJournal j inputs = some (qs,k))
     (root : ∀ q ∈ qs, q.frame.owner = l.target → q.frame.codeAt = l.target ∧ l.accepts q.frame)
-    (covers : ∀ q ∈ qs, l.acceptsAll q.receipt.observed) : Linked l s qs k := by
+    (covers : ∀ q ∈ qs, l.acceptsAll q.receipt.observed)
+    (direct : ∀ q ∈ qs, q.frame.owner = l.target → l.permit q.entry q.frame)
+    (nested : ∀ q ∈ qs, q.frame.owner ≠ l.target → ∀ ⦃u f⦄, f.owner = l.target →
+      Coverage.Descendant q.entry q.frame u f → l.permit u f) : Linked l s qs k := by
   induction inputs generalizing j qs s with
   | nil =>
     simp only [driveJournal,Option.some.injEq,Prod.mk.injEq] at played
@@ -127,18 +156,27 @@ theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
             l.ready o.pending u := by
           by_cases same : i.frame.owner = l.target
           · obtain ⟨atCode,valid⟩ := root _ (.head _) same
-            obtain ⟨empty,u,post,next⟩ := l.certify entry same atCode valid exec
+            obtain ⟨empty,u,post,next⟩ := l.certify entry same atCode valid (direct _ (.head _) same) exec
             exact ⟨u,Gate.noCalls tree empty,fun _ => ⟨atCode,post,empty⟩,fun ne => (ne same).elim,next⟩
-          obtain ⟨watch,u,flow,next⟩ := l.watch tree entry entry same (covers _ (.head _))
+          obtain ⟨watch,u,flow,next⟩ := l.watch (visited tree) entry entry same
+            (covers _ (.head _)) (fun _ _ _ visit own => nested _ (.head _) same own visit)
           exact ⟨u,watch,fun eq => (same eq).elim,fun _ => flow,next⟩
         obtain ⟨u,watch,here,flow,pending⟩ := step
         have settled := i.leafReady j o (l := l) opened pending
         obtain ⟨next,v,tailFlow,finish⟩ := ih settled tail (fun q h => root q (.tail _ h))
-          (fun q h => covers q (.tail _ h))
+          (fun q h => covers q (.tail _ h)) (fun q h => direct q (.tail _ h))
+          (fun q h => nested q (.tail _ h))
         refine ⟨?_,v,.cons entry here flow pending tailFlow,finish⟩
         intro q mem
         rcases List.mem_cons.mp mem with rfl|mem
         · exact watch
         · exact next q mem
+
+theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
+    (played : driveJournal j inputs = some (qs,k))
+    (root : ∀ q ∈ qs, q.frame.owner = l.target → q.frame.codeAt = l.target ∧ l.accepts q.frame)
+    (covers : ∀ q ∈ qs, l.acceptsAll q.receipt.observed)
+    (permit : ∀ u f, l.permit u f := by intros; trivial) : Linked l s qs k :=
+  linkAt l initial played root covers (fun _ _ _ => permit _ _) (by intros; apply permit)
 
 end FormalEVM.IR.Auto.ServiceReplay

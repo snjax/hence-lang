@@ -66,7 +66,7 @@ def Catalog.peer (c : Catalog Scope) (token : Address) (live : Scope) : LeafSpec
     rintro j k s ⟨n,image,rep⟩ code slots
     exact ⟨n,code.trans image,c.stable rep slots⟩
   certify := by
-    rintro j f a s ⟨n,image,rep⟩ own atCode scope actual
+    rintro j f a s ⟨n,image,rep⟩ own atCode scope _ actual
     obtain ⟨h,m,hit⟩ := List.any_eq_true.mp scope
     obtain ⟨hit,permitted⟩ := Bool.and_eq_true _ _ |>.mp hit
     have ok := hit

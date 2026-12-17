@@ -9,12 +9,14 @@ open Calls
 structure LeafSpec (α : Type) where
   target : Address
   accepts : Frame → Prop
+  /-- Additional frame-local facts, derived independently of the leaf model. -/
+  permit : State → Frame → Prop := fun _ _ => True
   ready : State → α → Prop
   post : State → Frame → Outcome → α → α → Prop
   transport : ∀ {j k s}, ready j s → k.ledger.code target = j.ledger.code target →
     k.ledger.state.current target = j.ledger.state.current target → ready k s
   certify : ∀ {j f a s}, ready j s → f.owner = target → f.codeAt = target → accepts f →
-    Executed j f a → a.observed = [] ∧ ∃ u, post j f a s u ∧ ready a.pending u
+    permit j f → Executed j f a → a.observed = [] ∧ ∃ u, post j f a s u ∧ ready a.pending u
 
 namespace LeafSpec
 
@@ -44,11 +46,21 @@ inductive Flow : State → Process → Outcome → α → α → α → Prop
       (rest : Flow j (resume t b) a s (if b.exit.success then v else u) w) :
       Flow j p a s u w
 
+/-- Reverting an enclosing frame restores both checkpoints, even when
+    some of its descendants committed successfully. -/
+theorem Flow.rollback {l : LeafSpec α} {s u v} (flow : l.Flow j p a s u v)
+    (failed : a.exit.success = false) : a.pending = j ∧ v = s := by
+  induction flow with
+  | halt => simp only [close] at failed ⊢; simp [failed]
+  | next _ _ ih => exact ih failed
+  | enter _ _ _ _ _ _ ih => exact ih failed
+
 /-- Only the leaf's installed image and persistent slots are carried. Every
     other component is taken from the actual frame when certifying it. -/
 theorem watch {s u : α} (tree : Watched check j p a) (saved : l.ready j s)
     (now : l.ready p.journal u) (away : p.env.owner ≠ l.target)
-    (scope : l.acceptsAll a.observed) :
+    (scope : l.acceptsAll a.observed)
+    (access : ∀ ⦃k f o⦄, check k f o → f.owner = l.target → l.permit k f) :
     Watched l.inspect j p a ∧ ∃ v, l.Flow j p a s u v ∧ l.ready a.pending v := by
   induction tree generalizing s u with
   | next move _ ih =>
@@ -61,7 +73,7 @@ theorem watch {s u : α} (tree : Watched check j p a) (saved : l.ready j s)
     refine ⟨.halt stop,_,.halt stop,?_⟩
     simp only [close]
     split <;> assumption
-  | @enter j p t a b move ran _ child rest ih ih' =>
+  | @enter j p t a b move ran seen child rest ih ih' =>
     have call := entered (Gate.localEnter move).1
     have same := Gate.entry_frozen call (Gate.Intact.refl l.target p.journal.ledger).toFrozen
     have entry : l.ready t.entry u := l.transport now same.code same.persistent
@@ -76,7 +88,7 @@ theorem watch {s u : α} (tree : Watched check j p a) (saved : l.ready j s)
         (t.child.owner ≠ l.target → l.Flow t.entry (start t.entry t.child) b u u v) := by
       by_cases here : t.child.owner = l.target
       · obtain ⟨empty,v,post,after⟩ := l.certify entry here (Gate.route call.dispatch away here)
-          (covers _ (.head _) here) ran
+          (covers _ (.head _) here) (access seen here) ran
         exact ⟨v,Gate.noCalls child empty,after,fun _ => ⟨post,empty⟩,fun ne => (ne here).elim⟩
       obtain ⟨nested,v,flow,last⟩ := ih entry entry here (fun o mem => covers o (.tail _ mem))
       exact ⟨v,nested,last,fun eq => (here eq).elim,fun _ => flow⟩

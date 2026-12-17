@@ -19,7 +19,8 @@ theorem accountSeries {α : Type} (l : LeafSpec α) {calls : List Invocation}
     {j final : State} {rs : List Outcome} {s : α}
     (ran : series calls j = some (rs,final))
     (direct : ∀ i ∈ calls, i.frame.codeAt = i.frame.owner) (initial : l.ready j s)
-    (covered : ∀ f ∈ frames calls rs, f.owner = l.target → l.accepts f) :
+    (covered : ∀ f ∈ frames calls rs, f.owner = l.target → l.accepts f)
+    (permit : ∀ k f, l.permit k f := by intros; trivial) :
     ∃ t, Explains l.ready (RootEffect l) calls j s rs final t ∧ l.ready final t := by
   induction calls generalizing j rs s with
   | nil =>
@@ -41,12 +42,12 @@ theorem accountSeries {α : Type} (l : LeafSpec α) {calls : List Invocation}
       split
       next own =>
         have same := (direct i (.head _)).trans own
-        obtain ⟨quiet,t,change,post⟩ := l.certify entered own same (covered _ (.head _) own) exec
+        obtain ⟨quiet,t,change,post⟩ := l.certify entered own same (covered _ (.head _) own) (permit _ _) exec
         exact ⟨t,⟨same,quiet,change⟩,post⟩
       next away =>
         have accepted : l.acceptsAll o.observed := fun x hx =>
           covered _ (.tail _ (List.mem_append_left _ (List.mem_map.mpr ⟨x,hx,rfl⟩)))
-        obtain ⟨watched,t,flow,post⟩ := l.watch tree entered entered away accepted
+        obtain ⟨watched,t,flow,post⟩ := l.watch tree entered entered away accepted (fun _ _ _ _ _ => permit _ _)
         exact ⟨t,⟨watched,flow⟩,post⟩
     obtain ⟨t,effect,settled⟩ := step
     obtain ⟨u,more,last⟩ := ih next (fun m h => direct _ (.tail _ h)) settled
