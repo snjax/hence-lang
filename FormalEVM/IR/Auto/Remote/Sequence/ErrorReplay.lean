@@ -1,10 +1,11 @@
 import FormalEVM.IR.Auto.Remote.Sequence.EventReplay
+import FormalEVM.DSL.Fixed.Normalize
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed
 
 /-- The event helper hashes a canonical ABI signature, ignoring indexed flags.
-    Use its high four bytes only as a hint. The kernel checks ErrorDecl.selector. -/
+    Use its high four bytes only as a hint. Check ErrorDecl.selector with the selected trust profile. -/
 private def errorSignature (e : ErrorDecl) : Event := ⟨e.name, e.inputs.map (·, false)⟩
 
 /-- Keep the dependent branch opaque until the rejecting machine edge is
@@ -29,14 +30,18 @@ theorem checkDenial {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storag
 
 /- Specialize the declared errors once per replay. The symbolic branch must
     still establish argument bounds and the exact slice returned by REVERT. -/
-syntax "replay_sequence_errors " ident (&"withEvents" ident)? (&"narrow")? "[" ident,* "]" : tactic
+syntax "replay_sequence_errors " ident (&"withEvents" ident)? (&"narrow")?
+    (&"nativeHashes")? "[" ident,* "]" : tactic
 
 open Lean Elab Meta Tactic in
 elab_rules : tactic
 | `(tactic| replay_sequence_errors $errors:ident $[withEvents $events:ident]? $[narrow%$narrow]?
-    [$extra:ident,*]) => withMainContext do
+    $[nativeHashes%$fast]? [$extra:ident,*]) => withMainContext do
   let es ← elabTerm errors none
-  let mut rules := extra.getElems
+  let check ← if fast.isSome then `(tactic| native_decide) else `(tactic| decide +kernel)
+  -- An acknowledgement wraps the action in another bind. Expose the
+  -- failing guard even when a success continuation packages the result.
+  let mut rules := extra.getElems.push (mkIdent ``DSL.Fixed.Normalize.bindAssoc)
   for decl in (← Inference.elements es) do
     let n := (← Eventful.proposeTag (mkApp (mkConst ``errorSignature) decl)) >>> 224
     let valid := mkIdent (← mkFreshUserName `errorValid)
@@ -45,12 +50,13 @@ elab_rules : tactic
     let subject ← Term.exprToSyntax decl
     let inputs ← Term.exprToSyntax (← whnf (mkApp (mkConst ``ErrorDecl.inputs) decl))
     let lit := Syntax.mkNumLit (toString n)
-    evalTactic (← `(tactic| have $valid : ErrorDecl.valid $subject = true := by decide +kernel))
-    evalTactic (← `(tactic| have $tag : ErrorDecl.selector $subject = $lit := by decide +kernel))
+    evalTactic (← `(tactic| have $valid : ErrorDecl.valid $subject = true := by $check:tactic))
+    evalTactic (← `(tactic| have $tag : ErrorDecl.selector $subject = $lit := by $check:tactic))
     evalTactic (← `(tactic| have $layout : ErrorDecl.inputs $subject = $inputs := rfl))
     rules := ((rules.push valid).push tag).push layout
   if let some ev := events then
-    evalTactic (← `(tactic| replay_sequence_events $ev:ident $[narrow%$narrow]? [$[$rules:ident],*,
+    evalTactic (← `(tactic| replay_sequence_events $ev:ident $[narrow%$narrow]? $[nativeHashes%$fast]?
+      [$[$rules:ident],*,
       separateDenial, checkDenial, reasonData, Reason.encode]))
   else if narrow.isSome then
     evalTactic (← `(tactic| replay_sequence_inputs [$[$rules:ident],*, separateDenial, checkDenial,

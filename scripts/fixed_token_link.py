@@ -1,5 +1,5 @@
 """Pin a Fixed client's requests to the certified standard token's exact bytes."""
-from concurrent.futures import ThreadPoolExecutor
+from lake_build import ReplayPool
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -153,7 +153,7 @@ def link(client, package, out=None, *, trust=None, creation=None, runtime=None, 
     require_acknowledgements(files)
     joint_files = fuel.named_package(client, package, trust, program, files) if funded else files
     table = fuel.proposal(program, client.stem, joint_files) if funded else None
-    with ThreadPoolExecutor(max_workers=views.workers()) as pool:
+    with ReplayPool(max_workers=views.workers()) as pool:
         joint = pool.submit(replay, (program, client.stem, joint_files), init, code, trust, table)
         report = views.replay(files, trust)
         proof, audit = joint.result()

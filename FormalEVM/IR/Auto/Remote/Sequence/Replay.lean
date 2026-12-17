@@ -84,8 +84,8 @@ theorem leadingWindow (ws : List Nat) (off n : Nat)
     simpa only [endAt] using List.take_left (l₁ := payload (ws.take ((off+n)/32))) (l₂ := payload (ws.drop ((off+n)/32)))
   simpa [List.drop_take] using congrArg (List.drop off) h
 
-macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
-  (simp (config := {contextual := true, implicitDefEqProofs := false, maxSteps := 300000}) [Models, program, Agrees, asks, sends,
+macro "sequence_reduce " contextual:term:max "[" rules:ident,* "]" : tactic => `(tactic|
+  (simp (config := {contextual := $contextual, implicitDefEqProofs := false, maxSteps := 300000}) [Models, program, Agrees, asks, sends,
     -Nat.not_lt, ← Nat.not_lt, Trace.eval, safeOp, Token.valid, Token.stack, Token.words, AbiCall.Ack.rest,AbiCall.Ack.consumed, AbiCall.Ack.compat, positive, WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, WP.words, -Nat.reducePow,
     List.getElem?_cons_zero, List.getElem?_cons_succ, readOK, operands, argsFor, World.Execution.StaticRead.Resume.rest, encoded, putWord,
     Sparse.put_nil_next, Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record,
@@ -98,6 +98,20 @@ macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
     applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
     Surface.params, Surface.message, overlay, modulus, wordBound, addrBound, DSL.Checked.sub,
     reducedWord, subGuard, subValue, subBound, $[$rules:ident],*]))
+
+macro "sequence_simp" "[" rules:ident,* "]" : tactic =>
+  `(tactic| sequence_reduce true [$[$rules:ident],*])
+
+/-- A typed rejection adds another branch below the ABI check. First reduce
+    its instruction spine without rebuilding the branch context at each
+    step. Plain sequences are cheaper in one pass. The rule list is only a
+    scheduling hint: finish_sequence still has to close every obligation. -/
+macro "sequence_admitted" "[" rules:ident,* "]" : tactic => do
+  if rules.getElems.any (fun r => r.getId.eraseMacroScopes == `reasonData) then
+    `(tactic| (sequence_reduce false [$[$rules:ident],*]
+               all_goals try sequence_simp [$[$rules:ident],*]))
+  else
+    `(tactic| sequence_simp [$[$rules:ident],*])
 
 macro "ack_cases" : tactic => `(tactic|
   (funext r
@@ -261,7 +275,7 @@ macro "one_sequence_input" "[" rules:ident,* "]" : tactic => `(tactic|
    try simp only [$[$rules:ident],*] at bounds
    apply viaAdmitted
    intro data bound
-   sequence_simp [admitted,fromWords,List.range_succ,cleanWord,ne_eq,bound,bounds,history,$[$rules:ident],*]
+   sequence_admitted [admitted,fromWords,List.range_succ,cleanWord,ne_eq,bound,bounds,history,$[$rules:ident],*]
    all_goals finish_sequence))
 
 macro "replay_sequence_inputs" "[" rules:ident,* "]" : tactic => `(tactic|

@@ -5,7 +5,7 @@ scopes add checked key sets and token books. With --proxy-config, a separate
 provider theorem spans a real upgrade() call to the generated wrapper.
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from lake_build import ReplayPool
 import json
 from pathlib import Path
 import subprocess
@@ -419,7 +419,7 @@ def verify(old, first, new, second, *, trust=None, out=None, proxy_config=None, 
         modules += proxy.modules
     generated = project.generate_many(sources, trust, extra_modules=modules)
     groups = [result.items for result in generated]
-    with TemporaryDirectory() as folder, ThreadPoolExecutor(max_workers=views.workers()) as pool:
+    with TemporaryDirectory() as folder, ReplayPool(max_workers=views.workers()) as pool:
         roots = [Path(folder) / name for name in upgrade.VERSIONS]
         for root in roots:
             root.mkdir()
