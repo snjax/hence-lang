@@ -83,6 +83,19 @@ class Product(unittest.TestCase):
         for slots in [[], self.slots[:3], ["a", "b", "c", "b"], ["a", "b", "c", "bad.field"]]:
             self.assertIsNone(infer(swap(), slots))
 
+    def test_only_empty_continuation(self):
+        empty = dict(tests=[], writes=[], logs=[])
+        row = dict(swap(), effect=empty)
+        self.assertEqual(infer(row, self.slots), infer(swap(), self.slots))
+        for effect in (dict(empty, tests=[["lt", ["lit", 0], ["arg", 0]]]),
+                       dict(empty, writes=[[0, ["arg", 0]]]),
+                       dict(empty, logs=[{"name": "Paid"}]),
+                       dict(empty, unknown=[]), {}, [], None):
+            self.assertIsNone(infer(dict(row, effect=effect), self.slots), effect)
+        self.assertIsNone(infer(dict(row, writes=[[0, "arg0"]]), self.slots))
+        row["following"][-1]["args"][0] = "self"
+        self.assertIsNone(infer(row, self.slots))
+
     def test_wrong_arithmetic(self):
         for index, replacement in [
                 (0, ["sub", ["temp", 1], ["temp", 3]]),
@@ -137,6 +150,20 @@ class Product(unittest.TestCase):
                   "set_option maxHeartbeats 16000000\nset_option maxRecDepth 64000\n" +
                   "".join(checks) + "end FormalEVM.ProductTest\n")
         views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=module)
+
+    @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for Lean")
+    def test_guard_before_reserves(self):
+        import fixed_views as views
+        from fixed_infer_flows import suggest
+        path = Path(__file__).resolve().parents[1] / "examples/fixed/DistinctMarket.lean"
+        source = path.read_text().replace("    let first ←", "    require (0 < n)\n    let first ←", 1)
+        plan, (slots, account) = views.propose(views._prelude(path.stem, source), path.stem, flow_names=True)
+        for row in plan[-1]:
+            self.assertEqual(row["before"], [["lt", ["lit", 0], ["arg", 0]]])
+        rules = suggest(plan[-1], slots, account)
+        self.assertEqual(rules.products, (("sellX", "coinX", "coinY", "997", "1000"),
+                                          ("sellY", "coinY", "coinX", "997", "1000")))
+        self.check_rules(path.stem, source, plan[4], rules.products)
 
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for Lean")
     def test_fixed_plans(self):

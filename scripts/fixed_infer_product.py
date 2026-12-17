@@ -79,7 +79,11 @@ def infer(row, slots):
     """Return (method, src, dst, fee, scale) in --product syntax, or None."""
     if not isinstance(row, dict) or row.get("types") != ["uint256", "uint256"]:
         return None
-    if row.get("reads") != [0, 1, 3] or row.get("writes") or row.get("effect"):
+    if row.get("reads") != [0, 1, 3] or row.get("writes"):
+        return None
+    # A guard before the first CALL also exports a continuation, even for
+    # `unchanged s`. Only the exact empty continuation is a pure exchange.
+    if "effect" in row and row["effect"] != {"tests": [], "writes": [], "logs": []}:
         return None
     try:
         steps = [row, *row["following"]]
