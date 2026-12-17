@@ -71,7 +71,7 @@ def _scale(a, b, depth, resolve, positive=()):
 
 
 def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None,
-                 consume=None, zero_guard=False, retained=None):
+                 consume=None, zero_guard=False, retained=None, compact_debits=False, funded=()):
     def known(x):
         return 0 < x[1] < 2**256 if x[0] == "lit" else tuple(x) in positive
 
@@ -129,6 +129,11 @@ def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, 
                     yield f"{block} {reject}"
                     depth += 1
                     continue
+            if compact_debits and op == "sub":
+                guard = _debit(reject, True, proven=(tuple(a), tuple(b)) in funded)
+                yield f"{operands(b, a)} {guard}"
+                depth += 1
+                continue
             guard = checked.GUARDS[op.upper() + "!"]
             # Sequence replay matches products in push order. Local replay
             # matches the same Checked.mul in EVM pop order.
@@ -423,10 +428,12 @@ def _indexed_row(row):
     return dict(row, log_offset=64)
 
 
-def _debit(reject, compact):
+def _debit(reject, compact, *, proven=False):
     # Inputs are [available, amount, ...] (top first). Compare before
     # consuming them, so underflow never executes SUB. The lifted trace
     # contains the actual branch, revert and subtraction, not a SUB! hint.
+    if proven:
+        return "SUB"
     if compact:
         return f"DUP2 DUP2 LT {reject} SUB"
     return f"{checked.GUARDS['SUB!']} {reject}"

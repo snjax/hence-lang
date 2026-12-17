@@ -1,0 +1,87 @@
+{
+  "compilerOptions": {
+    "client": {
+      "borrow_targets": true,
+      "compact_sequences": true,
+      "mixed_jumps": true,
+      "place_methods": true,
+      "retire_formula": true,
+      "share_payments": true,
+      "share_reads": true
+    },
+    "providers": {
+      "compact_debits": true,
+      "compact_indexed": true,
+      "compact_pairs": true,
+      "fuse_widths": true,
+      "guarded": false,
+      "mixed_jumps": true,
+      "place_getters": true,
+      "place_methods": true
+    }
+  },
+  "forecasts": {
+    "client": {
+      "call_weights": {
+        "addLiquidity": 7,
+        "allowance": 3,
+        "approve": 5,
+        "balanceOf": 2,
+        "quoteX": 2,
+        "quoteY": 1,
+        "removeLiquidity": 13,
+        "seed": 6,
+        "sellX": 2,
+        "sellY": 2,
+        "totalShares": 2,
+        "transfer": 3,
+        "transferFrom": 9
+      },
+      "expected_calls": 57,
+      "zero_transfer_percent": 8
+    },
+    "provider1": {
+      "call_weights": {
+        "approve": 4,
+        "balanceOf": 41,
+        "transfer": 12,
+        "transferFrom": 16
+      },
+      "expected_calls": 37,
+      "zero_transfer_percent": 0
+    }
+  },
+  "hardfork": "Cancun",
+  "historySHA256": "576992e2a969e04f304f8f3902884ba53dc538be52eb5ee0f6e6a4a1fea274ad",
+  "images": {
+    "PoolLeanOps": {
+      "client": {
+        "creation": {
+          "bytes": 1390,
+          "sha256": "ac683cc880a1e92f66b8793f2acc17b0620edd4fcea78aab788c185beba7a741"
+        },
+        "runtime": {
+          "bytes": 1316,
+          "sha256": "b4990272429f18938f2eb1648a1e5b3753ea871ac604af9f4e9310f0c9d3c79e"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 482,
+          "sha256": "97cbe8f962469587f8b4067121dab2ad917ac6be3599bab538c3febe86bfb934"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "87f5469050f52daf4b9f9dcd36695ad2cfdb99f5fafdd0e3736ad0ff6dca43a9"
+        }
+      }
+    }
+  },
+  "profileSHA256": "576992e2a969e04f304f8f3902884ba53dc538be52eb5ee0f6e6a4a1fea274ad",
+  "versions": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}

@@ -43,7 +43,7 @@ def profiles(spec, *, base=Path()):
     for key, hints in spec.items():
         fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods", "minimaxDispatch"}
         if key == "client":
-            fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets"))
+            fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets", "compactSequences"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
                            "compactPairs", "placeGetters"))
@@ -54,6 +54,7 @@ def profiles(spec, *, base=Path()):
                           ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("borrowTargets", "borrow_targets"), ("minimaxDispatch", "minimax_dispatch"),
+                          ("compactSequences", "compact_sequences"),
                           ("shareReads", "share_reads"), ("retireFormula", "retire_formula"),
                           ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
             if flag in hints:
@@ -88,7 +89,7 @@ def profiles(spec, *, base=Path()):
     return result
 
 
-def automatic_profiles(guided, *, minimax=False):
+def automatic_profiles(guided, *, minimax=False, compact=False):
     """Use the linked layout search without asking the author to pick EVM encodings.
 
     Only local, certified pair providers can omit the entry guard. A client can
@@ -98,6 +99,8 @@ def automatic_profiles(guided, *, minimax=False):
     if not guided:
         common["expected_calls"] = 0
     client = dict(**common, share_payments=True, share_reads=True, retire_formula=True, borrow_targets=True)
+    if compact:
+        client["compact_sequences"] = True
     if minimax:
         client["minimax_dispatch"] = True
     return dict(client=client,
@@ -152,7 +155,8 @@ def read(source):
                 raise ValueError("duplicate set of proof obligations")
             checks[name] = option
     minimax = spec.get("optimization") == "auto-minimax"
-    auto = minimax or spec.get("optimization") == "auto"
+    compact = spec.get("optimization") == "auto-compact"
+    auto = minimax or compact or spec.get("optimization") == "auto"
     hints = {} if auto else profiles(spec.get("optimization", {}), base=source.parent)
     history, guided = None, False
     if "history" in spec:
@@ -189,7 +193,7 @@ def read(source):
                 raise ValueError("duplicate set of proof obligations after inferring history scope")
             seen.append(option)
     if auto:
-        hints = automatic_profiles(guided, minimax=minimax)
+        hints = automatic_profiles(guided, minimax=minimax, compact=compact)
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

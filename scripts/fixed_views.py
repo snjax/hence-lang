@@ -351,6 +351,10 @@ def call_methods(dsl, out, sends, *, split=True):
             replay = replay.replace(tactic, "replay_sequence_math") + " model []"
             if out.round_up:
                 local_rules = "attribute [local simp ↓ high] Remote.Sequence.foldRoundUp Remote.Sequence.roundUpFlow in\n"
+            if any(".binary .sub" in trace for trace in hints):
+                # Normalize the lifted SUB before commutative rewriting
+                # moves the modulus across its left operand.
+                local_rules += "attribute [local simp ↓ high] Remote.subValue in\n"
         else:
             replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
     if intermediate or any(row.get("before") for row in sends):
@@ -703,7 +707,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                      fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False,
                      place_methods=False, call_history=None, share_reads=False, retire_formula=False,
-                     place_getters=False, borrow_targets=False, minimax_dispatch=False):
+                     place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -714,6 +718,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
     paired = pair_layout(program)
+    if compact_sequences and (action != "build" or shared_modules(program)):
+        raise ValueError("compactSequences applies to Fixed builds without shared arithmetic")
     if minimax_dispatch and (action != "build" or shared_modules(program)):
         raise ValueError("minimaxDispatch applies to Fixed builds without shared arithmetic")
     if share_reads and (action != "build" or shared_modules(program)):
@@ -832,7 +838,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
                                              compact_pairs=compact_pairs, place_methods=place_methods, share_reads=share_reads,
                                              retire_formula=retire_formula, place_getters=place_getters,
-                                             borrow_targets=borrow_targets, minimax_dispatch=minimax_dispatch)
+                                             borrow_targets=borrow_targets, minimax_dispatch=minimax_dispatch,
+                                             compact_sequences=compact_sequences)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "

@@ -253,7 +253,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
           retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False,
-          defer_pairs=False, quotient=False):
+          defer_pairs=False, quotient=False, compact_sequences=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -342,7 +342,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
                      live_targets=live_targets, last_use=last_use, exit_owner=exit_owner, batch=batch,
                      prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                      read_helpers=read_helpers, reuse_checks=reuse_checks,
-                     cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args)
+                     cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args,
+                     compact_sequences=compact_sequences)
     # Only remote traces replay STOP fetched beyond the last instruction.
     # Earlier inline releases must never fall through to the next method.
     if final_release and image.source[-4:] == ["0", "0", "TSTORE", "STOP"]:
@@ -419,7 +420,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
-                    minimax_dispatch=False):
+                    minimax_dispatch=False, compact_sequences=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -454,9 +455,16 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     borrow_targets reuses live addresses in the shared STATICCALL window.
     place_methods compares jump-delimited block placements and permits
     deeper indexed chains on skewed call mixes. Replay only needs match_code.
+    compact_sequences shortens guarded arithmetic on mixed calls and
+    reuses compact_debits for local moves in the same contract. Both
+    the early exit and the successful subtraction are lifted from bytes.
     minimax_dispatch minimizes the worst selector path first, then the
     usual forecast cost among eligible layouts with that same maximum.
     """
+    if type(compact_sequences) is not bool:
+        raise ValueError("expected a boolean compact sequences option")
+    if compact_sequences and match_code is not None:
+        raise ValueError("compact sequences only applies when building")
     if type(minimax_dispatch) is not bool:
         raise ValueError("expected a boolean minimax dispatch option")
     if minimax_dispatch and match_code is not None:
@@ -521,7 +529,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
-                      minimax_dispatch)
+                      minimax_dispatch, compact_sequences)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -530,7 +538,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters, borrow_targets, minimax_dispatch):
+            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -538,7 +546,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
                   reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False,
                   retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=False,
-                  literals=()):
+                  literals=(), compact_sequences=False):
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -549,8 +557,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                              read_helpers=read_helpers, reuse_checks=reuse_checks,
                              cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args,
-                             retain_indexed=retain_indexed, joins=joins, direct=direct, compact_debits=compact_debits,
-                             fuse_widths=fuse_widths, defer_pairs=defer_pairs, quotient=quotient)
+                             retain_indexed=retain_indexed, joins=joins, direct=direct,
+                             compact_debits=compact_debits or compact_sequences,
+                             fuse_widths=fuse_widths, defer_pairs=defer_pairs, quotient=quotient,
+                             compact_sequences=compact_sequences)
 
         if literals or compact_pairs:
             _fold_pair_keys(image, names, literals, compact_pairs)
@@ -896,8 +906,21 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if match_code is not None and any(r.following for r in reads):
         # Older computed views rewrote every argument after a STATICCALL.
         variants += [dict(v, reuse_args=False) for v in variants]
+    # Each replacement removes operations on both edges. Replay also
+    # searches the original emitter, without a forecast or flags.
+    full = variants[0]
+    if ((compact_sequences or match_code is not None) and _math_replay(calls)
+            and any(c.reads and (c.effect or any(s.before for s in c.following)) for c in calls)):
+        short = dict(full, compact_sequences=True)
+        if match_code is None:
+            variants = [short]
+        else:
+            # A legacy SUB! sequence is a scheduling hint only. Keep both
+            # options even when these bytes appear as data in PUSH literals.
+            legacy = b"\x80\x91\x90\x03\x80\x91\x10" in match_code
+            variants.insert(int(legacy), short)
     for options, (layout, gains) in product(variants, layouts):
-        if layout.get("prefixes") and options != variants[0]:
+        if layout.get("prefixes") and options != full and not options.get("compact_sequences"):
             continue
         try:
             gains = gains.copy()

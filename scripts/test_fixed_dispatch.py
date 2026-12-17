@@ -307,6 +307,59 @@ class Dispatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             getters(tags, place_methods=1, **profile)
 
+    def test_compact_sequences(self):
+        # Check a zero slot, then pass the difference between an external
+        # answer and an argument to another contract. No protocol names.
+        step = dict(target=1, tag=0x10100202, args=["sender", "temp1"],
+                    before=[["sub", ["temp", 0], ["arg", 0]]])
+        action = dict(name="adjust", target=0, tag=0x10100203, args=["self"], reads=[0],
+                      types=["uint256"], writes=[], before=[["eq", ["slot", 2], ["lit", 0]]],
+                      following=[step])
+
+        def build(**options):
+            return compile_runtime(fixed_updates.Updates([]), methods={"adjust": (0xabcdef12, 1, False)},
+                                   sends=[action], **options)
+
+        standard = build()
+        short = build(compact_sequences=True)
+        self.assertEqual(len(standard.code) - len(short.code), 5)
+        for image in (standard, short):
+            self.assertEqual(build(match_code=image.code), image)
+            proof = fixed_views.call_methods("Example", image, [action])
+            self.assertEqual(".binary .sub" in proof, image is short)
+            self.assertEqual("Remote.subValue" in proof, image is short)
+        # Reversing the comparison preserves length, but changes semantics.
+        broken = short.code.replace(bytes.fromhex("818110"), bytes.fromhex("818111"))
+        with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+            build(match_code=broken)
+        with self.assertRaises(ValueError):
+            build(compact_sequences=1)
+        with self.assertRaises(ValueError):
+            build(match_code=short.code, compact_sequences=True)
+
+    def test_compact_sequences_only_skip_the_exact_snapshot(self):
+        def guarded(n, limit):
+            step = dict(target=1, tag=0x10100202, args=["sender", "arg0"])
+            effect = dict(tests=[["sub", ["slot", 2], ["arg", 0]]],
+                          writes=[[2, ["temp", 1]]], logs=[])
+            action = dict(name="withdraw", target=0, tag=0x10100203, args=["self"], reads=[0],
+                          types=["uint256", "uint256"], writes=[], before=[["le", n, limit]],
+                          following=[step], effect=effect)
+            spec = dict(methods={"withdraw": (0xabcdef12, 2, False)}, sends=[action])
+            out = compile_runtime(fixed_updates.Updates([]), compact_sequences=True, **spec)
+            replay = compile_runtime(fixed_updates.Updates([]), match_code=out.code, **spec)
+            self.assertEqual(out, replay)
+            return (bytes.fromhex("818110") in out.code or bytes.fromhex("80919003809110") in out.code)
+
+        n, slot = ["arg", 0], ["slot", 2]
+        self.assertFalse(guarded(n, slot))
+        self.assertTrue(guarded(slot, n))
+        self.assertTrue(guarded(["arg", 1], slot))
+        self.assertTrue(guarded(n, ["slot", 3]))
+        # A fresh SLOAD must keep its guard, even at the original index.
+        with patch.object(fixed_update_image.fixed_sends, "_mixed_slots", return_value=set()):
+            self.assertTrue(guarded(n, slot))
+
     def test_minimax_dispatch(self):
         # Ensure the profile only influences compilation. The three-method
         # table loses on average at any volume, yet improves the final hit.

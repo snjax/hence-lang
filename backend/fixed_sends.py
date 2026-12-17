@@ -601,7 +601,7 @@ def _cache(call, budget, reuse):
     return keep
 
 
-def _paired_effect(effect, saved, resolve, depth, reject):
+def _paired_effect(effect, saved, resolve, depth, reject, *, compact_debits=False, funded=()):
     """Two checked changes by the same amount, stored in reverse order.
 
     Keep the saved second operand and one copy of the amount under the
@@ -622,16 +622,20 @@ def _paired_effect(effect, saved, resolve, depth, reject):
     # remaining readers after the two results have reached the stack.
     extra = int(top != "DUP1")
     prefix = top if extra else ""
-    first_guard = checked.GUARDS[op.upper()+"!"]
-    second_guard = checked.GUARDS[other.upper()+"!"]
+
+    def guard(kind, slot):
+        if kind == "sub":
+            return fixed_updates._debit(reject, compact_debits, proven=(tuple(slot), tuple(n)) in funded)
+        return f"{checked.GUARDS['ADD!']} {reject}"
+
     amount, first = resolve(n, depth + extra), resolve(a, depth + extra + 2)
-    return f"{prefix} {amount} DUP1 {first} {first_guard} {reject} SWAP2 {second_guard} {reject}"
+    return f"{prefix} {amount} DUP1 {first} {guard(op, a)} SWAP2 {guard(other, b)}"
 
 
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
          exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
-         reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True):
+         reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True, compact_sequences=False):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -713,7 +717,9 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         # in the same segment remain eligible for fusion.
         saved_at = []
         positive = set() if simplify_div else None
+        funded = set()
         requirements = partial(fixed_updates.requirements, resolve=resolve, scale=scale, positive=positive,
+                               zero_guard=compact_sequences, compact_debits=compact_sequences, funded=funded,
                                retained=saved if reuse_checks and call.reads and call.effect else None)
 
         def checks(tests, depth, consume=None):
@@ -742,6 +748,12 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             return depth + fixed_updates.results(tests[start:])
 
         depth = checks(call.before, 0)
+        if compact_sequences:
+            # The entry tests dominate every continuation. ABI words
+            # cannot change and only an already saved slot is the same
+            # physical operand across a call. Never infer this for SLOAD.
+            funded.update((tuple(slot), tuple(n)) for op, n, slot in call.before
+                          if op == "le" and n[0] == "arg" and slot[0] == "slot" and tuple(slot) in saved)
 
         # A batch has no intermediate bindings. Between requests, the
         # selector and target cover at most seven checked address words.
@@ -799,7 +811,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                         # reply rather than leaving two surplus words
                         # under the shared arithmetic.
                         rhs = resolve(step.before[0][2], depth)
-                        emit(f"{rhs} SWAP1 {checked.GUARDS['SUB!']} {reject}")
+                        emit(f"{rhs} SWAP1 {fixed_updates._debit(reject, compact_sequences)}")
                         retired.add(depth-1)
                         depth += 1
                     else:
@@ -958,7 +970,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         for slot, src in call.writes:
             emit(f"{source(src)} {slot} SSTORE")
         if pair_effects and call.sender_base is not None and call.effect and not pending and (
-                pair := _paired_effect(call.effect, saved, resolve, depth, reject)):
+                pair := _paired_effect(call.effect, saved, resolve, depth, reject,
+                                       compact_debits=compact_sequences, funded=funded)):
             emit(pair)
             for k, _ in call.effect["writes"]:
                 emit(f"{key(k, depth)} SSTORE")

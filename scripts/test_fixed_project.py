@@ -53,6 +53,19 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project.read(source)
 
+    def test_compact_profile(self):
+        for name in ("Market", "Pool"):
+            original = project.read(EXAMPLES / (name + "Auto.json"))
+            plan = project.read(EXAMPLES / (name + "LeanOps.json"))
+            self.assertEqual(plan.history.requests, original.history.requests)
+            self.assertEqual(plan.profiles, project.automatic_profiles(True, compact=True))
+            self.assertEqual(plan.profiles["providers"], original.profiles["providers"])
+            self.assertEqual(plan.profiles["client"], original.profiles["client"] | {"compact_sequences": True})
+        self.assertEqual(project.profiles({"client": {"compactSequences": True}}), {"client": {"compact_sequences": True}})
+        for hints in ({"providers": {"compactSequences": True}}, {"client": {"compactSequences": 1}}):
+            with self.assertRaises(ValueError):
+                project.profiles(hints)
+
     def test_minimax_profile(self):
         for name in ("Market", "Pool"):
             original = project.read(EXAMPLES / (name + "Auto.json"))
