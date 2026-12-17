@@ -122,6 +122,15 @@ def abstract(predicate):
             .replace('i.value', 'v').replace('i.data.length', 'n'))
 
 
+def read_fee(code, pc):
+    """Propose the non-SLOAD fee. ReadWord checks shape and cost separately."""
+    if code[pc + 1:pc + 4] == bytes.fromhex('5f5259'):
+        return 12
+    if code[pc + 1:pc + 5] == bytes.fromhex('5f526020'):
+        return 13
+    return 25
+
+
 def factory(code, get, make):
     """Return the exact entry sites and a proof, both checked against the bytes."""
     try:

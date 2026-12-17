@@ -2,6 +2,7 @@ import FormalEVM.DSL.AtomicFactory
 import FormalEVM.Proof.Arithmetic
 import FormalEVM.Proof.Steps
 import FormalEVM.World.LocalCreatePath
+import FormalEVM.IR.Auto.ReadWord
 
 /-! The public entry theorem is independent of a proposed router layout,
     instruction sequence or gas table. Invalid inputs must execute a concrete
@@ -80,5 +81,31 @@ theorem Dispatch.rejects {cfg : Config} {code : Bytes} {get make : Site} (h : Di
   rw [Matches, invalid] at path
   obtain ⟨cost,_,p,stop⟩ := path
   exact ⟨cost,LocalCreate.run_revert p stop img ordinary⟩
+
+/-- The registry is read from the storage context of this call. The account
+    whose bytes were selected may differ from the storage owner. -/
+def book (j : State) (f : World.Frame) : Registry := j.ledger.state.current f.owner
+
+def Lookup (cfg : Config) (code : Bytes) (base : Nat) : Prop :=
+  ∀ (j : State) (f : World.Frame) (key : Nat), j.ledger.code f.codeAt = code →
+    World.Calls.precompile f.codeAt = false →
+    decode cfg (World.Pure.input f).data (World.Pure.input f).value = some (.lookup key) →
+    transition cfg (book j f) (World.Pure.input f).data (World.Pure.input f).value [] =
+      some (book j f, reply (book j f key)) ∧
+    LocalCreate.run j f = some (ReadWord.result j f key base) ∧
+    (ReadWord.result j f key base).pending.ledger = j.ledger
+
+theorem Dispatch.lookup {cfg : Config} {code : Bytes} {get make : Site} {base : Nat}
+    (h : Dispatch cfg code get make) (body : ReadWord.checked code get.pc = true)
+    (price : get.cost + ReadWord.fee code get.pc = base) :
+    Lookup cfg code base := by
+  intro j f key img ordinary call
+  have path := h.2 (World.Pure.input f)
+  rw [Matches, route, call] at path
+  refine ⟨?_,?_,ReadWord.ledger ..⟩
+  · rw [transition, call]
+    rfl
+  · rw [← price]
+    exact ReadWord.run path.1 body img ordinary
 
 end FormalEVM.IR.Auto.FactoryEntry
