@@ -1,6 +1,7 @@
 """Compare methods of pinned project images against each compiler's lowest call total."""
 import argparse
 import csv
+import json
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent / "results" / "project_market"
@@ -26,10 +27,21 @@ def references(directory, *, frontier=False):
     return gas, best
 
 
-def report(directory, *, entry=False):
+def report(directory, *, entry=False, memory=False):
     # One measured binary pair per compiler and workload, even for losing methods.
-    gas, best = references(directory, frontier=entry)
+    gas, best = references(directory, frontier=entry or memory)
     layouts = ("compact", "topic", "entry") if entry else ("compact", "topic")
+    if memory:
+        layouts += ("guard-topic", "memory-topic", "guard", "memory")
+        for suffix in ("", "-topic"):
+            prior, newer = [json.loads((directory / (label + suffix) / "inputs.json").read_text())
+                            for label in ("guard", "memory")]
+            old, = prior["images"].values()
+            new, = newer["images"].values()
+            if old["client"] != new["client"] or prior["forecasts"] != newer["forecasts"]:
+                raise ValueError(f"{directory} client or forecast differs for {suffix or 'guard'}")
+            if new["provider1"]["runtime"]["bytes"] >= old["provider1"]["runtime"]["bytes"]:
+                raise ValueError(f"{directory} MSIZE did not reduce the provider runtime")
     for layout in layouts:
         extra, = rows(directory / layout, "settings")
         best.append(extra)
@@ -51,6 +63,11 @@ def report(directory, *, entry=False):
         expected = -3 if row["method"] == "approve" and row["ok"] == "True" else 0
         if delta != expected:
             raise ValueError(f"{directory} unexpected topic delta {delta} on receipt {row['index']}")
+        if memory:
+            for suffix in ("", "Topic"):
+                savings = int(row["MarketGuard" + suffix]) - int(row["MarketMemory" + suffix])
+                if savings < 0:
+                    raise ValueError(f"{directory} MSIZE regression on receipt {row['index']}")
         key = row["group"], row["method"], row["ok"]
         groups.setdefault(key, []).append(row)
     print(directory.relative_to(BASE.parent))
@@ -66,6 +83,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--entry", action="store_true",
                         help="include MarketEntry and select base competitors from the Cartesian product")
+    parser.add_argument("--memory", action="store_true",
+                        help="include the pair memory profiles and compare MarketMemory by method")
     args = parser.parse_args()
     for path in (BASE, BASE / "holdout"):
-        report(path, entry=args.entry)
+        report(path, entry=args.entry, memory=args.memory)

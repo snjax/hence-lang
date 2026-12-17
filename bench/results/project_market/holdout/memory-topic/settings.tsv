@@ -1,0 +1,2 @@
+image	client	token	deployMarket	deployToken	market	direct	deploy	calls	total
+MarketMemoryTopic	fixed/auto-compact+guard	fixed/auto+early-topic+size-keys	319229	576714	4785595	601563	895943	5387158	6283101

@@ -104,7 +104,7 @@ def report(name, package):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=("MarketTopic", "MarketEntry"))
+    parser.add_argument("name", choices=("MarketTopic", "MarketEntry", "MarketMemory", "MarketMemoryTopic"))
     parser.add_argument("package", type=Path)
     if not __debug__:
         parser.error("assertions must be enabled")
