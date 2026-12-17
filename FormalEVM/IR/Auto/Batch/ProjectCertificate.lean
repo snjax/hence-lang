@@ -63,12 +63,13 @@ def provider (images : Images) (txs : List Transaction) (i : Nat) (x : Address)
     (events : List Event) (ds : List (Endpoint σ)) (gs : List (IR.Auto.Coverage.Group σ))
     (r w : List Nat) (guarded : Bool := true) : Audit := fun j _ net xs qs k =>
   let item := roleItem images j (i,x)
-  item.image = code ∧ Bootstrap.Final boot p0 ctor slots pairs safe p events ds gs r w guarded
+  item.image = code ∧ Bootstrap.Final boot code p0 ctor slots pairs safe p events ds gs r w guarded
     (Bootstrap.before x txs) item net j xs qs k
 
 theorem providerRule (cert : PairCertificate boot code p0 ctor slots pairs safe p events ds gs r w guarded)
     (localProof : guarded = false → IR.Auto.Coverage.localRows gs = true)
     (safeImage : guarded = false → Unlocked.image code = true)
+    (quiet : World.Execution.Coverage.localOnly code = true)
     (hit : ((init,rt)::peers)[i]? = some (boot,code)) (mem : (i,x) ∈ roles)
     (active : Bootstrap.starts i x txs = true) :
     Applies init rt peers roles txs (provider ((init,rt)::peers) txs i x boot code p0 ctor
@@ -76,7 +77,7 @@ theorem providerRule (cert : PairCertificate boot code p0 ctor slots pairs safe 
   intro d s fee found made j entry net ready origin xs qs k fit ran
   unfold locate at found
   obtain ⟨ne,_,hist⟩ := Bootstrap.created found active hit
-  refine ⟨role_image hit,Bootstrap.result cert localProof ready.installed ready.linked
+  refine ⟨role_image hit,Bootstrap.result cert localProof quiet ready.installed ready.linked
     (role_mem mem) ?_ (role_image hit) ?_ fit ran⟩
   · rw [role_post]
     simpa only [roleItem,peer,j,Creation.activate,Opening.enter,ite_eq_right (Ne.symm ne)] using hist

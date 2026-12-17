@@ -191,6 +191,7 @@ class TestProject(unittest.TestCase):
             self.assertIn("ProjectNetwork.Certified init0 image0 [(init1, image1)]", audit)
             self.assertEqual(audit.count("ProjectNetwork.provider "), len(client.indices))
             self.assertEqual(applied.count("ProjectNetwork.providerRule "), len(client.indices))
+            self.assertEqual(applied.count("leaf1 (by rfl)"), len(client.indices))
             self.assertIn("ProjectNetwork.Replayed init0 image0 [(init1, image1)]", audit)
             self.assertEqual(audit.count("ProjectNetwork.providerResult "), len(client.indices))
             self.assertIn("ProjectNetwork.clientKeys _root_.Customer.methods", checked)

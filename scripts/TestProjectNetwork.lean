@@ -113,6 +113,45 @@ private def live (t : Transaction) := [token,router,deploy,t]
 #guard !executed (live {forward with input := []})
 #guard !executed (live {forward with target := 202})
 
+-- A successful child can be visible to evidence gathering without its
+-- storage write surviving a failed ancestor. Use the actual CALL opcodes.
+open IR.Auto IR.Auto.ServiceReplay
+private def aborting := relay.dropLast ++ [0x5f,0x5f,0xfd]
+private def staged (middle : EVM.Bytes) : State := {ledger := {
+  «state» := {current := fun a i => if a = 303 ∧ i = 202 then 7 else 0}
+  code := fun a => if a = 303 then code else if a = 404 then middle else outerCode}}
+
+private def rollback (middle : EVM.Bytes) (outermost keep outerOk midOk : Bool)
+    (expected : Nat) := Id.run do
+  let req : ServiceReplay.Request := {toInvocation := setup (if outermost then twice else forward),keep}
+  let next : ServiceReplay.Request := {toInvocation := setup approve,keep := false}
+  let some ([q,r],_) := driveJournal (staged middle) [req,next] | return false
+  let visits := q.receipt.observed
+  let some child := visits.getLast? | return false
+  return q.receipt.exit.success == outerOk && visits.length == (if outermost then 2 else 1) &&
+    (visits.head?.map (·.exit.success)) == some midOk && child.frame.owner == 303 &&
+    child.exit.success && ServiceRoots.Checks.footprint 303 [q] == [child.frame] &&
+    r.entry.ledger.state.current 303 202 == expected
+
+#guard rollback relay true true true true 12
+#guard rollback relay true false true true 7
+#guard rollback aborting true true true false 7
+#guard rollback aborting false true false true 7
+#guard !rollback aborting true true true false 12
+#guard !rollback relay true false true true 12
+
+-- The same two rollback rules are available for every source model.
+example {α : Type} {l : LeafSpec α} {j p o s u v} (flow : l.Flow j p o s u v)
+    (fail : o.exit.success = false) : o.pending = j ∧ v = s := by
+  fail_if_success exact (show o.pending = j ∧ v = u from flow.rollback fail)
+  exact flow.rollback fail
+
+example {α : Type} {l : LeafSpec α} {q : RecordedCall} {qs s t}
+    (h : Sequence l s (q :: qs) t) (drop : q.keep = false) : Sequence l s qs t :=
+  h.discard (.inl drop)
+
+#print axioms PairNetwork.visits
+#print axioms Bootstrap.result
 #print axioms Bootstrap.created
 #print axioms ProjectNetwork.linked
 #print axioms ProjectNetwork.complete

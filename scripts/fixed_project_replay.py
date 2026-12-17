@@ -111,7 +111,7 @@ def _composition(roles, inputs, modes, certificate, tag, starts):
         args = f"{images} {tag} {i} {address} {inputs[i]}{modes[i]}"
         model = f"({NETWORK}.combine {model}\n      ({NETWORK}.provider {args}))"
         instance = (f"({NETWORK}.providerRule (i := {i}) (x := {address}) Provider{i}.certified "
-                    f"{policy} (by rfl) {member} {active})")
+                    f"{policy} leaf{i} (by rfl) {member} {active})")
         rule = f"({NETWORK}.Applies.both {rule}\n      {instance})"
     return others, images, peers, model, rule
 

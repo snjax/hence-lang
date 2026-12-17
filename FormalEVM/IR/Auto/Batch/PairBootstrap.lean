@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.ProjectStart
+import FormalEVM.IR.Auto.Batch.PairVisits
 import FormalEVM.IR.Auto.ServiceUnlocked
 
 /-! One history across activation. Earlier approvals and later nested calls
@@ -76,17 +77,43 @@ theorem covered (fs tail : List Frame) :
       ((PairNetwork.checks boot plan ctor slots pairs safe p events ds gs r w guarded).scope (fs ++ tail))) :=
   fun _ m _ free => ⟨fun _ => free,PairNetwork.includes (List.mem_append_left _ m)⟩
 
-def Final (boot : Bytes) (plan : Timed.Plan) (ctor : Constructor σ) (slots : σ → List Nat)
+/-- The committed projection and every tentative state transition use one
+    footprint and the same checked journal. Leaf certificates, admission and
+    the initial model are conclusions, never assumptions on the caller. -/
+def Audited (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ) (slots : σ → List Nat)
+    (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop) (p : Bucket.Plan)
+    (events : List Event) (ds : List (Endpoint σ)) (gs : List (IR.Auto.Coverage.Group σ))
+    (r w : List Nat) (guarded : Bool) (fs : List Frame) (item : Bundle.Item)
+    (net : List Bundle.Item) (j : State) (xs : List ServiceReplay.Request) (qs : List RecordedCall) (k : State) :=
+  let c := PairNetwork.checks boot plan ctor slots pairs safe p events ds gs r w guarded
+  let live := c.scope (fs ++ Checks.footprint item.target qs)
+  (combine c fs (covered fs)).Projected [item] net j xs qs k ∧
+    ∃ (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+      (policy : guarded = false → IR.Auto.Coverage.localRows gs = true)
+      (quiet : World.Execution.Coverage.localOnly code = true) (sep : LP.Separate live),
+    let l := PairNetwork.leaf item.target cert policy quiet sep
+    ∃ req : Creation.Request, ∃ data st fee, ∃ head : List RecordedCall, ∃ a b,
+      req.addr = item.target ∧ Creation.run (boot ++ data) req = .created code st fee ∧
+      Timed.invoke ctor req (decode plan.types.length data) = .done a ∧
+      Timed.Exact (slots a) st ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
+      head.map RecordedCall.frame = fs ∧
+      PairNetwork.Path (PairHistory.Ready live slots pairs safe)
+        (fun q x y => PairHistory.ReceiptAt guarded p events slots pairs ds
+          (PairHistory.groups gs r w) q.entry x q.frame q.receipt y) a head b ∧
+      History ds a b ∧ l.ready j b ∧ ServiceReplay.Linked l b qs k
+
+def Final (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ) (slots : σ → List Nat)
     (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop) (p : Bucket.Plan)
     (events : List Event) (ds : List (Endpoint σ)) (gs : List (IR.Auto.Coverage.Group σ))
     (r w : List Nat) (guarded : Bool) (fs : List Frame) (item : Bundle.Item)
     (net : List Bundle.Item) (j : State) (xs : List ServiceReplay.Request) (qs : List RecordedCall) (k : State) :=
   let c := PairNetwork.checks boot plan ctor slots pairs safe p events ds gs r w guarded
   c.separate (fs ++ Checks.footprint item.target qs) = true →
-    (combine c fs (covered fs)).Projected [item] net j xs qs k
+    Audited boot code plan ctor slots pairs safe p events ds gs r w guarded fs item net j xs qs k
 
 theorem result (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (policy : guarded = false → IR.Auto.Coverage.localRows gs = true)
+    (quiet : World.Execution.Coverage.localOnly code = true)
     (installed : Bundle.Installed net j)
     (linked : ∀ d ∈ net, ServiceNetwork d net j World.Execution.Coverage.Ordinary)
     (member : item ∈ net) (orig : Origin boot code item.target fs item.post.current)
@@ -94,7 +121,7 @@ theorem result (cert : PairCertificate boot code plan ctor slots pairs safe p ev
     (clear : guarded = false → Unlocked.check [item] j = true)
     (fit : Admits net (fun _ _ => True) World.Execution.Coverage.Ordinary j xs)
     {qs k} (ran : driveJournal j xs = some (qs,k)) :
-    Final boot plan ctor slots pairs safe p events ds gs r w guarded fs item net j xs qs k := by
+    Final boot code plan ctor slots pairs safe p events ds gs r w guarded fs item net j xs qs k := by
   let c := PairNetwork.checks boot plan ctor slots pairs safe p events ds gs r w guarded
   let both := combine c fs (covered fs)
   let domain := extend c fs (covered fs) PairNetwork.policy
@@ -107,9 +134,33 @@ theorem result (cert : PairCertificate boot code plan ctor slots pairs safe p ev
     both.universal domain installed linked subset (by simpa using rule) inputs
   cases Option.some.inj (played.symm.trans ran)
   intro sep
-  apply projected
-  intro d m
-  cases List.mem_singleton.mp m
-  exact both.valid sep
+  have prior := projected (by
+    intro d m
+    cases List.mem_singleton.mp m
+    exact both.valid sep)
+  let live := c.scope (fs ++ Checks.footprint item.target qs)
+  have separate : LP.Separate live := c.valid sep
+  obtain ⟨src,head,stored,addr,img,framesEq,endEq,req,data,a,b,reqAddr,initEq,made,
+      source,exactSlots,good,zero,past,bReady,history⟩ :=
+    rule live ⟨separate,covered fs _⟩ [] item.post .nil
+  rw [initEq,img,image] at made
+  rw [List.append_nil] at past
+  let l := PairNetwork.leaf item.target cert policy quiet separate
+  have initial : l.ready j b := ⟨(installed item member).trans image,
+    bReady.same ((linked item member).start.trans endEq)⟩
+  refine ⟨prior,cert,policy,quiet,separate,req,data,src.post,src.paid,head,a,b,
+    reqAddr.trans addr,made,source,exactSlots,good,zero,framesEq,past,history,initial,
+    ServiceReplay.linkAt l initial ran ?_ ?_ ?_ ?_⟩
+  · intro q m own
+    have valid := prior.1.direct item (.head _) q m own
+    exact ⟨valid.1.trans own,valid.2.2⟩
+  · intro q m o h own
+    exact PairNetwork.includes (List.mem_append_right fs
+      (List.mem_flatMap.mpr ⟨q,m,List.mem_filter.mpr
+        ⟨.tail _ (List.mem_map.mpr ⟨o,h,rfl⟩),beq_iff_eq.mpr own⟩⟩))
+  · intro q m own
+    exact (prior.1.direct item (.head _) q m own).2.1
+  · intro q m away u f own visit
+    exact (prior.1.nested item (.head _) q m away own visit).1
 
 end FormalEVM.IR.Auto.Batch.ProjectReplay.Bootstrap

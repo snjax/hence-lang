@@ -51,9 +51,8 @@ def providerResult (images : Images) (txs : List Transaction) (i : Nat) (x : Add
     (events : List Event) (ds : List (Endpoint σ)) (gs : List (IR.Auto.Coverage.Group σ))
     (r w : List Nat) (guarded : Bool := true) : Audit := fun j _ net xs qs k =>
   let item := roleItem images j (i,x)
-  let c := PairNetwork.checks boot p0 ctor slots pairs safe p events ds gs r w guarded
-  let fs := Bootstrap.before x txs
-  item.image = code ∧ (Bootstrap.combine c fs (Bootstrap.covered fs)).Projected [item] net j xs qs k
+  item.image = code ∧ Bootstrap.Audited boot code p0 ctor slots pairs safe p events ds gs r w guarded
+    (Bootstrap.before x txs) item net j xs qs k
 
 theorem resolveClient : Resolves (clientKeys ds r w)
     (main boot code p0 ctor slots pairs safe p events ds gs r w)
