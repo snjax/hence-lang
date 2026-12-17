@@ -1,25 +1,54 @@
 """Untrusted Cancun linker for a factory with one immutable exchange template.
 
-The caller must certify the supplied initcode and its setup(address) path,
+The caller must certify the supplied initcode and its chosen setup path,
 including absence of callbacks during both phases. An arbitrary child that
 returns success without initializing itself is not a valid template.
 """
 
+from functools import lru_cache
+import json
+import re
+import subprocess
+
+from scripts import lake_build
 from scripts.inventory_boot import creation
 from .generate import Image
 
 
-def build(child_init: bytes) -> tuple[bytes, bytes]:
+@lru_cache(maxsize=32)
+def _selectors(lookup, create, setup):
+    # Keep the original offline linker available without a Lake build.
+    if (lookup, create, setup) == ("getExchange", "createExchange", "setup"):
+        return 0x06f2bf62, 0x1648f38e, 0x66d38203
+    signatures = json.dumps([f"{name}(address)" for name in (lookup, create, setup)])
+    source = f"import FormalEVM.EVM.Keccak\n#eval {signatures}.map FormalEVM.EVM.methodID\n"
+    lake_build.build("FormalEVM.EVM.Keccak", stdout=subprocess.DEVNULL)
+    result = lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
+                            input=source, text=True, stdout=subprocess.PIPE, check=True)
+    return tuple(json.loads(result.stdout))
+
+
+def build(child_init: bytes, *, lookup: str = "getExchange", create: str = "createExchange",
+          setup: str = "setup") -> tuple[bytes, bytes]:
     """Return factory (creation, runtime). Only the ABI address comes from calldata."""
     if type(child_init) is not bytes or not 0 < len(child_init) <= 24576:
         raise ValueError("expected nonempty child initcode fitting in the factory runtime")
+    for name in (lookup, create, setup):
+        if type(name) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,254}", name):
+            raise ValueError("expected a single method name")
+    if lookup == create:
+        raise ValueError("duplicate factory method name")
+    get_id, create_id, setup_id = _selectors(lookup, create, setup)
+    # Only the first two methods share an address and dispatch table.
+    if get_id == create_id:
+        raise ValueError(f"factory selector collision at {get_id:#010x}")
 
     code = Image()
     emit = code.emit
     # Both entry points take one canonical address. Ignore trailing calldata.
     emit("4 LOAD DUP1 160 SHR 36 SIZE LT OR VALUE OR @reject JUMPI")
-    emit("0 LOAD 224 SHR DUP1 0x06f2bf62 EQ @lookup JUMPI")  # getExchange(address)
-    emit("0x1648f38e XOR DUP2 ISZERO OR @reject JUMPI")  # createExchange(address)
+    emit(f"0 LOAD 224 SHR DUP1 {get_id} EQ @lookup JUMPI")
+    emit(f"{create_id} XOR DUP2 ISZERO OR @reject JUMPI")
     emit("DUP1 SLOAD @reject JUMPI")
 
     # The template occupies the entire unreachable suffix. Keep token on stack.
@@ -30,7 +59,7 @@ def build(child_init: bytes) -> tuple[bytes, bytes]:
     emit("ISZERO @reject JUMPI")
 
     # [exchange, token]. Overwrite the copied initcode with setup(token) at [28,64).
-    emit("0x66d38203 0 STORE DUP2 32 STORE")
+    emit(f"{setup_id} 0 STORE DUP2 32 STORE")
     emit("0 0 36 28 0 DUP6 GAS CALL ISZERO RETURNDATASIZE OR @reject JUMPI")
     emit("DUP1 SWAP2 SSTORE")
     emit("reply: DEST 0 STORE 32 0 RETURN")

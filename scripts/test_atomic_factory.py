@@ -3,9 +3,11 @@
 Run on private Cancun Anvil. Print reproducible call inputs and gas for EVM replay.
 The factory nonce before each CREATE is one unless specified otherwise.
 """
+import hashlib
 import json
 from pathlib import Path
 import sys
+from unittest import TestCase
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "bench")]
@@ -33,6 +35,9 @@ def check(rpc):
     market = hexfile(ROOT / "backend/market.creation.hex")
     exchange = hexfile(ROOT / "backend/market.runtime.hex")
     boot, runtime = build(market)
+    # Pin the old default linker independently of changes to the Market template.
+    assert hashlib.sha256(build(b"\0")[0]).hexdigest() == "dc7539a9f603d42afeecba6ea305bcfcb11d30da0aeba29d459f6dc0aa66a251"
+    assert build(market, lookup="getExchange", create="createExchange", setup="setup") == (boot, runtime)
     assert runtime.endswith(market)
     with isolated(rpc):
         execute(rpc, dict(base, data=raw(boot), value="0x1"), (False, "0x"))
@@ -83,11 +88,11 @@ def check(rpc):
         assert int(rpc.call("eth_getStorageAt", address, hex(key), "latest"), 16) == stored
 
     def trial(name, address, init, key=token, nonce=1, tail=b"", gas=1_000_000,
-              failure=None, attempted=("CREATE", "CALL")):
+              failure=None, attempted=("CREATE", "CALL"), create_tag=create, setup_tag=setup):
         child = child_address(rpc, address, nonce)
         state(address, key, nonce)
         assert rpc.call("eth_getCode", child, "latest") == "0x"
-        tx = dict(base, to=address, data=raw(create + word(key) + tail), gas=hex(gas))
+        tx = dict(base, to=address, data=raw(create_tag + word(key) + tail), gas=hex(gas))
         receipt = rpc.send(tx)
         trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
         children = trace["calls"]
@@ -98,7 +103,7 @@ def check(rpc):
         if len(children) == 2:
             created, call = children
             assert created["to"] == child == call["to"] and not created.get("error")
-            assert call["input"] == raw(setup + word(key))
+            assert call["input"] == raw(setup_tag + word(key))
             if init == market:
                 assert created["output"] == raw(exchange) and call.get("output", "0x") == "0x"
         assert not receipt["logs"]
@@ -115,9 +120,10 @@ def check(rpc):
             assert receipt["status"] == "0x1" and trace["output"] == raw(word(int(child, 16)))
             assert not children[-1].get("error")
             state(address, key, nonce + 1, int(child, 16))
-            assert rpc.call("eth_getCode", child, "latest") == raw(exchange)
-            for method, value in (("factoryAddress()", int(address, 16)), ("tokenAddress()", key)):
-                assert rpc.query(dict(base, to=child, data=raw(selector(method)))) == (True, raw(word(value)))
+            assert rpc.call("eth_getCode", child, "latest") == created["output"]
+            if init == market:
+                for method, value in (("factoryAddress()", int(address, 16)), ("tokenAddress()", key)):
+                    assert rpc.query(dict(base, to=child, data=raw(selector(method)))) == (True, raw(word(value)))
         if address == factory:
             measured(name, tx, receipt, trace.get("output", "0x"), children)
         return child
@@ -155,6 +161,35 @@ def check(rpc):
         boot, runtime = build(init)
         address = execute(rpc, dict(base, data=raw(boot)), (True, raw(runtime)))["contractAddress"]
         trial("mislinked", address, init, failure=(revert, error), attempted=ops)
+
+    # Keep additional ABI probes out of the original replay journal.
+    errors = TestCase()
+    for role in ("lookup", "create", "setup"):
+        for name in ("", "1name", "a.b", "init(address)", "init\n", "ä", "a"*256, [], None):
+            with errors.assertRaisesRegex(ValueError, "single method name"):
+                build(market, **{role: name})
+    with errors.assertRaisesRegex(ValueError, "duplicate"):
+        build(market, lookup="createExchange")
+    assert selector("entry80606(address)") == selector("entry129906(address)") == bytes.fromhex("0d494b60")
+    with errors.assertRaisesRegex(ValueError, "collision at 0x0d494b60"):
+        build(market, lookup="entry80606", create="entry129906")
+
+    # This child records the received address. Inspect the full calldata independently.
+    init = template("6004355f5500")
+    boot, runtime = build(init, lookup="find87", create="openPool", setup="activate")
+    address = execute(rpc, dict(base, data=raw(boot)), (True, raw(runtime)))["contractAddress"]
+    find = selector("find87(address)")  # Leading zero, so the linker can emit PUSH3.
+    open_pool = selector("openPool(address)")
+
+    def request(tag):
+        return dict(base, to=address, data=raw(tag + word(token)))
+
+    assert rpc.query(request(get)) == rpc.query(request(create)) == (False, "0x")
+    assert rpc.query(request(find)) == (True, raw(word(0)))
+    child = trial("renamed", address, init, create_tag=open_pool, setup_tag=selector("activate(address)"))
+    state(child, 0, 1, token)
+    assert rpc.query(request(find)) == (True, raw(word(int(child, 16))))
+    assert rpc.query(request(open_pool)) == (False, "0x")
     return report
 
 
