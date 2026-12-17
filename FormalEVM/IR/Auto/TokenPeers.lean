@@ -84,6 +84,28 @@ def Certified (target creator : Address) (extra : List Token.Cell) (s : DSL.Stat
     Token.Represents (Token.tracked ks) (project j target) s ∧
     Linked (peer target (Token.tracked ks)) s qs k
 
+/-- Link any represented initial book against exactly the inferred keys.
+    A separate coverage claim can require the token to have been called. -/
+theorem linkedOfCells (initial : ready target (Token.tracked (cells target creator extra qs)) j s)
+    (played : driveJournal j inputs = some (qs,k))
+    (direct : ∀ q ∈ qs, q.frame.owner = target → q.frame.codeAt = target)
+    (apart : Token.separated (cells target creator extra qs) = true) :
+    Linked (peer target (Token.tracked (cells target creator extra qs))) s qs k := by
+  have cover (f : Frame) (mem : boundary f ∈ calls target qs) :
+      (peer target (Token.tracked (cells target creator extra qs))).accepts f := by
+    intro journal m dec
+    have covers := (Token.supported apart mem f.sender.isLt).2 m dec
+    cases m <;> exact covers
+  refine link _ initial played ?_ ?_
+  · intro q hq own
+    change q.frame.owner = target at own
+    refine ⟨direct q hq own,cover q.frame ?_⟩
+    exact List.mem_flatMap.mpr ⟨q,hq,List.mem_append_left _ (by simp [own])⟩
+  · intro q hq o ho own
+    apply cover o.frame
+    exact List.mem_flatMap.mpr ⟨q,hq,List.mem_append_right _ (List.mem_map.mpr
+      ⟨o,List.mem_filter.mpr ⟨ho,decide_eq_true own⟩,rfl⟩)⟩
+
 theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some (qs,k))
     (ok : check target creator extra s j qs = true) :
     Certified target creator extra s j qs k := by
@@ -95,22 +117,10 @@ theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some
       intro c mem
       change j.ledger.state.current target c.slot = s c.key
       exact decide_eq_true_eq.mp (List.all_eq_true.mp matchesAll c mem)
-  have cover (f : Frame) (mem : boundary f ∈ calls target qs) :
-      (peer target (Token.tracked (cells target creator extra qs))).accepts f := by
-    intro journal m dec
-    have covers := (Token.supported apart mem f.sender.isLt).2 m dec
-    cases m <;> exact covers
   refine ⟨native,installed,(by intro h; rw [h] at seen; contradiction),apart,valid,rep,
-    link _ (s := s) ⟨installed,valid,rep⟩ played ?_ ?_⟩
-  · intro q hq own
-    change q.frame.owner = target at own
-    have code := List.all_eq_true.mp direct q hq
-    refine ⟨by change q.frame.codeAt = target; simpa [own] using code,cover q.frame ?_⟩
-    exact List.mem_flatMap.mpr ⟨q,hq,List.mem_append_left _ (by simp [own])⟩
-  · intro q hq o ho own
-    apply cover o.frame
-    exact List.mem_flatMap.mpr ⟨q,hq,List.mem_append_right _ (List.mem_map.mpr
-      ⟨o,List.mem_filter.mpr ⟨ho,decide_eq_true own⟩,rfl⟩)⟩
+    linkedOfCells ⟨installed,valid,rep⟩ played ?_ apart⟩
+  intro q hq own
+  simpa [own] using List.all_eq_true.mp direct q hq
 
 /-- Resolve the initial book from the verified CREATE prefix. This pass
     checks all named token instances against the same executed journal. -/

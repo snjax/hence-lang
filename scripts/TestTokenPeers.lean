@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.TokenPeers
-import FormalEVM.Token.Creation
+import FormalEVM.IR.Auto.TokenOrigins
 
 namespace FormalEVM.TestTokenPeers
 open World World.Execution IR.Auto IR.Auto.ServiceReplay
@@ -11,7 +10,7 @@ private def accessToken : Bytes :=
 private def world : State :=
   {ledger := {
     state := {current := fun a => if a = token then
-      (Token.Creation.installed caller.val token.val {}).current else fun _ => 0}
+      (Token.Creation.installed caller.val token.val (EVM.Deployment.initial token.val [])).current else fun _ => 0}
     code := fun a => if a = token then Token.code else if a = 101 then accessToken else []}}
 
 private def transfer (n : Nat) (keep := true) : Request :=
@@ -30,5 +29,38 @@ private def checked (xs : List Request) (creator := caller) :=
 #guard !checked [transfer 1] 61
 #guard !checked [{transfer 1 with frame := ⟨token,200,caller,0,[],100000,false⟩}]
 #guard !checked [invokePeer] 0
+
+-- The deployed book can be accounted for whether or not coverage was exercised.
+private theorem origin : TokenPeers.Origin token caller world :=
+  ⟨by decide,by decide,rfl,rfl⟩
+
+example : TokenPeers.Accounted token caller world [] world :=
+  TokenPeers.fromOrigin origin (xs := []) rfl (by simp) (by native_decide)
+
+private def valid (xs : List Request) : Bool :=
+  match driveJournal world xs with
+  | none => false
+  | some (qs,_) =>
+    (qs.all fun q => q.frame.codeAt == q.frame.owner) &&
+      TokenPeers.separate (TokenPeers.cells token caller [] qs)
+
+private theorem accounted {xs} (ok : valid xs = true) :
+    ∃ qs k, driveJournal world xs = some (qs,k) ∧ TokenPeers.Accounted token caller world qs k := by
+  unfold valid at ok
+  split at ok
+  · contradiction
+  next qs k played =>
+    simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq] at ok
+    exact ⟨qs,k,played,TokenPeers.fromOrigin origin played ok.1 (TokenPeers.separate.sound ok.2)⟩
+
+example : ∃ qs k, driveJournal world [transfer 7,invokePeer,transfer 6 false] = some (qs,k) ∧
+    TokenPeers.Accounted token caller world qs k := accounted (by native_decide)
+
+private def unrelated : Request := {frame := ⟨200,200,caller,0,[],100000,false⟩, opening := some {}}
+
+#guard !checked [unrelated]
+example : ∃ qs k, driveJournal world [unrelated] = some (qs,k) ∧
+    TokenPeers.Accounted token caller world qs k := accounted (by native_decide)
+#guard !valid [{transfer 1 with frame := ⟨token,200,caller,0,[],100000,false⟩}]
 
 end FormalEVM.TestTokenPeers
