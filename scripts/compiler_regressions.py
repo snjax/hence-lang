@@ -147,8 +147,8 @@ def controls(linked):
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
-        modules.extend(["CurveLP.Text", "CurveLP.Catalog"])
-        probes.extend(["JournalWriter", "JournalPartition", "JournalDirect"])
+        modules.extend(["CurveLP.Text", "CurveLP.Catalog", "IR.Auto.Batch.JournalProbe"])
+        probes.extend(["JournalWriter", "JournalPartition", "JournalDirect", "JournalProbe"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
         modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.RootInputs"])
