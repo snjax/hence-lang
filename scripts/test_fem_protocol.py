@@ -83,6 +83,8 @@ def main():
         changed.write_bytes(expected.replace(b"301 / 800", b"(300 + 1) / (8 * 100)"))
         assert fem("explain", changed, *flags) == explanation
         expr = b"= fee * 301 / 800"
+        changed.write_bytes(expected.replace(expr, b"= (300 + 1) * fee / (8 * 100)"))
+        assert fem("explain", changed, *flags) == explanation
         block = b"{ let base = 300 let k = base + 1 let d = 8 * 100 return fee * k / d }"
         assert expr in expected
         changed.write_bytes(expected.replace(expr, block))
@@ -102,13 +104,14 @@ def main():
             (expr, b"{ let fee = 3 return fee * 301 / 800 }", "fresh local binding"),
             (expr, b"{ let z = 1 / 0 return fee * 301 / 800 }", "unused local binding"),
             (b"fee * 301 / 800", b"fee / 800 * 301", "multiplied and divided"),
+            (expr, b"= 301 * (fee / 800)", "multiplied and divided"),
             (b"}", b"checked x(fee: Nat) = fee * 3 / 8 }", "multiplied and divided"),
         ):
             assert expected.count(old) == 1
             changed.write_bytes(expected.replace(old, new))
             fem("build", changed, "bad", *flags, reject=reason)
             assert not (cwd / "bad").exists()
-        print("Checked lpRate folding, ABI and eleven invalid source edits", flush=True)
+        print("Checked lpRate folding, ABI and twelve invalid source edits", flush=True)
         if opts.specialize:
             package = cwd / "specialized"
             built = json.loads(fem("build", rule, package, *flags).splitlines()[-1])
