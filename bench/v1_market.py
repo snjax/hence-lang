@@ -121,7 +121,8 @@ def error(expected):
 
 
 class Market:
-    def __init__(self, rpc, info, token, exchange):
+    def __init__(self, rpc, info, token, exchange, *, minimum_initial=10**9):
+        self.minimum_initial = minimum_initial
         self.rpc, self.s, self.info = rpc, info["selectors"], info
         self.users = a, b, c = [int(x, 16) for x in info["users"]]
         info["deployed"] = {}
@@ -298,7 +299,7 @@ class Market:
         amount, minted = maximum, value+self.eth[p]
         ok = bool(deadline and maximum and value)
         if ok and not lp.supply:
-            ok = value >= 10**9
+            ok = value >= self.minimum_initial
             if ok:
                 self.sub(p, self.f, "getExchange", (t,), result(p), static=True)
         elif ok:

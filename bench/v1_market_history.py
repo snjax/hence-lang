@@ -5,6 +5,7 @@ import csv
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
 
 from anvil_history import balances, descendants, record, serialize
 import v1_market as v1
@@ -32,17 +33,22 @@ class Timed:
 
 
 def manifest(paths, images):
-    return [{part: dict(path=str(path.relative_to(ROOT)), bytes=len(code), sha256=sha256(code).hexdigest())
+    return [{part: dict(path=str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path.name),
+                        bytes=len(code), sha256=sha256(code).hexdigest())
              for part, path, code in zip(PARTS, pair, image, strict=True)}
             for pair, image in zip(paths, images, strict=True)]
 
 
-def replay(historical):
+def replay(historical, *, package=None, minimum_initial=10**9):
     name = "V1" if historical else "Market"
     paths = [[ROOT / f"backend/{label}.{part}.hex" for part in PARTS] for label in ("market", "token")]
     paths.append([OUT / f"registry.{part}.hex" for part in PARTS])
     if historical:
         paths[0] = [v1.EXCHANGE / "upstream/exchange.txt", v1.EXCHANGE / "original.hex"]
+    elif package is not None:
+        paths[0] = [package / f"{part}.hex" for part in PARTS]
+    if package is None or historical:
+        assert minimum_initial == 10**9
     pinned = json.loads((v1.OUT / "record.json").read_bytes())
     with v1.chain.anvil() as base:
         v1.check_gas_schedule(base)
@@ -51,10 +57,18 @@ def replay(historical):
         orig, token, info = v1.images(rpc)
         exchange = orig if historical else tuple(map(v1.hexfile, paths[0]))
         info["users"] = rpc.call("eth_accounts")[:3]
-        trial = v1.Market(rpc, info, token, exchange)
+        trial = v1.Market(rpc, info, token, exchange, minimum_initial=minimum_initial)
         trial.run(historical)
-        assert info["deployed"] == pinned["deployed"][name.lower()]
-        assert v1.digest([trial.evidence, trial.probes]) == pinned["evidenceSHA256"][name.lower()]
+        expected = pinned["deployed"][name.lower()]
+        if package is None or historical:
+            assert info["deployed"] == expected
+            assert v1.digest([trial.evidence, trial.probes]) == pinned["evidenceSHA256"][name.lower()]
+        else:
+            for role, image in INDICES.items():
+                actual = info["deployed"][role]
+                assert actual["address"] == expected[role]["address"]
+                if image != 0:
+                    assert actual == expected[role]
         registry = v1.factory(trial.s, trial.t, trial.p)
         images = [exchange, token, registry]
         roles = tuple(INDICES)
@@ -91,15 +105,19 @@ def normalize(row):
         "children": [normalize(c) for c in row["children"]]}
 
 
-def compare():
-    files, new, costs = replay(False)
-    original, old, baseline = replay(True)
+def attach_original(files, original):
     assert json.loads(files["inputs.json"])["initialBalances"] == json.loads(original["inputs.json"])["initialBalances"]
     for name, content in original.items():
         if name.startswith("registry."):
             assert content == files[name]
         else:
             files[f"v1/{name}"] = content
+
+
+def compare():
+    files, new, costs = replay(False)
+    original, old, baseline = replay(True)
+    attach_original(files, original)
     # Undo only the fees before comparing ETH, including after failed transactions.
     paid = [defaultdict(int), defaultdict(int)]
     with (v1.OUT / "gas.tsv").open() as f:
@@ -138,11 +156,31 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--package", type=Path, help="record fresh receipts for a recompiled Market")
+    parser.add_argument("--minimum-initial", type=int, help="expected minimum ETH for the first issue, in wei")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
     v1.toolchain.verify(v1.toolchain.BIN / "anvil", v1.toolchain.TOOLS["anvil"][1])
     os.environ["PATH"] = str(v1.toolchain.BIN) + os.pathsep + os.environ["PATH"]
+    if args.package is not None:
+        # The first two successful pool creations must stay at their original
+        # positions. The last restart is free to succeed or revert.
+        if args.output is None or args.minimum_initial is None or not 10**9 <= args.minimum_initial <= 5*v1.ETH:
+            parser.error("--package requires --output and --minimum-initial in [10^9 wei, 5 ETH]")
+        files, rows, gas = replay(False, package=args.package.resolve(), minimum_initial=args.minimum_initial)
+        original, _, _ = replay(True)
+        attach_original(files, original)
+        args.output.mkdir(parents=True)
+        for name, content in files.items():
+            path = args.output / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(content.encode())
+        print(f"Recorded {len(rows)} receipts, {sum(gas)} gas including CREATE")
+        return
+    if args.output is not None or args.minimum_initial is not None:
+        parser.error("--output and --minimum-initial require --package")
     files = compare()
     for name, content in files.items():
         path = OUT / name
