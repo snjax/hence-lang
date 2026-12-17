@@ -20,11 +20,41 @@ inductive Reply where
   | returned (words : List Nat)
   deriving Repr, DecidableEq
 
+/-- A custom error uses the same static ABI as a method, without a return type.
+    Its selector is never added to the call dispatcher. -/
+structure ErrorDecl where
+  name : String
+  inputs : List Field
+  deriving Repr, DecidableEq
+
+def ErrorDecl.canonical (e : ErrorDecl) := signature e.name e.inputs
+
+def ErrorDecl.valid (e : ErrorDecl) : Bool :=
+  let start := fun c : Char => c.isAlpha || c == '_' || c == '$'
+  match e.name.toList with
+  | [] => false
+  | c :: rest => start c && rest.all (fun k => start k || k.isDigit) && e.inputs.all Field.valid
+
+def ErrorDecl.accepts (e : ErrorDecl) (values : List Nat) : Bool :=
+  e.valid && Fixed.accepts (e.inputs.flatMap Field.layout) values
+
+/-- Invalid arguments cannot masquerade as an empty failure or be truncated
+    to fit an ABI word. Dynamic producers can use `ErrorDecl.reason?`. -/
+inductive Reason where
+  | text (message : String)
+  | custom (decl : ErrorDecl) (values : List Nat) (checked : decl.accepts values = true)
+  deriving Repr, DecidableEq
+
+instance : Coe String Reason := ⟨Reason.text⟩
+
+def ErrorDecl.reason? (e : ErrorDecl) (values : List Nat) : Option Reason :=
+  if h : e.accepts values then some (.custom e values h) else none
+
 /-- Only atomic transitions. Pending calls expose no provisional state.
     A callback-enabled protocol must use an explicit open section. -/
 inductive Flow (α : Type) where
   | fail
-  | reason (message : String)
+  | reason (message : Reason)
   | done (value : α)
   | call (req : Request) (resume : Reply → Flow α)
 
@@ -49,6 +79,12 @@ def require (p : Prop) [Decidable p] : Flow Unit :=
 
 def insist (p : Prop) [Decidable p] (message : String) : Flow Unit :=
   if p then .done () else .reason message
+
+/-- For a typed guard the lowering proof must show that the arguments fit
+    on every reachable failing branch. Out-of-domain words never get masked. -/
+def requireOr (p : Prop) [Decidable p] (e : ErrorDecl) (values : List Nat) : Flow Unit :=
+  if p then .done ()
+  else if h : e.accepts values then .reason (.custom e values h) else .fail
 
 structure Log where
   event : Event
