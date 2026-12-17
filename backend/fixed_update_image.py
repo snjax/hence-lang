@@ -1118,6 +1118,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         if plans:
             cached = fixed_updates.Updates(updates.rows.values(), plans=plans)
             variants = [dict(variants[0], updates=cached)] + (variants if match_code is not None else [])
+        if typed and match_code is not None:
+            # Older typed guards repeated a successful comparison at SUB.
+            variants += [dict(v, updates=fixed_updates.Updates(
+                updates.rows.values(), plans=v.get("updates", updates).plans, reuse_bounds=False)) for v in variants]
     if match_code is not None and any(r.following for r in reads):
         # Older computed views rewrote every argument after a STATICCALL.
         variants += [dict(v, reuse_args=False) for v in variants]
