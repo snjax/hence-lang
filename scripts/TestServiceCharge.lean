@@ -1,4 +1,13 @@
-import FormalEVM.IR.Auto.ServiceCharge
+import Lean.Elab.Term
+import FormalEVM.IR.Auto.ServiceTransferFailure
+import FormalEVM.IR.Auto.ServiceCallWordResult
+import FormalEVM.IR.Auto.ServiceLiquidityPay
+
+-- These call, failure and LP receipt rules must remain reusable after a
+-- fee edit. The priced entry points import the rules in the other direction.
+run_elab do
+  if (← Lean.getEnv).contains `FormalEVM.DSL.SwapFee.read then
+    throwError "payment replay depends on the exchange fee"
 
 namespace TestServiceCharge
 open FormalEVM IR.Auto IR.Auto.ServiceCharge World World.Execution

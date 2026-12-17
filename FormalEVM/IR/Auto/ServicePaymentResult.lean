@@ -1,6 +1,5 @@
 import FormalEVM.IR.Auto.Success
-import FormalEVM.IR.Auto.ServiceCharge
-import FormalEVM.IR.Auto.ServicePayEth
+import FormalEVM.IR.Auto.ServiceCollector
 import FormalEVM.Market.Request
 
 /-! Inversion rules for successful payment continuations. Each witness uses

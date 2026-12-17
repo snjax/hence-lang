@@ -1,6 +1,4 @@
-import FormalEVM.IR.Auto.ServiceReceipt
-import FormalEVM.IR.Auto.ServicePayEth
-import FormalEVM.IR.Auto.ServiceLiquidityLogs
+import FormalEVM.IR.Auto.ServicePaymentReturn
 
 /-! Two payouts and their LP receipt on the same execution. Start exactly
     at CALL, retaining the stack tail chosen by the preceding storage path. -/
