@@ -1159,6 +1159,8 @@ def checks(args):
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in protocol_probes(args.bundle))
     run(sys.executable, "-B", "scripts/compiler_regressions.py", *(["--linked"] if args.bundle else []))
+    if args.bundle and os.environ.get("FIXED_ANVIL") == "1":
+        run(sys.executable, "-B", "scripts/check_atomic_factory.py")
     run(sys.executable, "-B", "scripts/test_lift_ack.py")
     run(sys.executable, "-B", "scripts/test_lift_remote.py")
     run(sys.executable, "-B", "scripts/test_lift_sequence.py")
