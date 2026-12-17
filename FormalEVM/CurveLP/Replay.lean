@@ -32,7 +32,7 @@ private def watched (q : PairScope.Request) : List DSL.Key :=
 
 def model (image : Nat) (txs : List ProjectReplay.Transaction) (name symbol : World.Bytes)
     (digits qty : Nat) : LeafReplay.Model :=
-  {image, program := DSL.CurveLP.program, slot,
+  {image, program := .bounded DSL.CurveLP.program, slot,
    arguments := [.text name,.text symbol,.scalar digits,.scalar qty],
    packed := [(metaKey,[.scalar "precision",.scalar "tokenName",.scalar "tokenSymbol"],
       fun s => packed (s (.scalar "precision")) (s (.scalar "tokenName")) (s (.scalar "tokenSymbol")))],

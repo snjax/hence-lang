@@ -128,13 +128,24 @@ def inspect (p : DSL.Service.Program) (l : Layout) (selector : String → Nat)
 /-- All contracts created from image zero are instances of the same service.
 Check their calls (including nested ones), queried storage and receipt events.
 Other contracts execute their actual bytecode and supply only checked answers. -/
-def firstDivergence (images : Images) (p : DSL.Service.Program) (l : Layout)
-    (initial : Balances) (txs : List Transaction) : Option (Nat × String) :=
+def withPeers {σ : Type} (images : Images) (p : DSL.Service.Program) (l : Layout)
+    (initial : Balances) (txs : List Transaction) (start : σ)
+    (peers : Transaction → World.Execution.State → Option FrameReplay.Node → σ → Except String σ)
+    (checkEnd : σ → Option String) : Option (Nat × String) :=
   let tags := p.canonical.map fun name => (name,EVM.methodID name)
   let selector := fun name => (tags.lookup name).getD (2^32)
   if !p.valid || (tags.map Prod.snd).eraseDups.length != tags.length then
     some (0,"invalid service or colliding selectors")
-  else monitor images initial txs [] (inspect p l.prepare selector)
-    (fun books => if books.isEmpty then some "missing service creation" else none)
+  else
+    let service := inspect p l.prepare selector
+    monitor images initial txs ([],start) (fun t j frame state => do
+      let books ← service t j frame state.1
+      let models ← peers t j frame state.2
+      return (books,models))
+      (fun (books,models) => if books.isEmpty then some "missing service creation" else checkEnd models)
+
+def firstDivergence (images : Images) (p : DSL.Service.Program) (l : Layout)
+    (initial : Balances) (txs : List Transaction) : Option (Nat × String) :=
+  withPeers images p l initial txs () (fun _ _ _ _ => .ok ()) (fun _ => none)
 
 end FormalEVM.IR.Auto.Batch.ServiceTrace

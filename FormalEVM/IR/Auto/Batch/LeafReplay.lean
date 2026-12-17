@@ -5,7 +5,7 @@ import FormalEVM.IR.Auto.Spec
 import FormalEVM.DSL.Bounded
 import FormalEVM.World.Boundary
 
-/-! Finite replay of local, zero-value Bounded providers in a Fixed network.
+/-! Finite replay of local, zero-value providers in a linked network.
 Each deployment starts a separate book. Updates from successful siblings
 compose, while failure of any enclosing frame rolls back its entire subtree.
 Only declared scalar ABI methods and bounded readers are accepted. -/
@@ -13,21 +13,41 @@ namespace FormalEVM.IR.Auto.Batch.LeafReplay
 open World World.Execution
 open ServiceState (Book read)
 
+inductive Source where
+  | contract (c : DSL.Contract)
+  | bounded (p : DSL.Bounded.Program)
+
+def Source.base : Source → DSL.Contract
+  | .contract c => c
+  | .bounded p => p.base
+
+def Source.runtime : Source → DSL.Contract
+  | .contract c => c
+  | .bounded p => p.runtime
+
 structure Model where
   image : Nat
-  program : DSL.Bounded.Program
+  program : Source
   /-- Constructor parameters compiled into the creation image. -/
-  arguments : List DSL.Bounded.Value
+  arguments : List DSL.Bounded.Value := []
   slot : DSL.Key → Option Nat
   packed : List (Nat × List DSL.Key × (DSL.State → Nat)) := []
   observed : List DSL.Key := []
 
+def Model.prepare (m : Model) : Model :=
+  let slots := m.observed.map fun k => (k,m.slot k)
+  {m with slot := fun k => match slots.lookup k with
+    | some v => v
+    | none => m.slot k}
+
 abbrev Route := DSL.Method ⊕ DSL.Bounded.Field
 
-def routes (p : DSL.Bounded.Program) : List (Nat × Route) :=
+def routes (p : Source) : List (Nat × Route) :=
   p.base.methods.map (fun m => (EVM.methodID m.toSignature.canonical,.inl m)) ++
-  p.readers.map fun (name,field) =>
-    (EVM.methodID (DSL.Signature.mk name [] .string .view).canonical,.inr field)
+  match p with
+  | .contract _ => []
+  | .bounded b => b.readers.map fun (name,field) =>
+      (EVM.methodID (DSL.Signature.mk name [] .string .view).canonical,.inr field)
 
 def tags (m : Model) := (routes m.program).map Prod.fst
 
@@ -77,7 +97,14 @@ private def applyPlan (c : DSL.Contract) (owner : Address) (s : Book) (m : DSL.M
     journal := Auto.encodeLog owner.val ⟨ev,args⟩ :: journal
   match plan.result with
   | .success n =>
-    if result != .returned (Auto.response m n) then throw "leaf output differs"
+    let output ← if m.output == .string then do
+      let .text value := m.result | throw "unsupported dynamic output"
+      if n != DSL.packUTF8 value then throw "wrong text result"
+      let bs := value.toUTF8.toList
+      pure (EVM.write 32 32 ++ EVM.write 32 bs.length ++ bs ++
+        List.replicate (32 * EVM.words bs.length - bs.length) 0)
+    else pure (Auto.response m n)
+    if result != .returned output then throw "leaf output differs"
     if logs != journal.reverse then throw "leaf logs differ"
     return ← ServiceState.solve c {self := owner.val, balance := 0} s plan.updates
   | .failure reason =>
@@ -91,20 +118,29 @@ private def applyPlan (c : DSL.Contract) (owner : Address) (s : Book) (m : DSL.M
     if result != expected || !logs.isEmpty then throw "leaf failure differs"
     return s
 
-def deployModel (m : Model) (t : ProjectReplay.Transaction) : Except String Instance := do
-  let p := m.program
-  let rs := routes p
-  let allTags := p.abi.functions.map fun sig => EVM.methodID sig.canonical
-  if !p.runtime.valid || !p.creation.valid || !allTags.Nodup ||
-      p.base.methods.any (·.output == .string) ||
-      p.readers.any (fun (_,f) => f.capacity > 64 || !p.fields.contains f) ||
-      p.constructor.method.name != "constructor" then throw "invalid leaf program"
-  if !t.input.isEmpty then throw "expected a specialized leaf constructor"
-  let some args := p.constructor.args m.arguments | throw "invalid leaf arguments"
-  ServiceState.validate p.creation {self := t.target.val, balance := 0} []
-  let book ← applyPlan p.creation t.target [] p.constructor.method
-    {sender := t.sender.val,args} (.returned []) t.logs
-  return ⟨m,rs,book⟩
+def create (m : Model) (sender owner : Address) (input : Bytes) (logs : List EVM.Storage.Log) :
+    Except String Instance := do
+  if !input.isEmpty then throw "expected a specialized leaf constructor"
+  let rs := routes m.program
+  let abi := match m.program with
+    | .contract c => c.abi
+    | .bounded b => b.abi
+  let allTags := abi.functions.map fun sig => EVM.methodID sig.canonical
+  if !m.program.runtime.valid || !allTags.Nodup then throw "invalid leaf program"
+  let book ← match m.program with
+    | .contract c => do
+      if !m.arguments.isEmpty then throw "unexpected leaf arguments"
+      -- Contract.initializes imposes the invariant on the post-state.
+      -- A nonzero fixed supply need not hold before minting.
+      applyPlan c owner [] c.initializer {sender := sender.val} (.returned []) logs
+    | .bounded p => do
+      if !p.creation.valid || p.constructor.method.name != "constructor" ||
+          p.readers.any (fun (_,f) => f.capacity > 64 || !p.fields.contains f) then
+        throw "invalid leaf program"
+      let some args := p.constructor.args m.arguments | throw "invalid leaf arguments"
+      ServiceState.validate p.creation {self := owner.val, balance := 0} []
+      applyPlan p.creation owner [] p.constructor.method {sender := sender.val,args} (.returned []) logs
+  return ⟨m.prepare,rs,book⟩
 
 private def stringResult (field : DSL.Bounded.Field) (s : Book) : Except String Bytes := do
   let values := field.keys.map fun k => read s (.scalar k)
@@ -159,15 +195,25 @@ def visit : Nat → Books → FrameReplay.Node → Except String Books
         storage i (post.current target)
     return next
 
-def inspect (models : List Model) (t : ProjectReplay.Transaction) (j : State)
-    (root : Option FrameReplay.Node) (books : Books) : Except String Books := do
-  if let some frame := root then return ← visit 1025 books frame
-  let some idx := t.deploy | throw "missing root"
+def inspectFrame (models : List Model) (deploy : Option Nat) (sender owner : Address)
+    (input : Bytes) (logs : List EVM.Storage.Log) (j : State) (root : Option FrameReplay.Node)
+    (books : Books) : Except String Books := do
+  if let some frame := root then
+    if deploy.isSome then throw "unexpected creation frame"
+    return ← visit 1025 books frame
+  let some idx := deploy | throw "missing root"
   let mut next := books
   if let some model := models.find? (·.image == idx) then
-    next := (t.target,← deployModel model t) :: books
+    next := (owner,← create model sender owner input logs) :: books
   validate next j
   return next
+
+def inspect (models : List Model) (t : ProjectReplay.Transaction) :=
+  inspectFrame models t.deploy t.sender t.target t.input t.logs
+
+def missing (models : List Model) (books : Books) : Option String :=
+  if models.all (fun m => books.any (·.2.model.image == m.image)) then none
+  else some "missing leaf deployment"
 
 /-- FrameReplay.run_result identifies the projected execution with the World
 machine. No frame data or intermediate storage comes from the receipt. -/
@@ -186,8 +232,6 @@ def firstDivergence {σ : Type} (models : List Model) (images : ProjectReplay.Im
     (client : ProjectReplay.Model σ) (txs : List ProjectReplay.Transaction) :
     Option (Nat × String) :=
   if models.isEmpty || !(models.map Model.image).Nodup then some (0,"invalid leaf models")
-  else ProjectReplay.monitor annotated [] (inspect models) (fun books =>
-    if models.all (fun m => books.any (·.2.model.image == m.image)) then none
-    else some "missing leaf deployment") images client txs
+  else ProjectReplay.monitor annotated [] (inspect models) (missing models) images client txs
 
 end FormalEVM.IR.Auto.Batch.LeafReplay
