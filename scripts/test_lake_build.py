@@ -58,6 +58,7 @@ def concurrency(root):
 def frozen_controls(root):
     import check
     import check_fixed
+    import compiler_regressions
 
     case = TestCase()
     names = ("series payouts calls kernel queries mixed_queries choice_queries indexed_pair "
@@ -67,6 +68,18 @@ def frozen_controls(root):
     case.assertCountEqual([c.args for c in run.call_args_list],
                           [(sys.executable, "-B", "scripts/check_fixed.py", n) for n in names])
 
+    typed = "errors error_bounds indexed_errors move_guards send_errors send_error_links".split()
+    with patch.object(check, "run") as run, patch.object(compiler_regressions.lake_build, "build") as build:
+        compiler_regressions.typed_error_suite()
+    build.assert_called_once_with("FormalEVM")
+    case.assertCountEqual([c.args for c in run.call_args_list],
+                          [(sys.executable, "-B", "scripts/check_fixed.py", n) for n in typed])
+    with patch.object(check, "run") as run, \
+            patch.object(compiler_regressions.lake_build, "build", side_effect=RuntimeError), \
+            case.assertRaises(RuntimeError):
+        compiler_regressions.typed_error_suite()
+    run.assert_not_called()
+
     lib = root / ".lake/build/lib/lean"
     mod = lib / "FormalEVM/Pool.olean"
     mod.parent.mkdir(parents=True)
@@ -74,18 +87,34 @@ def frozen_controls(root):
 
     def probe(path, *, run_name):
         assert run_name == "__main__" and Path(path).is_file()
-        assert sys.argv == [path] + ([] if name == "liquidity" else ["--linked"])
+        flags = ["--linked"] if name in names and name != "liquidity" else []
+        if name == "send_errors":
+            flags = ["--liquidity"]
+        assert sys.argv == [path, *flags]
         assert Path(path).name == f"test_fixed_{name}.py"
         assert fixed._lake("build", "FormalEVM.Pool") == ""
 
     with patch.object(lake, "ROOT", root), \
             patch.object(lake, "lean_environment", return_value={"LEAN_PATH": str(lib)}), \
             patch.object(check_fixed.runpy, "run_path", probe):
+        # The CLI and backend import the same file under different names.
+        # Reuse one worker inside and outside the batch in both directions.
+        with lake_build.ReplayPool(max_workers=1) as pool:
+            with lake.prebuilt_imports():
+                assert not lake_build.using_prebuilt_imports()  # another ROOT
+                with patch.object(lake_build, "ROOT", root), case.assertRaises(FileNotFoundError):
+                    pool.submit(lake_build.build, "FormalEVM.Pool").result()
+            assert not pool.submit(lake.using_prebuilt_imports).result()
+            with patch.object(lake_build, "ROOT", root), \
+                    patch.object(lake_build, "lean_environment", return_value={"LEAN_PATH": str(lib)}), \
+                    lake_build.prebuilt_imports(), case.assertRaises(FileNotFoundError):
+                pool.submit(fixed._lake, "build", "FormalEVM.Pool").result()
+            assert not pool.submit(lake.using_prebuilt_imports).result()
         name = names[0]
         with patch.object(sys, "argv", ["check_fixed.py", name]), case.assertRaises(FileNotFoundError):
             check_fixed.main()
         mod.touch()
-        for name in names:
+        for name in names + typed:
             with patch.object(sys, "argv", ["check_fixed.py", name]):
                 check_fixed.main()
         # A standalone build after the worker must still invoke Lake.

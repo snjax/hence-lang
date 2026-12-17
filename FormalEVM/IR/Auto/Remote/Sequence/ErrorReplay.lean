@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Remote.Sequence.EventReplay
+import FormalEVM.DSL.Fixed.Normalize
 
 namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed
@@ -38,7 +39,9 @@ elab_rules : tactic
     $[nativeHashes%$fast]? [$extra:ident,*]) => withMainContext do
   let es ← elabTerm errors none
   let check ← if fast.isSome then `(tactic| native_decide) else `(tactic| decide +kernel)
-  let mut rules := extra.getElems
+  -- An acknowledgement wraps the action in another bind. Expose the
+  -- failing guard even when a success continuation packages the result.
+  let mut rules := extra.getElems.push (mkIdent ``DSL.Fixed.Normalize.bindAssoc)
   for decl in (← Inference.elements es) do
     let n := (← Eventful.proposeTag (mkApp (mkConst ``errorSignature) decl)) >>> 224
     let valid := mkIdent (← mkFreshUserName `errorValid)
