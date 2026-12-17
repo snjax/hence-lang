@@ -312,9 +312,9 @@ def linear_upgrade(specs, address, trust, claim, witness):
     return extend, columns, delivery, preservation, verified
 
 
-def replay_upgrade(items, trust, *, keep_abi=False, keep_behavior=False, requests=None):
+def replay_upgrade(items, trust, *, keep_abi=False, keep_behavior=False, requests=None, extra=None):
     abi, expected, proof, binding = assemble(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                                             requests=requests)
+                                             requests=requests, extra=extra)
     files = {"Certificate.lean": "import Expected\n"+proof, "abi.json": abi}
     with TemporaryDirectory() as folder:
         audit = auto_trust.check(files, Path(folder), expected,
@@ -327,7 +327,12 @@ def certify(items, trust, out, **options):
     auto_trust.publish(out, *replay_upgrade(items, trust, **options))
 
 
-def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False, pair_scope=None):
+def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
+            pair_scope=None, proxy=None):
+    extra = None
+    if proxy is not None:
+        import fixed_proxy
+        extra = fixed_proxy.Proxy(proxy, trust)
     requests = None
     if pair_scope is not None:
         import fixed_pair_scope
@@ -335,11 +340,14 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
 
     def modules(programs):
         earlier, later = programs
-        compatible_profiles(earlier, later)
-        return dependencies(earlier, keep_behavior, requests is not None)
+        _, pairs = compatible_profiles(earlier, later)
+        if extra is not None and not pairs:
+            raise ValueError("--proxy requires Fixed contracts with pair tables")
+        return dependencies(earlier, keep_behavior, requests is not None) + (extra.modules if extra else ())
 
     def check(items, trust):
-        return replay_upgrade(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior, requests=requests)
+        return replay_upgrade(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior,
+                              requests=requests, extra=extra)
 
     items = views.join(((old, first), (new, second)), trust, out, modules, check)
     pairs = views.pair_layout(items[0][0])
@@ -349,6 +357,10 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         print(f"Preserved the full pair table and proved separation over both images for {len(requests)} requests.")
     elif pairs:
         print("Preserved the full pair table. Physical agreement requires one separated scope covering both histories.")
+    if extra is not None:
+        print(f"Checked {extra.count} proxy calls, outputs, both code images and an authorized upgrade.")
+        print("Proved pair separation for this proxy history. Assumes installation of the proxy over "
+              "the first constructor's storage and both implementations at the declared addresses.")
     if keep_abi or keep_behavior:
         print("Preserved all published methods, return types, view flags and indexed event fields.")
     if keep_behavior:
