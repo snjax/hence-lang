@@ -54,18 +54,23 @@ class Config:
         return self.runtime_for(self.admin, self.first, self.second, wide)
 
     @staticmethod
-    def runtime_for(admin, first, second, wide=False):
+    def runtime_for(admin, first, second, wide=False, *, gated=False):
         """Encode the runtime independently of the eventual deployer and proxy address."""
-        if type(wide) is not bool:
+        if type(wide) is not bool or type(gated) is not bool:
             raise ValueError("Expected a boolean proxy mode")
+        # Check the owner's transient lock before looking at *any* selector,
+        # including upgrade(). Its implementation acquires this same lock.
+        prefix = bytes.fromhex("5f5c605457") if gated else b""
+        pc = len(prefix)
         width, failure = (100, 119) if wide else (32, 79)
         delta = (second - first) % 2**160
-        return (bytes.fromhex("5f3560e01c63d55ec69714605357365f5f3760") + bytes([width]) +
+        return (prefix + bytes.fromhex("5f3560e01c63d55ec6971460") + bytes([83 + pc]) +
+                bytes.fromhex("57365f5f3760") + bytes([width]) +
                 bytes.fromhex("5f365f5f195473") + delta.to_bytes(20) +
                 bytes.fromhex("0273") + first.to_bytes(20) +
-                bytes.fromhex("015af41560") + bytes([failure]) +
+                bytes.fromhex("015af41560") + bytes([failure + pc]) +
                 bytes.fromhex("573d5ff35b5f5ffd5b3373") + admin.to_bytes(20) +
-                bytes.fromhex("14153417604f5760015f195500") +
+                bytes.fromhex("1415341760") + bytes([79 + pc]) + bytes.fromhex("5760015f195500") +
                 (bytes.fromhex("5b3d5ffd") if wide else b""))
 
     def images(self):
