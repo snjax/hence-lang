@@ -69,7 +69,7 @@ def guarded_steps(key, blocks, entry_steps, *, timed=False):
     if accepted:
         body.extend([f"  refine {kind}.done ?_", f"  {simplify} {at} <;> omega"])
     else:
-        body.append(f"  exact {kind}.done True.intro")
+        body.append(f"  exact {kind}.done (by first | trivial | omega)")
     trace = "\n".join(checks), "\n".join(body)
     return (*trace, total) if timed else trace
 

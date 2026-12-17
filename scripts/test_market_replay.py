@@ -238,6 +238,11 @@ def main():
         "    require sold <= maxTokens && eth <= maxEth\n", "")
     # Cover both strict selector choices and both empty-calldata policies.
     changed = lp_limits(split_prices(changed))
+    # Mixed open/closed endpoints, redundant dynamic bounds and Nat floors
+    # disappear only in the runtime. All must still match the source.
+    changed = changed.replace("eth >= 2", "eth >= 2 && eth > 0 && eth >= 1")
+    changed = changed.replace("tokens < 258", "tokens < 258 && tokens <= 260")
+    changed = changed.replace("eth < 256", "eth < 256 && eth <= 255")
     empty = split_prices(empty, transfer=False, receive=False)
     lake_build.build(MODULE, ROUTER, BOOT, *REPLAY_MODULES)
     base, variant, bare = market.trade_plans([source, changed, empty])

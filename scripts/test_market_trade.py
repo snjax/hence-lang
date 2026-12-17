@@ -422,9 +422,10 @@ def main():
     assert variant.startswith(bytes.fromhex("5b801560043515176044351517606435421117"), at["routeInput"])
     assert variant.startswith(bytes.fromhex("5b80156004351517604435151742606435111517"), at["routeOutput"])
     # Stricter input limit. Reordered output conditions read ETH first, then
-    # sold using DUP2 while a previous comparison result is live.
+    # sold using DUP2 while a previous comparison result is live. The strict
+    # sold cap implies the non-strict cap and is its only comparison.
     assert variant.startswith(bytes.fromhex("5b806044351015603f57"), at["riPrice"])
-    assert variant.startswith(bytes.fromhex("5b81604435111581602435101781602435111517603f57"),
+    assert variant.startswith(bytes.fromhex("5b81604435111581602435111517603f57"),
                               at["roPrice"])
 
     for plan, (_, _, reason) in zip(rejected, invalid, strict=True):
