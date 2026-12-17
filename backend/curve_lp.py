@@ -203,7 +203,8 @@ def artifacts():
     yield "FormalEVM/CurveLP/Arguments.lean", dynamic_abi.render(
         "FormalEVM.CurveLP", "set_name", "DSL.CurveLP.rename", rt,
         labels["set_name.body"], labels["rename"], RENAME,
-        query=("issuer", "DSL.CurveLP.owner", 0), caller_reject=labels["reject"])
+        query=("issuer", "DSL.CurveLP.owner", 0), caller_reject=labels["reject"],
+        writer="FormalEVM.CurveLP.RenameBlocks")
     yield "FormalEVM/CurveLP/RenameBlocks.lean", storage_suffix.render(
         "FormalEVM.CurveLP", rt, labels["commitName"], 2 * len(list(dynamic_abi.fields(RENAME))))
 

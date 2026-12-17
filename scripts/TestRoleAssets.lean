@@ -22,7 +22,10 @@ example : CurveLP.InstalledArguments CurveLP.code :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.1
 
 example : CurveLP.InstalledGuard CurveLP.code :=
-  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2
+  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.1
+
+example : CurveLP.InstalledWrites CurveLP.code :=
+  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2
 
 example : NetworkRoles ThreePool.code ThreePool.Ready ThreePool.peerAddresses codes :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.2

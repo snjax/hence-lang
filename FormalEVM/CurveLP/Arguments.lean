@@ -2,7 +2,8 @@
 import FormalEVM.CurveLP.Dispatch
 import FormalEVM.Proof.Blocks
 import FormalEVM.Proof.MemOps
-import FormalEVM.IR.Auto.CallerGuard
+import FormalEVM.IR.Auto.GuardedWriter
+import FormalEVM.CurveLP.RenameBlocks
 
 namespace FormalEVM.CurveLP
 open EVM IR.Auto
@@ -299,5 +300,16 @@ theorem installedGuard : InstalledGuard code := by
   · constructor <;> decide +kernel
 
 attribute [irreducible] InstalledGuard
+
+def InstalledWrites (image : EVM.Bytes) : Prop :=
+  Dynamic.InstalledWrites image (Accepts .set_name) DSL.CurveLP.rename "issuer" DSL.CurveLP.owner
+    0 (price .set_name + 214) 29 980 996 storageEffect
+
+theorem installedWrites : InstalledWrites code := by
+  have guardProof := installedGuard
+  unfold InstalledGuard at guardProof
+  exact Dynamic.linkWrites guardProof writes
+
+attribute [irreducible] InstalledWrites
 
 end FormalEVM.CurveLP
