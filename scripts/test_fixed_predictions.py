@@ -1,5 +1,6 @@
 """Forecast independent Fixed calls with a fresh token book for each request."""
 import argparse
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -14,29 +15,32 @@ PULL = "transferFrom(address,address,uint256)"
 SEND = "transfer(address,uint256)"
 
 
-def request(selector, *words):
-    return dict(sender=TRADER, data=selector + "".join(f"{word:064x}" for word in words))
+def request(selector, *words, sender=TRADER):
+    return dict(sender=sender, data=selector + "".join(f"{word:064x}" for word in words))
 
 
-def collection(*, allowance=100):
-    token = dict(address=X, creator=CREATOR,
-                 transfers=[dict(to=CLIENT, amount=7), dict(to=TRADER, amount=100)],
-                 approvals=[dict(owner=TRADER, spender=CLIENT, amount=allowance)])
+def collection(*, allowance=100, addresses=(CLIENT, CREATOR, TRADER, X)):
+    client, owner, trader, x = addresses
+    token = dict(address=x, creator=owner,
+                 transfers=[dict(to=client, amount=7), dict(to=trader, amount=100)],
+                 approvals=[dict(owner=trader, spender=client, amount=allowance)])
     # Each call starts from the constructor and the same initial book. Replaying
     # as a series would return 107 instead of 7 and exhaust the allowance.
-    balance = request("0xb69ef8a8")
-    collect = request("0xce3f865f", 100)
-    return dict(client=CLIENT, creator=CREATOR, args=[X], certifiedTokens=[token],
+    balance = request("0xb69ef8a8", sender=trader)
+    collect = request("0xce3f865f", 100, sender=trader)
+    return dict(client=client, creator=owner, args=[x], certifiedTokens=[token],
                 requests=[balance, collect, dict(balance, timestamp=8), collect], timestamp=5)
 
 
-def share_pool(*, minimum=181):
-    batch = collection()
-    batch["args"].append(Y)
+def share_pool(*, minimum=181, addresses=(CLIENT, CREATOR, TRADER, X, Y)):
+    client, owner, trader, x, y = addresses
+    batch = collection(addresses=(client, owner, trader, x))
+    batch["args"].append(y)
     batch["certifiedTokens"][0]["transfers"][0]["amount"] = 1000
-    batch["certifiedTokens"].append(dict(address=Y, creator=CREATOR, transfers=[dict(to=CLIENT, amount=2000)]))
+    batch["certifiedTokens"].append(dict(address=y, creator=owner, transfers=[dict(to=client, amount=2000)]))
     # sellX must re-read 1100 after transferFrom. Reusing 1000 makes received = 0.
-    batch["requests"] = [request("0x8f27d100", 100), request("0x39d282cb", 100, minimum)]
+    batch["requests"] = [request("0x8f27d100", 100, sender=trader),
+                         request("0x39d282cb", 100, minimum, sender=trader)]
     return batch
 
 
@@ -77,9 +81,109 @@ def parser_checks():
         raise AssertionError(f"accepted malformed input {raw}")
 
 
-def check_cli(work, name, batch, expected, negatives):
+def deploy_assets(rpc, count):
+    from allowance_fixture import hexfile
+    from test_liquidity_market_evm import next_creation
+    assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
+    owner, trader = rpc.call("eth_accounts")[:2]
+    assets = []
+    init = hexfile(ROOT / "backend/token.creation.hex")
+    for _ in range(count):
+        rc = rpc.send({"from": owner, "data": "0x"+init.hex(), "gas": hex(1_000_000)})
+        token = rc["contractAddress"]
+        assert rc["status"] == "0x1" and rpc.call("eth_getCode", token, "latest") == (
+            "0x"+hexfile(ROOT / "backend/token.runtime.hex").hex())
+        assets.append(token)
+    return tuple(int(addr, 16) for addr in (next_creation(rpc, owner), owner, trader, *assets))
+
+
+def touched(steps, children):
+    # Compare concrete SLOAD/SSTORE slots, independently of the DSL key encodings.
+    targets = iter(int(c["to"], 16) for c in children)
+    slots = set()
+    for op in steps:
+        if op["depth"] == 1 and op["op"] in ("STATICCALL", "CALL"):
+            token = next(targets)
+        if op["depth"] == 2 and op["op"] in ("SLOAD", "SSTORE"):
+            slots.add((token, int(op["stack"][-1], 16)))
+    return slots
+
+
+def exercise(rpc, package, batch, result):
+    from allowance_fixture import create, encode, hexfile
+    from fixed_token_fixture import TRUE, check_call
+    from run import isolated
+    from test_fixed_funding import bound_transaction, check_trace
+
+    def addr(n):
+        return f"0x{n:040x}"
+
+    def data(signature, *args):
+        return rpc.keccak(signature.encode())[:10] + encode(args)
+
+    rpc.call("evm_setNextBlockTimestamp", batch["timestamp"])
+    init = hexfile(package / "creation.hex") + bytes.fromhex(encode(batch["args"]))
+    client = create(rpc, addr(batch["creator"]), hexfile(package / "runtime.hex"), init, expected=result["deployment"])
+    assert client == addr(batch["client"])
+    assert int(rpc.call("eth_getBlockByNumber", "latest", False)["timestamp"], 16) == batch["timestamp"]
+
+    def send(sender, target, call):
+        tx = {"from": addr(sender), "to": addr(target), "data": call, "gas": hex(200_000)}
+        assert rpc.query(tx) == (True, TRUE) and rpc.send(tx)["status"] == "0x1"
+
+    for token in batch["certifiedTokens"]:
+        for row in token["transfers"]:
+            send(token["creator"], token["address"], data(SEND, row["to"], row["amount"]))
+        for row in token.get("approvals", []):
+            send(row["owner"], token["address"], data("approve(address,uint256)", row["spender"], row["amount"]))
+
+    assets = list(map(addr, batch["args"]))
+    x = assets[0]
+    trader = addr(batch["requests"][0]["sender"])
+
+    def state(spent):
+        reserve = 7 if len(assets) == 1 else 1000
+        checks = [(x, data(BALANCE, client), reserve + spent), (x, data(BALANCE, trader), 100 - spent),
+                  (x, data("allowance(address,address)", trader, client), 100 - spent)]
+        if len(assets) == 1:
+            checks.append((client, data("stored()"), spent))
+        else:
+            paid = 181 if spent else 0
+            checks.extend([(assets[1], data(BALANCE, client), 2000 - paid), (assets[1], data(BALANCE, trader), paid)])
+        rpc.check([("eth_call", [{"to": dst, "data": call}, "latest"], "0x" + encode([value]))
+                   for dst, call, value in checks], "forecast balances, allowance and local state")
+
+    for row, call in zip(batch["requests"], result["calls"], strict=True):
+        frame, schedule = call["frame"], call["requests"]
+        tx = bound_transaction(addr(row["sender"]), client, row["data"], frame)
+        state(0)
+        with isolated(rpc):
+            steps = rpc.call("debug_traceCall", tx, "latest", {"disableStorage": True})["structLogs"]
+            logs = check_trace(rpc, call["signature"], tx, frame, len(schedule))
+            rpc.call("evm_setNextBlockTimestamp", row["timestamp"])
+            receipt = rpc.send(tx)
+            assert receipt["status"] == "0x1" and len(receipt["logs"]) == logs
+            block = rpc.call("eth_getBlockByHash", receipt["blockHash"], False)
+            assert int(block["timestamp"], 16) == row["timestamp"]
+            trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+            children = check_call(trace, "CALL", trader, client, row["data"], "0x" + encode(call["returns"]))
+            assert [c["input"][:10] for c in children] == [data(sig) for sig in schedule]
+            observed = touched(steps, children)
+            reported = {(cell["token"], cell["slot"]) for cell in call["cells"]}
+            assert observed == reported, (observed, reported)
+            if len(assets) == 2 and PULL in schedule:
+                assert [c["output"] for c in children] == ["0x"+encode([n]) for n in (1000, 2000, 1, 1100, 1)]
+            state(100 if PULL in schedule else 0)
+    state(0)
+
+
+def check_cli(work, name, batch, expected, negatives, rpc=None):
     source = ROOT / "examples/fixed" / (name + ".lean")
     path, package = work / (name + ".json"), work / name
+    if rpc is not None:
+        batch["timestamp"] = 4_000_000_000 + 86400 * len(batch["args"])
+        for row in batch["requests"]:
+            row["timestamp"] = batch["timestamp"] + 100
     path.write_bytes(encoded(batch))
     args = (source, package, *FIXED, "--trust", "native", "--gas", "--requests", path)
 
@@ -90,36 +194,54 @@ def check_cli(work, name, batch, expected, negatives):
     assert run("verify") == report
     result = report["token"]["requests"]
     assert result["sha256"] == sha256(path.read_bytes()).hexdigest() and result["scope"]
+    assert type(result["deployment"]) is int and result["deployment"] > 53000
+    trust = result["trust"]
+    assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.FixedGas.verifiedForecast"
+    assert any(row["name"].startswith(trust["theorem"] + "._native.") for row in trust["additional"])
     methods = {row["signature"]: row for row in report["methods"]}
     for call, (signature, returned, requests) in zip(result["calls"], expected, strict=True):
         assert call["signature"] == signature and call["returns"] == returned
         assert call["requests"] == methods[signature]["requests"] == requests
         assert 0 < call["frame"] == methods[signature]["frame"]
-    for invalid in negatives:
+    if rpc is not None:
+        exercise(rpc, package, batch, result)
+    for invalid, reason in negatives:
         path.write_bytes(encoded(invalid))
-        fem("verify", *args, reject="fem:")
+        error = fem("verify", *args, reject=reason)
+        assert "FIXED_GAS " not in error and "FEM_AXIOM " not in error, error
     print(f"{name} checked {len(expected)} independent predictions and {len(negatives)} refusals")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--parser-only", action="store_true", help="skip certificate builds")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--anvil", action="store_true", help="check every forecast on a fresh Cancun snapshot")
+    modes.add_argument("--parser-only", action="store_true", help="skip certificate builds")
     if not __debug__:
         parser.error("assertions are required")
     args = parser.parse_args()
     parser_checks()
     if args.parser_only:
         return
-    with TemporaryDirectory() as tmp:
+    if args.anvil:
+        from allowance_fixture import chain
+    with TemporaryDirectory() as tmp, chain.anvil() if args.anvil else nullcontext() as rpc:
         work = Path(tmp)
-        check_cli(work, "Collection", collection(),
+        one = deploy_assets(rpc, 1) if rpc else (CLIENT, CREATOR, TRADER, X)
+        batch = collection(addresses=one)
+        refused = "Fixed token forecast failed"
+        other = collection(addresses=one)
+        other["certifiedTokens"][0]["approvals"][0]["spender"] = one[1]
+        check_cli(work, "Collection", batch,
                   [("balance()", [7], [BALANCE]), ("collect(uint256)", [], [PULL])] * 2,
-                  [collection(allowance=99), dict(collection(), requests=[request("0xce3f865f")]),
-                   dict(collection(), certifiedTokens=collection()["certifiedTokens"] * 2)])
-        check_cli(work, "SharePool", share_pool(),
+                  [(collection(allowance=99, addresses=one), refused), (other, refused),
+                   (dict(batch, requests=[request("0xce3f865f", sender=one[2])]), refused),
+                   (dict(batch, certifiedTokens=batch["certifiedTokens"] * 2), "Duplicate certified token address")], rpc)
+        two = deploy_assets(rpc, 2) if rpc else (CLIENT, CREATOR, TRADER, X, Y)
+        check_cli(work, "SharePool", share_pool(addresses=two),
                   [("quoteX(uint256)", [181], [BALANCE, BALANCE]),
                    ("sellX(uint256,uint256)", [], [BALANCE, BALANCE, PULL, BALANCE, SEND])],
-                  [share_pool(minimum=182)])
+                  [(share_pool(minimum=182, addresses=two), refused)], rpc)
 
 
 if __name__ == "__main__":
