@@ -34,18 +34,21 @@ def dependencies(report, proof, base):
     return {"native_decide": len(names)}
 
 
-def record(folder, source):
+def record(folder, source, *, version=release.SHARE_POOL_FORMAT):
     """Regenerate the complete economic specification from approved inputs.
 
     No Lean or Python from the supplied artifact runs here. verify_release
     separately rebuilds the proofs and native reports from the pinned commit.
     """
+    if type(version) is not int or version not in (2, 3):
+        raise ValueError("Unsupported linked SharePool format")
+    callbacks = version == 3
     package = folder / "package"
     proof, report = folder / "RoleLink.lean", folder / "RoleLink.lean.trust.json"
     if (folder.is_symlink() or not folder.is_dir() or set(folder.iterdir()) != {package, proof, report}
             or any(p.is_symlink() or not p.is_file() for p in (proof, report))):
         raise ValueError("Unexpected linked SharePool layout")
-    client = release.share_pool_record(package, source)
+    client = release.share_pool_record(package, source, callbacks=callbacks)
     rules, scope = source / release.SHARE_POOL_RULES, source / release.SHARE_POOL_REQUESTS
     images = [source / name for name in release.TOKEN_IMAGES]
     if any(p.is_symlink() or not p.is_file() for p in (rules, scope, *images)):
@@ -56,13 +59,17 @@ def record(folder, source):
     files = {p.name: p.read_text() for p in package.iterdir()}
     parts = fixed_pair_roles.obligation(
         "SharePool", files, "native", ASSETS, [fixed_token_link.literal(p) for p in images],
-        False, requests=requests, distinct=EXPECTED.distinct, products=PRODUCTS, liquidity=LIQUIDITY)
+        False, requests=requests, distinct=EXPECTED.distinct, products=PRODUCTS, liquidity=LIQUIDITY,
+        callbacks=callbacks)
     _, text = fixed_certify.extension("RoleLink", *parts, files, "native", "RoleLink")
+    if callbacks and "Batch.PairHistory.RoleCallbacks " not in text:
+        raise ValueError("Missing SharePool role callback guarantee")
     if proof.read_bytes() != text.encode():
         raise ValueError("Mismatched SharePool role proof, scope or economic rules")
     facts = dependencies(report, text.encode(), json.loads(files["trust.json"])["additional"])
     return dict(
-        format=2, profile="certified-tokens", history="PairHistory.DialogueSeries",
+        format=version, profile="certified-tokens", history="PairHistory.DialogueSeries",
+        **({"callbacks": "PairHistory.RoleCallbacks"} if callbacks else {}),
         files=release.inventory(folder), facts=facts, client=client,
         source=client["source"], sourceSHA256=client["sourceSHA256"],
         rules=release.SHARE_POOL_RULES, rulesSHA256=release.sha(rules.read_bytes()),

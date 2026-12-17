@@ -128,6 +128,10 @@ def share_pool_profile(bundle, files, pinned, manifest):
             or manifest.get("scope") != scope or record.get("history") != history or record.get("profile") != profile
             or not isinstance(record.get("requires"), list)):
         raise ValueError("Missing or mismatched SharePool compiler coverage")
+    if version == 3 and (record.get("callbacks") != "PairHistory.RoleCallbacks"
+                         or not isinstance(record.get("client"), dict)
+                         or record["client"].get("callbacks") != "PairHistory.Callbacks"):
+        raise ValueError("Missing SharePool callback guarantees")
     prefix = "artifacts/SharePool/"
     indexed = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
     if indexed != record.get("files"):
@@ -137,7 +141,8 @@ def share_pool_profile(bundle, files, pinned, manifest):
         raise ValueError("Mismatched SharePool assumptions, dependencies or bytecode")
     if version == 1:
         return ", scoped SharePool histories with ABI-only external calls"
-    return ", scoped SharePool dialogues with certified tokens, swap and liquidity bounds"
+    suffix = ", callback isolation" if version == 3 else ""
+    return ", scoped SharePool dialogues with certified tokens, swap and liquidity bounds" + suffix
 
 
 def trusted_profile(bundle, files, pinned):
@@ -303,6 +308,21 @@ def trusted_profile(bundle, files, pinned):
     return "trusted v2 including certified peer, trust facts and conditional guarantees"
 
 
+def rebuild_trusted(source, revision, pinned, *, linked, compiler_only):
+    if compiler_only and release.share_pool_format(pinned) in (1, 2):
+        # A legacy driver imports its generators by name, without passing the
+        # callbacks flag. runpy alone would reuse the verifier's cached v3
+        # modules. Use only scripts from the independently extracted Git tree.
+        subprocess.run([sys.executable, "-I", "-B", "-c",
+                        "import sys; from pathlib import Path; "
+                        "sys.path.insert(0, str(Path.cwd() / 'scripts')); import release; "
+                        "release.build_artifacts(Path.cwd(), sys.argv[1], linked=sys.argv[2] == '1', "
+                        "trusted=True, compiler_only=True)", revision, "1" if linked else "0"],
+                       cwd=source, check=True)
+    else:
+        pinned["build_artifacts"](source, revision, linked=linked, trusted=True, compiler_only=compiler_only)
+
+
 def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
     root = release.ROOT
     revision = release.capture(root, "git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
@@ -328,7 +348,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
             description = trusted_profile(bundle, files, pinned)
         with release.bench_tools(source, compiler_only=compiler_only):
             if trusted:
-                pinned["build_artifacts"](source, revision, linked=linked, trusted=True, compiler_only=compiler_only)
+                rebuild_trusted(source, revision, pinned, linked=linked, compiler_only=compiler_only)
             else:
                 options = {"linked": True} if linked else {}
                 evidence = pinned["verify_source"](source, **options)
@@ -342,6 +362,8 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
             if compiler_only and release.share_pool_format(pinned):
                 pool = json.loads((source / "artifacts/manifest.json").read_bytes())["sharePool"]
                 print("SharePool", pool["history"], pool["profile"], pool["facts"], *pool["requires"])
+                if "callbacks" in pool:
+                    print("Callback guarantees", pool["client"]["callbacks"], pool["callbacks"])
                 print("Assumptions", *pool["assumptions"], sep="\n  ")
             if compiler_only and release.market_project_format(pinned, source):
                 project = json.loads((source / "artifacts/manifest.json").read_bytes())["marketProject"]

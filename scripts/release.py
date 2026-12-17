@@ -27,13 +27,14 @@ MARKET_PROJECT_SCOPES = {
 }
 MARKET_PROJECT_SOURCE = MARKET_PROJECT_SOURCES[MARKET_PROJECT_FORMAT]
 MARKET_PROJECT_SCOPE = MARKET_PROJECT_SCOPES[MARKET_PROJECT_FORMAT]
-SHARE_POOL_FORMAT = 2
+SHARE_POOL_FORMAT = 3
 SHARE_POOL_SOURCE = "examples/fixed/SharePool.lean"
 SHARE_POOL_RULES = "examples/fixed/SharePool.rules"
 SHARE_POOL_REQUESTS = "bench/results/share_pool_compilers/strict/requests.json"
 SHARE_POOL_SCOPE = " and scoped SharePool allowance histories"
 SHARE_POOL_LINKED_SCOPE = " and scoped SharePool histories with certified tokens, swap and liquidity bounds"
-SHARE_POOL_SCOPES = {1: SHARE_POOL_SCOPE, 2: SHARE_POOL_LINKED_SCOPE}
+SHARE_POOL_CALLBACK_SCOPE = SHARE_POOL_LINKED_SCOPE + " and callback isolation"
+SHARE_POOL_SCOPES = {1: SHARE_POOL_SCOPE, 2: SHARE_POOL_LINKED_SCOPE, 3: SHARE_POOL_CALLBACK_SCOPE}
 FIXED_V3 = {"Settings-native", "Bounds-z3", "Bounds-cvc5"}
 FIXED_LINK = ("CountCache-native", "Count-native")  # client, provider
 FIXED_V4 = FIXED_V3.union(FIXED_LINK)
@@ -1309,7 +1310,7 @@ def check_liquidity(root, source, cases, name, indexed=None):
         raise ValueError(f"mismatched {name} claims, dependencies or bytecode")
 
 
-def share_pool_record(package, source):
+def share_pool_record(package, source, *, callbacks=False):
     """Check the scoped history statement and its inputs as data before Lean replay."""
     import fixed_views
     import fixed_pair_certificate
@@ -1332,7 +1333,7 @@ def share_pool_record(package, source):
     abi.extend(dict(type="event", name=name, anonymous=False,
                     inputs=[dict(addr, indexed=True)] * 2 + [dict(word, indexed=False)])
                for name in ("Transfer", "Approval"))
-    conditions = pools._conditions(local) | fixed_pair_certificate.assumptions(True)
+    conditions = pools._conditions(local) | fixed_pair_certificate.assumptions(True, callbacks=callbacks)
     for filename, data in (("abi.json", abi), ("assumptions.json", conditions)):
         if (package / filename).read_bytes() != (json.dumps(data, sort_keys=True, indent=2) + "\n").encode():
             raise ValueError(f"Unexpected SharePool {filename}")
@@ -1342,7 +1343,11 @@ def share_pool_record(package, source):
     boot, code = (fixed_views._image(package, name) for name in ("creation", "runtime"))
     if not code or len(boot) <= len(code) or not boot.endswith(code):
         raise ValueError("Mismatched SharePool creation and runtime")
-    expected, request = fixed_pair_certificate.obligations(fixed_views.prelude(path), "SharePool", boot, code)
+    expected, request = fixed_pair_certificate.obligations(
+        fixed_views.prelude(path), "SharePool", boot, code, callbacks=callbacks)
+    if callbacks and (conditions.get("callbacks") != "PairHistory.Callbacks"
+                      or "Batch.PairHistory.Callbacks " not in expected):
+        raise ValueError("Missing SharePool client callback guarantee")
     for name, data in (("Expected.lean", expected), ("Request.lean", request),
                        ("creation.hex", boot.hex() + "\n"), ("runtime.hex", code.hex() + "\n")):
         if (package / name).read_bytes() != data.encode():
@@ -1377,6 +1382,7 @@ def share_pool_record(package, source):
     return dict(format=1, source=SHARE_POOL_SOURCE, sourceSHA256=sha(path.read_bytes()),
                 files={p.name: sha(p.read_bytes()) for p in paths}, facts={"native_decide": len(names)},
                 history=conditions["totality"], requires=conditions["requires"], profile=conditions["profile"],
+                **({"callbacks": conditions["callbacks"]} if callbacks else {}),
                 assumptions=["Successful creation, a non-precompile client and direct client calls.",
                              *conditions["pairScope"].values(),
                              "Coverage.SupportedSeries for external ABI calls. Token behavior and funding "
@@ -1394,9 +1400,9 @@ def share_pool_format(pinned):
 def share_pool_artifact(folder, source, version):
     if version == 1:
         return share_pool_record(folder, source)
-    if version == 2:
+    if version in (2, 3):
         import share_pool_bundle
-        return share_pool_bundle.record(folder, source)
+        return share_pool_bundle.record(folder, source, version=version)
     raise ValueError("Unsupported SharePool format")
 
 

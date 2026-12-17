@@ -1,6 +1,7 @@
 """Fast release controls on a SharePool package. No proof or code is loaded from it."""
 import argparse
 import json
+import re
 from copy import deepcopy
 from pathlib import Path
 import shutil
@@ -10,14 +11,18 @@ import release
 import verify_release as verifier
 
 
-def exercise(folder):
+def without_claim(text, name):
+    return re.sub(rf"Batch\.PairHistory\.{name} .*? ∧\n    ", "", text, count=1, flags=re.S)
+
+
+def exercise(folder, *, callbacks=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         src = root / release.SHARE_POOL_SOURCE
         src.parent.mkdir(parents=True)
         shutil.copyfile(release.ROOT / release.SHARE_POOL_SOURCE, src)
         package = root / "artifacts/SharePool"
-        record = release.share_pool_record(folder, release.ROOT)
+        record = release.share_pool_record(folder, release.ROOT, callbacks=callbacks)
         shutil.copytree(folder, package)
         version = release.TRUSTED_FORMAT
         pinned = dict(TRUSTED_FORMAT=version, SHARE_POOL_FORMAT=1)
@@ -25,6 +30,12 @@ def exercise(folder):
                         sharePool=record)
 
         def check(data, profile=pinned):
+            # v3 only ships the client inside the linked release. Its full
+            # manifest, revision and scope are checked by exercise_linked.
+            if callbacks:
+                if data["sharePool"] != release.share_pool_record(package, root, callbacks=True):
+                    raise ValueError("Mismatched SharePool client")
+                return "SharePool"
             files = release.inventory(root)
             return verifier.share_pool_profile(root, files, profile, data)
 
@@ -41,9 +52,10 @@ def exercise(folder):
                 return
             raise AssertionError("Accepted modified SharePool package")
 
-        reject(dict(compilerOnly=True))
-        reject(dict(manifest, compilerOnly=False))
-        reject(manifest, {"TRUSTED_FORMAT": version})
+        if not callbacks:
+            reject(dict(compilerOnly=True))
+            reject(dict(manifest, compilerOnly=False))
+            reject(manifest, {"TRUSTED_FORMAT": version})
         for key in ("format", "assumptions", "history", "facts", "requires", "sourceSHA256", "files"):
             changed = deepcopy(manifest)
             del changed["sharePool"][key]
@@ -91,6 +103,11 @@ def exercise(folder):
                          ("p.allowSuffix = false", "p.allowSuffix = true"),
                          ("limits[owner, msg.sender]", "limits[msg.sender, owner]")):
             replace("Expected.lean", old, new)
+        if callbacks:
+            replace("assumptions.json", "PairHistory.Callbacks", "PairHistory.Total")
+            replace("Expected.lean", "Batch.PairHistory.Callbacks", "True ∨ Batch.PairHistory.Callbacks")
+            mutate("Expected.lean", lambda text: without_claim(text, "Callbacks"))
+            replace("Request.lean", "IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.total), ", "")
         replace("Request.lean", "FixedRequest.certified.total", "by trivial")
         replace("Certificate.lean", "pairWriteIds : List Nat := [4, 5]", "pairWriteIds : List Nat := [4]")
         replace("Certificate.lean", "pairReadIds : List Nat := [2]", "pairReadIds : List Nat := []")
@@ -104,7 +121,7 @@ def exercise(folder):
         print(f"SharePool scoped history and ABI-only conditions checked, {count} mutations rejected.")
 
 
-def exercise_linked(folder):
+def exercise_linked(folder, extension=3):
     import share_pool_bundle
 
     with TemporaryDirectory() as tmp:
@@ -120,11 +137,11 @@ def exercise_linked(folder):
         audit = bundle / "RoleLink.lean.trust.json"
         rules, requests = root / release.SHARE_POOL_RULES, root / release.SHARE_POOL_REQUESTS
         version = release.TRUSTED_FORMAT
-        pinned = dict(TRUSTED_FORMAT=version, SHARE_POOL_FORMAT=2)
+        pinned = dict(TRUSTED_FORMAT=version, SHARE_POOL_FORMAT=extension)
         scope = release.COMPILER_SCOPES[version]
-        record = share_pool_bundle.record(bundle, root)
-        manifest = dict(compilerOnly=True, scope=scope + release.SHARE_POOL_LINKED_SCOPE, sharePool=record)
-        if (record["format"] != 2 or record["profile"] != "certified-tokens"
+        record = share_pool_bundle.record(bundle, root, version=extension)
+        manifest = dict(compilerOnly=True, scope=scope + release.SHARE_POOL_SCOPES[extension], sharePool=record)
+        if (record["format"] != extension or record["profile"] != "certified-tokens"
                 or record["history"] != "PairHistory.DialogueSeries"
                 or record["requires"] != ["PairHistory.Covers", "Remote.pins", "initial token representation",
                                           "separated token keys"]
@@ -152,6 +169,23 @@ def exercise_linked(folder):
         reject("v1 revision", manifest, dict(pinned, SHARE_POOL_FORMAT=1))
         reject("v1 scope", dict(manifest, scope=scope + release.SHARE_POOL_SCOPE))
         reject("v1 format", dict(manifest, sharePool=dict(record, format=1)))
+        if extension == 3:
+            if (record.get("callbacks") != "PairHistory.RoleCallbacks"
+                    or record["client"].get("callbacks") != "PairHistory.Callbacks"):
+                raise AssertionError("Missing SharePool callback guarantees")
+            for part in ("client", "sharePool"):
+                changed = deepcopy(manifest)
+                parent = changed if part == "sharePool" else changed["sharePool"]
+                del parent[part]["callbacks"]
+                reject(f"missing {part} callbacks", changed)
+            stale = deepcopy(manifest)
+            stale["scope"] = scope + release.SHARE_POOL_LINKED_SCOPE
+            stale["sharePool"]["format"] = 2
+            del stale["sharePool"]["callbacks"], stale["sharePool"]["client"]["callbacks"]
+            reject("v2 downgrade", stale)
+            reject("v3 files presented as v2", stale, dict(pinned, SHARE_POOL_FORMAT=2))
+        elif "callbacks" in record or "callbacks" in record["client"]:
+            raise AssertionError("Unexpected callback metadata in legacy release")
         for key in ("profile", "history", "requires", "assumptions", "facts", "rulesSHA256", "requestsSHA256"):
             changed = deepcopy(manifest)
             del changed["sharePool"][key]
@@ -218,6 +252,17 @@ def exercise_linked(folder):
             ("covered, FixedRequest.certified.productHistory", "FixedRequest.certified.productHistory"),
         ):
             replace(proof, old, new)
+        if extension == 3:
+            for claim in ("Callbacks", "RoleCallbacks"):
+                label = "Batch.PairHistory." + claim
+                replace(proof, label, "True ∨ " + label)
+                mutate(proof, without_claim(proof.read_text(), claim).encode(), "omit " + claim)
+            witness = ("IR.Auto.Batch.PairHistory.WithRoles.reentry "
+                       "(FixedRequest.certified.withRoles fixed routed providers),\n    ")
+            replace(proof, witness, "")
+            # Removing both proposition and proof leaves the prior, weaker role theorem.
+            weakened = without_claim(proof.read_text(), "RoleCallbacks").replace(witness, "", 1)
+            mutate(proof, weakened.encode(), "omit callback claim and proof together")
         report = json.loads(audit.read_bytes())
         report["additional"][-1]["provider"] = "z3"
         mutate(audit, (json.dumps(report, sort_keys=True, indent=2) + "\n").encode(), "wrong provider")
@@ -241,22 +286,25 @@ def exercise_linked(folder):
             mutate(root / image, (b"00" if raw[:2] != b"00" else b"01") + raw[2:], image)
         check(manifest)
 
-        # Even a genuine v1 artifact with its own valid scope and checksums
-        # cannot replace the required v2 profile for this pinned revision.
-        shutil.rmtree(bundle)
-        shutil.copytree(folder / "package", bundle)
-        legacy = dict(manifest, scope=scope + release.SHARE_POOL_SCOPE,
-                      sharePool=release.share_pool_record(bundle, root))
-        check(legacy, dict(pinned, SHARE_POOL_FORMAT=1))
-        reject("full downgrade", legacy)
+        if extension == 2:
+            # Even a genuine v1 artifact cannot replace the pinned v2 profile.
+            shutil.rmtree(bundle)
+            shutil.copytree(folder / "package", bundle)
+            legacy = dict(manifest, scope=scope + release.SHARE_POOL_SCOPE,
+                          sharePool=release.share_pool_record(bundle, root))
+            check(legacy, dict(pinned, SHARE_POOL_FORMAT=1))
+            reject("full downgrade", legacy)
         print(f"SharePool token-linked histories checked, {count} mutations rejected.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    parser.add_argument("--linked", action="store_true", help="check a v2 bundle and its v1 package")
+    parser.add_argument("--linked", action="store_true", help="check a linked bundle and its client package")
+    parser.add_argument("--legacy", action="store_true", help="test a historical v2 bundle with --linked")
     args = parser.parse_args()
-    exercise(args.package / "package" if args.linked else args.package)
+    if args.legacy and not args.linked:
+        parser.error("--legacy requires --linked")
+    exercise(args.package / "package" if args.linked else args.package, callbacks=args.linked and not args.legacy)
     if args.linked:
-        exercise_linked(args.package)
+        exercise_linked(args.package, 2 if args.legacy else 3)
