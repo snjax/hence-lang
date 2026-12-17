@@ -184,7 +184,8 @@ def controls(linked):
                        "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
         modules.extend(["IR.Auto.Batch.JournalReplay", "IR.Auto.Batch.PairProxyReturns", "IR.Auto.Remote.Sequence.Linear"])
         modules.extend(["DSL.Fixed.AssumeBounds", "DSL.Fixed.Describe", "DSL.Fixed.Requests", "DSL.Fixed.Ordered",
-                        "IR.Auto.Batch.Invariant", "DSL.Exchange.Full", "IR.Auto.Remote.Sequence.ErrorReplay"])
+                        "IR.Auto.Batch.Invariant", "DSL.Exchange.Full", "IR.Auto.Remote.Sequence.ErrorReplay",
+                        "IR.Auto.Batch.SequenceGas"])
         probes.extend(["FixedErrors", "ScannedTotal"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
@@ -307,6 +308,7 @@ def main():
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_multi_events.py")
             run(sys.executable, "-B", "scripts/test_fixed_errors.py")
+            run(sys.executable, "-B", "scripts/test_fixed_indexed_errors.py")
             run(sys.executable, "-B", "scripts/test_fixed_conserve.py")
             run(sys.executable, "-B", "scripts/test_fixed_issuance.py")
             run(sys.executable, "-B", "scripts/test_fixed_scalar_conserve.py")

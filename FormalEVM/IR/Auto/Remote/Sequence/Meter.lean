@@ -55,10 +55,10 @@ def Call.back (c : Call) (gas : Nat) (a : Outcome) : Process :=
 its result was accepted with enough gas left to enter the next region. -/
 inductive Tariff (init : State) (f : World.Frame) (Q : Postcondition σ) :
     State → List Observation → DSL.Fixed.Flow (Result σ) → Payment → Prop where
-  | returned {j post : State} {obs : List Observation} {cost need : Nat}
-      {r : Result σ} {t : Storage.State} (price : cost ≤ need) (ok : Q r t []) :
+  | returned {raw : EVM.Bytes} {j post : State} {obs : List Observation} {cost need : Nat}
+      {r : Result σ} {t : Storage.State} (price : cost ≤ need) (ok : Q r t raw) :
       Tariff init f Q j obs (.done r)
-        (debit init obs cost need (fun gas => some ⟨post,.returned [],gas,obs⟩))
+        (debit init obs cost need (fun gas => some ⟨post,.returned raw,gas,obs⟩))
   | denied {j : State} {obs : List Observation} {cost need : Nat} (price : cost ≤ need) :
       Tariff init f Q j obs .fail
         (debit init obs cost need (fun gas => some ⟨init,.reverted [],gas,obs⟩))
@@ -183,12 +183,12 @@ theorem pricedExplain {off len : Nat} {msg : Reason}
   rw [eq]
   exact .explained (Nat.le_refl _)
 
-theorem pricedDone {res : Result σ} (ready : Ready j f true)
+theorem pricedDone {raw : EVM.Bytes} {res : Result σ} (ready : Ready j f true)
     (release : Gate.Release (j.ledger.code f.codeAt) pc)
-    (op : ((j.ledger.code f.codeAt)[pc+3]?.getD 0).toNat = 0)
+    (op : Ending (j.ledger.code f.codeAt) pc xs ws raw)
     (width : xs.length ≤ 1022)
     (logs : t.logs = j.ledger.state.logs ++ res.logs.map (Eventful.encodeLog f.owner.val))
-    (ok : Q res t []) : Priced init j f Q pc xs ws t (.done res) := by
+    (ok : Q res t raw) : Priced init j f Q pc xs ws t (.done res) := by
   intro p h stage
   refine ⟨Through.done (transport:=transport init j f Q (.done res)) ready release op width
     (fun _ _ _ hd eq => Handles.returned hd eq logs ok) p h stage,?_⟩

@@ -180,7 +180,7 @@ private theorem liveExit {edge : Trace} {k : Reply → DSL.Fixed.Flow (DSL.Fixed
   all_goals simp [Remote.Sequence.Models,Trace.eval] at model
 
 private def boundary : Trace → Prop
-  | .invoke .. | .direct .. | .move .. | .done | .revert | .reason => True
+  | .invoke .. | .direct .. | .move .. | .done | .reply | .revert | .reason => True
   | _ => False
 
 private theorem atBoundary {edge : Trace} (mem : edge ∈ tr.frontier) : boundary edge := by
@@ -196,17 +196,27 @@ private theorem finishRuns (ready : Remote.Ready j f true)
     Remote.Reserve.Runs (payment entry p) 104 (Returned Q r) := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have valid := atBoundary mem
-  have ended : edge = .done := by
+  have ended : edge = .done ∨ edge = .reply := by
     unfold Remote.Sequence.Models at model
     cases edge <;> try contradiction
-    all_goals first | rfl | simp [Trace.eval] at model
-  subst edge
+    all_goals first | exact .inl rfl | exact .inr rfl | simp [Trace.eval] at model
+  rcases ended with rfl | rfl
   · simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
     unfold Remote.Sequence.Models at model
     rw [Trace.eval] at model
     split at model <;> try contradiction
     next room =>
-      rw [pt.billDone entry ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room]
+      rw [pt.billDone entry ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.stop ok.2.2.2) room]
+      exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model.2⟩)
+  · rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
+    rcases ws with _|⟨v,ws⟩ <;> try contradiction
+    simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    unfold Remote.Sequence.Models at model
+    rw [Trace.eval] at model
+    split at model <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,room⟩ := h
+      rw [pt.billDone entry ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.word ok.2.2.2) (by simp; omega)]
       exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model.2⟩)
 
 theorem runCalls {rate : Header → Nat} {limit : Nat}

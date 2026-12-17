@@ -482,8 +482,8 @@ def _validate_errors(row):
         raise ValueError("expected a guard error map")
     if not errors:
         return
-    if row.get("ack") or row.get("before") or "pairBase" in row or "senderBase" in row:
-        raise ValueError("typed guards require an ordinary void update")
+    if type(row.get("ack", False)) is not bool or row.get("before") or "pairBase" in row or "senderBase" in row:
+        raise ValueError("typed guards require an ordinary void or bool update")
     guards = {str(i) for i, (op, _, _) in enumerate(row["tests"]) if op in ("eq", "lt", "le")}
     if not errors.keys() <= guards:
         raise ValueError("typed error must target a comparison")

@@ -34,7 +34,7 @@ def Trace.quoteLocal : Trace → Option Nat → Option Nat → Option Nat
   | .mul tail, _, _ => (tail.quoteLocal none none).map (5 + ·)
   | .shl tail, _, _ | .shr tail, _, _ => (tail.quoteLocal none none).map (3 + ·)
   | .invoke .., _, _ | .direct .., _, _ | .move .., _, _
-  | .done, _, _ | .revert, _, _ | .reason, _, _ => some 0
+  | .done, _, _ | .reply, _, _ | .revert, _, _ | .reason, _, _ => some 0
   | _, _, _ => none
 
 def Trace.localLimit (tr : Trace) : Option Nat := tr.quoteLocal none none
@@ -258,7 +258,7 @@ private theorem Trace.within {top second : Option Nat}
         ok.1.1 h.1 h.2.1 h.2.2).weaken ?_
       unfold Journal.price expand
       split <;> omega
-  | invoke | direct | move | done | revert | reason =>
+  | invoke | direct | move | done | reply | revert | reason =>
     simp only [quoteLocal,Option.some.injEq] at bound
     subst limit
     exact Within.stop (fun p pt s => finish _ (by simp [frontier]) _ _ _ _ _ ok proof pt s)

@@ -363,7 +363,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     for name in updates.names:
         done = ack_done if updates.rows[name].get("ack") else local_done
         if updates.rows[name].get("errors"):
-            done = "0 0 TSTORE STOP"
+            # Sequence checks memory and stack before releasing the guard.
+            done = "1 0 STORE 32 0 0 0 TSTORE RETURN" if updates.rows[name].get("ack") else "0 0 TSTORE STOP"
         if retain_indexed:
             schedule.update(retain_indexed=True, join=joins.get(name) if joins else None,
                             compact_debits=compact_debits, quotient=quotient, size_keys=size_keys,

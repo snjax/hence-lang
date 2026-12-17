@@ -29,7 +29,7 @@ inductive Trace where
   | shl (tail : Trace)
   | shr (tail : Trace)
   | move (mode : AbiCall.Ack) (d ret : Nat) (tail : Trace)
-  | done | revert | reason
+  | done | reply | revert | reason
   deriving Repr
 
 def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
@@ -55,6 +55,7 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .shr tail, pc => Region.sees c pc [.op 28] && tail.check c labels (pc+1)
   | .move mode d ret tail, pc => Token.check mode c labels pc d ret && tail.check c labels ret
   | .done, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 0]
+  | .reply, pc => Region.sees c pc [.op 95,.op 95,.op 93,.op 243]
   | .reason, pc => Region.sees c pc [.op 253]
   | .revert, pc => Region.sees c pc [.op 91,.op 95,.op 95,.op 253]
 
@@ -140,6 +141,9 @@ def Trace.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     k.eval ret xs (prog = .fail) (fun ys => tail.eval data i e time logs Q ys t ws prog)
   | .calc binOp _ tail, x::y::xs, t, ws, prog =>
     Arithmetic.eval binOp x y xs (prog = .fail) (fun ys => tail.eval data i e time logs Q ys t ws prog)
+  | .reply, off::len::xs, t, v::_, .done res =>
+    if off = 0 ∧ len = 32 ∧ xs.length ≤ 1020 then
+      t.logs = logs ++ res.logs.map (Eventful.encodeLog e.self) ∧ Q res t (EVM.write 32 v) else False
   | .done, xs, t, _, .done res =>
     if xs.length ≤ 1022 then
       t.logs = logs ++ res.logs.map (Eventful.encodeLog e.self) ∧ Q res t [] else False
@@ -325,7 +329,19 @@ theorem Trace.pricedSound (img : j.ledger.code f.codeAt = c) (scan : jumpdests c
     split at proof <;> try contradiction
     next room =>
       rw [←img] at ok
-      exact Sequence.pricedDone ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room proof.1 proof.2
+      exact Sequence.pricedDone ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.stop ok.2.2.2) room proof.1 proof.2
+  | reply =>
+    rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
+    rcases ws with _|⟨v,ws⟩ <;> try contradiction
+    cases prog <;> try contradiction
+    simp only [check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,room⟩ := h
+      rw [←img] at ok
+      exact Sequence.pricedDone ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.word ok.2.2.2)
+        (by simp; omega) proof.1 proof.2
   | reason =>
     rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
     cases prog <;> try contradiction

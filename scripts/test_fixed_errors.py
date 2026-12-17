@@ -1,8 +1,10 @@
 """Compile guarded transitions and check typed error bytes and precedence."""
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from allowance_fixture import ROOT, chain, execute, hexfile, word
 import fixed_pair_link
@@ -15,7 +17,7 @@ from test_fixed_funding import bound_transaction
 from test_fixed_views import priced
 
 
-def exercise(rpc, package, report):
+def exercise(rpc, package, report, *, ack):
     assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
     bounds = {m["signature"]: m["frame"] for m in report["methods"]}
     sender = rpc.call("eth_accounts")[1]
@@ -28,6 +30,8 @@ def exercise(rpc, package, report):
     bound = bounds["spend(uint256)"]
     read = bound_transaction(sender, base["to"], remaining, bounds["remaining()"])
     frames = []
+    success = "0x" + word(1) if ack else "0x"
+    finish = "RETURN" if ack else "STOP"
     costs, rows = [], []
 
     def record(result, data, output, ok, gas):
@@ -46,13 +50,13 @@ def exercise(rpc, package, report):
         # Malformed calldata and unknown selectors are outside the bound.
         tx = (dict(base, data=data) if fault == "" else
               bound_transaction(sender, base["to"], data, bound))
-        raw = tag(fault) + "".join(map(word, args)) if fault else "0x"
+        raw = success if fault is None else tag(fault) + "".join(map(word, args)) if fault else "0x"
         trace = rpc.call("debug_traceCall", tx, "latest", {"disableStorage": True})
         result = execute(rpc, tx, (fault is None, raw))
         steps = trace["structLogs"]
         if fault != "":
             assert int(str(steps[0]["gas"]), 0) == bound
-            assert steps[-1]["op"] == ("STOP" if fault is None else "REVERT")
+            assert steps[-1]["op"] == (finish if fault is None else "REVERT")
             frames.append(bound - int(str(steps[-1]["gas"]), 0))
         if fault is not None:
             expected = (fault, [int(word(a), 16) for a in args]) if fault else None
@@ -123,21 +127,34 @@ def compare_baseline(src, package, rows, costs):
     print("Unoptimized Cancun gas", observed, flush=True)
 
 
-def mutate(src, package):
+def false_ack(compile_runtime):
+    # Tamper before lifting. The executable, constructor and trace agree on false.
+    def build(*args, **kwargs):
+        out = compile_runtime(*args, **kwargs)
+        done = bytes.fromhex("60015f5260205f5f5f5df3")
+        assert out.code.count(done) == 1
+        return replace(out, code=out.code.replace(done, b"\x60\x00" + done[2:]))
+    return build
+
+
+def mutate(src, package, attacks):
     source = compiler.prelude(src)
     changed = []
-    for attack in ("selector", "value", "order"):
+    for attack in attacks:
         plans = compiler.propose(source, src.stem)
         row = plans[2].rows["spend"]
         if attack == "selector":
             row["errors"]["1"]["selector"] ^= 1
         elif attack == "value":
             row["errors"]["1"]["args"][-1] = ["slot", 0]
-        else:
+        elif attack == "order":
             for key, i, j in (("tests", 1, 2), ("errors", "1", "2")):
                 row[key][i], row[key][j] = row[key][j], row[key][i]
-        wrong = compiler.generate_package("build", src, None, "native", src.read_text(),
-                                          proposal=compiler.Proposal(src.stem, source, plans))
+        image = compiler.fixed_update_image
+        build = false_ack(image.compile_runtime) if attack == "answer" else image.compile_runtime
+        with patch.object(image, "compile_runtime", build):
+            wrong = compiler.generate_package("build", src, None, "native", src.read_text(),
+                                              proposal=compiler.Proposal(src.stem, source, plans))
         assert wrong["runtime.hex"] != (package / "runtime.hex").read_text()
         assert wrong["abi.json"] == (package / "abi.json").read_text()
         try:
@@ -155,7 +172,7 @@ def mutate(src, package):
     return changed
 
 
-def replay(tmp, src, package, rows, costs, changed):
+def replay(tmp, src, package, rows, costs, changed, reason):
     """Compare Anvil with both replay paths, then supply machine-consistent bad receipts."""
     history, gas = tmp / "trace.jsonl", tmp / "gas.tsv"
     history.write_text("".join(json.dumps(t) + "\n" for t in rows))
@@ -192,14 +209,14 @@ example : firstDivergence [(init0,image0)] missing trace0 = some (2,"undeclared 
 example : journal [(init0,image0)] missing trace0 = some "undeclared DSL error" := by native_decide
 
 -- Recompute all receipts and gas from the modified bytecode. Only the
--- independent DSL check should reject the resulting revert payloads.
+-- independent DSL check should reject the resulting output or revert payloads.
 def actions : List ProjectReplay.Action := trace0.map fun t =>
   if t.deploy.isSome then .create ⟨0,t.sender,t.target,t.input,t.limit,t.now,t.access⟩
   else .call t.sender t.target t.input t.limit t.now t.access
 def rejected (image : Bytes × Bytes) : Bool :=
   (ProjectReplay.execute [image] actions).any fun ts =>
-    (firstDivergence [image] checkedModel ts).any (fun f => f.2 == "DSL revert differs") &&
-    journal [image] checkedModel ts == some "DSL revert differs"
+    (firstDivergence [image] checkedModel ts).any (fun f => f.2 == "{reason}") &&
+    journal [image] checkedModel ts == some "{reason}"
 example : ({changed} : Images).all rejected = true := by native_decide
 end FormalEVM.Request"""])
     out = compiler.fixed._lake("env", "lean", "--trust=0", "--stdin", source=program)
@@ -207,9 +224,13 @@ end FormalEVM.Request"""])
     print("Verified scoped error ABI, receipt and journal replay", flush=True)
 
 
-def check(tmp):
+def check(tmp, *, ack=False):
     src = ROOT / "examples/fixed/SpendingLimit.lean"
-    package = tmp / "replay"
+    if ack:
+        text = src.read_text().replace("spend(n : uint256) =>", "spend(n : uint256) : bool =>")
+        src = tmp / src.name
+        src.write_text(text)
+    package = tmp / ("ack" if ack else "replay")
     methods = {"remaining()", "spend(uint256)"}
     report = priced("build", src, package, methods, "native")
     assert "FormalEVM.FixedGas.localSequences" in report["basis"]["tables"]
@@ -220,10 +241,15 @@ def check(tmp):
     abi = json.loads((package / "abi.json").read_text())
     assert [(e["name"], [i["type"] for i in e["inputs"]]) for e in abi if e["type"] == "error"] == [
         ("Insufficient", ["address", "uint256", "uint256"]), ("AboveLimit", ["uint256"]), ("Zero", [])]
+    spend = next(e for e in abi if e.get("name") == "spend")
+    assert [e["type"] for e in spend["outputs"]] == (["bool"] if ack else [])
     with chain.anvil() as rpc:
-        rows, costs = exercise(rpc, package, report)
-    compare_baseline(src, package, rows, costs)
-    replay(tmp, src, package, rows, costs, mutate(src, package))
+        rows, costs = exercise(rpc, package, report, ack=ack)
+    if not ack:
+        compare_baseline(src, package, rows, costs)
+    attacks = ("answer",) if ack else ("selector", "value", "order")
+    replay(tmp, src, package, rows, costs, mutate(src, package, attacks),
+           "DSL output differs" if ack else "DSL revert differs")
 
 
 if __name__ == "__main__":
@@ -231,3 +257,4 @@ if __name__ == "__main__":
         raise SystemExit("assertions must be enabled")
     with TemporaryDirectory() as folder:
         check(Path(folder))
+        check(Path(folder), ack=True)

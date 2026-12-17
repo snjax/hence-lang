@@ -42,11 +42,11 @@ theorem pricedReply (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0xf3)
   rw [eq]
   exact .returned (Nat.le_refl _) value
 
-theorem Point.billDone {p : Process} (h : Point j f true pc xs ws t p) (init : State)
+theorem Point.billDone {raw : EVM.Bytes} {p : Process} (h : Point j f true pc xs ws t p) (init : State)
     (ready : Ready j f true) (release : Gate.Release (j.ledger.code f.codeAt) pc)
-    (op : ((j.ledger.code f.codeAt)[pc+3]?.getD 0).toNat = 0) (width : xs.length ≤ 1022) :
+    (op : Ending (j.ledger.code f.codeAt) pc xs ws raw) (width : xs.length ≤ 1022) :
     payment init p = debit init p.observations 104 104
-    (fun gas => some ⟨(Gate.release p).journal,.returned [],gas,p.observations⟩) := by
+    (fun gas => some ⟨(Gate.release p).journal,.returned raw,gas,p.observations⟩) := by
   funext gas
   have k := h.fund gas
   have ok : Gate.Release (image (Remote.fund p gas)) (Remote.fund p gas).cpu.pc := by
@@ -57,7 +57,7 @@ theorem Point.billDone {p : Process} (h : Point j f true pc xs ws t p) (init : S
   split
   · exact path.low (by assumption) _
   · rw [path.paid (Nat.le_of_not_lt (by assumption))]
-    exact halt (halt_pure (k.stopStep op) (Nat.zero_le _)) init
+    exact halt (halt_pure (k.releaseStep op) (Nat.zero_le _)) init
 
 theorem pricedDone (ready : Ready j f true)
     (release : Gate.Release (j.ledger.code f.codeAt) pc)
@@ -66,7 +66,7 @@ theorem pricedDone (ready : Ready j f true)
     Priced j f true Q pc xs ws t (.done res) := by
   intro p h stage
   refine ⟨At.done ready release op width value p h stage,?_⟩
-  rw [h.billDone j ready release op width]
+  rw [h.billDone j ready release (.stop op) width]
   exact .returned (Nat.le_refl _) value
 
 end FormalEVM.IR.Auto.FrameProof.Remote
