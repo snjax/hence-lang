@@ -40,7 +40,8 @@ abbrev Books := List (Address × Instance)
 
 /-- Include initially zero sampled keys, as well as every key written in the
 DSL (including zero writes). Reject collisions on this finite domain. -/
-def storage (i : Instance) (current : Nat → Nat) : Except String Unit := do
+def storage (i : Instance) (current : Nat → Nat) (writes : List Nat := [])
+    (initial : Nat → Nat := fun _ => 0) : Except String Unit := do
   let mut used := []
   let mut derived := []
   for (slot,keys,pack) in i.model.packed do
@@ -55,6 +56,9 @@ def storage (i : Instance) (current : Nat → Nat) : Except String Unit := do
     if slot >= EVM.modulus || used.contains slot then throw "invalid or aliased leaf slot"
     if current slot != read i.book key then throw s!"leaf slot {slot} differs"
     used := slot :: used
+  for k in writes.eraseDups do
+    if !used.contains k && current k != initial k then
+      throw s!"unmodelled leaf storage change at slot {k}"
 
 private def validate (books : Books) (j : State) : Except String Unit := do
   for (target,i) in books do storage i (j.ledger.state.current target)
@@ -128,7 +132,7 @@ def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Sto
 
 def visit : Nat → Books → FrameReplay.Node → Except String Books
   | 0,_,_ => .error "leaf frame depth"
-  | fuel+1,books,.frame entry f o children => do
+  | fuel+1,books,.frame entry f o children writes => do
     if f.owner != f.codeAt then throw "foreign leaf execution context"
     validate books entry
     let mut next := books
@@ -144,7 +148,15 @@ def visit : Nat → Books → FrameReplay.Node → Except String Books
         if kind == .delegateCall then throw "delegate call outside leaf profile"
         next ← visit fuel next child
     if !o.exit.success then next := books
-    validate next o.pending
+    let post := o.pending.ledger.state
+    for (target,i) in next do
+      if target == f.owner then
+        storage i (post.current target) writes.persistent (entry.ledger.state.current target)
+        for k in writes.transient.eraseDups do
+          if post.transient target k != entry.ledger.state.transient target k then
+            throw s!"unrestored leaf transient storage at slot {k}"
+      else
+        storage i (post.current target)
     return next
 
 def inspect (models : List Model) (t : ProjectReplay.Transaction) (j : State)
@@ -161,7 +173,7 @@ def inspect (models : List Model) (t : ProjectReplay.Transaction) (j : State)
 machine. No frame data or intermediate storage comes from the receipt. -/
 def run (j : State) (f : World.Frame) : Option (Outcome × FrameReplay.Node) := do
   let r ← FrameReplay.run j f
-  return (r.result,.frame j f r.result r.children)
+  return (r.result,.frame j f r.result r.children r.writes)
 
 def annotated : ProjectReplay.Runner FrameReplay.Node where
   invoke := run

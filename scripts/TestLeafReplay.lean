@@ -73,15 +73,24 @@ private def exercise : Except String Unit := do
   let parentEntry := {entry with ledger := {entry.ledger with
     code := fun a => if a == 202 then forward else code a}}
   let some (rollback,tree) := LeafReplay.run parentEntry parent | throw "unsupported parent"
-  let .frame _ _ _ [(.call 0,.frame _ _ effect [])] := tree | throw "missing mint"
+  let .frame _ _ _ [(.call 0,.frame _ _ effect [] writes)] _ := tree | throw "missing mint"
+  if !writes.persistent.contains 1 then throw "untracked mint"
   if !effect.exit.success || rollback.exit != .reverted [] then throw "invalid rollback"
   let restored ← visit 10 books tree
   let some first := restored.lookup 303 | throw "lost leaf"
   if first.book != i.book then throw "child state leaked"
-  rejected (visit 10 books (.frame entry parent {o with exit := .reverted []} [(.call 0,child)]))
+  rejected (visit 10 books (.frame entry parent {o with exit := .reverted []} [(.call 0,child)] {}))
     "leaf slot 1 differs"
   rejected (visit 10 books (.frame entry parent rollback [(.call 0,
-    .frame entry f {o with exit := .returned []} [])])) "leaf output differs"
+    .frame entry f {o with exit := .returned []} [] writes)] {})) "leaf output differs"
+  let changed := fun n => if n == 777 then 4 else entry.ledger.state.current 303 n
+  rejected (storage i changed [777]) "unmodelled leaf storage change at slot 777"
+  storage i changed [777] changed
+  let ledger := o.pending.ledger
+  let altered := {ledger.state with transient := fun _ _ => 1}
+  let post := {o.pending with ledger := {ledger with state := altered}}
+  rejected (visit 10 books (.frame entry f {o with pending := post} [] {transient := [42]}))
+    "unrestored leaf transient storage at slot 42"
   rejected (invoke i f o.exit []) "leaf logs differ"
   rejected (invoke i f (.returned []) o.pending.ledger.state.logs) "leaf output differs"
   rejected (invoke i (call 101 "set_name(string,string)" []) (.reverted []) [])
