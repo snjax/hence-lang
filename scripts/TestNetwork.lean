@@ -46,8 +46,11 @@ example : execute (call 66 ++ call 67) 500 [0] = some (.returned [],
 -- Coverage of the delegate's bytes at the wrong address cannot discharge
 -- the membership requirement for the callback at the host.
 example : (host, call 66) ∉ [(peer, call 66), (host, delegate)] := by native_decide
-example : catalog [(host, call 66), (peer, [0xfe])] = false := by native_decide
-example : execute (call 66) 245 [0xfe] = none := by native_decide
+example : catalog [(host, call 66), (peer, [0x41])] = false := by native_decide
+example : execute (call 66) 245 [0x41] = none := by native_decide
+example : catalog [(host, call 66), (peer, [0xfe])] = true := by native_decide
+example : execute (call 66) 245 [0xfe] =
+    some (.returned [], [(.call 0, peer, peer, .exception)]) := by native_decide
 example : catalog [(host, call 1), (1, [0])] = false := by native_decide
 example : execute (call 66 ++ call 1) 500 [0] = none := by native_decide
 example : execute (call 1) 0 [0] = some (.exception, []) := by native_decide
