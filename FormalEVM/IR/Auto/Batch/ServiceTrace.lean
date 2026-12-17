@@ -1,5 +1,6 @@
 import FormalEVM.World.Gate
 import FormalEVM.IR.Auto.Batch.ServiceEffects
+import FormalEVM.IR.Auto.Batch.QueryBudget
 import FormalEVM.IR.Auto.Batch.ServiceState
 
 /-! Check the DSL at the boundaries of actual World frames. The machine
@@ -95,6 +96,15 @@ def visit (p : DSL.Service.Program) (l : Layout) (selector : String → Nat) :
     storage l book (ledger.state.current owner)
     validate p.base.contract ambient book
     let children := cs.map fun (k,n) => edge k (stack.length+1) n
+    -- Only the original EVM run can justify stopping before the next DSL
+    -- request. An invalid instruction or a static write cannot pass the retry.
+    -- Roll back the child books as well, after checking their own visits.
+    if a.exit == .exception then
+      if a.gasLeft != 0 then throw "gas left after service exception"
+      if QueryBudget.rolledBack true entry f a cs writes then
+        ServiceEffects.checkPrefix p target ambient ctx owner children
+        storage l book (a.pending.ledger.state.current owner)
+        return books
     let plan ← ServiceEffects.execute p target ambient ctx children
     let logs := journal node
     let own := logs.filter (·.address == owner.val)
