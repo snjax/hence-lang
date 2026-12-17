@@ -90,12 +90,11 @@ def Projected (c : Checks spec) (items ds : List Bundle.Item)
       spec.result (c.scope (footprint d.target qs)) d calls last ∧
       k.ledger.state.current d.target = last.current
 
-theorem project (installed : Bundle.Installed ds j)
+theorem projectAdmitted (installed : Bundle.Installed ds j)
     (linked : ∀ d ∈ ds, ServiceNetwork d ds j Coverage.Ordinary)
     (subset : items ⊆ ds) (rules : ∀ d ∈ items, spec.Rule d)
-    (played : driveJournal j xs = some (qs,k)) (pass : c.scan items ds qs = true) :
+    (played : driveJournal j xs = some (qs,k)) (fit : c.Admitted items ds j xs qs) :
     c.Projected items ds j xs qs k := by
-  have fit := scan.sound c played pass
   have seen := ServiceNetwork.observe installed played
   refine ⟨fit,seen,?_⟩
   intro d mem
@@ -103,6 +102,14 @@ theorem project (installed : Bundle.Installed ds j)
     (linked d (subset mem)).start seen played (fit.direct d mem)
     (fun q m away _ _ _ _ h _ node => fit.nested d mem q m away h node)
   exact ⟨calls,last,ex,record,rules d mem _ (fit.valid d mem) _ _ record,final⟩
+
+theorem project (installed : Bundle.Installed ds j)
+    (linked : ∀ d ∈ ds, ServiceNetwork d ds j Coverage.Ordinary)
+    (subset : items ⊆ ds) (rules : ∀ d ∈ items, spec.Rule d)
+    (played : driveJournal j xs = some (qs,k)) (pass : c.scan items ds qs = true) :
+    c.Projected items ds j xs qs k := by
+  have fit := scan.sound c played pass
+  exact c.projectAdmitted installed linked subset rules played fit
 
 end Checks
 end FormalEVM.IR.Auto.ServiceReplay.ServiceRoots

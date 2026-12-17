@@ -36,6 +36,10 @@ def main():
         replay = report["replay"]
         assert replay["certificateSHA256"] == report["trust"]["sourceProofSHA256"]
         assert (replay["transactions"], replay["nested"]) == (173, 188)
+        assert report["coverage"]["networks"]["requests"] == "arbitrary"
+        universal = replay["serviceNetwork"]["interleaved"]["universal"]
+        assert universal["theorem"] == "Market.Replay.Universal"
+        assert universal["tokens"] == ["tokenA", "tokenB"]
         policy = replay["serviceNetwork"]["interleaved"]["projection"]
         assert policy["theorem"] == "Market.Replay.Automatic" and policy["inputs"] == 168
         comparison = replay["comparison"]

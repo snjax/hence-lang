@@ -66,6 +66,10 @@ def admitsFrame (frames : List Frame) (j : State) (f : Frame) : Bool :=
   decide (a.balance < EVM.modulus ∧ a.value ≤ a.balance) &&
     (pairs f).all (fun p => decide (scopeOf frames p.1 p.2))
 
+theorem inputsOfMember {fs : List Frame} {j f} (mem : f ∈ fs) (a : (Exchange.ambient j f).Valid) :
+    Inputs (scopeOf fs) j f :=
+  ⟨a,covered (fun _ h => List.mem_flatMap.mpr ⟨f,mem,h⟩) j⟩
+
 theorem admitsFrame.sound {frames j f} (h : admitsFrame frames j f = true) :
     Inputs (scopeOf frames) j f := by
   simp only [admitsFrame,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at h

@@ -1,0 +1,72 @@
+import FormalEVM.Market.AutoNetwork
+import FormalEVM.IR.Auto.ServiceUniversal
+import FormalEVM.IR.Auto.TokenOrigins
+
+/-! An input-quantified interface for installed instances. Distinct keys
+    need distinct slots only on the actual footprint of each history. -/
+namespace FormalEVM.Market.Replay
+open World World.Execution Proof IR.Auto IR.Auto.ServiceReplay DSL.Exchange.Full
+
+variable {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base total : Nat}
+  {roots plan : List Bundle.Item} {j : State} {creator : Address} {tokens : List Address}
+
+def domain (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) :
+    ServiceRoots.Checks.DomainRule (checks lp exchange actions boot body base total) where
+  ambient u f := (Exchange.ambient u f).Valid
+  covers := inputsOfMember
+
+def Universal (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State) : Prop :=
+  let c := checks lp exchange actions boot body base total
+  ∀ xs, ServiceRoots.Admits plan (c.ReachableDomain (domain lp exchange actions boot body base total) roots)
+      Coverage.Ordinary j xs →
+    ∃ qs k, driveJournal j xs = some (qs,k) ∧
+      qs.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
+      k.ledger.code = j.ledger.code ∧ ServiceNetwork.Observed plan qs k ∧
+      (∀ q ∈ qs, q.frame.codeAt = q.frame.owner ∧ Coverage.Network q.entry q.frame) ∧
+      (c.Separated roots qs → c.Projected roots plan j xs qs k) ∧
+      (∀ x ∈ tokens, Token.separated (TokenPeers.cells x creator [] qs) = true →
+        TokenPeers.Accounted x creator j qs k)
+
+theorem universal (installed : Bundle.Installed plan j)
+    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
+    (subset : roots ⊆ plan) (rules : ∀ d ∈ roots, (networkSpec lp exchange actions boot body base total).Rule d)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j) :
+    Universal lp exchange actions boot body base total roots plan creator tokens j := by
+  intro xs fit
+  obtain ⟨qs,k,ran,ordered,code,seen,all,models⟩ :=
+    ServiceRoots.Checks.universal (checks lp exchange actions boot body base total)
+      (domain lp exchange actions boot body base total) installed linked subset rules fit
+  exact ⟨qs,k,ran,ordered,code,seen,all,models,
+    fun x m => TokenPeers.fromOrigin (origins x m) ran (fun q h => (all q h).1)⟩
+
+def Deployments (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop :=
+  ∀ {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State},
+    Bundle.Installed plan j → (∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary) →
+    roots ⊆ plan → (∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val []) →
+    (∀ x ∈ tokens, TokenPeers.Origin x creator j) →
+    Universal lp exchange actions boot body base total roots plan creator tokens j
+
+theorem Required.deployments (h : Required lp exchange actions boot body base total) :
+    Deployments lp exchange actions boot body base total := by
+  intro roots plan creator tokens j installed linked subset images origins
+  exact universal installed linked subset
+    (fun d m => h.networkRule d (images d m).1 (images d m).2) origins
+
+structure NetworkCertified (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    : Prop extends Certified lp exchange actions boot body base total where
+  networks : Deployments lp exchange actions boot body base total
+
+theorem Required.withNetworks (h : Required lp exchange actions boot body base total) :
+    NetworkCertified lp exchange actions boot body base total :=
+  ⟨h.certify,h.deployments⟩
+
+theorem tokenOrigin {d : Bundle.Item} {l : Bundle.Ledger} {nonce}
+    (cert : Bundle.Certified creator nonce plan) (dep : Bundle.Deployed creator l plan j)
+    (mem : d ∈ plan) (image : d.image = Token.code)
+    (post : d.post = Token.Creation.installed creator.val d.target.val (EVM.Deployment.initial d.target.val [])) :
+    TokenPeers.Origin d.target creator j :=
+  ⟨Nat.ne_of_gt (Nat.lt_trans (by decide : 0 < 10) cert.valid.1.1),cert.valid.native mem,
+    (dep.installed d mem).trans image,(dep.state d mem).2.trans (congrArg EVM.Storage.State.current post)⟩
+
+end FormalEVM.Market.Replay

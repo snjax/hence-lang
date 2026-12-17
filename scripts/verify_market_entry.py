@@ -441,7 +441,14 @@ class MarketAudit(auto_trust.Audit):
                                            otherFrames=["lockedEntry", "invalidABI", "nonpayableValue"]),
                        successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])
+        networks = dict(theorem="Market.Replay.Deployments", requests="arbitrary",
+                        deployment=["Bundle.Installed", "ServiceNetwork", "freshPools", "TokenPeers.Origin"],
+                        inputs=["Request.payable", "directEntry", "Coverage.Ordinary", "Exchange.Ambient.Valid"],
+                        guarantees=["driveJournal", "order", "codePreserved", "ServiceNetwork.Observed"],
+                        pools=dict(requires="ServiceRoots.Checks.Separated", result="ServiceRoots.Checks.Projected"),
+                        tokens=dict(requires="Token.separated", result="TokenPeers.Accounted"))
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
+                    networks=networks,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     initialPayment=seed, routedGuardFailures=routed,
                     localFrameGasCaps=local,
@@ -515,12 +522,13 @@ theorem delivered : {prior} ∧ Receipts := ⟨{previous}, Candidate.receiptsAcc
 import {replay.FRAME_GAS}
 import {module}
 import {ABI}
+import FormalEVM.Market.Universal
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {package.literals(files)}
 def Required : Prop :=
-  Market.Replay.Certified shares base actions boot body {base} {total}
+  Market.Replay.NetworkCertified shares base actions boot body {base} {total}
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
   w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live ∧
   w.active raw boot body {base} {total} p live
@@ -540,7 +548,9 @@ namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem {main} : Required :=
-  (Candidate.stages.verify.deliver Candidate.sources).certify
+  (Candidate.stages.verify.deliver Candidate.sources).withNetworks
+example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
+  {main}.networks
 """ + COVERAGE.replace("delivered.", main + ".") + discharge + """
 end FormalEVM.Request
 """
@@ -626,7 +636,8 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     if trace is not None:
         from service_receipts import SLICES_MODULES
         modules = SLICES_MODULES
-    lake_build.build(*replay.REPLAY_MODULES, ABI, *modules, *((TOKEN_HISTORY,) if token_history(history) else ()),
+    lake_build.build(*replay.REPLAY_MODULES, ABI, "FormalEVM.Market.Universal", *modules,
+                     *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)
     if export:

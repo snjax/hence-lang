@@ -184,7 +184,9 @@ def main():
                 "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "import FormalEVM.Market.StateHistory" in expected
-        assert "Market.Replay.Certified shares base actions boot body" in expected and "Candidate" not in expected
+        assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
+        assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding
+        assert coverage["networks"]["theorem"] == "Market.Replay.Deployments"
         assert "Candidate.stages.verify.deliver Candidate.sources" in binding
         assert "delivered.toRequired.fundedHistory src" in binding and "Candidate.stages.verify.fundedHistory" in binding
         assert "delivered.verified src" in binding and "Candidate.stages.verify.verified" in binding

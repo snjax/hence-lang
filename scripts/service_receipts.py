@@ -12,7 +12,7 @@ ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 
 MODULES = ("FormalEVM.Registry.Certified", "FormalEVM.IR.Auto.Batch.TokenPeer",
            "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceLeaves")
-SLICES_MODULES = (*MODULES, *service_network.MODULES, "FormalEVM.Market.AutoNetwork")
+SLICES_MODULES = (*MODULES, *service_network.MODULES)
 
 
 @dataclass(frozen=True)
@@ -116,26 +116,37 @@ def batch(files, directory, *, base, total, compare=False):
     pairs, replay, baseline, summary = prepare(files, directory, compare, model)
     values, extra, proof = inputs(pairs, replay, baseline)
     args = f"shares base actions boot body {base} {total}"
-    tokens = ", ".join(f"site{i}.target" for i, idx in enumerate(ROLES.values()) if idx == 1)
+    peers = [i for i, idx in enumerate(ROLES.values()) if idx == 1]
+    tokens = ", ".join(f"site{i}.target" for i in peers)
+    origins = "(List.forall_mem_nil _)"
+    for i in reversed(peers):
+        origin = (f"Market.Replay.tokenOrigin (d := site{i}) cert (cert.deployed settled free) "
+                  f"(List.getElem_mem (l := Request.plan) (n := {i}) (by decide)) tokenImage rfl")
+        origins = f"(List.forall_mem_cons.mpr ⟨{origin}, {origins}⟩)"
     plan, link = service_network.market(replay, ROLES,
         "service.installation.receipt creator {site}.target {site}.limit (by decide)",
-        extra=f" (service : Market.Replay.Required {args})",
+        extra=f" (service : Market.Replay.Required {args}) (tokenImage : image1 = Token.code)",
         properties=f"""def serviceSpec := Market.Replay.networkSpec {args}
 def tokenSites := [{tokens}]
 def workload := FundedInputs.requests (trace.drop plan.length)
 def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
         prove="", root_proof="service.networkRule {site} rfl rfl",
         extension=(f"""Market.Replay.RootSlotAudits {args} serviceRoots plan launched World.Execution.Coverage.Ordinary ∧
+  Market.Replay.Universal {args} serviceRoots plan creator tokenSites launched ∧
   Market.Replay.Automatic {args} serviceRoots plan creator tokenSites launched workload closingBalances""",
-                   """service.rootSlotAudits
+                   f"""service.rootSlotAudits
       (serviceSpec.rootAudits
         (ServiceRoots.certify (cert.deployed settled free).installed linked (fun _ mem => mem)) subset rules)
       (fun d mem => linked d (subset mem))
       (by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor),
+    Market.Replay.universal (cert.deployed settled free).installed linked subset rules {origins},
     Market.Replay.automatic (cert.deployed settled free).installed linked subset rules (by native_decide)"""))
     summary["serviceNetwork"] = service_network.report(replay, ROLES, audit="ServiceReplay.Audit",
         guarantees=("ServiceReplay.AllOutcomes", "ServiceReplay.RevertHistory",
                     "ServiceReplay.FundedHistory"))
+    summary["serviceNetwork"]["interleaved"]["universal"] = dict(
+        theorem="Market.Replay.Universal", requests="arbitrary", transactionFees=True,
+        tokens=[list(ROLES)[i] for i in peers], conditions="coverage.networks")
     summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
         theorem="Market.Replay.RootSlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
         permits=["getter", "quote", "direct", "routed", "receive"], scope="persistent storage")
@@ -174,7 +185,7 @@ theorem receiptsAccepted : Request.Receipts := by
     exact TokenPeer.installed
   have provider : Registry.Certified registry init2 image2 :=
     Registry.certify (by decide +kernel) (by native_decide) (by native_decide)
-  refine ⟨token, ?_, provider, networkDelivery token provider (stages.verify.deliver sources), ?_, ?_⟩
+  refine ⟨token, ?_, provider, networkDelivery token provider (stages.verify.deliver sources) h₂, ?_, ?_⟩
   · rw [h₂]
     exact TokenPeer.effects (by decide +kernel)
   · unfold installed
