@@ -30,3 +30,17 @@ Omit `--check` to print the TSV or use `--write` to refresh it. The runner pins 
 Every trial starts at the same snapshot without code or storage overrides. The factory is `0x5fbdb2315678afecb367f032d93f642f64180aa3`. For token `0xabcd`, `createExchange(address)` returns the first CREATE address `0xa16e02e87b7454126e5e10d957a927a7f5b5d2be`. In every measured trace, CREATE consumed 638,654 gas and the empty-returning `setup(address)` CALL consumed 44,496. Both are already inside the creation transaction. The runner checks the exact 3,209 input bytes, 3,190 output bytes, ordered child calls, targets, value, output, absence of logs, registry and initialized token and factory getters. Another caller attempts the duplicate.
 
 Unbilled probes cover truncated calldata, dirty address words, unknown selector, nonzero value, zero address, valid trailing bytes and a second token. A reduced gas limit forces setup to exhaust gas after CREATE succeeds. The runner checks rollback of the factory nonce, registry, child code, nonce and setup slots before retry. Separate builds with deliberately invalid templates must also revert when CREATE returns empty code or setup succeeds with a 32-byte response. These are finite execution checks. This comparison provides no proof of equivalence on arbitrary histories.
+
+## Fast state regression
+
+Run the [ABI and state regression](../../test_atomic_equivalence.py) separately with the same pinned tools.
+
+```sh
+python3 -B bench/test_atomic_equivalence.py
+```
+
+The test rebuilds the two FEM linkers and the lowest-total solc and Solar profiles selected from [gas.tsv](gas.tsv). It checks both external builds against the recorded creation and runtime hashes. Lithe uses a different storage layout and is outside this storage comparison.
+
+Each build gets 136 batched `eth_call` probes covering all short lengths and single-bit selector changes, then 71 mined calls from three senders. These include six creations with distinct keys, keys differing only in the high bit, arbitrary tails, dirty address bits, value, repeated calls and lookups. The same ABI model checks the outcome, output, logs and exact nested CREATE and setup calls for each implementation.
+
+After deployment and every mined call, including reverts, the test checks the code, nonce, balance and all nonzero storage words of the registry and every deployed exchange against the expected layout. It uses `anvil_dumpState` because Anvil 1.4.4 can include a zero word in `eth_getProof`'s storage hash after a lookup on an absent key. The comparison excludes sender fees and execution gas. The corpus exercises a finite history on the pinned Market image.

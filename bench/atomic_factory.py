@@ -33,7 +33,7 @@ def abi(items):
     assert methods == {"getExchange": "view", "createExchange": "nonpayable"}
 
 
-def images(child):
+def images(child, *, profiles=None):
     yield "FEM/compact", build(child, compact=True)
     sol = Template((SOURCE / "AtomicFactory.sol.in").read_text())
     lithe = Template((SOURCE / "AtomicFactory.lithe.in").read_text())
@@ -52,6 +52,8 @@ def images(child):
         (path / "AtomicFactory.lithe").write_text(lithe.substitute(CHILD=child.hex()))
         for mode, body in (("literal", literals), ("suffix", suffix)):
             for reply in ("abi", "raw"):
+                if profiles is not None and (mode, reply) not in profiles:
+                    continue
                 direct = " mstore(0, exchange) return(0, 32)" if reply == "raw" else ""
                 (path / "AtomicFactory.sol").write_text(sol.substitute(CREATE=body, REPLY=direct))
                 for label, (boot, code, ids) in toolchain.builds("AtomicFactory", path, check_abi=abi):
