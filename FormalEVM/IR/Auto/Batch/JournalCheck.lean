@@ -14,12 +14,33 @@ variable {σ : Type} (m : ProjectReplay.Model σ) (models : Models)
   (catalog : Catalogs) (program : DSL.Bounded.Program)
   (acceptsInput : EVM.Input → Prop) [∀ i, Decidable (acceptsInput i)] (writer view count : Nat)
 
+/-- For a nonpayable network, separately compare the ending ETH ledger with
+    the gas bills obtained from the executed receipts. Include every root
+    sender, every deployment and any explicitly funded account. -/
+def accounts (a : Deployment) (xs : List Request) : List Address :=
+  ((xs.map (·.frame.sender)) ++ Proof.Bundle.sites a.network ++
+    ((a.creates.head?.map (·.initialFunds)).getD []).map Prod.fst).eraseDups
+
+def billed (xs : List Request) (samples : List Sample) (addr : Address) : Nat :=
+  ((xs.zip samples).map fun (i,q) =>
+    if addr = i.frame.sender then q.tx.used * i.fee.getD 0 else 0).sum
+
+def Balanced (d : Option Deployment) (xs : List Request) : Prop :=
+  ∃ a samples k, d = some a ∧ play a.entry xs = some (samples,k) ∧
+    driveJournal a.entry xs = some (samples.map Sample.record,k) ∧
+    ∀ addr ∈ accounts a xs,
+      k.ledger.balance addr + billed xs samples addr = a.entry.ledger.balance addr
+
+def checkBalances (a : Deployment) (xs : List Request) (samples : List Sample) (k : State) : Bool :=
+  (accounts a xs).all fun addr =>
+    k.ledger.balance addr + billed xs samples addr == a.entry.ledger.balance addr
+
 def checkJournal : Bool :=
   d.any fun a => (play a.entry xs).any fun result =>
     let samples := result.1
     let qs := samples.map Sample.record
     let visited := Leaf.Ledger.collect token (visits qs)
-    direct a xs && accepts a.network keys qs &&
+    direct a xs && accepts a.network keys qs && checkBalances a xs samples result.2 &&
     (if h : Leaf.Ledger.separated visited = true then
        let c := catalog ⟨visited,h⟩
        decide ((partitionOf c token program writer qs).map Prod.fst = some count) &&
@@ -30,6 +51,7 @@ def checkJournal : Bool :=
        rows.all (Visit.valid m a.client.target))
 
 structure CheckedJournal : Prop where
+  balanced : Balanced d xs
   probed : d.any (fun a => complete a xs) = true
   eligible : Eligible d keys xs
   localABI : (partition d xs token catalog program writer).map Prod.fst = some count
@@ -51,7 +73,7 @@ theorem checkJournal.sound
       have played := (play_erase a.entry xs).symm
       rw [h] at played
       simp only [checkJournal,Option.any_some,h,Bool.and_eq_true] at checked
-      obtain ⟨⟨⟨envelope,allowed⟩,book⟩,dialogue⟩ := checked
+      obtain ⟨⟨⟨⟨envelope,allowed⟩,fees⟩,book⟩,dialogue⟩ := checked
       have audit : auditSamples m models a result.1 = none := by
         cases rowEq : (collect m models a result.1 token writer view).toOption with
         | none => rw [rowEq] at dialogue; contradiction
@@ -59,7 +81,8 @@ theorem checkJournal.sound
       split at book
       next sep =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at book
-        refine ⟨?_,admits.sound ?_,?_,?_,?_,dialogues ?_⟩
+        refine ⟨⟨a,_,_,rfl,h,played,?_⟩,?_,admits.sound ?_,?_,?_,?_,dialogues ?_⟩
+        · simpa only [checkBalances,List.all_eq_true,beq_iff_eq] using fees
         · simp [complete,envelope,played]
         · simp only [admits,ready,h,Option.any_some,allowed]
         · simpa only [partition,played,Option.map_some,bind,Option.bind,sep,↓reduceDIte] using book.1

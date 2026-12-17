@@ -32,6 +32,17 @@ structure Transaction where
   logs : List EVM.Storage.Log
   children : List Child
   access : EVM.Deployment.AccessList := []
+  /-- Optional opening ETH balances. Only the first envelope seeds the ledger.
+      No transaction can reset a balance during replay. -/
+  initialFunds : List (Address × Nat) := []
+
+def openingLedger (txs : List Transaction) : State :=
+  let funds := txs.head?.map (·.initialFunds) |>.getD []
+  {ledger := {state := {}, balance := fun x => (funds.lookup x).getD 0}}
+
+def withFunds (balances : List (Address × Nat)) : List Transaction → List Transaction
+  | [] => []
+  | t :: ts => {t with initialFunds := balances} :: ts
 
 def setup (t : Transaction) : Invocation :=
   Access.call t.sender t.target 0 t.input t.limit t.now t.access
@@ -110,7 +121,7 @@ def checkTx (images : Images) (j : State) (t : Transaction) : Except String Stat
   (checkUsing ordinary images j t).map Prod.fst
 
 def firstFailure (images : Images) (txs : List Transaction) : Option (Nat × String) := Id.run do
-  let mut j : State := {ledger := {state := {}}}
+  let mut j := openingLedger txs
   let mut index := 0
   for t in txs do
     index := index + 1

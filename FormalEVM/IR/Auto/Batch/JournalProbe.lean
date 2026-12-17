@@ -10,16 +10,15 @@ namespace FormalEVM.IR.Auto.Batch.JournalReplay
 open World World.Execution ServiceReplay Proof ProjectReplay
 attribute [local irreducible] World.Execution.run Creation.run Token.Cell.key Token.Cell.slot
 
+/-- Structural dispatch only. Solvency is checked against the preceding settlement. -/
 def direct (a : Deployment) (xs : List Request) : Bool :=
   let sites := Bundle.sites a.network
-  xs.all fun i => i.frame.value == 0 && i.fee.isNone &&
-    i.frame.codeAt == i.frame.owner && sites.contains i.frame.owner
+  xs.all fun i => i.frame.codeAt == i.frame.owner && sites.contains i.frame.owner
 
 theorem direct.iff {a : Deployment} {xs : List Request} :
-    direct a xs = true ↔ ∀ i ∈ xs, i.free ∧ i.frame.codeAt = i.frame.owner ∧
+    direct a xs = true ↔ ∀ i ∈ xs, i.frame.codeAt = i.frame.owner ∧
       i.frame.owner ∈ Bundle.sites a.network := by
-  simp only [direct,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none,
-    List.contains_iff_mem,Request.free,and_assoc]
+  simp only [direct,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,List.contains_iff_mem]
 
 /-- No calldata filtering and no supplied observations. -/
 def complete (a : Deployment) (xs : List Request) : Bool :=
@@ -38,27 +37,31 @@ def inspect (j : State) : List Request → List RecordedCall × State
         (i.record j o :: result.1,result.2)
 
 theorem inspect.sound {j k : State} {xs : List Request} {qs : List RecordedCall}
-    (result : inspect j xs = (qs,k)) (funded : ∀ i ∈ xs, i.free) :
+    (result : inspect j xs = (qs,k)) :
     ∃ past later, xs = past ++ later ∧ driveJournal j past = some (qs,k) ∧
-      ∀ i tail, later = i :: tail → World.Execution.run (i.credit k) i.frame = none := by
+      ∀ i tail, later = i :: tail → i.payable k → World.Execution.run (i.credit k) i.frame = none := by
   induction xs generalizing j qs with
   | nil =>
     cases result
     exact ⟨[],[],rfl,rfl,by simp⟩
   | cons i xs ih =>
-    have pay := (funded i (.head _)).payable j
+    by_cases unpaid : ¬ i.payable j
+    · rw [inspect,ite_eq_left unpaid] at result
+      cases result
+      exact ⟨[],i::xs,rfl,rfl,by rintro _ _ eq; cases eq; exact fun h => absurd h unpaid⟩
+    have pay := Decidable.of_not_not unpaid
     rw [inspect,ite_eq_right (fun h => h pay)] at result
     cases h : World.Execution.run (i.credit j) i.frame with
     | none =>
       rw [h] at result
       cases result
-      exact ⟨[],i::xs,rfl,rfl,by rintro _ _ eq; cases eq; exact h⟩
+      exact ⟨[],i::xs,rfl,rfl,by rintro _ _ eq; cases eq; exact fun _ => h⟩
     | some o =>
       generalize t : inspect (i.settle j o) xs = pair
       obtain ⟨rs,l⟩ := pair
       simp only [h,t] at result
       cases result
-      obtain ⟨p,r,eq,ran,stop⟩ := ih t (fun _ m => funded _ (.tail _ m))
+      obtain ⟨p,r,eq,ran,stop⟩ := ih t
       exact ⟨i::p,r,by rw [eq]; rfl,by simp [driveJournal,pay,h,ran],stop⟩
 
 theorem automaticComplete {d : Option Deployment} {roots : List Root}
@@ -69,7 +72,7 @@ theorem automaticComplete {d : Option Deployment} {roots : List Root}
   intro xs ok
   obtain ⟨inputs,ran⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨⟨qs,k⟩,played⟩ := Option.isSome_iff_exists.mp ran
-  have sites := fun i m => ((direct.iff.mp inputs) i m).2
+  have sites := direct.iff.mp inputs
   exact automaticOfRun deployed played sites
 
 /-- The unhandled root index and a storage diagnostic, obtained from the
@@ -113,10 +116,10 @@ def Diagnosed (d : Option Deployment) (token : Address) (accepts : EVM.Input →
       (∀ i, xs[qs.length]? = some i →
         obstruction a xs token key = some (qs.length,i.frame.owner,Region.sig (World.Pure.input i.frame),
           (project (i.credit k) token).current key) ∧
-        World.Execution.run (i.credit k) i.frame = none ∧
+        (i.payable k → World.Execution.run (i.credit k) i.frame = none ∧
         (∃ z g, Coverage.Descendant (i.credit k) i.frame z g ∧ Calls.precompile g.codeAt = true) ∧
         (i.frame.owner = token → accepts (World.Pure.input i.frame) →
-          (project (i.credit k) token).current key ≠ a.client.target.val))
+          (project (i.credit k) token).current key ≠ a.client.target.val)))
 
 variable {σ : Type} {init rt : Bytes} {plan : Timed.Plan} {ctor : DSL.Fixed.Constructor σ}
     {encode : σ → List Nat} {inv : σ → Prop} {router : Bucket.Plan}
@@ -139,7 +142,7 @@ private theorem foreign {j : State} {f : Frame}
   rw [stopped] at ran
   contradiction
 
-/-- All direct calls to installed sites are either explained, including
+/-- All payable direct calls to installed sites are either explained, including
     reverts and exceptional exits, or blocked by a real native frame.
     An accepted dynamic query addressing the verified client cannot block. -/
 theorem probed
@@ -168,24 +171,25 @@ theorem probed
   have inputs := direct.iff.mp ok
   generalize sample : inspect entry xs = pair
   obtain ⟨qs,k⟩ := pair
-  obtain ⟨past,later,joined,ran,stop⟩ := inspect.sound sample (fun i m => (inputs i m).1)
+  obtain ⟨past,later,joined,ran,stop⟩ := inspect.sound sample
   have length : qs.length = past.length := by
     simpa only [List.length_map] using congrArg List.length (ServiceRoots.journalOrder ran)
   have take : xs.take qs.length = past := by rw [joined,length,List.take_left]
   have before := fun i m => inputs i (show i ∈ xs by rw [joined]; exact List.mem_append_left later m)
-  have fit := ServiceRoots.Admits.of_run ran (fun i m => (before i m).2)
+  have fit := ServiceRoots.Admits.of_run ran before
   refine ⟨qs,k,rfl,?_,by rw [take]; exact ran,?_⟩
   · rw [take]
     exact Bool.and_eq_true_iff.mpr ⟨direct.iff.mpr before,Option.isSome_iff_exists.mpr ⟨_,ran⟩⟩
   intro i next
+  refine ⟨?_,fun paid => ?_⟩
+  · unfold entry at sample
+    simp only [obstruction,sample,next,bind,Option.bind,pure,Pure.pure]
   have stuck : World.Execution.run (i.credit k) i.frame = none := by
     rw [joined,length,List.getElem?_append_right (Nat.le_refl _),Nat.sub_self] at next
     cases later with
     | nil => contradiction
-    | cons j js => cases Option.some.inj next; exact stop _ _ rfl
-  refine ⟨?_,stuck,foreign ?_ stuck,?_⟩
-  · unfold entry at sample
-    simp only [obstruction,sample,next,bind,Option.bind,pure,Pure.pure]
+    | cons j js => cases Option.some.inj next; exact stop _ _ rfl paid
+  refine ⟨stuck,foreign ?_ stuck,?_⟩
   · obtain ⟨_,_,run,_,same,_⟩ := (all {}).2 past fit
     cases Option.some.inj (ran.symm.trans run)
     have known := checkedCode checked found (fun _ => rfl)
@@ -198,7 +202,7 @@ theorem probed
   · intro own accepted addr
     obtain ⟨_,_,_,_,run,_,_,_,_,_,_,policy,_⟩ := policies {} past fit
     cases Option.some.inj (ran.symm.trans run)
-    have codeAt := (inputs i (List.mem_of_getElem? next)).2.1.trans own
+    have codeAt := (inputs i (List.mem_of_getElem? next)).1.trans own
     obtain ⟨_,actual,_⟩ := policy i own codeAt accepted (by rw [own]; exact addr)
     rw [stuck] at actual
     contradiction

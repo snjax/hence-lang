@@ -78,7 +78,7 @@ def _transaction(t, roles, used):
     logs = ", ".join(map(_log, t["logs"]))
     children = ", ".join(_child(c, allow_exhaustion=client) for c in t["children"])
     access = transaction_access(t)
-    return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {now}, {result}, [{logs}], [{children}], {access}⟩"
+    return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {now}, {result}, [{logs}], [{children}], {access}, []⟩"
 
 
 def gas_column(data, name, count):
@@ -302,6 +302,7 @@ class CreationReplay(Replay):
 
     def __init__(self, rows, client, fields, indices, digest):
         from collections import Counter
+        self.balances = {}
         roles = {**dict(zip(fields, indices, strict=True)), client: 0}
         if not isinstance(rows, list) or len(rows) != len(roles):
             raise ValueError("expected one deployment per role, client last")
@@ -327,9 +328,13 @@ class CreationReplay(Replay):
 
     def definition(self, tag, images):
         steps = ",\n  ".join(self.steps)
+        result = f"{tag}Result.getD []"
+        if self.balances:
+            balances = ", ".join(f"({a}, {v})" for a, v in self.balances.items())
+            result = f"ProjectReplay.withFunds [{balances}] ({result})"
         return (f"def {tag}Creates : List ProjectReplay.CreateInput := [\n  {steps}]\n"
                 f"def {tag}Result := ProjectReplay.materialize [{images}] {tag}Creates\n"
-                f"def {tag} : List ProjectReplay.Transaction := {tag}Result.getD []",
+                f"def {tag} : List ProjectReplay.Transaction := {result}",
                 f"{tag}Result.isSome = true ∧\n    ")
 
     def report(self):

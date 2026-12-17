@@ -55,7 +55,7 @@ theorem prefixHistory {layout : Dynamic.TextLayout} {price fee : Nat} {meter : W
     let d : Leaf.Ledger.Domain := ⟨_,sep⟩
     have inputs := (Bool.and_eq_true_iff.mp good).1
     obtain ⟨_,_,exec,fit,self,_⟩ := automaticOfRun (providers := [token]) (books := [])
-      image ran (fun i m => (direct.iff.mp inputs i m).2)
+      image ran (direct.iff.mp inputs)
     cases Option.some.inj (exec.symm.trans ran)
     have allowed (f : Frame) (mem : f ∈ visits qs) (own : f.owner = token)
         (hit : allows (Leaf.Ledger.headers catalog) f) : (catalog d).admits f = true := by
@@ -103,7 +103,7 @@ def JointHistory (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constru
       AuthoredHistory token catalog initial p accepts rejection qs k ∧
       (if ledgerKeys [token] books qs then Eligible d (ledgerKeys [token] books) ys
        else Collision [token] books qs) ∧
-      (∀ i, xs[qs.length]? = some i →
+      (∀ i, xs[qs.length]? = some i → i.payable k →
         World.Execution.run (i.credit k) i.frame = none ∧
         i.frame.owner = token ∧ accepts (World.Pure.input i.frame) ∧
         (project (i.credit k) token).current p.key ≠ a.client.target.val ∧
@@ -129,12 +129,12 @@ theorem jointHistory {rejection : Rejects catalog accepts}
   obtain ⟨_,_,played,projected,tokens,keys⟩ := account _ good
   cases Option.some.inj (ran.symm.trans played)
   refine ⟨ran,projected,tokens,lp.2.2,keys,?_⟩
-  intro i h
+  intro i h paid
   have single : direct a [i] = true := direct.iff.mpr (by
     intro j m
     cases List.mem_singleton.mp m
     exact direct.iff.mp directInputs i (List.mem_of_getElem? h))
-  obtain ⟨_,stuck,native,other⟩ := stop i h
+  obtain ⟨stuck,native,other⟩ := (stop i h).2 paid
   obtain ⟨own,hit⟩ := total a image _ qs k (Bool.and_eq_true_iff.mp good).1 ran i single stuck
   exact ⟨stuck,own,hit,other own hit,native⟩
 

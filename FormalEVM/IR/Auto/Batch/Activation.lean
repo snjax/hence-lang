@@ -28,7 +28,7 @@ def locateFrom (images : Images) : State → List Transaction → Option Start
 /-- Replay through and including the client deployment. In particular this
     checks freshness, runtime, gas and logs, and preserves the preceding ledger. -/
 def locate (images : Images) (txs : List Transaction) : Option Start :=
-  locateFrom images {ledger := {state := {}}} txs
+  locateFrom images (openingLedger txs) txs
 
 variable {σ : Type}
 

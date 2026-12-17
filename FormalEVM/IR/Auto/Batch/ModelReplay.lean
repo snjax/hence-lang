@@ -156,7 +156,7 @@ def monitor {β : Type}
     (checkFinal : β → Option String) (images : Images) (m : Model σ) (txs : List Transaction)
     (views : Bool := false) : Option (Nat × String) := Id.run do
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical, d)
-  let mut j : State := {ledger := {state := {}}}
+  let mut j := openingLedger txs
   let mut books := initial
   let mut client : Option (Address × σ) := none
   for (t, i) in txs.zipIdx 1 do

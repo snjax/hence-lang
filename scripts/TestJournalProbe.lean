@@ -17,7 +17,7 @@ private def test : Except String Unit := do
   let .created code post gas := Creation.run CurveLP.init ⟨0,101,303,0,12000000,[]⟩
     | throw "LP creation failed"
   let t : ProjectReplay.Transaction :=
-    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[],[]⟩
+    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[],[],[]⟩
   let j := Creation.activate 303 code post {state := {}} {}
   let a : Deployment := ⟨j,[⟨303,CurveLP.init,code,12000000,gas,post,[]⟩],[t],t⟩
   let writer := req rename
@@ -37,8 +37,23 @@ private def test : Except String Unit := do
     throw "expected to reach the ordinary issuer"
   if complete a [call 101 404 [] 1000 1 true] ||
       direct a [{writer with frame := {writer.frame with codeAt := 404}}] ||
-      direct a [{writer with frame := {writer.frame with value := 1}}] ||
-      direct a [{writer with fee := some 0}] then throw "invalid root envelope"
+      complete a [{writer with frame := {writer.frame with value := 1}}] ||
+      complete a [{writer with fee := some 1}] ||
+      !complete a [{writer with fee := some 0}] then throw "invalid root envelope"
+  let some paid := Request.funded 101 303 rename.length rename 500000 3 1 | throw "invalid funded call"
+  let budget := paid.limit * 3 + rename.length
+  let funded := {a with entry := {j with ledger := {j.ledger with
+    balance := fun addr => if addr == 101 then budget else 0}}}
+  let some ([sample],last) := play funded.entry [paid] | throw "funded call missing"
+  if !rejectsValue sample || last.ledger.balance 303 != 0 ||
+      last.ledger.balance 101 != budget - 3 * sample.tx.used ||
+      complete funded [paid,paid] then throw "failed value transfer or gas debit"
+  if rejectsValue {sample with receipt := {sample.receipt with
+      result := {sample.receipt.result with exit := .returned []}}} then throw "accepted payment"
+  let altered := {t with initialFunds := [(101, budget)]}
+  if (ProjectReplay.openingLedger [t,altered]).ledger.balance 101 != 0 ||
+      (ProjectReplay.openingLedger [altered,t]).ledger.balance 101 != budget then
+    throw "balance supplied after deployment"
 
 example : test.toOption.isSome = true := by native_decide
 end FormalEVM.TestJournalProbe

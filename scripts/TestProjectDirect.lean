@@ -52,7 +52,7 @@ example {σ : Type} {x : Address} {images : Images} {ps : List Deploy} {c : Depl
 -- The setup prefix ends at the first client CREATE. Only the proposed new
 -- continuation contributes suffix keys, including children of a revert.
 private def setupRead (x : Address) (a b : Nat) : Transaction :=
-  ⟨none,44,x,read a b,100000,23000,0,.returned [],[],[],[]⟩
+  ⟨none,44,x,read a b,100000,23000,0,.returned [],[],[],[],[]⟩
 
 private def trace := [setupRead 22 1 2,setupRead 23 3 4,
   {setupRead 21 0 0 with deploy := some 0},setupRead 22 5 6]

@@ -84,7 +84,7 @@ def Sample.tx (q : Sample) : ProjectReplay.Transaction :=
   let gross := limit - o.gasLeft
   let logs := o.pending.ledger.state.logs.drop q.entry.ledger.state.logs.length
   ⟨none,f.sender,f.owner,f.data,limit,gross - EVM.Storage.cappedRefund gross o.pending.ledger.state.refund,
-    q.entry.ledger.state.timestamp,o.exit,logs,o.observed.map ProjectReplay.child,q.access⟩
+    q.entry.ledger.state.timestamp,o.exit,logs,o.observed.map ProjectReplay.child,q.access,[]⟩
 
 /-- A STATICCALL to an ordinary account without code returns zero bytes.
     Require a single isolated child from the actual execution and a clean
@@ -131,6 +131,19 @@ structure OpeningState (σ : Type) where
   books : LeafReplay.Books
   sample : Sample
 
+/-- In a journal of nonpayable contracts the dispatcher must reject a value
+    transfer before reaching any method, even a dynamic writer. An exception
+    must be attributed to the failing instruction by the budget checker. -/
+def rejectsValue (q : Sample) : Bool :=
+  let o := q.receipt.result
+  let before := q.entry.ledger.state
+  let after := o.pending.ledger.state
+  q.frame.value != 0 && q.receipt.children.isEmpty && o.observed.isEmpty &&
+    q.receipt.writes.persistent.isEmpty && q.receipt.writes.transient.isEmpty &&
+    before.logs == after.logs && before.refund == after.refund &&
+    (o.exit == .reverted [] || (o.exit == .exception && o.gasLeft == 0 &&
+      LeafBudget.check q.entry q.frame {}))
+
 /-- Audit an arbitrary sequence of fresh or discarded frames. Check client
     views against both DSLs. For other destinations distinguish empty
     accounts from dispatch misses on tracked code. -/
@@ -144,7 +157,15 @@ def auditTrace {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
   for q in samples do
     let f := q.frame
     let o := q.receipt.result
-    if f.value != 0 || f.readOnly || f.owner != f.codeAt then throw "unsupported journal frame"
+    if f.readOnly || f.owner != f.codeAt then throw "unsupported journal frame"
+    if f.value != 0 then
+      if (f.owner != client && (books.lookup f.owner).isNone) || !rejectsValue q then
+        throw "nonpayable dispatch did not fail cleanly"
+      for j in [q.entry,o.pending] do
+        ProjectReplay.checkStorage m state (j.ledger.state.current client)
+        for (target,i) in books do LeafReplay.storage i (j.ledger.state.current target)
+      acc := ⟨state,books,q⟩ :: acc
+      continue
     if f.owner != client then
       if (books.lookup f.owner).isSome then
         for (_, .frame _ g _ _ _) in q.receipt.children do

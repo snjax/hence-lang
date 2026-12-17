@@ -40,7 +40,7 @@ private def NextRoot (dep : Option Deployment) (token : Address) (hs : List DSL.
       ∃ o, World.Execution.run (i.credit k) i.frame = some o ∧
         ∀ x ∈ o.observed, checkedFrame token hs x.frame
 
-private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} [DecidablePred accepts] {c : Leaf.Catalog Scope}
+private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog Scope}
     (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
     (fixed : DSL.Fixed.FixedPeers targets ds)
     (bound : Timed.BoundRoles router ds groups encode targets codes (localABI c.profile.code hs))
@@ -50,7 +50,8 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} [DecidablePred 
     (others : localPeers roots token = true)
     (cover : Timed.NetworkRoles rt pre targets codes)
     (exposed : access init rt peers txs roots = true)
-    (ordinary : SoundInputs roots (requestsExcept roots token accepts)) :
+    (ordinary : ∀ f : Frame, f.owner = token → f.codeAt = f.owner → ¬ accepts (Pure.input f) →
+      ∃ r ∈ roots, r.permits f) :
     NextRoot (deploy ((init,rt)::peers) txs roots) token hs accepts := by
   obtain ⟨d,s,fee,z,found,native,created,invoked,initial,valid,base⟩ := active
   obtain ⟨d',s',fee',same,made,all⟩ := network
@@ -60,8 +61,7 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} [DecidablePred 
   simp only [installed,found,Option.any_some,decide_eq_true_eq] at present
   rw [access,found] at exposed
   intro a deployed past qs mid admit ran i request outside
-  obtain ⟨free,direct,atSite⟩ := direct.iff.mp request i (.head _)
-  have allowed := ordinary a [i]
+  obtain ⟨direct,atSite⟩ := direct.iff.mp request i (.head _)
   simp only [deploy,bind,Option.bind,pure,Pure.pure,found,created] at deployed
   split at deployed <;> try contradiction
   split at deployed <;> try contradiction
@@ -94,11 +94,8 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} [DecidablePred 
     exact delivered (bound step pinned) ((congrFun sameCode token).trans
       ((Creation.others present.1).1.trans present.2.2)) (by simp)
   · by_cases owner : i.frame.owner = token
-    · have accepted := allowed (by
-        simp [requestsExcept,owner,free.1,free.2,direct,show ¬ accepts (Pure.input i.frame) from
-          fun accepted => outside ⟨owner,accepted⟩]) i (.head _)
-      obtain ⟨o,actual,empty⟩ := receiptOfPermitted (j := i.credit mid) selected
-        (accepted.2.2.resolve_left clientCall)
+    · obtain ⟨o,actual,empty⟩ := receiptOfPermitted (j := i.credit mid) selected
+        (ordinary i.frame owner direct (fun accepted => outside ⟨owner,accepted⟩))
       exact ⟨o,actual,by simp [empty]⟩
     simp only [Bundle.sites,List.map_cons,List.map_map,List.mem_cons,List.mem_map,
       client,peer,Function.comp_apply] at atSite
@@ -112,7 +109,7 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} [DecidablePred 
     obtain ⟨o,actual⟩ := Coverage.local_total (f := i.frame) quiet loaded (addr.symm ▸ passed.1.1)
     exact ⟨o,actual,by simp [Coverage.local_quiet quiet loaded actual]⟩
 
-theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} [DecidablePred accepts] {c : Leaf.Catalog Scope}
+theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog Scope}
     (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
     (fixed : DSL.Fixed.FixedPeers targets ds)
     (bound : Timed.BoundRoles router ds groups encode targets codes (localABI c.profile.code hs))
@@ -122,7 +119,8 @@ theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} [DecidablePred ac
     (others : localPeers roots token = true)
     (cover : Timed.NetworkRoles rt pre targets codes)
     (exposed : access init rt peers txs roots = true)
-    (ordinary : SoundInputs roots (requestsExcept roots token accepts)) :
+    (ordinary : ∀ f : Frame, f.owner = token → f.codeAt = f.owner → ¬ accepts (Pure.input f) →
+      ∃ r ∈ roots, r.permits f) :
     ForeignEntries (deploy ((init,rt)::peers) txs roots) token hs ∧
     ExceptTotal (deploy ((init,rt)::peers) txs roots) token accepts := by
   have nextCall := nextRoot (c := c) cert fixed bound active network present others cover exposed ordinary
@@ -140,7 +138,7 @@ theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} [DecidablePred ac
     apply Classical.byContradiction
     intro outside
     obtain ⟨o,actual,_⟩ := nextCall a deployed xs qs k
-      (ServiceRoots.Admits.of_run played (fun j m => (direct.iff.mp inputs j m).2))
+      (ServiceRoots.Admits.of_run played (direct.iff.mp inputs))
       played i request outside
     rw [stuck] at actual
     contradiction

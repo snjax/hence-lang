@@ -156,27 +156,55 @@ def scenario(trace, path):
     from fixed_project_replay import CreationReplay
     raw = bounded(path, 4 * 1024 * 1024)
     obj = json.loads(raw, object_pairs_hook=verify.unique)
-    if not isinstance(obj, dict) or obj.keys() != {"deployments", "requests"}:
+    from fixed_project_replay import _hex
+    if not isinstance(obj, dict) or obj.keys() - {"balances"} != {"deployments", "requests"}:
         raise ValueError("--requests requires deployments and requests when --replay is absent")
     frames = frame_inputs(obj["requests"], raw, allow_empty=True)
-    return CreationReplay(obj["deployments"], "pool", ROLES, PROVIDERS, frames[1]), frames
+    history = CreationReplay(obj["deployments"], "pool", ROLES, PROVIDERS, frames[1])
+    raw_balances = obj.get("balances", {})
+    if not isinstance(raw_balances, dict):
+        raise ValueError("expected balances by address")
+    for account, amount in raw_balances.items():
+        address = _hex(account, 20).lower()
+        if address in history.balances or type(amount) is not int or not 0 <= amount < 2**256:
+            raise ValueError("expected a unique address and uint256 balance")
+        history.balances[address] = amount
+    if sum(history.balances.values()) >= 2**256:
+        raise ValueError("total opening balances exceed uint256")
+    return history, frames
 
 
 def frame_inputs(rows, raw, *, allow_empty=False):
     from fixed_project_replay import _bytes, _hex
     if not isinstance(rows, list) or (not rows and not allow_empty):
         raise ValueError("--requests requires a nonempty JSON array")
+    import gas_meter
     terms = []
     for row in rows:
-        if not isinstance(row, dict) or row.keys() != {"from", "to", "input", "frameGas", "timestamp", "keep"}:
-            raise ValueError("--requests expects only from, to, input, frameGas, timestamp and keep")
+        required = {"from", "to", "input", "frameGas", "timestamp", "keep"}
+        if not isinstance(row, dict) or row.keys() - {"gasPrice", "value", "accessList"} != required:
+            raise ValueError("--requests expects only from, to, input, frameGas, timestamp, keep and optional payment")
         sender, target = _hex(row["from"], 20), _hex(row["to"], 20)
         data, gas, now, keep = _bytes(row["input"]), row["frameGas"], row["timestamp"], row["keep"]
         if (type(gas) is not int or not 0 <= gas < 2**64 or type(now) is not int or
                 not 0 <= now < 2**256 or type(keep) is not bool):
             raise ValueError("expected uint64 frameGas, uint256 timestamp and boolean keep")
-        terms.append(f"JournalReplay.call {sender} {target} {data} {gas} {now} {str(keep).lower()}")
-    selectors = [(row["to"].lower(), row["input"][:10].lower()) for row in rows]
+        if "gasPrice" in row:
+            price, value = row["gasPrice"], row.get("value", 0)
+            if not keep or any(type(v) is not int or not 0 <= v < 2**256 for v in (value, price)):
+                raise ValueError("priced calls require keep=true, uint256 gasPrice and uint256 value")
+            access = gas_meter.access_list(row.get("accessList", []))
+            limit = gas + gas_meter.intrinsic(bytes.fromhex(row["input"][2:])) + gas_meter.access_fee(access)
+            if limit >= 2**64:
+                raise ValueError("transaction gas limit exceeds uint64")
+            terms.append(f"ServiceReplay.Request.funded {sender} {target} {value} {data} "
+                         f"({gas} + Access.intrinsic {data} + EVM.Deployment.accessFee {access}) "
+                         f"{price} {now} {access}")
+        else:
+            if "value" in row or "accessList" in row:
+                raise ValueError("value and accessList require gasPrice")
+            terms.append(f"some (JournalReplay.call {sender} {target} {data} {gas} {now} {str(keep).lower()})")
+    selectors = [(row["to"].lower(), row["input"][:10].lower()) for row in rows if not row.get("value", 0)]
     return terms, hashlib.sha256(raw).hexdigest(), selectors
 
 
@@ -257,9 +285,11 @@ def replay_report(history, trust, requests=None):
         rejection="exact revert or gas exhaustion, unchanged LP state and no children",
         result="same executed journal, pool projection, independent LP and coin histories or key conflicts",
         scope="all admitted request sequences from activation")
+    payment = dict(value="Request.payable", fee="optional, keep=true if priced",
+                   settlement="before each call, after previous refunds")
     inputs["prefixHistory"] = dict(
         theorem="JournalReplay.PrefixHistory", domain="JournalReplay.direct",
-        methods=LP_WRITABLE + ["set_name"], value=0, fee=None, direct=True, keep=[True, False],
+        methods=LP_WRITABLE + ["set_name"], **payment, direct=True, keep=[True, False],
         calldata="any on pool, coins and LP", scope="every maximal executed prefix from activation",
         result="LP state history or a pair of distinct colliding allowance keys",
         authority="current issuer, actual STATICCALL response",
@@ -267,11 +297,14 @@ def replay_report(history, trust, requests=None):
         stop="JournalReplay.Diagnosed")
     inputs["jointHistory"] = dict(
         theorem="JournalReplay.JointHistory", domain="JournalReplay.direct",
-        scope="every maximal executed prefix from activation", value=0, fee=None, keep=[True, False],
+        scope="every maximal executed prefix from activation", **payment, keep=[True, False],
         calldata="any on pool, coins and LP", shared=["requests", "machine journal", "final ledger"],
         pool="Projected", coins="Accounted or TokenConflict", lp="AuthoredHistory or allowance collision",
-        stop="first unsupported request reaches a precompile",
+        stop="unpayable request or precompile in first unsupported request tree",
         onlyAt=dict(target="lp", method="set_name", issuer="different from pool"))
+    inputs["balances"] = dict(theorem="JournalReplay.Balanced", scope="selected requests",
+                              accounts=["root senders", "installed sites", "opening balances"],
+                              equation="final + sum(gasUsed * gasPrice) = initial", unit="wei")
     inputs["selectedNetwork"] = dict(
         theorem="JournalReplay.SelectedNetwork",
         scope="all selected requests", shared=["machine journal", "final ledger"],
@@ -281,22 +314,22 @@ def replay_report(history, trust, requests=None):
         theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
         setup="successful retained LP call assigning issuer to pool after activation",
         confirmedInTrace=pool_handoff(history), field="issuer", holder="pool",
-        scope="every direct suffix with zero value and no fee, arbitrary calldata and keep",
+        scope="every payable direct suffix, arbitrary calldata", **payment,
         excluded="pool as top-level sender to LP", nested="all routed calls",
         result="complete journal and unchanged issuer or distinct colliding LP allowance keys")
     inputs["afterSetup"] = dict(
         theorem="JournalReplay.AfterSetup", domain="JournalReplay.setupScope",
         appliesToInputs=history.setup_scope, checkedBy="Lean evaluation of journalInputs",
         setup="first retained successful LP call leaves the pool as issuer",
-        suffix="all direct zero-value fee-free calls except pool as top-level sender to LP",
+        suffix="all payable direct calls except pool as top-level sender to LP", **payment,
         calldata="arbitrary", keep=[True, False],
         shared=["all requests", "machine journal", "final ledger"],
         result="complete pool, LP and coin histories with preserved issuer or conflicting storage keys")
     inputs["probed"] = dict(
-        inputs["automatic"], domain="JournalReplay.complete", calldata="any on pool, coins and LP",
+        inputs["automatic"], **payment, domain="JournalReplay.complete", calldata="any on pool, coins and LP",
         selected=True, diagnostic=dict(
             theorem="JournalReplay.Diagnosed", domain="JournalReplay.direct",
-            result="maximal executed prefix", stop="precompile in first unsupported request tree",
+            result="maximal executed prefix", stop=inputs["jointHistory"]["stop"],
             indexBase=0, issuer="LP issuer before that request"))
     if requests is None:
         inputs.update(source="trace inputs", count=history.workload.rows - start["index"])
@@ -383,8 +416,12 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
     confirmed = pool_handoff(history)
     witness = (f"JournalReplay.handoffConfirmed deployment lpAddress CurveLP.textSource.key "
                f"(JournalReplay.inputs (trace0.drop {handoff})) = true ∧\n  " if confirmed else "")
-    workload = (f"JournalReplay.inputs (trace0.drop {handoff})" if requests is None else
-                "[\n  " + ",\n  ".join(requests[0]) + "]")
+    workload = f"JournalReplay.inputs (trace0.drop {handoff})"
+    if requests is not None:
+        defs += ("def journalEnvelopes : List (Option ServiceReplay.Request) := [\n  " +
+                 ",\n  ".join(requests[0]) + "]\n")
+        workload = "journalEnvelopes.filterMap id"
+        witness += "journalEnvelopes.all Option.isSome = true ∧\n  "
     defs += f"""def deployment := JournalReplay.deploy [(init0,image0),(init1,image1),(init2,image2)]
   trace0 roots
 def journalKeys := JournalReplay.ledgerKeys [lpAddress] books
@@ -456,6 +493,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
   {witness}deployment.any (fun a => JournalReplay.complete a journalInputs) = true ∧
+  JournalReplay.Balanced deployment journalInputs ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.SelectedNetwork boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
@@ -578,7 +616,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     (accepts := CurveLP.Accepts .set_name) ThreePool.certified
     ThreePool.fixedPeers services active journals present (by native_decide)
     (ThreePool.certified.network routes network) access
-    (IR.Auto.Batch.JournalReplay.requestsExcept.sound registered
+    (IR.Auto.Batch.JournalReplay.requestsExcept.permitted registered
       (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
         (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
   have safeFit : IR.Auto.Batch.JournalReplay.fits CurveLP.code ThreePool.lpMethods ThreePool.roles
@@ -589,7 +627,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     (accepts := CurveLP.Accepts .set_name) ThreePool.certified
     ThreePool.fixedPeers restricted active journals present (by native_decide)
     (ThreePool.certified.network routes network) access
-    (IR.Auto.Batch.JournalReplay.requestsExcept.sound registered
+    (IR.Auto.Batch.JournalReplay.requestsExcept.permitted registered
       (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
         (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
   have cert := CurveLP.installedText
@@ -603,7 +641,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     localProof, probe.1, ?_, ?_, joint, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
-    """ + ("?_, " if confirmed else "") + """selectedJournal.probed, admissible, ?_, catalog,
+    """ + ("?_, " * (int(confirmed) + int(requests is not None))) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -621,7 +659,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
     exact stable
-""" + ("  · native_decide\n" if confirmed else "") + """  · have completed := selectedJournal.probed
+""" + ("  · native_decide\n" * (int(confirmed) + int(requests is not None))) + """  · have completed := selectedJournal.probed
     unfold deployment init0 image0 at completed admissible
     rw [bootBytes,bodyBytes] at completed admissible
     exact IR.Auto.Batch.JournalReplay.selectedNetwork joint completed admissible
@@ -757,11 +795,18 @@ end FormalEVM.Request
   if !IR.Auto.Batch.JournalReplay.direct a journalInputs then
     IO.println "FEM_PROBE envelope"
     return ()
-  let some (samples,_) := IR.Auto.Batch.JournalReplay.play a.entry journalInputs | do
+  let some (samples,last) := IR.Auto.Batch.JournalReplay.play a.entry journalInputs | do
+    let (qs,k) := IR.Auto.Batch.JournalReplay.inspect a.entry journalInputs
+    if let some i := journalInputs[qs.length]? then
+      if ¬ i.payable k then
+        IO.println ("FEM_FUNDS " ++ toString qs.length)
+        return ()
     if let some (idx,owner,selector,issuer) := IR.Auto.Batch.JournalReplay.obstruction a journalInputs
         lpAddress CurveLP.textSource.key then
       IO.println ("FEM_PROBE " ++ toString [idx,owner.val,selector,issuer])
     return ()
+  let finalBalances := (trace0.head?.map (·.initialFunds) |>.getD []).map fun b => last.ledger.balance b.1
+  IO.println ("FEM_BALANCES " ++ (Lean.toJson finalBalances).compress)
   let writer := EVM.methodID "set_name(string,string)"
   let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
   IO.println ("FEM_SETUP_SCOPE " ++ toString inScope)
@@ -852,6 +897,15 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         data = json.loads(line.removeprefix("FEM_JOURNAL "), object_pairs_hook=verify.unique)
         if not isinstance(data, dict) or len(data["calls"]) != len(requests[0]):
             raise ValueError("missing request execution report")
+        balances = getattr(history, "balances", {})
+        if balances:
+            line, = (x for x in report.splitlines() if x.startswith("FEM_BALANCES "))
+            final = json.loads(line.removeprefix("FEM_BALANCES "))
+            if (not isinstance(final, list) or len(final) != len(balances) or
+                    any(type(v) is not int or not 0 <= v < 2**256 for v in final)):
+                raise ValueError("missing final ETH balances")
+            data["funding"] = dict(initial=balances, final=dict(zip(balances, final, strict=True)),
+                                   unit="wei", fees="priced requests after activation only")
         history.execution = data
 
     with TemporaryDirectory(dir=verify.WORK) as tmp:
@@ -861,6 +915,11 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                                 diagnostics=computed if history is not None else None).encode()
         except SystemExit as failure:
             # Only improve rejection diagnostics. The certificate must still elaborate in full.
+            unpaid = [line.removeprefix("FEM_FUNDS ") for line in str(failure).splitlines()
+                      if line.startswith("FEM_FUNDS ")]
+            if history is not None and len(unpaid) == 1 and unpaid[0].isdigit():
+                raise ValueError(f"Unpayable request index {unpaid[0]} (zero-based). "
+                                 "Check sender eligibility and balance for gas limit plus value.") from None
             reasons = [line.removeprefix("FEM_JOURNAL_ERROR ") for line in str(failure).splitlines()
                        if line.startswith("FEM_JOURNAL_ERROR ")]
             if history is not None and len(reasons) == 1:
@@ -870,7 +929,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
             if history is None or len(markers) != 1:
                 raise
             if markers[0] == "envelope":
-                raise ValueError("Expected direct requests to the pool, LP or coins with zero value and no fee") from None
+                raise ValueError("Expected direct requests to the pool, LP or coins") from None
             index, target, selector, issuer = json.loads(markers[0])
             raise ValueError(f"Unsupported request index {index} (zero-based), target 0x{target:040x}, "
                              f"selector 0x{selector:08x}, LP issuer 0x{issuer:040x}. "

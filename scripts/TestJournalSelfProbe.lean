@@ -127,10 +127,11 @@ private def test : Except String Unit := do
       let some emptyIssuer := samples[4]? | throw "unexpected native obstruction"
       checkQuery emptyIssuer (Fin.ofNat _ addr) (.returned []) (.reverted [])
 
-  -- Raw machine completion alone cannot admit a malformed root envelope.
-  let forged := [{writer with fee := some 0}]
-  if (JournalReplay.inspect a.entry forged).1.length != 1 || direct a forged || complete a forged then
-    throw "malformed envelope admitted"
+  -- A zero-price transaction still has to come from an EOA and be retained.
+  if !complete a [{writer with fee := some 0}] ||
+      complete a [{writer with fee := some 0,keep := false}] ||
+      complete a [{writer with fee := some 0,frame := {writer.frame with sender := 303}}] then
+    throw "malformed payment envelope admitted"
 
 example : test.toOption.isSome = true := by native_decide
 end FormalEVM.TestJournalSelfProbe

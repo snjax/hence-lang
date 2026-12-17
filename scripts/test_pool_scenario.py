@@ -23,6 +23,8 @@ def validate(work):
         ("deployments", "gasUsed", 0), ("deployments", "result", "0x"),
         ("deployments", "logs", []), ("requests", "output", "0x"),
         ("requests", "keep", 1), ("requests", "children", []),
+        ("requests", "value", 1), ("requests", "accessList", []),
+        ("requests", "gasPrice", True), ("requests", "gasPrice", 2**256),
     ):
         bad = deepcopy(original)
         bad[section][0][key] = value
@@ -32,6 +34,24 @@ def validate(work):
         except ValueError:
             continue
         raise AssertionError((section, key))
+    account = original["requests"][0]["from"]
+    for balances in ([account], {account: False}, {account: -1}, {account: 2**256},
+                     {account: 1, account.upper().replace("X", "x"): 2},
+                     {account: 2**256-1, original["requests"][0]["to"]: 1}):
+        path.write_text(json.dumps(dict(original, balances=balances)))
+        try:
+            scenario(None, path)
+        except ValueError:
+            continue
+        raise AssertionError(balances)
+    for change in (dict(keep=False), dict(frameGas=2**64-1), dict(value=True),
+                   dict(value=2**256), dict(value=-1), dict(accessList=[{}])):
+        path.write_text(json.dumps(dict(original, requests=[dict(original["requests"][0], gasPrice=0, **change)])))
+        try:
+            scenario(None, path)
+        except ValueError:
+            continue
+        raise AssertionError(change)
     history, inputs = scenario(None, EXAMPLE)
     assert history.workload.rows == 5 and len(inputs[0]) == 15
     assert history.workload.digest == inputs[1] == sha256(EXAMPLE.read_bytes()).hexdigest()
@@ -87,8 +107,50 @@ def check(report):
     assert amount(14) - amount(12) == 999599
 
 
+def paid(work, package):
+    from gas_meter import intrinsic
+    path = work / "priced.json"
+    data = json.loads(EXAMPLE.read_bytes())
+    rows = data["requests"]
+    account = rows[0]["from"]
+    amounts = {account: 10**18, rows[1]["to"]: 73}
+    data["balances"] = amounts
+    priced = [dict(r, gasPrice=2) if r["keep"] else r for r in rows]
+    priced += [dict(rows[i], gasPrice=3, value=123) for i in [0, 1, 4]]
+    priced += [dict(rows[0], input="0xe1430e06", gasPrice=2, value=1),
+               dict(rows[6], gasPrice=2, value=9, frameGas=0)]
+    warm = dict(address=rows[6]["to"], storageKeys=["0x" + "00"*32])
+    priced += [dict(rows[6], gasPrice=3, accessList=[warm]),
+               dict(rows[6], gasPrice=3, accessList=[warm, warm])]
+    data["requests"] = priced
+    path.write_text(json.dumps(data))
+    args = ("verify", THREE, package, *FLAGS, path)
+    inputs = fem(work, *args)["scenario"]["journals"]["inputs"]
+    assert inputs["balances"]["theorem"] == "JournalReplay.Balanced"
+    assert inputs["afterSetup"]["appliesToInputs"] and inputs["lp"]["malformed"] == 3
+    execution = inputs["execution"]
+    charges, calls = execution["funding"], execution["calls"]
+    assert all(c["status"] == "reverted" and not c["children"] and not c["logs"] for c in calls[15:19])
+    assert calls[19]["status"] == "exception" and calls[19]["gasUsed"] == intrinsic(bytes.fromhex(rows[6]["input"][2:]))
+    assert calls[21]["gasUsed"] == calls[20]["gasUsed"] + 4300
+    assert calls[21]["output"] == calls[20]["output"] == calls[6]["output"]
+    spent = sum(q.get("gasPrice", 0) * o["gasUsed"] for q, o in zip(priced, calls, strict=True))
+    assert charges["initial"] == amounts and charges["final"] == amounts | {account: amounts[account] - spent}
+
+    # Total upfront funds must be available even for an immediate revert.
+    # Both calls are individually affordable. The first debit leaves the second one wei short.
+    first = priced[0]
+    second = priced[15]
+    available = first["gasPrice"] * calls[0]["gasUsed"] + second["value"] - 1 + second["gasPrice"] * (
+        second["frameGas"] + intrinsic(bytes.fromhex(second["input"][2:])))
+    data.update(requests=[first, second], balances={account: available})
+    path.write_text(json.dumps(data))
+    fem(work, *args, reject="Unpayable request index 1 (zero-based)")
+
+
 def verify(work, package):
     check(fem(work, "verify", THREE, package, *FLAGS, EXAMPLE))
+    paid(work, package)
     path = work / "constructors.json"
     constructors(path)
     only = fem(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]

@@ -31,8 +31,11 @@ private def counts (c : Leaf.Catalog Unit) (token : Address) (p : DSL.Bounded.Pr
       let [b] := q.receipt.observed | none
       guard (b.frame.owner == token && LeafReplay.Source.staticMiss (.bounded p) b.frame)
     if q.frame.owner != token then continue
-    guard (q.frame.codeAt == token && q.frame.value == 0)
-    if q.frame.data.length ≥ 4 && EVM.read 4 q.frame.data == writer then
+    guard (q.frame.codeAt == token)
+    if q.frame.value != 0 then
+      guard (dispatchMiss q)
+      malformed := malformed + 1
+    else if q.frame.data.length ≥ 4 && EVM.read 4 q.frame.data == writer then
       special := special + 1
     else if !c.admits q.frame then
       guard (staticRejection (.bounded p) q)

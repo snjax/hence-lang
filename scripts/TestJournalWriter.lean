@@ -81,7 +81,7 @@ example : indirect getName true && indirect rename false := by native_decide
 
 -- The selected-history checker replays the requests on the installed state.
 private def sample : Option Deployment :=
-  some ⟨boot owner,[],[],⟨none,50,token,[],0,0,0,.returned [],[],[],[]⟩⟩
+  some ⟨boot owner,[],[],⟨none,50,token,[],0,0,0,.returned [],[],[],[],[]⟩⟩
 
 example : checkWriter sample inputs token CurveLP.External.withKeys
     (CurveLP.Accepts .set_name) = true := by native_decide

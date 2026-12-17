@@ -26,7 +26,7 @@ private def boot : Except String (State × Books) := do
     | throw "LP creation failed"
   if code != CurveLP.code then throw "LP runtime differs"
   let t : ProjectReplay.Transaction :=
-    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[],[]⟩
+    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[],[],[]⟩
   let j := Creation.activate 303 code post {state := {}} {}
   let books ← inspect [lp] t j none []
   let args := [111,401,402,403,303,100,4000000,0].flatMap (EVM.write 32)
@@ -73,7 +73,7 @@ private def checkOwner (node : FrameReplay.Node) (d : DSL.Fixed.Endpoint Nat) :
   let model : ProjectReplay.Model Nat :=
     {ctor := ⟨[],fun _ _ => pure 111⟩, methods := [d], slots := fun n => [n]}
   let t : ProjectReplay.Transaction :=
-    ⟨none,f.sender,f.owner,f.data,f.gas,0,0,out.exit,[],[⟨.staticCall,g.sender,g.owner,g.data,r.exit⟩],[]⟩
+    ⟨none,f.sender,f.owner,f.data,f.gas,0,0,out.exit,[],[⟨.staticCall,g.sender,g.owner,g.data,r.exit⟩],[],[]⟩
   ProjectReplay.checkViews [(EVM.methodID d.header.canonical,d)] model 202 111 t
 
 private def requests (start : State × Books) (correct : DSL.Fixed.Endpoint Nat) :

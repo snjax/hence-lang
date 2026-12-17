@@ -66,17 +66,39 @@ private theorem rolePreserved {domain : Leaf.Ledger.Domain} {s t : DSL.State}
 /-- The setup request is executed against the constructor ledger. A discarded
     or failed call cannot establish the initial binding. -/
 def handoff (a : Deployment) (token : Address) (key : Nat) (i : Request) : Bool :=
-  direct a [i] && i.keep && i.frame.owner == token &&
+  direct a [i] && i.keep && i.frame.owner == token && decide (i.payable a.entry) &&
     (World.Execution.run (i.credit a.entry) i.frame).any fun o =>
       o.exit.success && (project o.pending token).current key == a.client.target.val
 
-def afterHandoff (a : Deployment) (token : Address) (xs : List Request) : Bool :=
-  direct a xs && xs.all fun i => i.frame.owner != token || i.frame.sender != a.client.target
+/-- Do not require a successful EVM run. Inspect debits only up to the first
+    missing receipt and require its request to be payable too. Frame-only
+    zero-value inputs need no inspection. -/
+def affordable (j : State) (xs : List Request) : Bool :=
+  xs.all (fun r => r.frame.value == 0 && r.fee.isNone) ||
+    let (qs,k) := inspect j xs
+    xs[qs.length]?.all fun r => decide (r.payable k)
+
+private theorem affordable.payable {j k : State} {xs : List Request}
+    {qs : List RecordedCall} {i : Request}
+    (h : affordable j xs = true) (seen : inspect j xs = (qs,k))
+    (found : xs[qs.length]? = some i) : i.payable k := by
+  unfold affordable at h
+  rcases Bool.or_eq_true_iff.mp h with fast|slow
+  · apply Request.free.payable
+    simpa [Request.free] using List.all_eq_true.mp fast i (List.mem_of_getElem? found)
+  · rw [seen] at slow
+    dsimp only at slow
+    rw [found] at slow
+    exact of_decide_eq_true slow
+
+def afterHandoff (a : Deployment) (token : Address) (first : Request) (xs : List Request) : Bool :=
+  direct a xs && xs.all (fun i => i.frame.owner != token || i.frame.sender != a.client.target) &&
+    affordable a.entry (first::xs)
 
 /-- The sole alternative to a whole execution is a concrete collision of
     distinct provider keys reached in its executed prefix. -/
 def StableRole (d : Option Deployment) (token : Address) (key : Nat) : Prop :=
-  ∃ a, d = some a ∧ ∀ i xs, handoff a token key i = true → afterHandoff a token xs = true →
+  ∃ a, d = some a ∧ ∀ i xs, handoff a token key i = true → afterHandoff a token i xs = true →
     let (qs,k) := inspect a.entry (i::xs)
     let keys := Leaf.Ledger.collect token (visits qs)
     if Leaf.Ledger.separated keys then
@@ -114,17 +136,19 @@ theorem stableRole {rejection : Rejects catalog accepts} {layout : Dynamic.TextL
   cases Option.some.inj (start.symm.trans image)
   refine ⟨a,image,?_⟩
   intro i xs head rest
-  simp only [handoff,Bool.and_eq_true,beq_iff_eq,Option.any_eq_true] at head
-  obtain ⟨⟨⟨single,keep⟩,_⟩,o,ran,success,slot⟩ := head
-  obtain ⟨tail,callers⟩ := Bool.and_eq_true_iff.mp rest
+  simp only [handoff,Bool.and_eq_true,beq_iff_eq,Option.any_eq_true,decide_eq_true_eq] at head
+  obtain ⟨⟨⟨⟨single,keep⟩,_⟩,pay⟩,o,ran,success,slot⟩ := head
+  obtain ⟨suffix,funds⟩ := Bool.and_eq_true_iff.mp rest
+  obtain ⟨tail,callers⟩ := Bool.and_eq_true_iff.mp suffix
   have safe := direct.iff.mp single i (.head _)
   have inputs : direct a (i::xs) = true := direct.iff.mpr (by
     intro r m
     rcases List.mem_cons.mp m with rfl|h
     · exact safe
     · exact direct.iff.mp tail _ h)
-  have pay := safe.1.payable a.entry
   obtain ⟨qs,k,seen,ok,played,stop⟩ := diagnose _ inputs
+  have paid := @affordable.payable a.entry k (i::xs) qs
+  have atStop := fun {i} found => paid (i := i) funds seen found
   have details := author _ inputs
   rw [seen] at details ⊢
   rw [inspect,ite_eq_right (fun h => h pay),ran] at seen
@@ -142,7 +166,7 @@ theorem stableRole {rejection : Rejects catalog accepts} {layout : Dynamic.TextL
       rw [ite_eq_left separated] at model
       obtain ⟨dom,_,spec,t,seq,last⟩ := model
       have prefixOk := (Bool.and_eq_true_iff.mp ok).1
-      have fit := ServiceRoots.Admits.of_run played (fun r m => (direct.iff.mp prefixOk r m).2)
+      have fit := ServiceRoots.Admits.of_run played (direct.iff.mp prefixOk)
       have allowed := foreign a image _ _ _ prefixOk fit played
       obtain ⟨u,_,ready,seq⟩ := seq.tailReady
       have role {j : State} {s : DSL.State}
@@ -154,7 +178,7 @@ theorem stableRole {rejection : Rejects catalog accepts} {layout : Dynamic.TextL
         simp only [Request.record,keep,success,Bool.and_self,ite_true] at init
         exact init.symm.trans slot
       have away : ∀ q ∈ rs, q.frame.owner = token → q.frame.sender ≠ a.client.target := by
-        have suffix := inspect.sound obs (fun r m => (direct.iff.mp tail r m).1)
+        have suffix := inspect.sound obs
         obtain ⟨ys,_,eq,played,_⟩ := suffix
         apply recordedSenders played
         intro r mem own
@@ -170,7 +194,7 @@ theorem stableRole {rejection : Rejects catalog accepts} {layout : Dynamic.TextL
       apply Nat.le_of_not_gt
       intro shorter
       have found := List.getElem?_eq_getElem shorter
-      obtain ⟨_,failure,_,different⟩ := stop _ found
+      obtain ⟨failure,_,different⟩ := (stop _ found).2 (atStop found)
       have req := direct.iff.mp inputs _ (List.mem_of_getElem? found)
       have only := total a image _ _ _ prefixOk played _ (direct.iff.mpr (by
         intro r m

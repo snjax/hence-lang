@@ -13,10 +13,10 @@ def images : Images :=
   [(EVM.write 29 0x6100213818341715600f575b5f5ffd5b61000461001d5f396100045ff3 ++ code, code)]
 
 def deploy : Transaction :=
-  ⟨some 0, 101, 202, [], 100000, 54324, 10, .returned code, [], [],[]⟩
+  ⟨some 0, 101, 202, [], 100000, 54324, 10, .returned code, [], [],[],[]⟩
 
 def call : Transaction :=
-  ⟨none, 101, 202, EVM.write 4 0x266cf109, 100000, 43168, 20, .returned [], [], [],[]⟩
+  ⟨none, 101, 202, EVM.write 4 0x266cf109, 100000, 43168, 20, .returned [], [], [],[],[]⟩
 
 def model (offset : Nat) : Model Nat where
   ctor := boot [] fun _ => .done 0

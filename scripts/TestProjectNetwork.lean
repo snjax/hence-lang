@@ -12,11 +12,11 @@ private def image (rt : EVM.Bytes) : EVM.Bytes × EVM.Bytes :=
   ([0x60,rt.length.toUInt8,0x60,0x0a,0x5f,0x39,0x60,rt.length.toUInt8,0x5f,0xf3] ++ rt,rt)
 private def images : Images := [image code, image code, image relay]
 private def deploy : Transaction :=
-  ⟨some 0,101,202,[],100000,54900,20,.returned code,[],[],[]⟩
+  ⟨some 0,101,202,[],100000,54900,20,.returned code,[],[],[],[]⟩
 private def token : Transaction := {deploy with deploy := some 1, target := 303, now := 10}
 private def router : Transaction := {token with deploy := some 2, target := 404, used := 56412, result := .returned relay}
 private def data := EVM.write 4 0x095ea7b3 ++ EVM.write 32 202 ++ EVM.write 32 12
-private def approve : Transaction := ⟨none,101,303,data,100000,43456,15,.returned [],[],[],[]⟩
+private def approve : Transaction := ⟨none,101,303,data,100000,43456,15,.returned [],[],[],[],[]⟩
 private def forward : Transaction := {approve with
     target := 404, used := 46098
     children := [⟨.call 0,404,303,data,.returned []⟩]}

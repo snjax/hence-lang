@@ -22,7 +22,7 @@ def labels (a : Deployment) (samples : List Sample) (token : Address)
   let keys := Leaf.Ledger.collect token (visits qs)
   if h : Leaf.Ledger.separated keys = true then
     let (total,malformed) ← partitionOf (catalog ⟨keys,h⟩) token p writer qs
-    let selected := samples.filter fun q => q.frame.owner == token && EVM.read 4 q.frame.data == writer
+    let selected := samples.filter fun q => q.frame.owner == token && q.frame.value == 0 && EVM.read 4 q.frame.data == writer
     let absent := selected.countP (noCodeQuery a.client.target)
     let rejected := selected.countP fun q =>
       q.receipt.children.isEmpty && q.receipt.result.exit == .reverted []

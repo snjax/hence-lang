@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.Batch.JournalHandoff
 
 /-! Composition rule for a role held by the client. Admissibility of the
-    suffix is determined from its envelopes, without running it. -/
+    suffix also accounts for prior gas settlements when requests are priced. -/
 namespace FormalEVM.IR.Auto.Batch.JournalReplay
 open World World.Execution ServiceReplay ProjectReplay
 attribute [local irreducible] World.Execution.run Creation.run project
@@ -15,10 +15,10 @@ variable {scope σ : Type} {token : Address} {catalog : Catalogs} {initial : DSL
   {groups : List (IR.Auto.Coverage.Group σ)} {pre : σ → EVM.Storage.State → Prop}
   {books : List Book}
 
-/-- Only the first call is executed. No claim is made on an empty series. -/
+/-- Frame-only zero-value suffixes require no additional execution. No claim is made on an empty series. -/
 def setupScope (d : Option Deployment) (token : Address) (key : Nat) : List Request → Bool
   | [] => false
-  | i :: xs => d.any fun a => handoff a token key i && afterHandoff a token xs
+  | i :: xs => d.any fun a => handoff a token key i && afterHandoff a token i xs
 
 /-- One execution of all requests, including the retained setup. Every
     component sees the same calls and final ledger. If storage separation
@@ -61,13 +61,13 @@ theorem afterSetup
   obtain ⟨start,rest⟩ := Bool.and_eq_true_iff.mp admitted
   have role := held i xs start rest
   have directOne := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
-    (Bool.and_eq_true_iff.mp start).1).1).1
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp start).1).1).1).1
   have mixed := runAll (i::xs) (by
     rw [show i::xs = [i] ++ xs from rfl]
     exact (show direct a ([i] ++ xs) = true from by
       unfold direct
       rw [List.all_append]
-      exact Bool.and_eq_true_iff.mpr ⟨directOne,(Bool.and_eq_true_iff.mp rest).1⟩))
+      exact Bool.and_eq_true_iff.mpr ⟨directOne,(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp rest).1).1⟩))
   cases obs : inspect a.entry (i::xs) with
   | mk qs k =>
     rw [obs] at role mixed

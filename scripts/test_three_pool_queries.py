@@ -162,10 +162,11 @@ def inputs(work, package, rows):
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}
-    assert joint["domain"] == "JournalReplay.direct" and joint["value"] == 0 and joint["fee"] is None
+    assert joint["domain"] == "JournalReplay.direct" and joint["value"] == "Request.payable"
+    assert joint["fee"] == "optional, keep=true if priced"
     assert joint["keep"] == [True, False]
     assert joint["shared"] == ["requests", "machine journal", "final ledger"]
-    assert joint["stop"] == "first unsupported request reaches a precompile"
+    assert joint["stop"] == "unpayable request or precompile in first unsupported request tree"
     assert "JournalReplay.JointHistory boot body" in proof.read_text()
     assert "JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix" in proof.read_text()
     assert "lpTags.eraseDups.length = 13" in proof.read_text()
@@ -213,7 +214,7 @@ def inputs(work, package, rows):
     assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
     assert proof.read_text().count("JournalReplay.checkJournal.sound (by native_decide)") == 1
-    for field in ("eligible", "probed", "localABI", "written", "audited", "queries"):
+    for field in ("eligible", "probed", "balanced", "localABI", "written", "audited", "queries"):
         assert f"selectedJournal.{field}" in proof.read_text()
     cmd = ("verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
            "--replay", work, "--requests", path)

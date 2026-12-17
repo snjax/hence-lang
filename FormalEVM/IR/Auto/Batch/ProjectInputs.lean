@@ -22,7 +22,7 @@ def CreateInput.receipt (images : Images) (d : CreateInput) : Option Transaction
       ⟨d.now, d.sender, d.target, 0, d.limit, d.access⟩ | none
   if image.isEmpty || code != image then none else
     return ⟨some d.index, d.sender, d.target, d.input, d.limit, gas, d.now,
-      .returned code, post.logs, [], d.access⟩
+      .returned code, post.logs, [], d.access, []⟩
 
 def materialize (images : Images) (ds : List CreateInput) : Option (List Transaction) :=
   if ds.any fun d => Calls.precompile d.target || ds.any (·.sender == d.target) then none

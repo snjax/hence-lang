@@ -95,7 +95,7 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
     (acc : List (Visit σ)) (state : σ) (books : LeafReplay.Books) (q : Sample) :
     Except String (List (Visit σ)) := do
   let f := q.frame
-  if f.owner != token || EVM.read 4 f.data != selector then return acc
+  if f.owner != token || f.value != 0 || EVM.read 4 f.data != selector then return acc
   let some i := books.lookup token | throw "missing query caller"
   let some route := i.dispatch.lookup selector | throw "missing caller method"
   if let .writer a := route then
@@ -171,7 +171,7 @@ theorem collect_audited {m : ProjectReplay.Model σ} {models a samples token sel
 
 def selected (token : Address) (selector : Nat) (samples : List Sample) :=
   (visits (samples.map Sample.record)).filter fun f =>
-    f.owner == token && EVM.read 4 f.data == selector
+    f.owner == token && f.value == 0 && EVM.read 4 f.data == selector
 
 def checkDialogues (m : ProjectReplay.Model σ) (models : Models)
     (d : Option Deployment) (xs : List ServiceReplay.Request) (token : Address)

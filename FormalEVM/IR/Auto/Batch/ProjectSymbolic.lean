@@ -24,7 +24,7 @@ def Deploy.request (d : Deploy) : Creation.Request :=
 def Deploy.image (d : Deploy) (images : Images) := (images[d.index]?.getD ([],[])).2
 
 def Deploy.tx (images : Images) (d : Deploy) : Transaction :=
-  ⟨some d.index,d.sender,d.addr,d.data,d.gas,d.paid,d.now,.returned (d.image images),d.post.logs,[],d.access⟩
+  ⟨some d.index,d.sender,d.addr,d.data,d.gas,d.paid,d.now,.returned (d.image images),d.post.logs,[],d.access,[]⟩
 
 def Deploy.Success (d : Deploy) (images : Images) : Prop :=
   Calls.precompile d.addr = false ∧ Access.valid d.access = true ∧
@@ -164,13 +164,13 @@ private theorem replay (ok : Valid images peers client)
 theorem located {d : Start} (ok : Valid images peers client)
     (found : locate images (history images peers client) = some d) :
     d.tx = client.tx images := by
-  obtain ⟨l,hit,_⟩ := replay (j := {ledger := {state := {}}}) ok (fun _ _ => ⟨rfl,rfl,rfl⟩)
+  obtain ⟨l,hit,_⟩ := replay (j := openingLedger (history images peers client)) ok (fun _ _ => ⟨rfl,rfl,rfl⟩)
   exact congrArg Start.tx (Option.some.inj (found.symm.trans hit))
 
 theorem available (ok : Valid images peers client)
     (accepted : images.all (fun i => Coverage.accepts i.2) = true) :
     ProjectNetwork.available images (roles peers) (history images peers client) = true := by
-  obtain ⟨l,hit,known,_⟩ := replay (j := {ledger := {state := {}}}) ok (fun _ _ => ⟨rfl,rfl,rfl⟩)
+  obtain ⟨l,hit,known,_⟩ := replay (j := openingLedger (history images peers client)) ok (fun _ _ => ⟨rfl,rfl,rfl⟩)
   rw [ProjectNetwork.available,locate,hit]
   change ProjectNetwork.check images (roles peers) ⟨l,client.tx images⟩ = true
   simp only [ProjectNetwork.check,Bool.and_eq_true,Bool.not_eq_true',decide_eq_true_eq]

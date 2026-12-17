@@ -18,7 +18,7 @@ theorem selectedAt {d : Start} {z : σ}
       (decode (ctor.inputs.flatMap Field.layout).length d.tx.input) = .done z) :
     targets z = declared.map (fun role => role.2.val) := by
   unfold locate at found
-  generalize ({ledger := {state := {}}} : State) = j at found
+  generalize openingLedger txs = j at found
   dsimp only [ProjectReplay.binds] at bound
   generalize ([] : List (Nat × Address)) = prev at bound
   induction txs generalizing j prev with
