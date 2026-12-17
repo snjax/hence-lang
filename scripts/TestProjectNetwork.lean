@@ -1,0 +1,76 @@
+import FormalEVM.IR.Auto.Batch.ProjectNetwork
+
+namespace TestProjectNetwork
+open FormalEVM DSL.Fixed IR.Auto.Batch ProjectReplay
+open World.Execution
+
+-- Minimal approve(address,uint256) fixture. Save the amount at the spender's slot.
+-- The relay copies the same calldata and calls the fixture at 303 (0x012f).
+private def code := EVM.write 8 0x6024356004355500
+private def relay := EVM.write 15 0x365f5f375f5f365f5f61012f5af100
+private def image (rt : EVM.Bytes) : EVM.Bytes × EVM.Bytes :=
+  ([0x60,rt.length.toUInt8,0x60,0x0a,0x5f,0x39,0x60,rt.length.toUInt8,0x5f,0xf3] ++ rt,rt)
+private def images : Images := [image code, image code, image relay]
+private def deploy : Transaction :=
+  ⟨some 0,101,202,[],100000,54900,20,.returned code,[],[]⟩
+private def token : Transaction := {deploy with deploy := some 1, target := 303, now := 10}
+private def router : Transaction := {token with deploy := some 2, target := 404, used := 56412, result := .returned relay}
+private def data := EVM.write 4 0x095ea7b3 ++ EVM.write 32 202 ++ EVM.write 32 12
+private def approve : Transaction := ⟨none,101,303,data,100000,43456,15,.returned [],[],[]⟩
+private def forward : Transaction := {approve with
+    target := 404, used := 46098
+    children := [⟨.call 0,404,303,data,.returned []⟩]}
+
+private def go (xs : List Transaction) (roles : List (Nat × World.Address) := [(1,303)])
+    (is : Images := images) := (locate is xs).any (ProjectNetwork.check is roles)
+private def xs := [token,approve,deploy]
+private def second := {token with target := 505}
+
+#guard go xs
+#guard binds (boot [] fun _ => .done 303) (fun a => [a]) [(1,303)] xs
+#guard !binds (boot [] fun _ => .done 505) (fun a => [a]) [(1,303)] xs
+#guard !binds (boot [] fun _ => .done 303) (fun a => [a]) [(2,303)] xs
+#guard go [token,deploy]
+#guard go [token,second,approve,deploy] [(1,303),(1,505)]
+#guard go [token,second,approve,deploy] [(1,505)]
+#guard (locate images xs).any fun d => d.peers.state.current 303 202 == 12
+#guard !go [token,{approve with used := approve.used+1},deploy]
+#guard !go [token,approve]
+#guard !go xs [(0,303)]
+#guard !go xs [(1,202)]
+#guard !go xs [(1,303),(1,303)]
+#guard !go xs [(3,303)]
+#guard !go xs [(1,304)]
+#guard !go xs [(1,303)] (images ++ [image [0xf0]])
+#guard !go xs [(2,303)]
+#guard !go xs [(3,304)] (images ++ [image []])
+
+-- Only direct calls to this token before client creation become its opening history.
+private def interleaved := [token,second,{approve with target := 505},approve,deploy,
+  {approve with sender := 106,now := 30,input := EVM.write 4 0x095ea7b3 ++ EVM.write 32 106 ++ EVM.write 32 12}]
+#guard go interleaved
+#guard firstFailure images interleaved == none
+#guard Bootstrap.starts 1 303 interleaved
+#guard Bootstrap.starts 1 505 interleaved
+#guard Bootstrap.before 303 interleaved == [(setup approve).frame]
+#guard Bootstrap.before 505 interleaved == [(setup {approve with target := 505}).frame]
+#guard !Bootstrap.starts 0 303 xs
+#guard !Bootstrap.starts 2 303 xs
+#guard !Bootstrap.starts 1 505 xs
+#guard !Bootstrap.starts 1 303 [approve,token,deploy]
+#guard !Bootstrap.starts 1 303 [deploy,token]
+#guard !Bootstrap.starts 1 303 [token,token,deploy]
+#guard !Bootstrap.starts 1 303 [token,{deploy with target := 303}]
+#guard !Bootstrap.starts 1 303 [token,approve]
+
+-- A real forwarding call is valid in the network and changes the token's storage.
+-- The linear provider history rejects it. Hiding the child fails receipt replay.
+private def nested := [token,router,forward,deploy]
+#guard go nested
+#guard (locate images nested).any fun d => d.peers.state.current 303 202 == 12
+#guard !Bootstrap.starts 1 303 nested
+#guard !go [token,router,{forward with children := []},deploy]
+
+#print axioms Bootstrap.created
+#print axioms ProjectNetwork.linked
+end TestProjectNetwork
