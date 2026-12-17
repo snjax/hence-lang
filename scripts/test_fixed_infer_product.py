@@ -1,0 +1,106 @@
+"""Check proposals against mutations and optionally the actual Lean send plans."""
+import os
+from pathlib import Path
+import unittest
+
+from fixed_infer_product import infer
+from fixed_product import obligations, validate
+
+
+def swap(fee=73, scale=80):
+    def balance(slot):
+        return dict(target=slot, signature="balanceOf(address)", tag=0x70a08231, args=["self"])
+
+    # A separate leading calculation shifts every read and price temporary.
+    return dict(balance(3), name="swap", reads=[0, 1, 3], types=["uint256"] * 2, writes=[],
+                before=[["mul", ["arg", 0], ["lit", 997]]], following=[
+        dict(balance(1), before=[["lt", ["lit", 0], ["temp", 1]]]),
+        dict(target=3, signature="transferFrom(address,address,uint256)", tag=0x23b872dd,
+             args=["sender", "self", "arg0"]),
+        balance(3),
+        dict(target=1, signature="transfer(address,uint256)", tag=0xa9059cbb,
+             args=["sender", "temp9"], before=[
+                 ["sub", ["temp", 3], ["temp", 1]],
+                 ["mul", ["temp", 4], ["lit", fee]],
+                 ["mul", ["temp", 5], ["temp", 2]],
+                 ["mul", ["temp", 1], ["lit", scale]],
+                 ["add", ["temp", 7], ["temp", 5]],
+                 ["div", ["temp", 6], ["temp", 8]],
+                 ["lt", ["lit", 0], ["temp", 9]],
+                 ["le", ["arg", 1], ["temp", 9]],
+             ]),
+    ])
+
+
+class Product(unittest.TestCase):
+    slots = ["supply", "cash", "shares", "asset"]
+
+    def test_slot_and_rate(self):
+        for fee, scale in [(73, 80), (0, 17), (1, 1), (2**180, 2**181)]:
+            proposal = infer(swap(fee, scale), self.slots)
+            self.assertEqual(proposal, ("swap", "asset", "cash", str(fee), str(scale)))
+            validate([proposal], ["asset", "cash"], True)
+        for fee, scale in [(2, 1), (0, 0), (True, 2), (-1, 3), (2, 2**256)]:
+            self.assertIsNone(infer(swap(fee, scale), self.slots))
+
+    def test_wrong_calls(self):
+        for shifts in ({"types": ["uint256"]}, {"reads": [0, 1]}, {"name": "_"},
+                       {"following": []}, {"target": -1}, {"writes": [[2, "arg0"]]}):
+            self.assertIsNone(infer(dict(swap(), **shifts), self.slots))
+        for index, changes in [
+                (0, {"signature": "other(address)"}), (0, {"tag": 0}),
+                (1, {"target": 1}), (1, {"args": ["sender", "self", "arg1"]}),
+                (2, {"args": ["sender"]}), (2, {"target": 1}),
+                (3, {"target": 3}), (3, {"args": ["sender", "temp5"]}),
+                (3, {"args": ["self", "temp9"]})]:
+            row = swap()
+            row["following"][index].update(changes)
+            self.assertIsNone(infer(row, self.slots), changes)
+        for slots in [[], self.slots[:3], ["a", "b", "c", "b"], ["a", "b", "c", "bad.field"]]:
+            self.assertIsNone(infer(swap(), slots))
+
+    def test_wrong_arithmetic(self):
+        for index, replacement in [
+                (0, ["sub", ["temp", 1], ["temp", 3]]),
+                (1, ["mul", ["arg", 0], ["lit", 73]]),
+                (2, ["mul", ["temp", 5], ["temp", 1]]),
+                (3, ["mul", ["temp", 3], ["lit", 80]]),
+                (4, ["add", ["temp", 7], ["temp", 4]]),
+                (5, ["div", ["temp", 6], ["temp", 9]]),
+                (6, ["le", ["lit", 0], ["temp", 9]]),
+                (7, ["le", ["arg", 0], ["temp", 9]])]:
+            row = swap()
+            row["following"][-1]["before"][index] = replacement
+            self.assertIsNone(infer(row, self.slots), replacement)
+
+    @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for Lean")
+    def test_fixed_plans(self):
+        import fixed_views as views
+        examples = Path(__file__).resolve().parents[1] / "examples/fixed"
+        for name in ("PoolShares", "LiquidityMarket", "SharePool"):
+            path = examples / f"{name}.lean"
+            source = path.read_text()
+            rules = path.with_suffix(".rules").read_text()
+            slots = ["coinX", "coinY", "supply"]
+            if name == "LiquidityMarket":
+                slots.insert(2, "shares")
+            if name == "SharePool":
+                for old, new in (("coinX", "leftAsset"), ("coinY", "rightAsset"), ("sellX", "trade"),
+                                 ("997", "79"), ("1000", "83")):
+                    source, rules = source.replace(old, new), rules.replace(old, new)
+                    slots = [slot.replace(old, new) for slot in slots]
+            plan = views.propose(views._prelude(name, source), name)
+            abi, calls = plan[4], plan[-1]
+            products = [p for row in calls if (p := infer(row, slots))]
+            self.assertEqual(products, [tuple(line.split()[1:]) for line in rules.splitlines()
+                                        if line.startswith("product ")], name)
+            generated = obligations(products, abi, f"_root_.{name}", "boot", "code", observed=True)
+            module = ("import FormalEVM.IR.Auto.Batch.PairFlow\n" + source +
+                      "\nnamespace FormalEVM.ProductTest\nopen IR.Auto IR.Auto.Batch\n" +
+                      "set_option maxHeartbeats 16000000\nset_option maxRecDepth 64000\n" +
+                      "".join(proof for _, proof in generated) + "end FormalEVM.ProductTest\n")
+            views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=module)
+
+
+if __name__ == "__main__":
+    unittest.main()
