@@ -11,7 +11,7 @@ def combined_scope(plans):
     return list(dict.fromkeys(rows))
 
 
-def generate(plan, specs, abi, requests, replacement, trust):
+def generate(plan, specs, abi, requests, replacement, trust, *, providers=()):
     """Check every provider replay, common domain and service against one effect law."""
     closed = auto_trust.Tactics(trust).closed
     images = {i: spec[3] for i, spec in enumerate(specs, 1)}
@@ -23,6 +23,8 @@ def generate(plan, specs, abi, requests, replacement, trust):
         code = f"EarlierPeers.runtime{i}"
         boot = f"EarlierPeers.creation{i}"
         methods = f"_root_.{name}.methods"
+        source = providers[i - 1][0] if providers else ""
+        local = fixed_pair_certificate.no_peers(f"_root_.{name}", source)
         initial = f"({{}} : _root_.{name}.State)"
         base = f"({v}.scalarSlots {initial}).length"
         laws[i] = (f"PairHistory.RespondsAt {guarded} {code} {v}.slots {v}.pairBase {v}.Safe {v}.router "
@@ -38,7 +40,7 @@ def generate(plan, specs, abi, requests, replacement, trust):
         branch = link.local_branch(i, images, closed)
         policy = "(fun _ => by rfl)" if mode else "(by simp)"
         terms += [f"{v}.certified", f"scope{i}",
-                  f"Asset.throughUpgrade {initial} {v}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) "
+                  f"Asset.throughUpgrade {initial} {v}.certified ({local}) "
                   f"{policy} {branch} asset{i} (Asset.physical (fields := {v}.scalarSlots) (fun _ => rfl)) "
                   f"scope{i} distinct{i}"]
         proof.append(link.asset(i, name, interface)[2])

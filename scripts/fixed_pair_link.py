@@ -256,7 +256,7 @@ theorem fixed : FixedPeers targets {client}.methods := by
 theorem routed : Routes roles targets {client}.methods := by
   verify_routes {client}.methods with targets and roles [{role_names}, {actions[1:-1]}]""")
     clauses, evidence, binders, args, inputs = [], [], [], [], []
-    laws, proved, modes = {}, {}, {}
+    laws, proved, modes, local = {}, {}, {}, {}
     audits = []
     issuers = sorted({indices[fields.index(f)] for f in inventory_roles(rules)}) if rules else []
     if scalar:
@@ -284,8 +284,9 @@ theorem routed : Routes roles targets {client}.methods := by
             evidence += ["rfl", "rfl"]
         if i:
             modes[i] = mode
+            local[i] = fixed_pair_certificate.no_peers(f"_root_.{ns}", items[i][0])
             clauses += [f"Batch.PairHistory.Total {decl}{mode}", f"IR.Auto.Coverage.NoPeers _root_.{ns}.methods gs{i}"]
-            evidence += [f"{v}.certified.{total}", "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)"]
+            evidence += [f"{v}.certified.{total}", local[i]]
             law = "RespondsAt false" if mode else "Responds"
             effect = f"PairHistory.{law} image{i} {v}.slots {v}.pairBase"
             laws[i] = (f"{effect} {v}.condition r{i} {v}.events _root_.{ns}.methods "
@@ -379,7 +380,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
         evidence.append(f"tracked{i}")
         clauses.append(f"Batch.PairHistory.From{origin} {inputs[i]} ({combined(laws)})")
         evidence.append(f"PairHistory.from{origin} ({{}} : _root_.{names[i]}.State) "
-                        f"{versions[i]}.certified (IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) tracked{i}{suffix}")
+                        f"{versions[i]}.certified ({local[i]}) tracked{i}{suffix}")
         proofs.append(f"""theorem tracked{i} : {tracked(proved)} :=
   PairHistory.tracks {branch}""")
         if rules:
@@ -421,7 +422,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 policy = "(fun _ => by rfl)" if mode else "(by simp)"
                 msrc = f"(mixedProvider{i}{tag} {v}.pairReadIds {v}.pairWriteIds {v}.Safe)"
                 margs = (f"({{}} : _root_.{names[i]}.State) {v}.certified "
-                         f"(IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) {policy} "
+                         f"({local[i]}) {policy} "
                          f"{branch} asset{i} ({physical})" + (f" scope{i}" if scoped else ""))
                 audits.append(f"theorem mixed{i}{tag} : Asset.MixedComplete {msrc} ({combined(proved)}) :=\n  "
                               f"Asset.{mixed}Audit {margs}")

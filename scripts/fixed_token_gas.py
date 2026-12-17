@@ -15,7 +15,8 @@ PREDICTIONS = {READS: "PredictedReads", MOVES: "PredictedMoves"}
 def enabled(files):
     # Archived proofs with inline semantics do not expose these two witnesses.
     return bool(files and "assumptions.json" in files and
-                "theorem readSemantics :" in files["Certificate.lean"])
+                "theorem readSemantics :" in files["Certificate.lean"] and
+                json.loads(files["assumptions.json"])["profile"] != "local")
 
 
 def build():

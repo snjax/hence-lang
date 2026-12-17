@@ -145,7 +145,8 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
         self.peer_specs = specs
         if not self.peer_requests:
             return
-        spec, proof = books.generate(self.plan, specs, abi, self.peer_requests, replacement, self.trust)
+        spec, proof = books.generate(self.plan, specs, abi, self.peer_requests, replacement, self.trust,
+                                     providers=self.providers)
         self.declarations += spec
         self.proof += proof
         self.witness = "accounts, " + self.witness

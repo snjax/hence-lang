@@ -83,19 +83,23 @@ def reject_wrong_balance(src, package):
         raise AssertionError("accepted a recipient balance instead of the sender balance")
 
 
+def guarded_token(name, *, typed):
+    error = "Insufficient(address, uint256, uint256)"
+    guard = "require (n ≤ s.balances msg.sender)"
+    source = (ROOT / f"examples/fixed/{name}.lean").read_text()
+    if typed:
+        source = source.replace("  event Transfer", f"  error {error}\n  event Transfer")
+        guard += " else Insufficient(msg.sender, s.balances msg.sender, n)"
+    source = source.replace(" : bool =>\n", f" : bool => do\n    {guard}\n", 1)
+    assert source.count(guard) == 1
+    return source
+
+
 def main():
     if not __debug__:
         raise SystemExit("assertions must be enabled")
-    points = (ROOT / "examples/fixed/Points.lean").read_text()
     for typed in (True, False):
-        error = "Insufficient(address, uint256, uint256)"
-        guard = "require (n ≤ s.balances msg.sender)"
-        source = points
-        if typed:
-            source = source.replace("  event Transfer", f"  error {error}\n  event Transfer")
-            guard += " else Insufficient(msg.sender, s.balances msg.sender, n)"
-        source = source.replace(" : bool =>\n", f" : bool => do\n    {guard}\n")
-        assert guard in source
+        source = guarded_token("Points", typed=typed)
         with TemporaryDirectory() as folder:
             src = Path(folder) / "Points.lean"
             src.write_text(source)

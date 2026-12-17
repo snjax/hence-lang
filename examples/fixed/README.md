@@ -274,6 +274,17 @@ python3 -B scripts/fem.py verify examples/fixed/Token.lean .work/Token --engine 
 python3 -B scripts/test_fixed_credit_replay.py .work/Token
 ```
 
+Для `Points` и `Token` можно уточнить отказ при переводе. Объявите `error Insufficient(address, uint256, uint256)` рядом с событиями и замените метод `transfer`.
+
+```lean
+  external transfer(dst : address, n : uint256) : bool => do
+    require (n ≤ s.balances msg.sender) else Insufficient(msg.sender, s.balances msg.sender, n)
+    update s { balances[msg.sender] -= n, balances[dst] += n }
+    emit Transfer(msg.sender, dst, n)
+```
+
+При недостаточном балансе вызывающий получает свой адрес, доступную сумму и размер перевода. Это работает и при совпадении адресов. Без `require` проверка остатка сохраняется, а данные отказа пусты. Автопрувер проверяет точные байты ошибки и диапазоны её аргументов в ветке отказа. Это расширение пока относится к прямому переводу. У `approve` и `transferFrom` остаётся прежняя форма без явного `require`.
+
 Оба примера работают без внешних вызовов. Для `Points` теорема [Timed.Total](../../FormalEVM/IR/Auto/Batch/Total.lean) охватывает любую конечную историю прямых вызовов после успешного создания вне адресов предкомпилятов, включая откаты и произвольный запас газа.
 
 Для `Token` теорема [PairHistory.Total](../../FormalEVM/IR/Auto/Batch/PairHistory.lean) дополнительно требует, чтобы все используемые пары (владелец, получатель разрешения) входили в одну область и разные пары в ней занимали разные ключи хранилища. Эти условия перечислены в `assumptions.json`. Для заданного набора запросов их можно проверить через [`--pair-scope`](#переводы-долей-по-разрешению). Условие о поведении внешних контрактов автоматически снимает доказательство [Coverage.NoPeers](../../FormalEVM/IR/Auto/Batch/LocalSeries.lean).

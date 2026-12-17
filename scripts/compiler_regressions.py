@@ -308,9 +308,11 @@ def main():
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_multi_events.py")
             run(sys.executable, "-B", "scripts/test_fixed_errors.py")
+            run(sys.executable, "-B", "scripts/test_fixed_error_bounds.py")
             run(sys.executable, "-B", "scripts/test_fixed_indexed_errors.py")
             run(sys.executable, "-B", "scripts/test_fixed_move_guards.py")
             run(sys.executable, "-B", "scripts/test_fixed_send_errors.py", "--liquidity")
+            run(sys.executable, "-B", "scripts/test_fixed_send_error_links.py")
             run(sys.executable, "-B", "scripts/test_fixed_conserve.py")
             run(sys.executable, "-B", "scripts/test_fixed_issuance.py")
             run(sys.executable, "-B", "scripts/test_fixed_scalar_conserve.py")
@@ -330,7 +332,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_pair_reserve.py")
         run(sys.executable, "-B", "scripts/test_fixed_table_migration.py")
         for proof in ("tests/FixedExtension.lean", "tests/FixedAddressExtension.lean",
-                      "scripts/TestPairExtension.lean"):
+                      "scripts/TestPairExtension.lean", "scripts/TestNoPeers.lean"):
             lake_build.run(ROOT, "env", "lean", "--trust=0", proof, check=True)
         run(sys.executable, "-B", "scripts/test_fixed_keep_abi.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_behavior.py", "--linked")

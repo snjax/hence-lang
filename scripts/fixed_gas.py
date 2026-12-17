@@ -22,8 +22,8 @@ SEQUENCE_MODULE = "IR.Auto.Batch.SequenceGas"
 def local_sequences(files):
     # Sequence traces can also contain external calls. These need a different
     # price. Lean independently excludes every nonterminal frontier here.
-    return (files and "assumptions.json" not in files and
-            "def errors : List ErrorDecl :=" in files.get("Certificate.lean", ""))
+    return (files and "def errors : List ErrorDecl :=" in files.get("Certificate.lean", "") and
+            not fixed_token_gas.enabled(files))
 
 
 def modules(shared, arithmetic=False):

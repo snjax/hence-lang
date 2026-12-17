@@ -180,8 +180,8 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
-    if any(row.get("type") == "error" for row in abi) and (pairs or shared_modules(source)):
-        raise ValueError("typed guards currently support scalar storage and one local address table")
+    if any(row.get("type") == "error" for row in abi) and shared_modules(source):
+        raise ValueError("typed guards are not supported with shared arithmetic")
     if address:
         actions = [fixed_updates.book_row(row, plan["width"]) for row in actions]
     if pairs:
@@ -781,16 +781,17 @@ def call_counts(path):
     return selector_counts(call_rows(path))
 
 
+def guarded_layout(opts):
+    # Both searches assume the dispatcher starts at byte zero.
+    return {k: v for k, v in opts.items() if k not in ("packed_entry", "stack_windows")} | {"guarded": True}
+
+
 def automatic_layout(*, paired, remote, require_guard, guided):
     """Choose by inferred external calls, never by the forecast or the contract name."""
     from fixed_project import automatic_profiles
     local = paired and not remote
     opts = automatic_profiles(guided, latest=True, paired_client=paired and remote)["providers" if local else "client"]
-    if local and require_guard:
-        opts.update(guarded=True)
-        # Both searches assume the dispatcher starts at byte zero.
-        del opts["packed_entry"], opts["stack_windows"]
-    return opts
+    return guarded_layout(opts) if local and require_guard else opts
 
 
 def indexed_finite(updates):
@@ -819,7 +820,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False,
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
                      stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
-                     optimize=False, require_guard=False, allowance_history=(), inline_images=False):
+                     optimize=False, require_guard=False, allowance_history=(), inline_images=False,
+                     automatic_provider=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -977,9 +979,12 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                   skip_unlimited=skip_unlimited, invert_max=invert_max)
     if optimize:
         guided = expected_calls is not None or call_weights is not None
-        options = automatic_layout(paired=paired, remote=remote, require_guard=require_guard, guided=guided)
+        options = automatic_layout(paired=paired, remote=remote,
+                                   require_guard=require_guard or bool(failures), guided=guided)
         expected_calls = options.pop("expected_calls", expected_calls)
         layout.update(options)
+    if automatic_provider and failures and not layout["guarded"]:
+        layout = guarded_layout(layout)
     if layout["invert_max"]:
         layout["invert_max"] = indexed_finite(updates)
         if (layout["invert_max"] and layout["compact_indexed"] and layout["compact_debits"]

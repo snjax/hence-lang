@@ -29,6 +29,7 @@ class Project:
     checks: dict
     history: fixed_project_history.Workload | fixed_project_replay.InputReplay | None = None
     guided: bool = False
+    automatic: bool = False
     proposal: views.Proposal | None = field(default=None, compare=False, repr=False)
 
     @property
@@ -275,7 +276,7 @@ def read(source):
                     raise ValueError(f"expectedCalls.{role} must be a natural number")
                 hints[role]["expected_calls"] = count
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided,
-                   proposal=proposal, **primary)
+                   automatic=auto, proposal=proposal, **primary)
 
 
 def same_obligations(a, b):
@@ -363,6 +364,8 @@ def generate_many(sources, trust, *, extra_modules=()):
     def generate(plan, i, path, program):
         forecasts = {}
         options = generation_options(plan, i, forecasts)
+        if i and plan.automatic:
+            options["automatic_provider"] = True
         if i == 0 and plan.proposal is not None:
             options["proposal"] = plan.proposal
         files = views.generate_package("build", path, None, trust, program, mixed_built=True, **options)
@@ -379,7 +382,7 @@ def generate_many(sources, trust, *, extra_modules=()):
                              tuple(plan.history.targets[i]))
                             if plan.guided else None)
                 profile = plan.profiles.get("providers" if i else "client", {})
-                key = (path.stem, program, json.dumps(profile, sort_keys=True), workload)
+                key = (path.stem, program, json.dumps(profile, sort_keys=True), workload, bool(i and plan.automatic))
                 if key not in jobs:
                     jobs[key] = pool.submit(generate, plan, i, path, program)
                 pending.append(jobs[key])
@@ -424,6 +427,12 @@ def deliver(plan, generated, trust, out):
                                          requests=option["requests"], peer_requests=option["peer_requests"])
     if plan.profiles:
         info["compilerOptions"] = plan.profiles
+        if plan.automatic:
+            from fixed_pair_certificate import direct
+            for i, (_, _, files) in enumerate(items[1:], 1):
+                if not direct(bytes.fromhex(files["runtime.hex"])):
+                    opts = views.guarded_layout(plan.profiles["providers"])
+                    info.setdefault("imageOptions", {})[f"provider{i}"] = opts
     if plan.history:
         info["history"] = plan.history.report()
         if plan.guided:

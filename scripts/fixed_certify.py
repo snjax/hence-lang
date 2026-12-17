@@ -107,7 +107,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
                                    allow_constructor_suffix=allow_constructor_suffix)
     jobs = []
     if pair_scope is not None and not tokens:
-        parts = fixed_pair_scope.obligation(source.stem, files, trust, requests, allow_constructor_suffix)
+        parts = fixed_pair_scope.obligation(source.stem, files, trust, requests, allow_constructor_suffix,
+                                            source=program)
         jobs.append(extension("PairScope", *parts, files, trust, "ScopeProof"))
     if query is not None:
         parts = prop.obligation(source, query, order, trust, files, delivery="PropertyDelivery")

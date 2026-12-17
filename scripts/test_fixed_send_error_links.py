@@ -8,9 +8,10 @@ from allowance_fixture import ROOT, chain, encode, hexfile
 import fixed_project
 from run import toolchain
 from test_fixed_send_errors import market
+from test_fixed_move_guards import guarded_token
 
 
-def requests(rpc, liquidity):
+def requests(rpc, liquidity, *, reject_transfer=False):
     owner = rpc.call("eth_accounts")[0]
     roles = ["coinX", "coinY", *(["shares"] if liquidity else [])]
     # CREATE addresses for this account at nonce 0..3, checked against Anvil below.
@@ -35,6 +36,9 @@ def requests(rpc, liquidity):
     for role, token in zip(roles, coins, strict=True):
         send(token, "0x"+encode([supply]), role=role)
     send(pool, "0x"+encode(coins), role="market")
+    if reject_transfer:
+        failures[len(rows)] = data("Insufficient(address,uint256,uint256)", owner, supply, supply+1), 0
+        send(x, data("transfer(address,uint256)", pool, supply+1))
     for token in coins:
         send(token, data("approve(address,uint256)", pool, supply))
     if liquidity:
@@ -103,19 +107,31 @@ def compare(rpc, rows, failures, package, history):
                               children=children, keep=True, gasUsed=int(receipt["gasUsed"], 16)), (i, actual, receipt)
 
 
-def check(folder, liquidity, *, provider=ROOT / "examples/fixed/Token.lean", scenario=requests):
+def check(folder, liquidity, *, guarded=False, optimize=False):
     name = "GuardedLiquidity" if liquidity else "GuardedMarket"
     source = folder / f"{name}.lean"
     source.write_text(market(liquidity))
     manifest, inputs, package = folder / f"{name}.json", folder / "inputs.json", folder / name
-    manifest.write_text(json.dumps(dict(client=source.name, providers=str(provider.resolve()),
-                                         rules=dict(infer=True),
-                                         history=dict(file=inputs.name, clientRole="market", inputs=True))))
+    provider = ROOT / "examples/fixed/Token.lean"
+    if guarded:
+        provider = folder / "Token.lean"
+        provider.write_text(guarded_token("Token", typed=True))
+    config = dict(client=source.name, providers=str(provider.resolve()), rules=dict(infer=True),
+                  history=dict(file=inputs.name, clientRole="market", inputs=True))
+    if optimize:
+        config["optimization"] = "auto-latest"
+    manifest.write_text(json.dumps(config))
     with chain.anvil() as rpc:
-        rows, failures = scenario(rpc, liquidity)
+        rows, failures = requests(rpc, liquidity, reject_transfer=guarded)
         inputs.write_text(json.dumps(rows))
         fixed_project.run("build", manifest, package, "native")
         history = linked_checks(package, name, liquidity)
+        if guarded:
+            linked = (package / "Linked.lean").read_text()
+            assert "Provider1.abi.jsonWithErrors (declared_errors Provider1DSL.Token)" in linked
+            if optimize:
+                options = json.loads((package / "project.json").read_bytes())["imageOptions"]["provider1"]
+                assert options["guarded"] and not (options.get("packed_entry") or options.get("stack_windows"))
         compare(rpc, rows, failures, package, history)
         print(name, len(rows), "deployments and calls,", len(failures), "reverts,", history["nested"],
               "nested calls,", history["gasUsed"], "gas, matched Anvil")
@@ -155,5 +171,5 @@ if __name__ == "__main__":
         raise SystemExit("assertions must be enabled")
     pin_anvil()
     with TemporaryDirectory() as tmp:
-        for liquidity in (False, True):
-            check(Path(tmp), liquidity)
+        check(Path(tmp), False)
+        check(Path(tmp), True, guarded=True, optimize=True)

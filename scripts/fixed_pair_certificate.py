@@ -1,4 +1,6 @@
 """Bind binary-table method coverage and scoped history semantics to the same image."""
+import re
+
 from backend import lift
 
 
@@ -90,12 +92,20 @@ def assumptions(remote, *, callbacks=True):
     }
 
 
-def local_claim(dsl, local):
+def no_peers(dsl, source):
+    # A local require can use the same trace group as a CALL. For such
+    # handlers check DSL dependencies, independently of the proposed grouping.
+    if re.search(r"\brequire\b", source):
+        return f"(by verify_no_peers {dsl}.methods)"
+    return "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)"
+
+
+def local_claim(dsl, local, source):
     if not local:
         return "", "", ""
     return ("import FormalEVM.IR.Auto.Batch.LocalSeries\n",
             f"IR.Auto.Coverage.NoPeers {dsl}.methods gs ∧\n    ",
-            "IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl), ")
+            no_peers(dsl, source) + ", ")
 
 
 def direct(code):
@@ -119,7 +129,9 @@ def network_proof(certificate, mode):
 def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False, callbacks=True,
                 inline_images=True):
     """Only the archive reader for pre-v3 releases omits the callback theorem."""
-    from fixed_views import image_literals
+    from fixed_views import image_literals, abi_expression
+    from fixed_upgrade import uses_errors
+    abi_json = abi_expression(ns) if uses_errors(source) else "abi.json"
     if type(allow_constructor_suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
     mode, total = entry_proof(code, local)
@@ -127,7 +139,7 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
     declarations, images = image_literals(boot, code, inline_images)
     inputs = f"""{images} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""
-    imports, claim, witness = local_claim(dsl, local)
+    imports, claim, witness = local_claim(dsl, local, source)
     module = "Reentry" if callbacks else "PairNetwork"
     isolation = f"Batch.PairHistory.Callbacks {inputs} ∧\n    " if callbacks else ""
     evidence = f"IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), " if callbacks else ""
@@ -141,7 +153,7 @@ set_option maxRecDepth 64000
     Batch.PairHistory.Total {inputs} ∧
     {isolation}Batch.PairNetwork.Deployments {inputs} ∧
     {claim}p.allowSuffix = {str(allow_constructor_suffix).lower()}
-#eval IO.println ("ABI " ++ abi.json.compress)
+#eval IO.println ("ABI " ++ {abi_json}.compress)
 end FormalEVM.Request
 """
     binding = f"""import Expected

@@ -97,7 +97,8 @@ def literals(rows):
     return ",\n  ".join(f"⟨{sender}, {value}, {list(data)}⟩" for sender, value, data in rows)
 
 
-def obligation(name, files, trust, rows, suffix):
+def obligation(name, files, trust, rows, suffix, *, source):
+    from fixed_views import abi_expression
     dsl = "_root_." + name
     closed = auto_trust.Tactics(trust).closed
     boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
@@ -106,7 +107,8 @@ def obligation(name, files, trust, rows, suffix):
     mode, total = entry_proof(bytes(code), local)
     inputs = f"""{boot} {code} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""
-    _, claim, witness = local_claim(dsl, local)
+    _, claim, witness = local_claim(dsl, local, source)
+    abi_json = abi_expression(name) if re.search(r"\berror\b", source) else "abi.json"
     requests = literals(rows)
     spec = f"""
 namespace FormalEVM.Request
@@ -121,7 +123,7 @@ def ScopeDelivery : Prop :=
     Batch.PairHistory.Callbacks {inputs} ∧
     {claim}p.allowSuffix = {str(suffix).lower()} ∧
     Batch.PairScope.Covered {dsl}.methods reads writes requests
-#eval IO.println ("ABI " ++ abi.json.compress)
+#eval IO.println ("ABI " ++ {abi_json}.compress)
 end FormalEVM.Request
 """
     proof = f"""
