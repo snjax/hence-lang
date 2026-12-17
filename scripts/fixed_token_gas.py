@@ -138,21 +138,32 @@ def _series(ns, paired):
         path = (f"PairPath code forecast creationPlan {ctor} slots pairBase Safe "
                 f"router events {methods} groups {ids}")
         link = "linkPair certified created native direct scope ran"
+        pairs = f"""
+  let pairViews ← Calls.Forecast.localRows {methods} pairReadIds
+    (((pairReads.map Subtype.val).getD []).map fun (q : Calls.GetterEstimate) => some (q.signature,q.frame))
+  let pairUpdates ← Calls.Forecast.localRows {methods} pairWriteIds
+    (((pairActions.map Subtype.val).getD []).map fun (q : Option Calls.MoveEstimate) => q.map fun (x : Calls.MoveEstimate) => (x.signature,x.frame))"""
+        extra = " ++ pairViews ++ pairUpdates"
     else:
         ids = "[] []"
         path = f"ScalarPath code forecast creationPlan {ctor} slots router {methods} groups ready"
         link = "linkScalar certified created native direct ran"
+        pairs = extra = ""
     return f"""
 def schedule := do
   let reads ← Calls.Forecast.table (reads := true) tokenReads (fun h e => Calls.Forecast.ofRead tokenEffects h e)
   let moves ← Calls.Forecast.table (reads := false) tokenMoves (fun h e => Calls.Forecast.ofMove h e)
-  return reads ++ moves
+  let views ← Calls.Forecast.localRows {methods} ids
+    (checked.val.map fun (q : Calls.GetterEstimate) => some (q.signature,q.frame))
+  let updates ← Calls.Forecast.localRows {methods} actionIds
+    (((actions.map Subtype.val).getD []).map fun (q : Calls.MoveEstimate) => some (q.signature,q.frame)){pairs}
+  return (reads ++ moves).map Calls.Forecast.forSeries ++ views ++ updates{extra}
 
-def forecastRows := Calls.Forecast.replay creationPlan {ctor} forecast {methods} {ids} schedule
+def forecastRows := Calls.Forecast.replay code creationPlan {ctor} forecast {methods} {ids} schedule
 def answers := (forecastRows.map Subtype.val).getD []
 
 theorem verifiedForecast :
-    Calls.Forecast.Completed boot creationPlan {ctor} forecast {methods} {ids} schedule
+    Calls.Forecast.Completed boot code creationPlan {ctor} forecast {methods} {ids} schedule
       (Calls.Forecast.{path}) answers := by
   have ok := Calls.Forecast.extract forecastRows (by native_decide)
   refine Calls.Forecast.complete deployed (by decide +kernel) (by decide +kernel) ?_ ok
@@ -197,7 +208,8 @@ def forecast_report(report, data, raw, audit):
     if data.get("forecastInput") != digest or data.get("forecastSeries") is not inputs.get("sequential", False):
         raise ValueError("Fixed forecast input or mode changed during verification")
     peers = {seed["address"] for seed in inputs["certifiedTokens"]}
-    methods = {m["selector"]: m for m in report["methods"] if "prediction" in m}
+    methods = {m["selector"]: m for m in report["methods"] if "prediction" in m or
+               (inputs.get("sequential") and m.get("status") == "conditional" and "requests" not in m)}
     if not calls or "token" not in report:
         raise ValueError("Missing certified Fixed token predictions")
     if type(data["deployment"]) is not int or data["deployment"] <= 0:
@@ -205,7 +217,8 @@ def forecast_report(report, data, raw, audit):
     for request, call in zip(inputs["requests"], calls, strict=True):
         method = methods.get(request["data"][:10].lower())
         if (not method or type(call.get("frame")) is not int or
-                any(call.get(k) != method[k] for k in ("signature", "frame", "requests"))):
+                call.get("requests") != method.get("requests", []) or
+                any(call.get(k) != method[k] for k in ("signature", "frame"))):
             raise ValueError("Forecast differs from certified method")
         fixed_forecast_receipts.validate(request, call, inputs["client"])
         if any(child["target"] not in peers for child in call["children"]):

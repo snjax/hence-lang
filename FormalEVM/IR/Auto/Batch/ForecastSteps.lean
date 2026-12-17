@@ -14,9 +14,31 @@ structure Prediction where
   dialogue : List (Request × Nat)
   closing : Ledger
 
-variable {σ : Type} {c : Bytes} {pre : σ → Storage.State → Prop}
+variable {σ : Type}
 
-def projectAll (b : Batch) (rows : List (Row c pre)) :
+/-- Hints for computing a candidate series. The final history certificate
+    checks the actual bytes independently of how these budgets were chosen. -/
+structure SeriesRow (σ : Type) where
+  reads : Bool
+  endpoint : Endpoint σ
+  schedule : List Header
+  frame : Nat
+
+def forSeries {c : Bytes} {pre : σ → Storage.State → Prop} (r : Row c pre) : SeriesRow σ :=
+  ⟨r.reads, r.endpoint, r.schedule, r.frame⟩
+
+/-- Preserve holes in sparse price tables until after matching source indices. -/
+def localRows (ds : List (Endpoint σ)) (ids : List Nat)
+    (prices : List (Option (String × Nat))) : Option (List (SeriesRow σ)) := do
+  guard (ids.length == prices.length)
+  let rows ← (ids.zip prices).mapM fun (i,price) => do
+    let d ← ds[i]?
+    let some (name,frame) := price | return none
+    guard (d.header.canonical == name && frame > 0)
+    return some (SeriesRow.mk d.header.view d [] frame)
+  return rows.filterMap id
+
+def projectAll (b : Batch) (rows : List (SeriesRow σ)) :
     σ → Ledger → Nat → List Query → Option (List Prediction)
   | _, _, _, [] => some []
   | s, l, last, q::qs => do
