@@ -69,7 +69,10 @@ private def exercise : Except String Unit := do
   let [] ← collect model peers d qs 401 0xdeadbeef 0 | throw "unexpected observations"
   if (collect {model with methods := []} peers d qs 401 0xdeadbeef 0).toOption.isSome then
     throw "accepted unobserved call outside the DSL"
-  let assets := fun ts => ServiceTrace.token 1 [101,202] :: peers ts
+  let assets := fun ts => ServiceTrace.projectToken 1 ts :: peers ts
+  let watched := (ServiceTrace.projectToken 1 (d.creates ++ qs.map Sample.tx)).observed
+  if watched.length != 2 || !watched.contains (.field "balance" 101) ||
+      !watched.contains (.field "balance" 202) then throw "incorrect payment footprint"
   discard <| collect model assets d qs 401 0xdeadbeef 0
   if (collect model assets d [{funding with keep := false},early] 401 0xdeadbeef 0).toOption.isSome then
     throw "accepted payment after discarded surplus"

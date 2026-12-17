@@ -122,6 +122,10 @@ def check(report, folder, market, compare):
             check="LeafReplay.firstDivergence", model="DSL.CurveLP.program", methods=13,
             scope="supplied trace only, direct and nested, sampled and written slots",
             excluded=["set_name"])
+        assert replay["tokenModel"] == dict(
+            check="LeafReplay.firstDivergence", model="DSL.Examples.Token", instances=["coin0", "coin1", "coin2"],
+            scope="supplied trace only, direct and nested, sampled and written slots")
+        assert replay["journals"]["inputs"]["tokenInstances"] == replay["tokenModel"]["instances"]
         assert replay["journals"]["theorem"] == "ProjectReplay.NetworkFromActivation"
         assert replay["journals"]["selectors"] == "all" and replay["journals"]["model"] == "pool"
         assert replay["journals"]["contracts"] == ["pool", "lp", "coin0", "coin1", "coin2"]

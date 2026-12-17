@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.Batch.ServiceTrace
 import FormalEVM.IR.Auto.Batch.LeafReplay
-import FormalEVM.Token.Reads
+import FormalEVM.Token.Scope
 import FormalEVM.DSL.Examples.Token
 
 /-! Run the service model and each local provider against the same annotated
@@ -29,5 +29,15 @@ def token (image : Nat) (accounts : List Address) : LeafReplay.Model where
     | _ => none
   observed := accounts.flatMap fun a =>
     .field "balance" a.val :: accounts.map fun b => .relation "limit" a.val b.val
+
+/-- Infer the balance and allowance keys actually used by this image, including
+    zero reads and calls under reverted parents. Message.touched uses calldata,
+    value and sender only. The constructor and each instance's book also track
+    all writes independently. Avoid assuming a Cartesian product of accounts. -/
+def projectToken (image : Nat) (txs : List ProjectReplay.Transaction) : LeafReplay.Model :=
+  let touched := (ProjectReplay.requests txs image).flatMap fun q =>
+    let message : Token.Message := ⟨⟨q.data,q.value⟩,{caller := q.sender.val},0⟩
+    message.touched.map Token.Cell.key
+  {token image [] with observed := touched.eraseDups}
 
 end FormalEVM.IR.Auto.Batch.ServiceTrace

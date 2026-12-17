@@ -97,9 +97,10 @@ class Workloads(unittest.TestCase):
     def test_pool(self):
         history = receipts(POOL)
         self.assertEqual((len(history.steps), sum(history.used)), (64, 6117185))
-        statement = trace_binding(history)[2]
+        _, definitions, statement, _ = trace_binding(history)
         self.assertIn("ProjectReplay.binds DSL.ThreePool.init ThreePool.peerAddresses", statement)
-        self.assertIn("LeafReplay.firstDivergence [lpModel]", statement)
+        self.assertIn("LeafReplay.firstDivergence [lpModel, ServiceTrace.projectToken 1 trace0]", statement)
+        self.assertIn("ServiceTrace.projectToken 1 ts]", definitions)
         self.assertIn("JournalReplay.divergence journalClient journalModels deployment journalInputs = none", statement)
         data = (POOL / "history.jsonl").read_text()
         rows = list(map(json.loads, data.splitlines()))

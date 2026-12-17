@@ -51,8 +51,8 @@ private def exercise : Except String Unit := do
   discard <| ProjectReplay.stepModel routes state done
 
   let pre := d.creates ++ [funded]
-  let replay := LeafReplay.firstDivergence [ServiceTrace.token 1 [101,202]] images
   let txs := pre ++ [short,paid,done]
+  let replay := LeafReplay.firstDivergence [ServiceTrace.projectToken 1 txs] images
   if let some (i,msg) := replay model txs then throw s!"leaf replay {i} {msg}"
   if let some (i,msg) := ProjectReplay.firstDivergence images model txs then
     throw s!"client replay {i} {msg}"

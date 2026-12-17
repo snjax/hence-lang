@@ -90,7 +90,8 @@ def receipts(folder):
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
                      "FormalEVM.IR.Auto.Batch.JournalCheck", "FormalEVM.CurveLP.Text",
-                     "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport")
+                     "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport",
+                     "FormalEVM.IR.Auto.Batch.ServiceLeaves")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -238,7 +239,8 @@ def replay_report(history, trust, requests=None):
                                  value=0, fee=None, direct=True, keep=[True, False],
                                  calldata="any on pool and coins, local selectors on LP",
                                  result=["driveJournal", "pool projection", "token accounting or key conflict"]),
-                  audit="JournalReplay.divergence", models=["ThreePool", "CurveLP"],
+                  audit="JournalReplay.divergence", models=["ThreePool", "CurveLP", "Token"],
+                  tokenInstances=list(ROLES[1:]),
                   scope="selected request sequence", answers="executed",
                   keys=["Leaf.Ledger.separated", "TokenPeers.separate"])
     inputs["probed"] = dict(
@@ -287,7 +289,9 @@ def replay_report(history, trust, requests=None):
     if isinstance(history, CreationReplay):
         return dict(**history.report(), activation=activation, journals=journals,
                     certificateSHA256=trust["sourceProofSHA256"])
-    return dict(**history.report(), activation=activation, lpModel=lp, journals=journals,
+    tokens = dict(check="LeafReplay.firstDivergence", model="DSL.Examples.Token", instances=list(ROLES[1:]),
+                  scope="supplied trace only, direct and nested, sampled and written slots")
+    return dict(**history.report(), activation=activation, lpModel=lp, tokenModel=tokens, journals=journals,
                 certificateSHA256=trust["sourceProofSHA256"])
 
 
@@ -298,7 +302,7 @@ def trace_binding(history, requests=None):
     model = "lpProbe" if queries else "lpModel"
     definition, claim, _, _ = history.render(
         0, ROLES, PROVIDERS, "DSL.ThreePool", "native_decide", targets="ThreePool.peerAddresses",
-        slots="ThreePool.storage", replay=f"Batch.LeafReplay.firstDivergence [{model}]")
+        slots="ThreePool.storage", replay=f"Batch.LeafReplay.firstDivergence [{model}, ServiceTrace.projectToken 1 trace0]")
     coins = literal("init1", peer_image(ROOT / "backend/token.creation.hex"))
     lp = literal("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
     defs = ("open IR.Auto IR.Auto.Batch\ndef init0 := boot\ndef image0 := body\n"
@@ -328,7 +332,8 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
 def journalKeys := JournalReplay.ledgerKeys [lpAddress] books
 def journalInputs := {workload}
 def journalModels (ts : List ProjectReplay.Transaction) :=
-  [CurveLP.Replay.withQueries (CurveLP.Replay.model 2 ts lpName lpSymbol 18 0)]
+  [CurveLP.Replay.withQueries (CurveLP.Replay.model 2 ts lpName lpSymbol 18 0),
+   ServiceTrace.projectToken 1 ts]
 def journalClient : ProjectReplay.Model DSL.ThreePool.Pool :=
   {{ctor := DSL.ThreePool.init, methods := DSL.ThreePool.methods, slots := ThreePool.storage}}
 """
@@ -515,6 +520,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     materialize = "import FormalEVM.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n"
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
+            "import FormalEVM.IR.Auto.Batch.ServiceLeaves\n"
             "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 

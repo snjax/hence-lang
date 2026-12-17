@@ -105,6 +105,8 @@ def test(work, package):
     scenario = delivery["scenario"]
     assert scenario["certificateSHA256"] == delivery["trust"]["sourceProofSHA256"]
     report = scenario["journals"]["inputs"]
+    assert report["models"] == ["ThreePool", "CurveLP", "Token"]
+    assert report["tokenInstances"] == ["coin0", "coin1", "coin2"]
     assert report["sha256"] == sha256(path.read_bytes()).hexdigest()
     status = {None: "returned", "out of gas": "exception", "execution reverted": "reverted"}
     assert report["execution"]["deployGas"] == gas[:len(creates)]

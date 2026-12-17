@@ -49,3 +49,31 @@ private def exercise : Except String Unit := do
 
 example : exercise.toOption.isSome = true := by native_decide
 end TestServiceLeaves
+
+namespace FormalEVM.TestServiceLeaves
+open World IR.Auto.Batch ProjectReplay
+
+private def input (sig : String) (args : List Nat) :=
+  EVM.write 4 (EVM.methodID sig) ++ args.flatMap (EVM.write 32)
+
+private def tx (target : Address) (deploy : Option Nat := none)
+    (data : Bytes := []) (children : List Child := []) : Transaction :=
+  ⟨deploy,101,target,data,100000,30000,1,.exception,[],children⟩
+
+-- Include all touched keys even on a discarded path. The nested sender is
+-- 202, the top-level sender is 101. Neither the other image nor its keys belong.
+private def trace := [
+  tx 401 (some 1), tx 402 (some 1), tx 202 (some 0),
+  tx 401 none (input "approve(address,uint256)" [300,7]),
+  tx 202 none (input "balanceOf(address)" [999]) [
+    ⟨.call 0,202,402,input "transferFrom(address,address,uint256)" [400,500,1],.exception⟩],
+  tx 402 none (input "allowance(address,address)" [600,700]),
+  tx 401 none (input "balanceOf(address)" [400])]
+
+#guard (ServiceTrace.projectToken 1 trace).observed == [
+    .relation "limit" 101 300, .field "balance" 400, .field "balance" 500,
+    .relation "limit" 400 202, .relation "limit" 600 700]
+#guard (ServiceTrace.projectToken 0 trace).observed == [.field "balance" 999]
+#guard (ServiceTrace.projectToken 2 trace).observed.isEmpty
+
+end FormalEVM.TestServiceLeaves
