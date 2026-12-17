@@ -69,6 +69,8 @@ def source(ns, code, *, shared, paths, files, requests=None):
         audits.append("#print axioms " + fixed_token_gas.THEOREM)
         audits.append(auto_trust.REPORT.replace("FormalEVM.Request.delivered", fixed_token_gas.THEOREM))
         output.append('("forecasts", toJson (answers.map forecastJson))')
+        output.append(f'("forecastInput", toJson "{hashlib.sha256(requests).hexdigest()}")')
+        output.append(f'("forecastSeries", toJson {str(sequential).lower()})')
         output.append('("deployment", toJson (Calls.Forecast.deployment boot code creationPlan forecast))')
     if address:
         selector, getter = "infer_address_read_rows", "infer_address_reads"

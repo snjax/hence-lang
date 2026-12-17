@@ -1,4 +1,5 @@
 """Check the export boundary with a minimal Fixed gas transcript, without Lean builds."""
+import hashlib
 import json
 import sys
 import unittest
@@ -54,6 +55,7 @@ class ForecastAudit(unittest.TestCase):
                          checked=dict(indices=[], bounds=[]), actions=dict(indices=[], bounds=[]),
                          tokenReads=dict(indices=[0], bounds=[dict(row, body=7048)]),
                          tokenMoves=dict(indices=[], bounds=[]), tokenRuntime=list(bytes.fromhex(code)),
+                         forecastInput=hashlib.sha256(self.raw).hexdigest(), forecastSeries=False,
                          deployment=111665, forecasts=[self.call])
 
     def output(self):
@@ -71,6 +73,22 @@ class ForecastAudit(unittest.TestCase):
         report = self.parse()["token"]["requests"]
         self.assertEqual(report["calls"], [self.call])
         self.assertEqual(report["trust"]["theorem"], "FormalEVM.FixedGas.verifiedForecast")
+
+    def test_stale_forecast(self):
+        saved = self.output()
+        self.raw = encoded(dict(json.loads(self.raw), sequential=True))
+        with self.assertRaisesRegex(ValueError, "input or mode"):
+            self.parse(saved)
+        self.data["forecastInput"] = hashlib.sha256(self.raw).hexdigest()
+        for mode in (False, 1, None):
+            self.data["forecastSeries"] = mode
+            with self.assertRaisesRegex(ValueError, "input or mode"):
+                self.parse()
+        self.data["forecastSeries"] = True
+        self.assertTrue(self.parse()["token"]["requests"]["sequential"])
+        self.raw = encoded(dict(json.loads(self.raw), creator=101))
+        with self.assertRaisesRegex(ValueError, "input or mode"):
+            self.parse()
 
     def test_missing_axiom_reports(self):
         for root in self.roots:

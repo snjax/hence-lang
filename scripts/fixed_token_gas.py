@@ -193,6 +193,9 @@ def forecastJson (x : Calls.Forecast.Quote) : Json :=
 def forecast_report(report, data, raw, audit):
     calls = data["forecasts"]
     inputs = json.loads(raw, object_pairs_hook=verify.unique)
+    digest = hashlib.sha256(raw).hexdigest()
+    if data.get("forecastInput") != digest or data.get("forecastSeries") is not inputs.get("sequential", False):
+        raise ValueError("Fixed forecast input or mode changed during verification")
     peers = {seed["address"] for seed in inputs["certifiedTokens"]}
     methods = {m["selector"]: m for m in report["methods"] if "prediction" in m}
     if not calls or "token" not in report:
@@ -208,7 +211,7 @@ def forecast_report(report, data, raw, audit):
         if any(child["target"] not in peers for child in call["children"]):
             raise ValueError("Unlisted Fixed forecast token")
     report["token"]["requests"] = {
-        "sha256": hashlib.sha256(raw).hexdigest(),
+        "sha256": digest,
         "deployment": data["deployment"],
         "scope": "Independent calls from the constructor result and declared token seeds. "
                  "Deployment includes intrinsic and deposit, with fresh address, zero value, "
