@@ -137,7 +137,7 @@ def controls(linked):
     modules.extend(["IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.CompareReplay",
                     "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
     modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens", "IR.Auto.ServiceEquiv",
-                    "IR.Auto.Batch.FixedActivation"])
+                    "IR.Auto.Batch.FixedBooks"])
     modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport"])
     probes = ["ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]

@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.MixedTokens
-import FormalEVM.IR.Auto.Batch.FixedActivation
+import FormalEVM.IR.Auto.Batch.FixedBooks
 
 /-! Minimal deployment setup for testing activation without the production
     profiles. The same bytecode is deployed twice at distinct addresses. -/
@@ -32,6 +32,7 @@ private def active (txs : List Transaction) (peer := 303) (images := [code]) :=
 #guard !validated [] []
 #print axioms Timed.FixedNetwork.deployments
 #print axioms ProjectReplay.networkFromActivation
+#print axioms ProjectReplay.booksFromActivation
 -- An arbitrary suffix cannot repair an incomplete initialization.
 #guard !active [deploy,other]
 #guard !active [other]
@@ -99,5 +100,7 @@ private def ledger (unexpected : Nat := 0) : World.Calls.Ledger Accounts :=
 #guard !prepared token (ledger 1) (domain token touched)
 #guard !prepared ⟨303,102⟩ (ledger 0) (domain ⟨303,102⟩ touched)
 #guard !checkBooks init code [(init,code)] [other,deploy] [token]
+#guard !seeds [(init,code),(init,code)] [other,deploy] [token]
+#guard !seeds [(init,code),(init,code)] [other] [token]
 
 end TestActivation

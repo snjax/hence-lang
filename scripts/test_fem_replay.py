@@ -105,6 +105,9 @@ def check(report, folder, market, compare):
         assert replay["journals"]["selectors"] == "all" and replay["journals"]["model"] == "pool"
         assert replay["journals"]["contracts"] == ["pool", "lp", "coin0", "coin1", "coin2"]
         assert "FixedNetwork.Path" in replay["journals"]["result"]
+        assert replay["journals"]["books"] == dict(
+            theorem="ProjectReplay.BooksFromActivation", tokens=["coin0", "coin1", "coin2"],
+            keys="direct and nested frames of each journal", requires="Token.separated")
         assert replay["activation"] == dict(theorem="ProjectReplay.FromActivation", transaction=5,
                                              address=replay["addresses"]["pool"],
                                              calls="arbitrary direct invocations",
@@ -137,7 +140,7 @@ def check(report, folder, market, compare):
                                                          initialized=True),
                                                      sampledAfter=6, sampledVisits=13)))
         for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.validated", "ProjectReplay.checkBooks",
-                           "LeafReplay.firstDivergence", "ProjectReplay.installed", "lpCatalog.covers"):
+                           "ProjectReplay.seeds", "LeafReplay.firstDivergence", "ProjectReplay.installed", "lpCatalog.covers"):
             assert any(check_name in row["claim"] for row in trust["additional"])
         for i in range(2):
             assert sum("ProjectReplay.Shield.check" in row["claim"] and
