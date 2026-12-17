@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.SlotIndex
+import FormalEVM.IR.Auto.UniqueCells
 import FormalEVM.Market.StateHistory
 
 /-! Extract the finite LP approval footprint of a history. The keys are
@@ -32,14 +32,14 @@ instance (frames : List Frame) (a b : Nat) : Decidable (scopeOf frames a b) :=
 /-- Deduplicate pairs before computing storage keys. Equal keys for two
     different pairs invalidate the entire scope. -/
 def uniqueKeys (ps : List (Nat × Nat)) : Bool :=
-  Auto.SlotIndex.check (fun p => LP.limit p.1 p.2) id ps.eraseDups
+  Auto.SlotIndex.check (fun p => LP.limit p.1 p.2) id (Auto.SlotIndex.unique ps)
 
 def keysOk (frames : List Frame) : Bool := uniqueKeys (frames.flatMap pairs)
 
 theorem keysOk.sound {frames} (h : keysOk frames = true) : LP.Separate (scopeOf frames) := by
   intro a b c d left right eq
   exact Prod.mk.inj (Auto.SlotIndex.sound h (a := (a,b)) (b := (c,d))
-    (List.mem_eraseDups.mpr left) (List.mem_eraseDups.mpr right) eq)
+    (Auto.SlotIndex.mem_unique.mpr left) (Auto.SlotIndex.mem_unique.mpr right) eq)
 
 private theorem covered {live : LP.Scope} {f : Frame}
     (h : ∀ p ∈ pairs f, live p.1 p.2) (j : State) (m : Exchange.Method)
@@ -52,11 +52,27 @@ private theorem covered {live : LP.Scope} {f : Frame}
     simp only [pairs,hit,ite_true,List.mem_append,List.mem_singleton,context]
     first | exact .inl (.inl rfl) | exact .inl (.inr rfl) | exact .inr rfl
 
+def Conflict (fs : List Frame) : Prop :=
+  ∃ p : Nat × Nat, scopeOf fs p.1 p.2 ∧ ∃ q : Nat × Nat, scopeOf fs q.1 q.2 ∧
+    LP.limit p.1 p.2 = LP.limit q.1 q.2 ∧ p ≠ q
+
+theorem keysOk.conflict {fs} (bad : keysOk fs ≠ true) : Conflict fs := by
+  obtain ⟨p,left,q,right,fail⟩ := Auto.SlotIndex.conflict (Bool.eq_false_iff.mpr bad)
+  exact ⟨p,Auto.SlotIndex.mem_unique.mp left,q,Auto.SlotIndex.mem_unique.mp right,fail⟩
+
 /-- Use the actual entry balance including the payment. The owner and
     timestamp are already bounded by their machine types. -/
-def admitsFrame (frames : List Frame) (j : State) (f : Frame) : Bool :=
+def ambientOK (j : State) (f : Frame) : Bool :=
   let a := Exchange.ambient j f
-  decide (a.balance < EVM.modulus ∧ a.value ≤ a.balance) &&
+  decide (a.balance < EVM.modulus ∧ a.value ≤ a.balance)
+
+theorem ambientOK.sound {j f} (h : ambientOK j f = true) : (Exchange.ambient j f).Valid := by
+  obtain ⟨small,paid⟩ := of_decide_eq_true h
+  exact ⟨f.owner.isLt,small,j.ledger.state.timestamp.isLt,paid⟩
+
+/-- For an externally supplied scope, independently check its coverage. -/
+def admitsFrame (frames : List Frame) (j : State) (f : Frame) : Bool :=
+  ambientOK j f &&
     (pairs f).all (fun p => decide (scopeOf frames p.1 p.2))
 
 theorem inputsOfMember {fs : List Frame} {j f} (mem : f ∈ fs) (a : (Exchange.ambient j f).Valid) :
@@ -66,6 +82,6 @@ theorem inputsOfMember {fs : List Frame} {j f} (mem : f ∈ fs) (a : (Exchange.a
 theorem admitsFrame.sound {frames j f} (h : admitsFrame frames j f = true) :
     Inputs (scopeOf frames) j f := by
   simp only [admitsFrame,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at h
-  exact ⟨⟨f.owner.isLt,h.1.1,j.ledger.state.timestamp.isLt,h.1.2⟩,covered h.2 j⟩
+  exact ⟨ambientOK.sound h.1,covered h.2 j⟩
 
 end FormalEVM.Market.Replay

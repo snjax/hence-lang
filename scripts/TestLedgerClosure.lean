@@ -6,6 +6,9 @@ namespace TestLedgerClosure
 open FormalEVM World IR.Auto.Batch Leaf
 set_option maxRecDepth 16000
 
+-- Deployment checks ABI headers before any approval has been observed.
+example (slot : PairScope.Key → Nat) : PairScope.check slot [] = true := rfl
+
 private def curve := Ledger.headers CurveLP.External.withKeys
 private def ordinary := Ledger.headers FormalEVM.LP.External.withKeys
 

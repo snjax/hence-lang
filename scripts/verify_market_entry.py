@@ -453,8 +453,10 @@ class MarketAudit(auto_trust.Audit):
                                        freeClosed="Coverage.Direct", dynamic="Coverage.Probe",
                                        fuel="frame.gas + 1", reachedPrecompile="reject"),
                         guarantees=["driveJournal", "order", "codePreserved", "ServiceNetwork.Observed"],
-                        pools=dict(requires="ServiceRoots.Checks.Separated", result="ServiceRoots.Checks.Projected"),
-                        tokens=dict(requires="Token.separated", result="TokenPeers.Accounted"))
+                        pools=dict(check="Market.Replay.poolKeys", failure="Market.Replay.PoolConflict",
+                                   result="ServiceRoots.Checks.Projected"),
+                        tokens=dict(check="TokenPeers.separate", failure="Market.Replay.TokenConflict",
+                                    result="TokenPeers.Accounted"))
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     networks=networks,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,

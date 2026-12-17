@@ -187,6 +187,11 @@ def main():
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
         assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding
         assert coverage["networks"]["theorem"] == "Market.Replay.Deployments"
+        assert coverage["networks"]["pools"] == dict(
+            check="Market.Replay.poolKeys", failure="Market.Replay.PoolConflict",
+            result="ServiceRoots.Checks.Projected")
+        assert coverage["networks"]["tokens"] == dict(
+            check="TokenPeers.separate", failure="Market.Replay.TokenConflict", result="TokenPeers.Accounted")
         assert "theorem checkedNetworks : Market.Replay.CheckedDeployments" in binding
         assert coverage["networks"]["admission"] == dict(
             theorem="Market.Replay.CheckedDeployments", deployment="coverage.networks.funded",

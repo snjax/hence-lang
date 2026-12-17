@@ -112,12 +112,11 @@ def checks (boot : Bytes) (plan : Timed.Plan) (ctor : Constructor σ) (slots : �
     ServiceRoots.Checks (spec boot plan ctor slots pairs safe p events ds gs r w guarded) where
   scope fs := PairScope.scope (keys ds r w fs)
   separate fs := PairScope.check (fun k => LP.limit k.1 k.2) (keys ds r w fs)
-  admit fs j f := (guarded || j.ledger.state.transient f.owner 0 == 0) && decide (f ∈ fs)
+  admit j f := guarded || j.ledger.state.transient f.owner 0 == 0
   valid h := PairScope.separate h
   allowed := by
-    intro fs j f h
-    obtain ⟨g,mem⟩ := Bool.and_eq_true_iff.mp h
-    refine ⟨?_,includes (of_decide_eq_true mem)⟩
+    intro fs j f mem g
+    refine ⟨?_,includes mem⟩
     intro off busy
     simp [off] at g
     exact busy g

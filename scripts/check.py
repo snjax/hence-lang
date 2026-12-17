@@ -331,6 +331,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Replay.Checked.inputTotal", "Market.Replay.Checked.policyChildren", "Market.Replay.Checked.detected", "Market.Replay.Checked.active",
     "World.Execution.Coverage.Network.of_images", "World.Execution.Coverage.Network.of_map",
     "Market.Replay.keysOk.sound", "Market.Replay.admitsFrame.sound", "IR.Auto.ServiceReplay.preflight.sound",
+    "Market.Replay.keysOk.conflict", "Market.Replay.poolKeys.conflict", "Market.Replay.ambientOK.sound",
+    "IR.Auto.ServiceReplay.ServiceRoots.Checks.member", "IR.Auto.ServiceReplay.ServiceRoots.Checks.scan.sound",
     "Market.Replay.Witness.verifyBatch", "Market.Replay.Checked.verified", "Market.Replay.Certified.verified",
     "Market.Replay.Checked.replay", "Market.Replay.Checked.replayTokens",
     "IR.Auto.ServiceReplay.collect.sound", "IR.Auto.ServiceReplay.link", "World.Execution.LeafSpec.watch",

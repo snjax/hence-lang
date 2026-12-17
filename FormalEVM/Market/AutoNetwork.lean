@@ -13,9 +13,9 @@ def checks (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total 
     ServiceRoots.Checks (networkSpec lp exchange actions boot body base total) where
   scope := scopeOf
   separate := keysOk
-  admit := admitsFrame
+  admit := ambientOK
   valid := keysOk.sound
-  allowed := admitsFrame.sound
+  allowed mem h := inputsOfMember mem (ambientOK.sound h)
 
 variable {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base total : Nat}
   {roots plan : List Bundle.Item} {j : State} {creator : Address} {tokens : List Address}

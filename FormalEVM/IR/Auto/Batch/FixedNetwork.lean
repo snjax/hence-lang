@@ -115,9 +115,9 @@ def checks (spec : ServiceRoots.Interface Unit) (valid : spec.valid ())
     (allowed : ∀ j f, spec.allowed () j f) : ServiceRoots.Checks spec where
   scope _ := ()
   separate _ := true
-  admit _ _ _ := true
+  admit _ _ := true
   valid _ := valid
-  allowed _ := allowed _ _
+  allowed _ _ := allowed _ _
 
 def Journals (init : Bytes) (plan : Plan) (ctor : Constructor σ) (encode : σ → List Nat)
     (inv : σ → Prop) (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))

@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.PairHistory
-import FormalEVM.IR.Auto.SlotIndex
+import FormalEVM.IR.Auto.UniqueCells
 
 /-! Infer the storage keys that a sequence of direct invocations may need.
 The index is only a witness. We check every entry against its reverse lookup
@@ -51,17 +51,19 @@ theorem covers : ∀ i ∈ calls, PairHistory.Covers ds r w (scope (collect ds r
   exact includes fun _ h => List.mem_flatMap.mpr ⟨i,mem,h⟩
 
 def check (digest : Key → Nat) (entries : List Key) : Bool :=
-  SlotIndex.check digest id entries
+  SlotIndex.check digest id (SlotIndex.unique entries)
 
 theorem separate {entries : List Key}
     (h : check (fun k => LP.limit k.1 k.2) entries = true) : LP.Separate (scope entries) := by
   intro a b c d ha hc eq
-  exact Prod.mk.inj (SlotIndex.sound h (a := (a,b)) (b := (c,d)) ha hc eq)
+  exact Prod.mk.inj (SlotIndex.sound h (a := (a,b)) (b := (c,d))
+    (SlotIndex.mem_unique.mpr ha) (SlotIndex.mem_unique.mpr hc) eq)
 
 theorem conflict {digest : Key → Nat} {entries : List Key}
     (bad : check digest entries = false) :
-    ∃ a ∈ entries, ∃ b ∈ entries, digest a = digest b ∧ a ≠ b :=
-  SlotIndex.conflict bad
+    ∃ a ∈ entries, ∃ b ∈ entries, digest a = digest b ∧ a ≠ b := by
+  obtain ⟨a,ha,b,hb,fail⟩ := SlotIndex.conflict bad
+  exact ⟨a,SlotIndex.mem_unique.mp ha,b,SlotIndex.mem_unique.mp hb,fail⟩
 
 theorem checked (h : check (fun k => LP.limit k.1 k.2) (collect ds r w calls) = true) :
     LP.Separate (scope (collect ds r w calls)) ∧

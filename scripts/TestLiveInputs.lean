@@ -37,6 +37,12 @@ private def history := [approval,query,spend,approval,other]
 -- Inputs covers the ambient entry balance, independently of ABI success.
 #guard admitsFrame [] (journal 8) {approval with data := [], value := 8}
 #guard !(admitsFrame [] (journal 7) {approval with data := [], value := 8})
+-- Ambient checks always use this entry's credited balance. A previous
+-- occurrence of the same frame never authorizes a later occurrence.
+#guard ambientOK (journal 8) {approval with value := 8}
+#guard !ambientOK (journal 7) {approval with value := 8}
+#guard !ambientOK (journal EVM.modulus) approval
+#guard keysOk (List.replicate 256 approval ++ [spend,query])
 #guard !(admitsFrame history (journal EVM.modulus) approval)
 #guard admitsFrame history (journal (EVM.modulus-1)) approval
 
@@ -44,5 +50,6 @@ private def history := [approval,query,spend,approval,other]
 -- same 32-byte word. Such a pair cannot pass the address decoder above.
 #guard uniqueKeys [(7,11),(7,11)]
 #guard !(uniqueKeys [(7,11),(7+2^256,11)])
+#guard !(uniqueKeys [(7,11),(7,11),(7+2^256,11),(7,11)])
 
 end FormalEVM.Market.Replay.TestLiveInputs

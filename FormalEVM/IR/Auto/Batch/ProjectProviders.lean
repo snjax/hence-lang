@@ -36,12 +36,11 @@ private def visits (guarded : Bool) : Interface (List Frame) where
 private def capture (guarded : Bool) : Checks (visits guarded) where
   scope := id
   separate _ := true
-  admit fs j f := (guarded || j.ledger.state.transient f.owner 0 == 0) && decide (f ∈ fs)
+  admit j f := guarded || j.ledger.state.transient f.owner 0 == 0
   valid _ := trivial
   allowed := by
-    intro fs j f h
-    obtain ⟨g,mem⟩ := Bool.and_eq_true_iff.mp h
-    refine ⟨?_,of_decide_eq_true mem⟩
+    intro fs j f mem g
+    refine ⟨?_,mem⟩
     intro off busy
     simp [off] at g
     exact busy g

@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.ServiceRootAudits
 import FormalEVM.IR.Auto.JournalTree
 import FormalEVM.IR.Auto.ServiceProjection
+import FormalEVM.World.CodeObservations
 
 /-! Admission of mixed histories for a source-level interface. Every root
     and every reached entry is checked in its own world. The source model
@@ -11,9 +12,9 @@ open World World.Execution Proof
 structure Checks {α : Type} (spec : Interface α) where
   scope : List Frame → α
   separate : List Frame → Bool
-  admit : List Frame → Batch.FrameReplay.EntryCheck
+  admit : Batch.FrameReplay.EntryCheck
   valid : ∀ {fs}, separate fs = true → spec.valid (scope fs)
-  allowed : ∀ {fs k f}, admit fs k f = true → spec.allowed (scope fs) k f
+  allowed : ∀ {fs k f}, f ∈ fs → admit k f = true → spec.allowed (scope fs) k f
 
 namespace Checks
 variable {α : Type} {spec : Interface α} (c : Checks spec)
@@ -23,24 +24,75 @@ def footprint (owner : Address) (qs : List RecordedCall) : List Frame :=
   qs.flatMap fun q =>
     (q.frame :: q.receipt.observed.map (·.frame)).filter (fun f => f.owner == owner)
 
+/-- Membership follows from the watched call tree, including reverted
+    children. No search through the growing journal is needed at entry. -/
+theorem member {u : State} {f : Frame} {q : RecordedCall} {owner : Address}
+    (mem : q ∈ qs) (tree : Watched (Bundle.Applies ds) q.entry (start q.entry q.frame) q.receipt)
+    (own : f.owner = owner) (node : Coverage.Descendant q.entry q.frame u f) :
+    f ∈ footprint owner qs := by
+  apply List.mem_flatMap.mpr
+  refine ⟨q,mem,List.mem_filter.mpr ⟨?_,beq_iff_eq.mpr own⟩⟩
+  clear own
+  suffices f ∈ q.frame :: q.receipt.observed.map (·.frame) ∧
+      ∃ b, Watched (Bundle.Applies ds) u (start u f) b ∧
+        ∀ x ∈ b.observed, x ∈ q.receipt.observed from this.1
+  induction node with
+  | root => exact ⟨.head _,q.receipt,tree,fun _ h => h⟩
+  | @enter _ _ _ t _ pc move ih =>
+    obtain ⟨_,b,subtree,seen⟩ := ih
+    cases pc.suffix subtree with
+    | next op | halt op => rw [move] at op; contradiction
+    | @enter _ _ _ _ a op _ _ child tail =>
+      rw [move] at op
+      cases op
+      obtain ⟨_,obs,_⟩ := tail.observations
+      rw [obs] at seen
+      have sub : ∀ x ∈ (⟨t.msg.kind,t.child,a.exit,a.gasLeft⟩ :: a.observed),
+          x ∈ q.receipt.observed :=
+        fun _ h => seen _ (List.mem_append_left _ (List.mem_append_right _ h))
+      exact ⟨.tail _ (List.mem_map.mpr ⟨_,sub _ (.head _),rfl⟩),a,child,
+        fun _ h => sub _ (.tail _ h)⟩
+
+/-- Strengthen the input condition using the real entries. -/
+theorem entries {before after : Domain}
+    (domain : Admits ds before Coverage.Ordinary j xs)
+    (played : driveJournal j xs = some (qs,k))
+    (ok : ∀ q ∈ qs, after q.entry q.frame) :
+    Admits ds after Coverage.Ordinary j xs ∧ ∀ q ∈ qs, q.frame.codeAt = q.frame.owner := by
+  induction xs generalizing j qs with
+  | nil =>
+    cases Option.some.inj played
+    exact ⟨trivial,by simp⟩
+  | cons i rest ih =>
+    obtain ⟨funded,member,own,_,coverage,more⟩ := domain
+    rw [driveJournal,ite_eq_right (not_not_intro funded)] at played
+    obtain ⟨o,actual,tail⟩ := Option.bind_eq_some_iff.mp played
+    obtain ⟨⟨rs,z⟩,ran,eq⟩ := Option.bind_eq_some_iff.mp tail
+    cases Option.some.inj eq
+    obtain ⟨next,all⟩ := ih (more _ actual) ran (fun q m => ok q (.tail _ m))
+    refine ⟨⟨funded,member,own,ok _ (.head _),coverage,?_⟩,List.forall_mem_cons.mpr ⟨own,all⟩⟩
+    intro a h
+    cases Option.some.inj (actual.symm.trans h)
+    exact next
+
 /-- All owners in the deployment may be called directly. Only the selected
     service instances have this particular input domain. -/
-def accepted (c : Checks spec) (items : List Bundle.Item) (qs : List RecordedCall)
+def accepted (c : Checks spec) (items : List Bundle.Item)
     (u : State) (f : Frame) : Bool :=
-  !(Bundle.sites items).contains f.owner || c.admit (footprint f.owner qs) u f
+  !(Bundle.sites items).contains f.owner || c.admit u f
 
 private def top (c : Checks spec) (items ds : List Bundle.Item) (qs : List RecordedCall) : Bool :=
-  let fits := c.accepted items qs
+  let fits := c.accepted items
   checkRoots ds fits qs &&
     items.all (fun d => c.separate (footprint d.target qs))
 
 def scan (c : Checks spec) (items ds : List Bundle.Item) (qs : List RecordedCall) : Bool :=
   c.top items ds qs &&
-    qs.all (fun q => Batch.FrameReplay.validates (c.accepted items qs) q.entry q.frame)
+    qs.all (fun q => Batch.FrameReplay.validates (c.accepted items) q.entry q.frame)
 
 def cached (c : Checks spec) (items ds : List Bundle.Item) (qs : List RecordedCall)
     (trees : List JournalTree.Validator) : Bool :=
-  c.top items ds qs && trees.all (· (c.accepted items qs))
+  c.top items ds qs && trees.all (· (c.accepted items))
 
 theorem cached_eq {trees} (ran : JournalTree.collect j xs = some (qs,k,trees)) :
     c.cached items ds qs trees = c.scan items ds qs := by
@@ -57,27 +109,31 @@ structure Admitted (c : Checks spec) (items ds : List Bundle.Item)
     ∀ {u : State} {f : Frame}, f.owner = d.target → Coverage.Descendant q.entry q.frame u f →
       spec.allowed (c.scope (footprint d.target qs)) u f
 
-theorem scan.sound (played : driveJournal j xs = some (qs,k)) (pass : c.scan items ds qs = true) :
+theorem scan.sound (installed : Bundle.Installed ds j)
+    (played : driveJournal j xs = some (qs,k)) (pass : c.scan items ds qs = true) :
     c.Admitted items ds j xs qs := by
   simp only [scan,top,Bool.and_eq_true,List.all_eq_true] at pass
   obtain ⟨⟨direct,separate⟩,children⟩ := pass
-  have ok {u f} (h : c.accepted items qs u f = true) :
-      allowedRoots items (fun u f => spec.allowed (c.scope (footprint f.owner qs)) u f) u f :=
-    allowedRoots.sound c.allowed h
-  have covered (d) (mem : d ∈ items) (u : State) (f : Frame) (own : f.owner = d.target)
-      (hit : c.accepted items qs u f = true) :
-      spec.allowed (c.scope (footprint d.target qs)) u f := by
-    have member : f.owner ∈ Bundle.sites items := own.symm ▸ List.mem_map_of_mem mem
-    exact own ▸ (ok hit).resolve_left (fun h => h member)
-  refine ⟨checkRoots.sound ok played direct,fun d mem => c.valid (separate d mem),?_,?_⟩
+  have seen := ServiceNetwork.observe installed played
+  have ok (q : RecordedCall) (m : q ∈ qs) {u f} (node : Coverage.Descendant q.entry q.frame u f)
+      (h : c.accepted items u f = true) :
+      allowedRoots items (fun v g => spec.allowed (c.scope (footprint g.owner qs)) v g) u f := by
+    have present := member m (seen.2 _ m).2 rfl node
+    simp only [accepted,Bool.or_eq_true,Bool.not_eq_true',← Bool.not_eq_true,List.contains_iff_mem] at h
+    exact h.imp_right (c.allowed present)
+  have admitted := checkRoots.sound (allowed := fun u f => c.accepted items u f = true)
+    (fun h => h) played direct
+  simp only [checkRoots,List.all_eq_true,Bool.and_eq_true,beq_iff_eq] at direct
+  have fit := entries admitted played (fun q m => ok q m .root (direct q m).2)
+  refine ⟨fit.1,fun d mem => c.valid (separate d mem),?_,?_⟩
   · intro d mem q hq here
-    have root := List.all_eq_true.mp direct q hq
-    simp only [Bool.and_eq_true,beq_iff_eq] at root
-    exact ⟨root.1.2,covered d mem _ _ here root.2⟩
+    have root := ok q hq .root (direct q hq).2
+    exact ⟨fit.2 _ hq, here ▸ root.resolve_left (fun h => h (here.symm ▸ List.mem_map_of_mem mem))⟩
   · intro d mem q hq away u f own node
     rcases Batch.FrameReplay.validates.sound (children q hq) node with ⟨_,rfl⟩ | hit
     · exact (away own).elim
-    exact covered d mem _ _ own hit
+    have child := ok q hq node hit
+    exact own ▸ child.resolve_left (fun h => h (own.symm ▸ List.mem_map_of_mem mem))
 
 /-- The calls delivered to each single-contract rule include visits through
     committed parents. Reentrant subtrees stay inside their entry's rule. -/
@@ -108,7 +164,7 @@ theorem project (installed : Bundle.Installed ds j)
     (subset : items ⊆ ds) (rules : ∀ d ∈ items, spec.Rule d)
     (played : driveJournal j xs = some (qs,k)) (pass : c.scan items ds qs = true) :
     c.Projected items ds j xs qs k := by
-  have fit := scan.sound c played pass
+  have fit := scan.sound c installed played pass
   exact c.projectAdmitted installed linked subset rules played fit
 
 end Checks

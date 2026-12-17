@@ -10,11 +10,14 @@ deriving instance DecidableEq, Hashable for Token.Cell
 
 variable {α β κ : Type}
 
-def unique [BEq α] [Hashable α] (xs : List α) := (Std.HashSet.ofList xs).toList
+-- Keep empty domains definitionally empty, including static certificates
+-- that only need a table of ABI headers before any request has run.
+def unique [BEq α] [Hashable α] (xs : List α) : List α :=
+  if xs.isEmpty then [] else (Std.HashSet.ofList xs).toList
 
 theorem mem_unique [BEq α] [Hashable α] [LawfulBEq α] {a : α} {xs : List α} :
     a ∈ unique xs ↔ a ∈ xs := by
-  simp only [unique,Std.HashSet.mem_toList,Std.HashSet.mem_ofList,List.contains_iff_mem]
+  cases xs <;> simp [unique,Std.HashSet.mem_toList,Std.HashSet.mem_ofList]
 
 variable [BEq α] [Hashable α] [LawfulBEq α] [BEq β] [Hashable β] [DecidableEq κ]
     {slot : α → β} {key : α → κ} {xs : List α}

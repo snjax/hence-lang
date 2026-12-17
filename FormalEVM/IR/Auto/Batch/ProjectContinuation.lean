@@ -62,12 +62,12 @@ def checks (past : List PairScope.Key) :
   scope fs := PairScope.scope (past ++ PairNetwork.keys ds' r' w' fs)
   separate fs := PairScope.check (fun key => LP.limit key.1 key.2)
     (past ++ PairNetwork.keys ds' r' w' fs)
-  admit fs _ f := decide (f ∈ fs)
+  admit _ _ := true
   valid h := PairScope.separate h
   allowed := by
-    intro fs j f h
+    intro fs j f mem _
     exact ⟨fun off => by contradiction,PairScope.includes fun _ hk =>
-      List.mem_append_right _ (List.mem_flatMap.mpr ⟨f,of_decide_eq_true h,hk⟩)⟩
+      List.mem_append_right _ (List.mem_flatMap.mpr ⟨f,mem,hk⟩)⟩
 
 theorem rule
     (cert : PairCertificate boot' code p0' ctor' slots' pairs' safe' p' events' ds' gs' r' w')
@@ -183,7 +183,7 @@ theorem resume
     exact List.mem_map_of_mem member
   let c : ServiceRoots.Checks (Resume.spec slots' pairs' safe' p' events' ds' gs' r' w') :=
     Resume.checks (prefixKeys ds r w item qs)
-  let policy : c.DomainRule := ⟨fun _ _ => True,fun mem _ => c.allowed (decide_eq_true mem)⟩
+  let policy : c.DomainRule := ⟨fun _ _ => True,fun mem _ => c.allowed mem rfl⟩
   have inputs := ((ServiceRoots.decideAdmission installed linked ys).mp admit).mapDomain
     (after := c.ReachableDomain policy [d]) (fun _ _ _ _ _ _ _ => trivial)
   have rules := Resume.rule cert (item := d) own

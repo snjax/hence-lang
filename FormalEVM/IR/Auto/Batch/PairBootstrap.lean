@@ -53,9 +53,9 @@ def combine (c : Checks spec) (fs : List Frame)
     Checks (resumed spec fs) where
   scope tail := c.scope (fs ++ tail)
   separate tail := c.separate (fs ++ tail)
-  admit tail := c.admit (fs ++ tail)
+  admit := c.admit
   valid h := ⟨c.valid h,openScope _⟩
-  allowed h := c.allowed h
+  allowed mem := c.allowed (List.mem_append_right _ mem)
 
 def extend (c : Checks spec) (fs : List Frame)
     (openScope : ∀ tail, Open fs (spec.allowed (c.scope (fs ++ tail)))) (rule : c.DomainRule) :

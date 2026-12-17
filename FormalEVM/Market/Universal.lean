@@ -15,6 +15,21 @@ def domain (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total 
   ambient u f := (Exchange.ambient u f).Valid
   covers := inputsOfMember
 
+/-- One check per owner, computed on calls actually made, including calls
+    that reverted or whose parents discarded the result. -/
+def poolKeys (roots : List Bundle.Item) (qs : List RecordedCall) : Bool :=
+  roots.all fun d => keysOk (ServiceRoots.Checks.footprint d.target qs)
+
+def PoolConflict (roots : List Bundle.Item) (qs : List RecordedCall) : Prop :=
+  ∃ d ∈ roots, Conflict (ServiceRoots.Checks.footprint d.target qs)
+
+theorem poolKeys.conflict {qs} (bad : poolKeys roots qs = false) : PoolConflict roots qs := by
+  obtain ⟨d,mem,fail⟩ := List.all_eq_false.mp bad
+  exact ⟨d,mem,keysOk.conflict fail⟩
+
+def TokenConflict (ks : List Token.Cell) : Prop :=
+  ∃ a ∈ ks, ∃ b ∈ ks, a.slot = b.slot ∧ a.key ≠ b.key
+
 def Results (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State)
     (xs : List Request) : Prop :=
@@ -23,9 +38,9 @@ def Results (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total
     qs.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
     k.ledger.code = j.ledger.code ∧ ServiceNetwork.Observed plan qs k ∧
     (∀ q ∈ qs, q.frame.codeAt = q.frame.owner ∧ Coverage.Network q.entry q.frame) ∧
-    (c.Separated roots qs → c.Projected roots plan j xs qs k) ∧
-    (∀ x ∈ tokens, Token.separated (TokenPeers.cells x creator [] qs) = true →
-      TokenPeers.Accounted x creator j qs k)
+    (if poolKeys roots qs then c.Projected roots plan j xs qs k else PoolConflict roots qs) ∧
+    (∀ x ∈ tokens, let ks := TokenPeers.cells x creator [] qs
+      if TokenPeers.separate ks then TokenPeers.Accounted x creator j qs k else TokenConflict ks)
 
 /-- Vary the entry policy while keeping every execution and DSL guarantee identical. -/
 def UniversalFor (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
@@ -49,8 +64,17 @@ theorem universal (installed : Bundle.Installed plan j)
   obtain ⟨qs,k,ran,ordered,code,seen,all,models⟩ :=
     ServiceRoots.Checks.universal (checks lp exchange actions boot body base total)
       (domain lp exchange actions boot body base total) installed linked subset rules fit
-  exact ⟨qs,k,ran,ordered,code,seen,all,models,
-    fun x m => TokenPeers.fromOrigin (origins x m) ran (fun q h => (all q h).1)⟩
+  refine ⟨qs,k,ran,ordered,code,seen,all,?_,?_⟩
+  · split
+    · next ok => exact models fun d m => keysOk.sound (List.all_eq_true.mp ok d m)
+    · next bad => exact poolKeys.conflict (Bool.eq_false_iff.mpr bad)
+  · intro x m
+    dsimp only
+    split
+    · next ok =>
+      exact TokenPeers.fromOrigin (origins x m) ran (fun q h => (all q h).1)
+        (TokenPeers.separate.sound ok)
+    · next bad => exact TokenPeers.separate.conflict bad
 
 def Deployments (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop :=
   ∀ {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State},

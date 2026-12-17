@@ -21,6 +21,9 @@ LEDGERS = (
     "IR.Auto.ServiceJournal", "IR.Auto.ServiceTopology", "IR.Auto.ServiceRoots",
     "IR.Auto.TokenPeers", "IR.Auto.TokenOrigins", "IR.Auto.ServiceUniversal",
     "IR.Auto.Batch.JournalWhole", "IR.Auto.Batch.ForecastSeries",
+    "IR.Auto.ServiceEther", "IR.Auto.ServicePeerCall", "IR.Auto.ServiceCollector",
+    "IR.Auto.ServicePaymentReturn", "IR.Auto.ServiceLiquidityPay",
+    "IR.Auto.ServicePaymentResult", "IR.Auto.ServiceTransferFailure", "IR.Auto.ServiceCallWordResult",
 )
 FEE = "DSL.Exchange.Fee"
 PROGRAM = "DSL.Exchange.Program"

@@ -1,5 +1,4 @@
 import FormalEVM.IR.Auto.ServiceAuto
-import FormalEVM.World.CodeObservations
 
 /-! Quantify over arbitrary service requests, including empty histories.
     The model's input assumptions are separated from the execution and its
@@ -17,60 +16,11 @@ structure DomainRule (c : Checks spec) where
   ambient : Domain
   covers : ∀ {fs u f}, f ∈ fs → ambient u f → spec.allowed (c.scope fs) u f
 
-private theorem member {u : State} {f : Frame} {q : RecordedCall} {owner : Address}
-    (mem : q ∈ qs) (tree : Watched (Bundle.Applies ds) q.entry (start q.entry q.frame) q.receipt)
-    (own : f.owner = owner) (node : Coverage.Descendant q.entry q.frame u f) :
-    f ∈ footprint owner qs := by
-  apply List.mem_flatMap.mpr
-  refine ⟨q,mem,List.mem_filter.mpr ⟨?_,beq_iff_eq.mpr own⟩⟩
-  clear own
-  suffices f ∈ q.frame :: q.receipt.observed.map (·.frame) ∧
-      ∃ b, Watched (Bundle.Applies ds) u (start u f) b ∧
-        ∀ x ∈ b.observed, x ∈ q.receipt.observed from this.1
-  induction node with
-  | root => exact ⟨.head _,q.receipt,tree,fun _ h => h⟩
-  | @enter _ _ _ t _ pc move ih =>
-    obtain ⟨_,b,subtree,seen⟩ := ih
-    cases pc.suffix subtree with
-    | next op | halt op => rw [move] at op; contradiction
-    | @enter _ _ _ _ a op _ _ child tail =>
-      rw [move] at op
-      cases op
-      obtain ⟨_,obs,_⟩ := tail.observations
-      rw [obs] at seen
-      have sub : ∀ x ∈ (⟨t.msg.kind,t.child,a.exit,a.gasLeft⟩ :: a.observed),
-          x ∈ q.receipt.observed :=
-        fun _ h => seen _ (List.mem_append_left _ (List.mem_append_right _ h))
-      exact ⟨.tail _ (List.mem_map.mpr ⟨_,sub _ (.head _),rfl⟩),a,child,
-        fun _ h => sub _ (.tail _ h)⟩
-
 def ReachableDomain (policy : DomainRule c) (items : List Bundle.Item) (u : State) (f : Frame) :=
   ∀ ⦃v g⦄, Coverage.Descendant u f v g → g.owner ∈ Bundle.sites items → policy.ambient v g
 
 def Separated (c : Checks spec) (items : List Bundle.Item) (qs : List RecordedCall) : Prop :=
   ∀ d ∈ items, spec.valid (c.scope (footprint d.target qs))
-
-/-- Strengthen the input condition using the real entries. -/
-theorem entries {before after : Domain}
-    (domain : Admits ds before Coverage.Ordinary j xs)
-    (played : driveJournal j xs = some (qs,k))
-    (ok : ∀ q ∈ qs, after q.entry q.frame) :
-    Admits ds after Coverage.Ordinary j xs ∧ ∀ q ∈ qs, q.frame.codeAt = q.frame.owner := by
-  induction xs generalizing j qs with
-  | nil =>
-    cases Option.some.inj played
-    exact ⟨trivial,by simp⟩
-  | cons i rest ih =>
-    obtain ⟨funded,member,own,_,coverage,more⟩ := domain
-    rw [driveJournal,ite_eq_right (not_not_intro funded)] at played
-    obtain ⟨o,actual,tail⟩ := Option.bind_eq_some_iff.mp played
-    obtain ⟨⟨rs,z⟩,ran,eq⟩ := Option.bind_eq_some_iff.mp tail
-    cases Option.some.inj eq
-    obtain ⟨next,all⟩ := ih (more _ actual) ran (fun q m => ok q (.tail _ m))
-    refine ⟨⟨funded,member,own,ok _ (.head _),coverage,?_⟩,List.forall_mem_cons.mpr ⟨own,all⟩⟩
-    intro a h
-    cases Option.some.inj (actual.symm.trans h)
-    exact next
 
 theorem universal (policy : DomainRule c) (installed : Bundle.Installed ds j)
     (linked : ∀ d ∈ ds, ServiceNetwork d ds j Coverage.Ordinary)
