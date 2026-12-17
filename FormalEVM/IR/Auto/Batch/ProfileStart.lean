@@ -134,7 +134,7 @@ private theorem admitted {roots : List Root} {before : List Invocation}
   obtain ⟨same,hit⟩ := Bool.and_eq_true _ _ |>.mp (List.all_eq_true.mp ok i mem)
   obtain ⟨r,m,h⟩ := List.any_eq_true.mp hit
   obtain ⟨own,tag⟩ := Bool.and_eq_true _ _ |>.mp h
-  refine ⟨eq_of_beq same,Or.inr ⟨r,m,eq_of_beq own,?_⟩⟩
+  refine ⟨eq_of_beq same,Or.inr ⟨r,m,eq_of_beq own,.inl ⟨eq_of_beq own,?_⟩⟩⟩
   cases eq : r.tags <;> simp_all only [List.contains_iff_mem]
 
 variable {Scope : Type}

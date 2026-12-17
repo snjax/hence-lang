@@ -28,11 +28,12 @@ theorem requests.sound {roots : List Root} {client : Address} {xs : List Request
   obtain ⟨⟨free,same⟩,hit⟩ := ok i mem
   refine ⟨free,same,hit.imp_right ?_⟩
   rintro ⟨r,m,address,tag⟩
-  refine ⟨r,m,address,?_⟩
+  refine ⟨r,m,address,.inl ⟨address,?_⟩⟩
   cases eq : r.tags <;> simp_all only [Option.all,List.contains_iff_mem]
 
 theorem requests.complete {roots : List Root} {client : Address} {xs : List Request}
-    (inputs : ∀ i ∈ xs, i.free ∧ Allowed roots client i.frame) :
+    (inputs : ∀ i ∈ xs, i.free ∧ i.frame.codeAt = i.frame.owner ∧
+      (i.frame.owner = client ∨ ∃ r ∈ roots, r.admits i.frame)) :
     requests roots client xs = true := by
   simp only [requests,List.all_eq_true,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,
     Option.isNone_iff_eq_none,List.any_eq_true]
@@ -139,10 +140,14 @@ theorem automaticOfRun {d : Option Deployment} {a : Deployment}
   next good => exact ⟨_,image,admit,qs,k,ran,good,direct⟩
   next bad => exact collision (Bool.eq_false_iff.mpr bad)
 
-theorem automatic
+def SoundInputs (roots : List Root) (allow : Admission) : Prop :=
+  ∀ a xs, allow a xs = true → ∀ i ∈ xs, i.free ∧ Allowed roots a.client.target i.frame
+
+theorem automaticFor {allow : Admission}
+    (sound : SoundInputs roots allow)
     (mixed : MixedFromActivation init rt plan ctor encode inv router ds groups pre targets codes P peers txs roots)
     (installed : (deploy ((init,rt)::peers) txs roots).isSome = true) :
-    Automatic (deploy ((init,rt)::peers) txs roots) roots providers books := by
+    Automatic (deploy ((init,rt)::peers) txs roots) roots providers books allow := by
   obtain ⟨d,s,fee,_,found,created,_,_,all⟩ := mixed
   obtain ⟨a,deployed⟩ := Option.isSome_iff_exists.mp installed
   refine ⟨a,deployed,?_⟩
@@ -157,7 +162,7 @@ theorem automatic
     obtain ⟨rs,k,_,ran,_⟩ := all {} calls fit
     exact ⟨rs,k,ran,by simp⟩
   intro xs ok
-  have inputs := requests.sound ok
+  have inputs := sound _ _ ok
   obtain ⟨qs,k,ran,_⟩ := total.journal inputs
   have sites (i : Request) (m : i ∈ xs) : i.frame.codeAt = i.frame.owner ∧
       i.frame.owner ∈ Bundle.sites (client d init rt s fee :: roots.map (peer entry)) := by
@@ -168,6 +173,12 @@ theorem automatic
     · rw [← same,address]
       exact .tail _ (List.mem_map.mpr ⟨peer entry r,List.mem_map.mpr ⟨r,inside,rfl⟩,rfl⟩)
   exact automaticOfRun image ran sites
+
+theorem automatic
+    (mixed : MixedFromActivation init rt plan ctor encode inv router ds groups pre targets codes P peers txs roots)
+    (installed : (deploy ((init,rt)::peers) txs roots).isSome = true) :
+    Automatic (deploy ((init,rt)::peers) txs roots) roots providers books :=
+  automaticFor (fun _ _ => requests.sound) mixed installed
 
 /-- A collision cannot invalidate the client's DSL execution theorem or
     another token's accounting. Link all checks to the same actual journal. -/

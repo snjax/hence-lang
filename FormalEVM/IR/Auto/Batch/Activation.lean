@@ -136,12 +136,20 @@ def Root.admits (r : Root) (f : World.Frame) : Prop :=
     | none => True
     | some tags => Region.sig (World.Pure.input f) ∈ tags
 
+/-- Widening the tag set is safe only when bytecode execution itself is
+    certified local. In particular this covers dispatch failures. -/
+def Root.localAt (r : Root) (f : World.Frame) :=
+  ∀ e gas s, (Storage.run r.code (World.Pure.input f) e gas s).1 ≠ .unsupported
+
+def Root.permits (r : Root) (f : World.Frame) :=
+  f.codeAt = r.addr ∧ (r.admits f ∨ r.localAt f)
+
 def Allowed (roots : List Root) (client : World.Address) (f : World.Frame) :=
-  f.codeAt = f.owner ∧ (f.owner = client ∨ ∃ r ∈ roots, r.admits f)
+  f.codeAt = f.owner ∧ (f.owner = client ∨ ∃ r ∈ roots, r.permits f)
 
 private theorem leaf {roots : List Root} {j : State} {f : World.Frame}
     (checked : publicRoles roots j.ledger.code = true)
-    (selected : ∃ r ∈ roots, r.admits f) :
+    (selected : ∃ r ∈ roots, r.permits f) :
     ∃ o, World.Execution.run j f = some o ∧ o.observed = [] := by
   obtain ⟨⟨addr,c,tags⟩,mem,same,hit⟩ := selected
   have passed := List.all_eq_true.mp checked _ mem
@@ -157,7 +165,9 @@ private theorem leaf {roots : List Root} {j : State} {f : World.Frame}
     have good : (localRun j f).1 ≠ .unsupported := by
       unfold localRun
       rw [loaded]
-      exact Remote.Local.tagged scanned hit
+      rcases hit with tagged | proved
+      · exact Remote.Local.tagged scanned tagged.2
+      · exact proved _ _ _
     rw [run_storage native good, observe]
     cases h : (localRun j f).1
     · exact ⟨_,rfl,rfl⟩
