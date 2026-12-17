@@ -28,11 +28,12 @@ private def verifiedExit (q : Sample) : Bool :=
 
 def Dialogue.valid (m : ProjectReplay.Model σ) (client : Address) (r : Dialogue σ) :=
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
-  verifiedExit r.sample && r.tx.children == [ProjectReplay.child r.child] &&
+  verifiedExit r.sample && r.sample.receipt.result.observed == [r.child] &&
+    (r.child.exit != .exception || r.plan.result == .failure .empty) &&
     (r.child.frame.codeAt == client &&
     (r.child.kind == .staticCall &&
     (r.method.execute r.context [(Wire.decode r.query.output r.child.exit).reply] == some r.plan &&
-    (ProjectReplay.checkViews routes m client r.state r.tx).toOption.isSome)))
+    (checkQueries routes m client r.state r.sample).toOption.isSome)))
 
 /-- A writer may exhaust its budget before even decoding the input. Keep
     that case separate from ABI rejection and executed authorization queries. -/
@@ -131,6 +132,10 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
     if !noCodeQuery client q || reply != .malformed || plan.result != .failure .empty then
       throw "expected rejection on empty ABI response"
     return .noCode row q :: acc
+  if r.exit == .exception then
+    if reply != .reverted || plan.result != .failure .empty then throw "unhandled exhausted query"
+    checkQueries (m.methods.map fun d => (EVM.methodID d.header.canonical,d)) m client state q
+    return .query row :: acc
   let .returned n := reply | throw "expected successful query"
   if r.exit != .returned (if sig.output == .unit then [] else EVM.write 32 n) then
     throw "query response differs"

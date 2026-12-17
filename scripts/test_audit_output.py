@@ -57,7 +57,8 @@ class LeanBatch(unittest.TestCase):
             PairMixedResults PairNetwork ServiceUnlocked ProjectNetwork ProjectSymbolic ProjectUpgrade
             ProjectContinuation ProjectProviders ProjectExecution ProjectDirect ExtractGetter
             PairGate PairRelay PairRelayStep PairProxyReturns GuardedUpgrade ProxyAdmin PairGatedSeries
-            GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion LedgerCatalog Allowance ProxyJournal PairProxy
+            GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion StaticChildGas
+            LedgerCatalog Allowance ProxyJournal PairProxy
         """.split())
         for bundle in (False, True):
             names = list(check.protocol_probes(bundle))

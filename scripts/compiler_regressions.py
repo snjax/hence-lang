@@ -177,7 +177,8 @@ def controls(linked):
                         "IR.Auto.Batch.GuardedFunding"])
         probes.extend(["PairGate", "PairRelay", "PairRelayStep", "PairProxyReturns", "GuardedUpgrade",
                        "ProxyAdmin", "PairGatedSeries", "GuardedUniversal", "GuardedFunding"])
-        probes.extend(["LeafReplay", "StaticQueries", "StaticExhaustion", "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
+        probes.extend(["LeafReplay", "StaticQueries", "StaticExhaustion", "StaticChildGas",
+                       "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)

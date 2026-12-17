@@ -102,6 +102,29 @@ def noCodeQuery (client : Address) (q : Sample) : Bool := Id.run do
     q.receipt.writes.persistent.isEmpty && q.receipt.writes.transient.isEmpty &&
     q.entry.ledger.state.logs == o.pending.ledger.state.logs
 
+/-- A missing return word never licenses a fabricated reply. The concrete
+    parent execution must reproduce both failures, including the child's
+    exact gas allocation and LeafBudget check at its actual entry state.
+    Keep ordinary receipt-only view checking strict. -/
+def checkQueries {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
+    (m : ProjectReplay.Model σ) (client : Address) (s : σ) (q : Sample) :
+    Except String Unit := do
+  let t := q.tx
+  if !t.children.any (fun c => c.target == client && c.result == .exception) then
+    return ← ProjectReplay.checkViews routes m client s t
+  let [(.staticCall,.frame j f o [] _)] := q.receipt.children
+    | throw "expected one exhausted view"
+  if f.owner != client || f.codeAt != client || f.sender != q.frame.owner ||
+      f.value != 0 || !f.readOnly || o.exit != .exception || o.gasLeft != 0 ||
+      !QueryBudget.verified q.entry q.frame q.receipt.result q.receipt.children q.receipt.writes then
+    throw "unverified nested exhaustion"
+  let [(_,d)] := routes.filter (·.1 == EVM.read 4 f.data) | throw "unknown nested selector"
+  let args := decode d.header.layout.length (f.data.drop 4)
+  if !d.header.view || f.data.length < d.header.size || !d.header.accepts args then
+    throw "invalid nested view"
+  ProjectReplay.checkStorage m s (j.ledger.state.current client)
+  ProjectReplay.checkStorage m s (o.pending.ledger.state.current client)
+
 /-- Audit an arbitrary sequence of fresh or discarded frames. Check client
     views against both DSLs. A failed query to an address without code is
     checked against the actual code map and the caller's DSL. -/
@@ -129,7 +152,7 @@ def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
       (.frame q.entry f o q.receipt.children q.receipt.writes)
     ProjectReplay.checkStorage m state (q.entry.ledger.state.current client)
     let after ← if f.owner == client then ProjectReplay.stepModel routes state q.tx else do
-      ProjectReplay.checkViews routes m client state q.tx
+      checkQueries routes m client state q
       pure state
     ProjectReplay.checkStorage m after (o.pending.ledger.state.current client)
     -- Even discarded attempts are observed, always in their own pre-state.

@@ -33,6 +33,7 @@ private def scan (target : FrameReplay.Writes) :
       let some r := FrameReplay.drive t.entry fuel (start t.entry t.child) [] {} | return false
       let h :: tail := rest | return false
       if !r.children.isEmpty || !r.result.observed.isEmpty ||
+          (r.result.exit == .exception && !LeafBudget.check t.entry t.child {}) ||
           h != ⟨t.msg.kind,t.child,r.result.exit,r.result.gasLeft⟩ then return false
       return scan target fuel (resume t r.result) w tail
     | .halt .exception 0 =>

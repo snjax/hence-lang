@@ -278,7 +278,7 @@ def replay_report(history, trust, requests=None):
         theorem="JournalReplay.Dialogues", scope="selected requests only",
         method="set_name(string,string)", view="owner()", count=count-rejected-empty-exhausted,
         rejectedBeforeQuery=rejected, exhaustedBeforeQuery=exhausted, noCode=empty,
-        exhaustedAfterQuery=history.exhausted_after_query,
+        exhaustedAfterQuery=history.exhausted_after_query, exhaustedInQuery=history.exhausted_in_query,
         source="executed STATICCALL", includesDiscarded=True,
         checks=["caller plan", "both ABIs", "client view", "client storage", "child observation"],
         noCodeChecks=["empty runtime", "ordinary address", "empty response", "caller rollback"])
@@ -692,12 +692,12 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     def computed(report):
         part, = (x for x in report.splitlines() if x.startswith("FEM_PARTITION "))
         counts = json.loads(part.removeprefix("FEM_PARTITION "))
-        if (not isinstance(counts, list) or len(counts) != 6 or
+        if (not isinstance(counts, list) or len(counts) != 7 or
                 any(type(n) is not int or n < 0 for n in counts) or counts[0] != journal_queries(history, requests)
-                or sum(counts[2:]) > counts[0]):
+                or sum(counts[2:6]) > counts[0] or counts[6] > counts[5]):
             raise ValueError("invalid LP request partition")
         (history.malformed, history.no_code, history.before_query,
-         history.exhausted_before_query, history.exhausted_after_query) = counts[1:]
+         history.exhausted_before_query, history.exhausted_after_query, history.exhausted_in_query) = counts[1:]
         if requests is None:
             return
         line, = (x for x in report.splitlines() if x.startswith("FEM_JOURNAL "))
