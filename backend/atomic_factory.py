@@ -12,7 +12,7 @@ import subprocess
 
 from scripts import lake_build
 from scripts.inventory_boot import creation
-from .generate import Image
+from .generate import Image, jumpdests
 
 
 @lru_cache(maxsize=32)
@@ -29,8 +29,10 @@ def _selectors(lookup, create, setup):
 
 
 def build(child_init: bytes, *, lookup: str = "getExchange", create: str = "createExchange",
-          setup: str = "setup") -> tuple[bytes, bytes]:
+          setup: str = "setup", compact: bool = False) -> tuple[bytes, bytes]:
     """Return factory (creation, runtime). Only the ABI address comes from calldata."""
+    if type(compact) is not bool:
+        raise ValueError("expected a boolean compact flag")
     if type(child_init) is not bytes or not 0 < len(child_init) <= 24576:
         raise ValueError("expected nonempty child initcode fitting in the factory runtime")
     for name in (lookup, create, setup):
@@ -51,20 +53,44 @@ def build(child_init: bytes, *, lookup: str = "getExchange", create: str = "crea
     emit(f"{create_id} XOR DUP2 ISZERO OR @reject JUMPI")
     emit("DUP1 SLOAD @reject JUMPI")
 
-    # The template occupies the entire unreachable suffix. Keep token on stack.
+    # Copy the whole template suffix. Keep token on stack.
     emit(f"{len(child_init)} DUP1 @template 0 CODECOPY 0 0")
     code.source.append(b"\xf0")  # CREATE
     emit("DUP1 ISZERO @reject JUMPI DUP1")
     code.source.append(b"\x3b")  # EXTCODESIZE
     emit("ISZERO @reject JUMPI")
 
-    # [exchange, token]. Overwrite the copied initcode with setup(token) at [28,64).
-    emit(f"{setup_id} 0 STORE DUP2 32 STORE")
-    emit("0 0 36 28 0 DUP6 GAS CALL ISZERO RETURNDATASIZE OR @reject JUMPI")
+    # CREATE reads its input without changing the parent's memory. Reuse an
+    # existing selector when the whole ABI word also fits in the copied region.
+    offset = child_init.find(setup_id.to_bytes(4, "big")) if compact else -1
+    reused = 0 <= offset <= len(child_init) - 36
+    if not reused:
+        emit(f"{setup_id} 0 STORE")
+        offset = 28
+    emit(f"DUP2 {offset + 4} STORE")
+    emit(f"0 0 36 {offset} 0 DUP6 GAS CALL ISZERO RETURNDATASIZE OR @reject JUMPI")
     emit("DUP1 SWAP2 SSTORE")
-    emit("reply: DEST 0 STORE 32 0 RETURN")
-    emit("lookup: DEST POP SLOAD @reply JUMP")
-    emit("reject: DEST 0 0 REVERT template:")
-    code.source.append(child_init)
+    if reused:
+        # Lookup's first memory access is the return word. MSIZE is now 32.
+        emit("0 STORE 32 0 RETURN")
+        emit("lookup: DEST POP SLOAD 0 STORE MSIZE 0 RETURN")
+    else:
+        emit("reply: DEST 0 STORE 32 0 RETURN")
+        emit("lookup: DEST POP SLOAD @reply JUMP")
+    # Both the parent and its constructor can jump to an existing empty
+    # revert in the template. Only use real instruction boundaries. Limit
+    # the search so the <128-byte parent still uses PUSH1 for every jump.
+    arm = bytes.fromhex("5b5f5ffd")
+    starts = reversed(jumpdests(child_init[:128])) if compact else ()
+    shared = next((pc for pc in starts if child_init.startswith(arm, pc)), None)
+    if shared is None:
+        emit("reject: DEST 0 0 REVERT template:")
+        code.source.append(child_init)
+    else:
+        emit("template:")
+        code.source.append(child_init[:shared])
+        emit("reject:")
+        code.source.append(child_init[shared:])
     runtime = code.link()
-    return creation({"slots": [], "initial": []}, {}, runtime), runtime
+    reject = code.labels["reject"] if compact else None
+    return creation({"slots": [], "initial": []}, {}, runtime, reject=reject), runtime

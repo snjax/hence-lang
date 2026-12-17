@@ -1,8 +1,10 @@
-"""PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_atomic_factory.py
+"""PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_atomic_factory.py [--compact]
 
 Run on private Cancun Anvil. Print reproducible call inputs and gas for EVM replay.
 The factory nonce before each CREATE is one unless specified otherwise.
 """
+import argparse
+from functools import partial
 import hashlib
 import json
 from pathlib import Path
@@ -28,16 +30,17 @@ def child_address(rpc, factory, nonce):
     return "0x" + rpc.keccak(encoded)[-40:]
 
 
-def check(rpc):
+def check(rpc, *, compact=False):
     check_gas_schedule(rpc)
     sender, other = rpc.call("eth_accounts")[:2]
     base = {"from": sender, "gas": hex(1_000_000)}
     market = hexfile(ROOT / "backend/market.creation.hex")
     exchange = hexfile(ROOT / "backend/market.runtime.hex")
-    boot, runtime = build(market)
+    link = partial(build, compact=compact)
+    boot, runtime = link(market)
     # Pin the old default linker independently of changes to the Market template.
     assert hashlib.sha256(build(b"\0")[0]).hexdigest() == "dc7539a9f603d42afeecba6ea305bcfcb11d30da0aeba29d459f6dc0aa66a251"
-    assert build(market, lookup="getExchange", create="createExchange", setup="setup") == (boot, runtime)
+    assert link(market, lookup="getExchange", create="createExchange", setup="setup") == (boot, runtime)
     assert runtime.endswith(market)
     with isolated(rpc):
         execute(rpc, dict(base, data=raw(boot), value="0x1"), (False, "0x"))
@@ -158,25 +161,34 @@ def check(rpc):
                              (b"\x00", ("CREATE",), None),
                              (template("5f5ffd"), ("CREATE", "CALL"), revert),
                              (template("60205ff3"), ("CREATE", "CALL"), None)]:
-        boot, runtime = build(init)
+        boot, runtime = link(init)
         address = execute(rpc, dict(base, data=raw(boot)), (True, raw(runtime)))["contractAddress"]
         trial("mislinked", address, init, failure=(revert, error), attempted=ops)
 
     # Keep additional ABI probes out of the original replay journal.
     errors = TestCase()
+    with errors.assertRaisesRegex(ValueError, "boolean"):
+        build(market, compact=1)
     for role in ("lookup", "create", "setup"):
         for name in ("", "1name", "a.b", "init(address)", "init\n", "ä", "a"*256, [], None):
             with errors.assertRaisesRegex(ValueError, "single method name"):
-                build(market, **{role: name})
+                link(market, **{role: name})
     with errors.assertRaisesRegex(ValueError, "duplicate"):
-        build(market, lookup="createExchange")
+        link(market, lookup="createExchange")
     assert selector("entry80606(address)") == selector("entry129906(address)") == bytes.fromhex("0d494b60")
     with errors.assertRaisesRegex(ValueError, "collision at 0x0d494b60"):
-        build(market, lookup="entry80606", create="entry129906")
+        link(market, lookup="entry80606", create="entry129906")
+
+    # A PUSH4 operand is not a jump destination. Exercise the empty revert from
+    # both constructor and dispatch, distinguishing it from an invalid jump.
+    fake, image = link(bytes.fromhex("635b5f5ffd00"))
+    execute(rpc, dict(base, data=raw(fake), value="0x1"), (False, "0x"))
+    probe = execute(rpc, dict(base, data=raw(fake)), (True, raw(image)))["contractAddress"]
+    execute(rpc, dict(base, to=probe, data="0x"), (False, "0x"))
 
     # This child records the received address. Inspect the full calldata independently.
     init = template("6004355f5500")
-    boot, runtime = build(init, lookup="find87", create="openPool", setup="activate")
+    boot, runtime = link(init, lookup="find87", create="openPool", setup="activate")
     address = execute(rpc, dict(base, data=raw(boot)), (True, raw(runtime)))["contractAddress"]
     find = selector("find87(address)")  # Leading zero, so the linker can emit PUSH3.
     open_pool = selector("openPool(address)")
@@ -194,6 +206,9 @@ def check(rpc):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--compact", action="store_true", help="replay the compact parent image")
+    args = parser.parse_args()
     for malformed in (b"", b"\x00" * 24576, bytearray(b"\x00")):
         try:
             build(malformed)
@@ -201,4 +216,4 @@ if __name__ == "__main__":
             continue
         raise AssertionError("accepted invalid template")
     with chain.anvil() as node:
-        print(json.dumps(check(node), indent=2))
+        print(json.dumps(check(node, compact=args.compact), indent=2))
