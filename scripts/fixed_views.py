@@ -162,15 +162,17 @@ def localActions := locals.filter fun d => !d.header.view
 #eval IO.println (Lean.toJson (signatures.map DSL.Fixed.Header.canonical)).compress
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init {prefix}{" (some accountBase)" if address else ""}
 #eval IR.Auto.Surface.getters fields
-#eval IR.Auto.Update.exportPlans plans
+#eval IR.Auto.Update.exportActions plans (declared_errors {ns})
 #eval abi.catalogue
-#eval IO.println abi.json.compress
+#eval IO.println (abi.jsonWithErrors (declared_errors {ns})).compress
 #eval IO.println (Lean.toJson (abi.methods.map DSL.Fixed.Header.name)).compress
 end FormalEVM.FixedRequest
 """
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
+    if any(row.get("type") == "error" for row in abi) and (address or shared_modules(source)):
+        raise ValueError("typed guards currently require the scalar storage profile")
     if address:
         actions = [fixed_updates.book_row(row, plan["width"]) for row in actions]
     if pairs:
@@ -335,10 +337,11 @@ def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
 """
 
 
-def call_methods(dsl, out, sends, *, split=True):
+def call_methods(dsl, out, sends, *, split=True, failures=()):
     hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True, arithmetic=True)
              for i in out.send_indices]
-    tactic = "replay_sequence_inputs" if any("address" in r["types"] for r in sends) else "replay_sequence"
+    narrow = any("address" in r["types"] for r in (*sends, *failures))
+    tactic = "replay_sequence_inputs" if narrow else "replay_sequence"
     replay = (f"{tactic} [callTraces, slots, Safe, condition, DSL.Fixed.transfer, "
               "DSL.Fixed.transferFrom, DSL.Fixed.send, DSL.Fixed.unchanged]" if hints else "exact True.intro")
     local_rules = ""
@@ -348,11 +351,17 @@ def call_methods(dsl, out, sends, *, split=True):
     if any(row.get("reads") for row in sends):
         replay = replay[:-1] + ", DSL.Fixed.readWord]"
     intermediate = any(step.get("before") for row in sends for step in row.get("following", ()))
-    if intermediate or any("effect" in row for row in sends):
+    if failures and not sends:
+        replay = f"{tactic} [callTraces, slots, Safe, condition]"
+    if failures or intermediate or any("effect" in row for row in sends):
         replay = replay[:-1] + ", FrameProof.Words, List.forall_mem_cons, List.not_mem_nil, false_implies]"
-        if any(row.get("effect", {}).get("logs") for row in sends):
-            narrow = tactic == "replay_sequence_inputs"
-            replay = replay.replace(tactic, "replay_sequence_events events" + (" narrow" if narrow else ""))
+        logs = any(row.get("effect", {}).get("logs") for row in sends) or any(r["logs"] for r in failures)
+        if failures or logs:
+            entry = ("replay_sequence_errors errors" + (" withEvents events" if logs else "")
+                     if failures else "replay_sequence_events events")
+            replay = replay.replace(tactic, entry + (" narrow" if narrow else ""))
+            if failures and not narrow and any(".binary .sub" in trace for trace in hints):
+                local_rules = "attribute [local simp ↓ high] Remote.subValue in\n"
             if narrow:
                 # Reduce each stack step before visiting its continuation under ABI guards.
                 local_rules = ("open Remote.Sequence in\n"
@@ -380,8 +389,9 @@ def call_methods(dsl, out, sends, *, split=True):
     certify = """apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
     rfl (by verify_sequence_paths)
   exact moveSemantics""" if out.guarded else "simp [sendIds, pick]"
+    errors = f"def errors : List ErrorDecl := {dsl}.errors\n" if failures else ""
     return f"""
-{scope}def sendIds : List Nat := {list(out.send_indices)}
+{scope}{errors}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 {semantics}theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
     ∀ d ∈ pick {dsl}.methods sendIds, Remote.Sequence.Linked code router
@@ -390,7 +400,7 @@ def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False):
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False, failures=()):
     if not out.guarded:
         if pairs is None or out.remote_indices or out.send_indices or remotes or sends:
             raise ValueError("direct entry requires a local pair profile")
@@ -418,7 +428,7 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     # PairCertificate reuses Batch.Mixed.regular even when both external groups are empty.
     remote = pairs is not None or bool(out.remote_indices or out.send_indices)
     remote_proof = (remote_methods(dsl, out, methods, remotes, split=split, address=address)
-                    + call_methods(dsl, out, sends, split=split)) if remote else ""
+                    + call_methods(dsl, out, sends, split=split, failures=failures)) if remote else ""
     profile = "Mixed" if remote else "Local"
     ids = " remoteIds sendIds" if remote else ""
     param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
@@ -429,8 +439,11 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     relation = "WithReply" if typed else "Agrees"
     link = "LinkedHeader" if typed else "Linked"
     collector = "certifySelectedHeaders" if typed else "certifySelected"
-    goal = "TotalWithPeers" if remote else "Total"
-    result = "certified.totalWithPeers" if remote else "certified.total (by decide +kernel)"
+    peers = bool(remotes or sends) or pairs is not None or (remote and not failures)
+    goal = "TotalWithPeers" if peers else "Total"
+    result = ("certified.totalWithPeers" if peers else
+              "certified.totalScanned (by decide +kernel)" if failures else
+              "certified.total (by decide +kernel)")
     read_rows, read_layout, read_set = "infer_reads", "slots", "Local"
     projection = "verify_projection fields"
     group_modifier = ""
@@ -556,6 +569,8 @@ end FormalEVM.FixedRequest
         proof = ("import FormalEVM.IR.Auto.Batch.PairCertificate\n"
                  "import FormalEVM.IR.Auto.Remote.Replay\n"
                  "import FormalEVM.IR.Auto.Remote.Sequence.EventReplay\n" + proof)
+    if failures:
+        proof = "import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay\n" + proof
     if out.round_up:
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
     if address and writes:
@@ -601,8 +616,11 @@ def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffi
     witness = " rfl," if allow_constructor_suffix else ""
     dsl = "_root_." + ns
     goal = "TotalWithPeers" if remote else "Total"
-    imports = "".join(f"import FormalEVM.{m}\n" for m in MIXED) if remote else ""
+    imports = ("".join(f"import FormalEVM.{m}\n" for m in MIXED)
+               if remote or re.search(r"\berror\b", source) else "")
     declarations, images = image_literals(boot, code, inline_images)
+    abi_json = (f"(abi.jsonWithErrors (declared_errors {ns}))" if re.search(r"\berror\b", source)
+                else "abi.json")
     expected = imports + source + f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
@@ -617,7 +635,7 @@ set_option maxRecDepth 64000
       {dsl}.methods gs ready ∧
 {mode}    (∀ s, inv s → condition s) ∧
     (∀ a s, ready a s → condition a)
-#eval IO.println ("ABI " ++ abi.json.compress)
+#eval IO.println ("ABI " ++ {abi_json}.compress)
 end FormalEVM.Request
 """
     binding = f"""import Expected
@@ -908,8 +926,11 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     if paired:
         import fixed_pair_certificate
         groups = fixed_pair_certificate.indices(methods, getters, updates)
+    failures = tuple(r for r in updates.rows.values() if r.get("errors"))
     remote = bool(remotes or sends)
-    if (remote or paired) and not mixed_built:
+    if failures:
+        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay")
+    if (remote or paired or failures) and not mixed_built:
         extra = ("IR.Auto.Batch.PairHistory",) if paired else ()
         fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp",
                     *("FormalEVM." + m for m in (*MIXED, *extra)))
@@ -961,7 +982,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     args = path.stem, plan, out, trust, methods, remotes, sends, typed
     # Only the legacy scalar and single-table profiles had inline packages.
     boot, proof = certificate(*args, split=paired or action != "renew", pairs=groups,
-                              book=bool(address_modules(program)))
+                              book=bool(address_modules(program)), failures=failures)
     code = out.code
     expected, binding = obligations(source, path.stem, boot, code, remote=remote, inline_images=inline_images,
                                     archive=directory if action in ("renew", "verify") else None,
@@ -990,7 +1011,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         if remote and not paired:
             supplied = (directory / "Certificate.lean").read_bytes()
             if supplied != proof.encode():
-                _, legacy = certificate(*args, split=False, book=bool(address_modules(program)))
+                _, legacy = certificate(*args, split=False, book=bool(address_modules(program)), failures=failures)
                 files["Certificate.lean"] = legacy if supplied == legacy.encode() else inline_semantics(legacy)
         for name, data in files.items():
             target = directory / name
@@ -1053,7 +1074,7 @@ def _verify(path, directory, trust, program, *, gas=False, requests=None):
         except (OSError, ValueError, KeyError, TypeError):
             return None
     extra = ("IR.Auto.Batch.PairHistory",) if pair_layout(program) else ()
-    build_modules(*(MIXED if remote or extra else ()), *extra, *shared_modules(program),
+    build_modules(*(MIXED if remote or extra or re.search(r"\berror\b", program) else ()), *extra, *shared_modules(program),
                   *address_modules(program), gas=gas)
     expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
                                     remote=remote, allow_constructor_suffix=_suffix_hint(boot), archive=directory)

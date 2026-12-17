@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.ErrorABI
+import FormalEVM.IR.Auto.ErrorABI
 import FormalEVM.IR.Auto.Remote.Local
 import FormalEVM.IR.Auto.Eventful
 import FormalEVM.IR.Auto.Remote.TokenFold

@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.Core
+import FormalEVM.DSL.Fixed.Protocol
 import Lean.Data.Json
 
 namespace FormalEVM.DSL.Fixed
@@ -14,13 +14,19 @@ def Header.json (h : Header) : Json :=
       ("inputs",toJson (h.inputs.map fun t => param t)),
       ("outputs",toJson (h.outputs.map fun t => param t))]
 
-def Interface.json (a : Interface) : Json :=
+def ErrorDecl.json (e : ErrorDecl) : Json :=
+  Json.mkObj [("type","error"),("name",toJson e.name),
+    ("inputs",toJson (e.inputs.map fun t => param t))]
+
+def Interface.jsonWithErrors (a : Interface) (errors : List ErrorDecl) : Json :=
   let ctor := Json.mkObj [("type","constructor"),("stateMutability","nonpayable"),
     ("inputs",toJson (a.constructor.map fun t => param t))]
   let methods := a.methods.map Header.json
   let events := a.events.map fun e =>
     Json.mkObj [("type","event"),("name",toJson e.name),("anonymous",toJson false),
       ("inputs",toJson (e.inputs.map fun (t,i) => param t i))]
-  toJson (ctor :: methods ++ events)
+  toJson (ctor :: methods ++ events ++ errors.map ErrorDecl.json)
+
+def Interface.json (a : Interface) : Json := a.jsonWithErrors []
 
 end FormalEVM.DSL.Fixed
