@@ -5,11 +5,15 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+_original = sys.path[:]
 sys.path[:0] = [str(ROOT / "bench"), str(ROOT)]
 from run import chain, execute, hexfile
 from scenario import signature, word
 from static_forward import create
 from test_oracle_cache import callback
+# Keep the fixture dependencies available without shadowing scripts/fem.py
+# with bench/fem.py when unittest discovers the next compiler test.
+sys.path[:] = _original + [p for p in sys.path if p not in _original]
 
 
 def standalone(exercise, description):
