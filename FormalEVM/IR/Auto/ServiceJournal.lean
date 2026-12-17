@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Access
 import FormalEVM.IR.Auto.ServiceTotalHistory
 import FormalEVM.World.CodeNetwork
 
@@ -19,8 +20,7 @@ structure Request extends Invocation where
 
 namespace Request
 
-def intrinsic (data : Bytes) : Nat :=
-  data.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
+abbrev intrinsic := Access.intrinsic
 
 def limit (i : Request) : Nat :=
   i.frame.gas + intrinsic i.frame.data + EVM.Deployment.accessFee i.access
@@ -33,15 +33,9 @@ def funded (sender target : Address) (value : Nat) (data : Bytes) (gas price : N
   let base := intrinsic data + EVM.Deployment.accessFee access
   guard (base ≤ gas ∧ gas < 2^64 ∧ price < EVM.modulus)
   guard (!Calls.precompile target && !Calls.precompile sender)
-  guard (access.all fun (a,ks) => decide (a < 2^160) && ks.all (· < EVM.modulus))
-  let entry : Opening := {
-    timestamp := now
-    warm := fun a => a == sender || a == target || Calls.precompile a ||
-      coinbase == some a || access.any (fun pair => pair.1 == a.val)
-    warmSlot := fun a => (EVM.Deployment.initial a.val access).warm }
+  guard (Access.valid access)
   return {
-    frame := ⟨target,target,sender,value,data,gas - base,false⟩
-    opening := some entry
+    toInvocation := Access.call sender target value data gas now access coinbase
     fee := some price
     access := access }
 

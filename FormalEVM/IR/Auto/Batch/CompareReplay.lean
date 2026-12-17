@@ -26,7 +26,8 @@ private def Totals.add (gas : Totals) (x y : Transaction) : Totals :=
 
 private def sameRequest (x y : Transaction) : Bool :=
   x.deploy == y.deploy && x.sender == y.sender && x.target == y.target &&
-  x.input == y.input && x.value == y.value && x.limit == y.limit && x.now == y.now
+  x.input == y.input && x.value == y.value && x.limit == y.limit && x.now == y.now &&
+  x.access == y.access
 
 /-- Preserve the order of all entered calls, including those under a revert.
     Each replay checks child gas separately. Forwarded gas may differ. -/

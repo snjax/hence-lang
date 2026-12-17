@@ -30,7 +30,7 @@ def balances(book, accounts=None):
     return "[" + ", ".join(f"({a}, {uint(book[a])})" for a in sorted(book)) + "]"
 
 
-def _access(row):
+def transaction_access(row):
     # Keep order and duplicates: each occurrence incurs an intrinsic charge.
     return gas_meter.access_list(row.get("accessList", []))
 
@@ -77,7 +77,7 @@ def transaction(t, deploy, accounts, used):
     step = (f'⟨{item}, {sender}, {target}, {_bytes(t["input"])}, {limit}, {used}, '
             f'{uint(t["timestamp"])}, {result}, [{logs}], [{", ".join(children)}], '
             f'{uint(t["value"])}, {uint(t["effectiveGasPrice"])}, {balances(t["balances"], accounts)}, '
-            f'{_access(t)}⟩')
+            f'{transaction_access(t)}⟩')
     return step, len(children)
 
 
@@ -162,7 +162,7 @@ def comparison_report(candidate, reference):
     fields = ("type", "role", "from", "to", "input", "value", "gasLimit", "timestamp")
     for i, (x, y, a, b) in enumerate(zip(candidate.rows, reference.rows,
                                          candidate.used, reference.used, strict=True), 1):
-        if _access(x) != _access(y) or any(x[k] != y[k] for k in fields):
+        if transaction_access(x) != transaction_access(y) or any(x[k] != y[k] for k in fields):
             raise ValueError(f"unaligned transactions at {i}")
         if _effects(x, before[0], a) != _effects(y, before[1], b):
             differences.append(i)

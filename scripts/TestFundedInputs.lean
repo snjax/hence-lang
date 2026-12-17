@@ -64,4 +64,17 @@ private def reset : Bytes := [0x60,1,0x5f,0x55,0x5f,0x5f,0x55]
 #guard (FundedInputs.request {tx with target := 1}).isNone
 #guard replay (world revertCode) [{tx with sender := target, value := 0, price := 0}] == none
 
+-- Account and slot repetitions incur 10500. The SLOAD costs 100
+-- plus two for PUSH0. Losing the key changes gas but not output.
+private def readCode : Bytes := [0x5f,0x54,0]
+private def readTx := {tx with
+  access := [(100,[0,0]),(100,[0])],
+  used := 31602, result := .returned [], balances := [(sender,36796),(target,7)]}
+#guard agrees (world readCode) readTx
+#guard !agrees (world readCode) {readTx with access := [(100,[1,1]),(100,[1])]}
+#guard !agrees (world readCode) {readTx with access := [(100,[0])]}
+#guard (FundedInputs.request {readTx with limit := 31499}).isNone
+#guard (FundedInputs.request {readTx with limit := 31500}).isSome
+#guard (FundedInputs.request {readTx with access := [(2^160,[])]}).isNone
+
 end FormalEVM.TestFundedInputs

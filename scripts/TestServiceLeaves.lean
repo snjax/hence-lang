@@ -58,7 +58,7 @@ private def input (sig : String) (args : List Nat) :=
 
 private def tx (target : Address) (deploy : Option Nat := none)
     (data : Bytes := []) (children : List Child := []) : Transaction :=
-  ⟨deploy,101,target,data,100000,30000,1,.exception,[],children⟩
+  ⟨deploy,101,target,data,100000,30000,1,.exception,[],children,[]⟩
 
 -- Include all touched keys even on a discarded path. The nested sender is
 -- 202, the top-level sender is 101. Neither the other image nor its keys belong.

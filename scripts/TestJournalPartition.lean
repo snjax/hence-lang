@@ -23,7 +23,7 @@ private def test : Except String Unit := do
   let .created code post gas := Creation.run CurveLP.init ⟨0,101,303,0,12000000,[]⟩
     | throw "LP creation failed"
   let t : ProjectReplay.Transaction :=
-    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[]⟩
+    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[],[]⟩
   let j := Creation.activate 303 code post {state := {}} {}
   let model := CurveLP.Replay.withQueries (CurveLP.Replay.model 2 []
     "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0)

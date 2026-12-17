@@ -13,10 +13,10 @@ def images : Images :=
   [(EVM.write 29 0x6100213818341715600f575b5f5ffd5b61000461001d5f396100045ff3 ++ code, code)]
 
 def deploy : Transaction :=
-  ⟨some 0, 101, 202, [], 100000, 54324, 10, .returned code, [], []⟩
+  ⟨some 0, 101, 202, [], 100000, 54324, 10, .returned code, [], [],[]⟩
 
 def call : Transaction :=
-  ⟨none, 101, 202, EVM.write 4 0x266cf109, 100000, 43168, 20, .returned [], [], []⟩
+  ⟨none, 101, 202, EVM.write 4 0x266cf109, 100000, 43168, 20, .returned [], [], [],[]⟩
 
 def model (offset : Nat) : Model Nat where
   ctor := boot [] fun _ => .done 0
@@ -34,5 +34,18 @@ def indexed := withTables (model 0) (fun n _ => n) (fun _ _ _ => 0) [] [] [deplo
   some (2,"call used 43168 gas")
 #guard firstDivergence images (model 0) [deploy,{call with input := EVM.write 4 0x266cf108}] ==
   some (2,"DSL revert differs")
+
+-- One 4300 charge on creation. On SSTORE the same list saves the
+-- 2100 cold surcharge. The CREATE warm set cannot leak into a later call.
+def warmed := {call with access := [(202,[0])], used := 45368}
+def listed := {deploy with access := [(202,[0])], used := 58624}
+#guard firstDivergence images (model 0) [listed,call] == none
+#guard firstDivergence images (model 0) [listed,warmed] == none
+#guard firstDivergence images (model 0) [deploy,{warmed with access := [(202,[1])]}] ==
+  some (2,"call used 47468 gas")
+#guard (firstFailure images [deploy,{warmed with access := [(202,[0,0])]}]).isSome
+#guard (firstFailure images [{listed with access := []}]).isSome
+#guard (firstFailure images [{listed with access := [(2^160,[0])]}]).isSome
+#guard (firstFailure images [deploy,{warmed with access := [(202,[2^256])]}]).isSome
 
 end TestModelReplay

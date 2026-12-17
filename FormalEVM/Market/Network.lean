@@ -18,7 +18,7 @@ def networkSpec (lp exchange actions : List Nat) (boot body : EVM.Bytes)
 variable {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base total : Nat}
 
 theorem Required.networkRule (h : Required lp exchange actions boot body base total)
-    (d : Bundle.Item) (same : d.image = body) (fresh : d.post = EVM.Deployment.initial d.target.val []) :
+    (d : Bundle.Item) (same : d.image = body) (fresh : d.post = EVM.Deployment.initial d.target.val d.access) :
     (networkSpec lp exchange actions boot body base total).Rule d := by
   intro scope sep qs last record
   obtain ⟨raw,w,sources,checked,_,history⟩ := h.checked

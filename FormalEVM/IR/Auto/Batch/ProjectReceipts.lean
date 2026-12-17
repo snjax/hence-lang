@@ -68,13 +68,13 @@ def suffix : List Transaction → List Transaction
   | [] => []
   | t :: ts => if t.deploy == some 0 then ts else suffix ts
 
-def input (t : Transaction) : ServiceReplay.Request := {toInvocation := setup t}
+def input (t : Transaction) : ServiceReplay.Request := {toInvocation := setup t, access := t.access}
 
 def matchesReceipt (t : Transaction) (q : RecordedCall) : Bool :=
   let o := q.receipt
   let storage := o.pending.ledger.state
   let gross := t.limit - o.gasLeft
-  t.deploy.isNone && decide (q.frame = (input t).frame) && q.keep &&
+  t.deploy.isNone && Access.valid t.access && decide (q.frame = (input t).frame) && q.keep &&
     decide ((input t).limit = t.limit) && decide (o.exit = t.result) &&
     decide (o.observed.map child = t.children) && decide (storage.logs = t.logs) &&
     decide (gross - EVM.Storage.cappedRefund gross storage.refund = t.used)

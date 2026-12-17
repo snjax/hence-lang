@@ -1,0 +1,22 @@
+"""Replay gas for a linked ThreePool with cold, warm and duplicate entries."""
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+from test_fem_replay import POOL, THREE, fem
+
+
+def main(package):
+    with TemporaryDirectory() as tmp:
+        report = fem(Path(tmp), "verify", THREE, package.resolve(), "--engine", "three-pool-linked",
+                     "--trust", "native", "--replay", POOL / "access")
+    replay = report["replay"]
+    assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (64, 47, 6143985)
+    assert replay["journals"]["contracts"] == ["pool", "lp", "coin0", "coin1", "coin2"]
+    assert replay["journals"]["selectors"] == "all"
+    assert report["trust"]["sourceProofSHA256"] == replay["certificateSHA256"]
+    print("Verified 64 ThreePool receipts including access-list fees, 47 children and 6143985 gas")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

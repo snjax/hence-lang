@@ -16,17 +16,18 @@ structure Deploy where
   paid : Nat
   now : Fin EVM.modulus
   post : EVM.Storage.State
+  access : EVM.Deployment.AccessList := []
 
 def Deploy.request (d : Deploy) : Creation.Request :=
-  ⟨d.now,d.sender,d.addr,0,d.gas,[]⟩
+  ⟨d.now,d.sender,d.addr,0,d.gas,d.access⟩
 
 def Deploy.image (d : Deploy) (images : Images) := (images[d.index]?.getD ([],[])).2
 
 def Deploy.tx (images : Images) (d : Deploy) : Transaction :=
-  ⟨some d.index,d.sender,d.addr,d.data,d.gas,d.paid,d.now,.returned (d.image images),d.post.logs,[]⟩
+  ⟨some d.index,d.sender,d.addr,d.data,d.gas,d.paid,d.now,.returned (d.image images),d.post.logs,[],d.access⟩
 
 def Deploy.Success (d : Deploy) (images : Images) : Prop :=
-  Calls.precompile d.addr = false ∧
+  Calls.precompile d.addr = false ∧ Access.valid d.access = true ∧
     ∃ boot code, images[d.index]? = some (boot,code) ∧ code ≠ [] ∧
       Creation.run (boot ++ d.data) d.request = .created code d.post d.paid
 
@@ -54,9 +55,9 @@ private def Vacant (j : State) (d : Deploy) :=
 private theorem checked (made : d.Success images) (free : Vacant j d) (apart : d.addr ≠ d.sender) :
     checkTx images j (d.tx images) =
       .ok (Creation.activate d.addr (d.image images) d.post j.ledger {}) := by
-  obtain ⟨native,boot,code,hit,_,run⟩ := made
+  obtain ⟨native,valid,boot,code,hit,_,run⟩ := made
   unfold Deploy.request at run
-  simp [checkTx,checkUsing,Deploy.tx,Deploy.image,hit,native,free.1,free.2.1,free.2.2,apart,run,
+  simp [checkTx,checkUsing,valid,Deploy.tx,Deploy.image,hit,native,free.1,free.2.1,free.2.2,apart,run,
     Except.map,pure,Except.pure]
 
 private theorem Valid.tail (ok : Valid images (d :: peers) client) : Valid images peers client := by
@@ -177,7 +178,7 @@ theorem available (ok : Valid images peers client)
   · simpa [Start.request,Deploy.tx,roles,Function.comp_def] using ok.distinct
   · intro r m
     obtain ⟨d,mem,rfl⟩ := List.mem_map.mp m
-    obtain ⟨native,boot,code,found,nonempty,_⟩ := ok.created d (.tail _ mem)
+    obtain ⟨native,_,boot,code,found,nonempty,_⟩ := ok.created d (.tail _ mem)
     simp [ok.providers d mem,native,found,nonempty,known d mem,Deploy.image]
 
 

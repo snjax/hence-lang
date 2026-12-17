@@ -3,7 +3,7 @@
 The caller supplies Lean templates for each kind of constructor and for
 the service interface. Only numeric data is interpolated from the workload.
 """
-from value_replay import account, uint
+from value_replay import account, uint, transaction_access
 
 MODULES = ("FormalEVM.Proof.Bundle", "FormalEVM.IR.Auto.ServiceNetwork",
            "FormalEVM.IR.Auto.ServiceRoots")
@@ -23,13 +23,15 @@ def generate(replay, roles, constructors, root_index, *, arguments, properties, 
         limit = uint(replay.rows[i]["gasLimit"], 64)
         paid = uint(replay.used[i], 64)
         post, proof = constructors[image]
-        state = f"(EVM.Deployment.initial ({target} : World.Address).val [])"
+        access = transaction_access(replay.rows[i])
+        state = f"(EVM.Deployment.initial ({target} : World.Address).val {access})"
         items.append(f"""def {name} : Bundle.Item where
   target := {target}
   init := init{image}
   image := image{image}
   limit := {limit}
   paid := {paid}
+  access := {access}
   post := {post.format(target=target, initial=state)}
 """)
         receipts.append(f"  have receipt{i} : {name}.Receipt creator :=\n    {proof.format(site=name)}\n")
@@ -65,7 +67,7 @@ def matchesPlan (txs : List ValueReplay.Transaction) (ds : List Bundle.Item) : B
   let rows := txs.take ds.length
   rows.length == ds.length && (rows.zip ds).all fun (t,d) =>
     t.sender == creator && t.target == d.target && t.limit == d.limit && t.used == d.paid &&
-    t.value == 0 && t.input.isEmpty && t.logs == d.post.logs && t.children.isEmpty &&
+    t.access == d.access && t.value == 0 && t.input.isEmpty && t.logs == d.post.logs && t.children.isEmpty &&
     t.result == .returned d.image && (t.deploy.bind fun i => images[i]?) == some (d.init,d.image)
 
 -- The CREATE prefix pays actual fees in the finite replay. For subsequent
@@ -127,10 +129,10 @@ def market(replay, roles, receipt, *, extra="", **kwargs):
     constructors = {
         0: ("{initial}", receipt),
         1: ("Token.Creation.installed creator.val ({target} : World.Address).val {initial}",
-            "(token creator.val {site}.target.val {site}.limit [] (fun _ => False) "
+            "(token creator.val {site}.target.val {site}.limit {site}.access (fun _ => False) "
             "(by decide) creator.isLt (by decide)).1"),
         2: ("{initial}", "Bundle.Item.Receipt.priced (gas := {site}.limit) provider.deployed "
-            "creator {site}.target [] (by native_decide)"),
+            "creator {site}.target {site}.access (by native_decide)"),
     }
     return generate(replay, roles, constructors, 0,
         arguments="(token : TokenPeer.Installed init1 image1) (provider : Registry.Certified registry init2 image2)"

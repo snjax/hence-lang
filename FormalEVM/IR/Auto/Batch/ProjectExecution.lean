@@ -5,13 +5,14 @@ import FormalEVM.IR.Auto.Batch.TransactionReport
 /-! Materialise one Fixed network from decisions about deployment and calls,
     never from expected replies. The resulting trace is an input to the same
     independent network, role, DSL and gas checks as a supplied trace.
-    ProjectReplay's zero-value, empty access-list envelope applies throughout. -/
+    This input format uses zero value and transaction-level access lists. -/
 namespace FormalEVM.IR.Auto.Batch.ProjectReplay
 open World World.Execution
 
 inductive Action where
   | create (deployment : CreateInput)
   | call (sender target : Address) (input : Bytes) (limit : Nat) (now : Fin EVM.modulus)
+      (access : EVM.Deployment.AccessList)
 
 def execute (images : Images) (xs : List Action) : Option (List Transaction) := do
   let mut j : State := {ledger := {state := {}}}
@@ -22,10 +23,10 @@ def execute (images : Images) (xs : List Action) : Option (List Transaction) := 
       let t ← d.receipt images
       j ← (checkTx images j t).toOption
       receipts := t :: receipts
-    | .call sender target input limit now =>
-      if Calls.precompile target || j.ledger.code sender != [] || j.ledger.code target == [] then
+    | .call sender target input limit now access =>
+      if !Access.valid access || Calls.precompile target || j.ledger.code sender != [] || j.ledger.code target == [] then
         failure
-      let t : Transaction := ⟨none,sender,target,input,limit,0,now,.refused,[],[]⟩
+      let t : Transaction := ⟨none,sender,target,input,limit,0,now,.refused,[],[],access⟩
       let q := ProjectNetwork.input t
       if q.limit != limit then failure
       let o ← World.Execution.run (q.credit j) q.frame

@@ -50,7 +50,7 @@ theorem checkedCode (checked : validated images txs = true)
         · simp only [Creation.activate,Opening.enter,ite_eq_right same]; exact covered _
 
 def client (d : Start) (init rt : Bytes) (s : EVM.Storage.State) (fee : Nat) : Bundle.Item :=
-  ⟨d.request.addr,init ++ d.tx.input,rt,d.request.gas,fee,s,[]⟩
+  ⟨d.request.addr,init ++ d.tx.input,rt,d.request.gas,fee,s,d.request.access⟩
 
 def peer (j : State) (r : Root) : Bundle.Item :=
   ⟨r.addr,[],r.code,0,0,project j r.addr,[]⟩

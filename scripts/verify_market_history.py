@@ -22,7 +22,7 @@ set_option maxHeartbeats 80000000
 
 def network(replay):
     return service_network.market(replay, ROLES,
-        "(Market.deploy creator.val {site}.target.val [] {site}.limit (by decide) (fun _ _ => False)).1",
+        "(Market.deploy creator.val {site}.target.val {site}.access {site}.limit (by decide) (fun _ _ => False)).1",
         properties="""
 def serviceSpec : ServiceRoots.Interface LP.Scope where
   valid := LP.Separate
@@ -32,13 +32,13 @@ def serviceSpec : ServiceRoots.Interface LP.Scope where
     DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u
 """, prove="""
 theorem rootRule (d : Bundle.Item)
-    (same : d.image = Market.code) (fresh : d.post = EVM.Deployment.initial d.target.val [])
-    (budget : 742708 + EVM.Deployment.accessFee [] ≤ d.limit) : serviceSpec.Rule d := by
+    (same : d.image = Market.code) (fresh : d.post = EVM.Deployment.initial d.target.val d.access)
+    (budget : 742708 + EVM.Deployment.accessFee d.access ≤ d.limit) : serviceSpec.Rule d := by
   intro scope sep qs last record
   rw [same,fresh] at record
-  have recorded : Market.Recorded scope d.target (EVM.Deployment.initial d.target.val [])
+  have recorded : Market.Recorded scope d.target (EVM.Deployment.initial d.target.val d.access)
       (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last := by repack_service record
-  exact (Market.delivery.many creator.val d.limit [] budget sep recorded).2
+  exact (Market.delivery.many creator.val d.limit d.access budget sep recorded).2
 """, root_proof="rootRule {site} rfl rfl (by decide)")
 
 

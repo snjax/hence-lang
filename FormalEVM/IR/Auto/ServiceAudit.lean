@@ -24,20 +24,19 @@ theorem FromCreation.audited {boot body base total p allowed ready step policy p
     (protectedCalls : AllOutcomes body allowed policy)
     (reverted : RevertHistory body p allowed ready policy)
     (funded : FundedHistory body p allowed ready step policy paid)
-    {d : Bundle.Item} (same : d.image = body) (fresh : d.post = initial d.target.val [])
+    {d : Bundle.Item} (same : d.image = body) (fresh : d.post = initial d.target.val d.access)
     {qs last} (record : Recorded d.image d.target allowed d.post qs last) :
     Audited p ready step policy paid qs last := by
   rw [same,fresh] at record
-  exact ⟨(created 0 d.target _ [] (Nat.le_refl _)).2.2 record,
+  exact ⟨(created 0 d.target _ d.access (Nat.le_refl _)).2.2 record,
     fun _ mem => protectedCalls record mem,fun _ mem _ stop => reverted record mem stop,
     fun _ mem fee => funded record mem fee⟩
 
 theorem Installation.receipt {boot body base total} (h : Installation boot body base total)
-    (sender target : Address) (gas : Nat) (ok : max base total ≤ gas) :
-    EVM.Deployment.run boot sender.val target.val 0 gas [] =
-      .created body (initial target.val []) total := by
-  have ⟨first,second⟩ := Nat.max_le.mp ok
-  rw [h]
-  simp [show accessFee [] = 0 from rfl, install,Nat.not_lt.mpr first,Nat.not_lt.mpr second]
+    (sender target : Address) (gas : Nat) (access : AccessList)
+    (ok : max base total + accessFee access ≤ gas) :
+    EVM.Deployment.run boot sender.val target.val 0 gas access =
+      .created body (initial target.val access) (total + accessFee access) := by
+  rw [h,ite_eq_left rfl,install,ite_eq_right (by omega),ite_eq_right (by omega)]
 
 end FormalEVM.IR.Auto.ServiceReplay

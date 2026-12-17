@@ -16,7 +16,7 @@ private def boot (j : State) (books : Books) (token : Address) : Except String (
     | throw "creation failed"
   if code != CurveLP.code then throw "runtime differs"
   let t : ProjectReplay.Transaction :=
-    ⟨some 2,101,token,[],12000000,gas,0,.returned code,post.logs,[]⟩
+    ⟨some 2,101,token,[],12000000,gas,0,.returned code,post.logs,[],[]⟩
   let next := Creation.activate token code post j.ledger {}
   return (next, ← inspect [lp] t next none books)
 

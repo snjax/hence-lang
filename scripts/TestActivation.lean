@@ -9,10 +9,10 @@ open FormalEVM DSL.Fixed IR.Auto.Batch ProjectReplay
 private def code : EVM.Bytes := [0x42, 0x5f, 0x55, 0x00]
 private def init := EVM.write 29 0x6100213818341715600f575b5f5ffd5b61000461001d5f396100045ff3 ++ code
 private def deploy : Transaction :=
-  ⟨some 0, 101, 202, [], 100000, 54324, 10, .returned code, [], []⟩
+  ⟨some 0, 101, 202, [], 100000, 54324, 10, .returned code, [], [],[]⟩
 private def other : Transaction := {deploy with deploy := some 1, target := 303}
 private def peerCall : Transaction :=
-  ⟨none, 101, 303, EVM.write 4 0x266cf109, 100000, 43168, 20, .returned [], [], []⟩
+  ⟨none, 101, 303, EVM.write 4 0x266cf109, 100000, 43168, 20, .returned [], [], [],[]⟩
 private def plan : Timed.Plan := {types := [], nonzero := [], delay := 0, slot := 0, writes := []}
 
 private def active (txs : List Transaction) (peer := 303) (images := [code]) :=

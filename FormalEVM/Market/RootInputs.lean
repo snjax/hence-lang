@@ -24,7 +24,7 @@ theorem Funded.checkedInputs (h : Funded lp exchange actions boot body base tota
 def CheckedDeployments (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop :=
   ∀ {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State},
     Bundle.Installed plan j → (∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary) →
-    roots ⊆ plan → (∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val []) →
+    roots ⊆ plan → (∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val d.access) →
     (∀ x ∈ tokens, TokenPeers.Origin x creator j) →
     Funds.total j.ledger.balance < EVM.modulus → (∀ a, Funds.noDelegate (j.ledger.code a) = true) →
     CheckedInputs lp exchange actions boot body base total roots plan creator tokens j

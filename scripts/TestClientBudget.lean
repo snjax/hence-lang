@@ -16,8 +16,8 @@ private def images : ProjectReplay.Images :=
 private def boot : Option Deployment := do
   let coins : List Address := [401,402,403]
   let args := [101,401,402,403,303,100,4000000,0].flatMap (EVM.write 32)
-  let creates ← ProjectReplay.materialize images ((coins.map fun a => ⟨1,101,a,[],12000000,1⟩) ++
-    [⟨2,101,303,[],12000000,1⟩,⟨0,101,202,args,12000000,2⟩])
+  let creates ← ProjectReplay.materialize images ((coins.map fun a => ⟨1,101,a,[],12000000,1,[]⟩) ++
+    [⟨2,101,303,[],12000000,1,[]⟩,⟨0,101,202,args,12000000,2,[]⟩])
   deploy images creates (⟨303,CurveLP.code,none⟩ :: coins.map fun a => ⟨a,Token.code,none⟩)
 
 private def model : ProjectReplay.Model DSL.ThreePool.Pool :=

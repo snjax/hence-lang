@@ -5,7 +5,7 @@ namespace FormalEVM.IR.Auto.Batch.ProjectReplay
 open World World.Execution
 namespace Shield
 
-def request (t : Transaction) : Creation.Request := ⟨t.now,t.sender,t.target,0,t.limit,[]⟩
+def request (t : Transaction) : Creation.Request := ⟨t.now,t.sender,t.target,0,t.limit,t.access⟩
 
 variable {images : Images} {j next : State} {t : Transaction} {index : Nat}
 
@@ -114,11 +114,6 @@ def check (locked : Domain) (token : Address) (test : ScalarTest)
     | _ => false
 
 end Shield
-
-def setup (t : Transaction) : Invocation :=
-  let intrinsic := t.input.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
-  ⟨⟨t.target,t.target,t.sender,0,t.input,t.limit-intrinsic,false⟩,
-   some {timestamp := t.now, warm := fun a => a == t.sender || a == t.target || Calls.precompile a}⟩
 
 def permitted (roots : List Root) (before : List Invocation) :=
   before.all fun i =>

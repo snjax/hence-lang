@@ -52,6 +52,7 @@ def altered (f : ValueReplay.Transaction → ValueReplay.Transaction) :=
 example : [
     altered (fun t => {t with sender := site1.target}),
     altered (fun t => {t with input := [0]}),
+    altered (fun t => {t with access := [(site0.target.val,[0])]}),
     altered (fun t => {t with value := 1}),
     altered (fun t => {t with deploy := some 0}),
     altered (fun t => {t with limit := t.limit + 1}),

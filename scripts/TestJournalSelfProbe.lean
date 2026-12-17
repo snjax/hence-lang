@@ -14,9 +14,9 @@ private def boot : Except String Deployment := do
   let images := [(ThreePool.init,ThreePool.code),(Token.init,Token.code),(CurveLP.init,CurveLP.code)]
   let args := [111,401,402,403,303,100,4000000,0].flatMap (EVM.write 32)
   let coins : List Address := [401,402,403]
-  let tokens := coins.map fun a => ProjectReplay.CreateInput.mk 1 101 a [] 12000000 0
+  let tokens := coins.map fun a => ProjectReplay.CreateInput.mk 1 101 a [] 12000000 0 []
   let some txs := ProjectReplay.materialize images
-      (tokens ++ [⟨2,101,303,[],12000000,0⟩,⟨0,101,202,args,12000000,0⟩]) | throw "creation failed"
+      (tokens ++ [⟨2,101,303,[],12000000,0,[]⟩,⟨0,101,202,args,12000000,0,[]⟩]) | throw "creation failed"
   if !ProjectReplay.validated images txs then throw "invalid images"
   let lp := CurveLP.Replay.model 2 txs "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0
   let roots := ProjectReplay.Root.mk 303 CurveLP.code (some (LeafReplay.tags lp)) ::

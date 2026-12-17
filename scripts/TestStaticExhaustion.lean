@@ -18,7 +18,7 @@ private def boot : Except String (State × Books) := do
     | throw "LP creation failed"
   if code != CurveLP.code then throw "LP runtime differs"
   let t : ProjectReplay.Transaction :=
-    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[]⟩
+    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[],[]⟩
   let j := Creation.activate 303 code post {state := {}} {}
   let books ← inspect [lp] t j none []
   let args := [111,401,402,403,303,100,4000000,0].flatMap (EVM.write 32)

@@ -55,7 +55,7 @@ theorem universal (installed : Bundle.Installed plan j)
 def Deployments (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) : Prop :=
   ∀ {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State},
     Bundle.Installed plan j → (∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary) →
-    roots ⊆ plan → (∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val []) →
+    roots ⊆ plan → (∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val d.access) →
     (∀ x ∈ tokens, TokenPeers.Origin x creator j) →
     Universal lp exchange actions boot body base total roots plan creator tokens j
 
@@ -76,9 +76,9 @@ theorem Required.withNetworks (h : Required lp exchange actions boot body base t
 theorem tokenOrigin {d : Bundle.Item} {l : Bundle.Ledger} {nonce}
     (cert : Bundle.Certified creator nonce plan) (dep : Bundle.Deployed creator l plan j)
     (mem : d ∈ plan) (image : d.image = Token.code)
-    (post : d.post = Token.Creation.installed creator.val d.target.val (EVM.Deployment.initial d.target.val [])) :
+    (post : d.post = Token.Creation.installed creator.val d.target.val (EVM.Deployment.initial d.target.val d.access)) :
     TokenPeers.Origin d.target creator j :=
   ⟨Nat.ne_of_gt (Nat.lt_trans (by decide : 0 < 10) cert.valid.1.1),cert.valid.native mem,
-    (dep.installed d mem).trans image,(dep.state d mem).2.trans (congrArg EVM.Storage.State.current post)⟩
+    (dep.installed d mem).trans image,((dep.state d mem).2.trans (congrArg EVM.Storage.State.current post)).trans rfl⟩
 
 end FormalEVM.Market.Replay

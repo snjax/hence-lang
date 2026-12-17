@@ -21,7 +21,7 @@ theorem Checked.rootAuditsWith (h : Checked raw boot body base total w)
     (sources : Sources lp exchange actions raw)
     (audits : (networkSpec lp exchange actions boot body base total).RootAudits roots plan j check)
     (linked : ∀ d ∈ roots, ServiceNetwork d plan j check)
-    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val []) :
+    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val d.access) :
     (networkSpec lp exchange actions boot body base total).RootAuditsWith
       w.preservesSlots roots plan j check := by
   obtain ⟨p,parsed,_⟩ := (h.deliver sources).parsed
@@ -40,7 +40,7 @@ theorem Checked.rootAuditsWith (h : Checked raw boot body base total w)
 theorem Required.rootSlotAudits (h : Required lp exchange actions boot body base total)
     (audits : (networkSpec lp exchange actions boot body base total).RootAudits roots plan j check)
     (linked : ∀ d ∈ roots, ServiceNetwork d plan j check)
-    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val []) :
+    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val d.access) :
     RootSlotAudits lp exchange actions boot body base total roots plan j check := by
   obtain ⟨raw,w,sources,checked,_⟩ := h.checked
   exact ⟨raw,w,sources,checked,checked.rootAuditsWith sources audits linked images⟩

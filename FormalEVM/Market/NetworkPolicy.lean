@@ -19,7 +19,7 @@ def SlotAudits (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base to
 theorem Required.slotAudits (h : Required lp exchange actions boot body base total)
     (audits : (networkSpec lp exchange actions boot body base total).Audits roots ds j check)
     (linked : ∀ d ∈ roots, ServiceNetwork d ds j check)
-    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val []) :
+    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val d.access) :
     SlotAudits lp exchange actions boot body base total roots ds j check := by
   obtain ⟨raw,w,sources,checked,_⟩ := h.checked
   obtain ⟨p,src,_⟩ := h.parsed

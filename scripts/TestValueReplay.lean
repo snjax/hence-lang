@@ -7,7 +7,7 @@ open FormalEVM FormalEVM.World FormalEVM.IR.Auto.Batch.ValueReplay
 -- A transfer between EOAs pays intrinsic gas. Changing price requires a new receipt.
 def budgets : Balances := [(20,2000000),(21,0)]
 def deposit : Transaction := ⟨none, 20, 21, [], 50000, 21000, 2100000000, .returned [],
-  [], [], 110, 10, [(20,1789890),(21,110)]⟩
+  [], [], 110, 10, [(20,1789890),(21,110)],[]⟩
 def cheaper := {deposit with price := 1, balances := [(20,1978890),(21,110)]}
 #guard firstFailure [] budgets [deposit] == none
 #guard firstFailure [] budgets [cheaper] == none
@@ -29,10 +29,10 @@ def cheaper := {deposit with price := 1, balances := [(20,1978890),(21,110)]}
 def runtime : Bytes := [0x5f,0x5f,0x5f,0x5f,0x60,7,0x60,22,0x5f,0xf1,0x50,0x5f,0x5f,0xfd]
 def boot : Bytes := [0x6d] ++ runtime ++ [0x5f,0x52,0x60,14,0x60,18,0xf3]
 def deploy : Transaction := ⟨some 0, 20, 21, [], 100000, 56171, 1, .returned runtime,
-  [], [], 0, 1, [(20,1943829),(21,0),(22,1)]⟩
+  [], [], 0, 1, [(20,1943829),(21,0),(22,1)],[]⟩
 def payment : Child := ⟨.call 7, 21, 22, [], .returned [], 2300, 0,1⟩
 def rollback : Transaction := ⟨none, 20, 21, [], 50000, 30322, 2, .reverted [],
-  [], [payment], 7, 1, [(20,1913507),(21,0),(22,1)]⟩
+  [], [payment], 7, 1, [(20,1913507),(21,0),(22,1)],[]⟩
 def replay (t : Transaction) :=
   firstFailure [(boot, runtime)] (budgets ++ [(22,1)]) [deploy,t]
 #guard replay rollback == none

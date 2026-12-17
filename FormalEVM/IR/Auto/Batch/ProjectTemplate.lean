@@ -27,7 +27,7 @@ def Family (boot rt : Bytes) (others : Images) (ctor : Constructor σ) (targets 
 theorem selected (cert : Timed.Verified boot rt p ctor slots safe)
     (ok : Valid ((boot,rt)::others) ps c) (selection : Selects ctor targets ps c) :
     ProjectReplay.binds ctor targets (roles ps) (history ((boot,rt)::others) ps c) = true := by
-  obtain ⟨_,b,r,hit,_,created⟩ := ok.created c (.head _)
+  obtain ⟨_,_,b,r,hit,_,created⟩ := ok.created c (.head _)
   simp [ok.clientIndex] at hit
   obtain ⟨rfl,rfl⟩ := hit
   obtain ⟨_,_,_,s,src,_⟩ := cert.deployed created

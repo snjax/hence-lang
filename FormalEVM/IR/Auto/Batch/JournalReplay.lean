@@ -15,6 +15,7 @@ structure Sample where
   frame : Frame
   receipt : FrameReplay.Run
   keep : Bool
+  access : EVM.Deployment.AccessList := []
 
 def Sample.record (q : Sample) : RecordedCall :=
   ⟨q.entry,q.frame,q.receipt.result,q.keep⟩
@@ -25,7 +26,7 @@ def play (j : State) : List Request → Option (List Sample × State)
     if ¬ i.payable j then none else
       let r ← FrameReplay.run (i.credit j) i.frame
       let (qs,k) ← play (i.settle j r.result) tail
-      return (⟨i.credit j,i.frame,r,i.keep⟩ :: qs,k)
+      return (⟨i.credit j,i.frame,r,i.keep,i.access⟩ :: qs,k)
 
 theorem play_erase (j : State) (xs : List Request) :
     (play j xs).map (fun p => (p.1.map Sample.record,p.2)) = driveJournal j xs := by
@@ -79,11 +80,11 @@ theorem ready.sound {network keys j xs} (ok : ready network keys j xs = true) :
 def Sample.tx (q : Sample) : ProjectReplay.Transaction :=
   let f := q.frame
   let o := q.receipt.result
-  let limit := f.gas + Request.intrinsic f.data
+  let limit := f.gas + Request.intrinsic f.data + EVM.Deployment.accessFee q.access
   let gross := limit - o.gasLeft
   let logs := o.pending.ledger.state.logs.drop q.entry.ledger.state.logs.length
   ⟨none,f.sender,f.owner,f.data,limit,gross - EVM.Storage.cappedRefund gross o.pending.ledger.state.refund,
-    q.entry.ledger.state.timestamp,o.exit,logs,o.observed.map ProjectReplay.child⟩
+    q.entry.ledger.state.timestamp,o.exit,logs,o.observed.map ProjectReplay.child,q.access⟩
 
 /-- A STATICCALL to an ordinary account without code returns zero bytes.
     Require a single isolated child from the actual execution and a clean
@@ -250,7 +251,7 @@ def call (sender target : Address) (data : Bytes) (gas : Nat) (now : Fin EVM.mod
   keep }
 
 def inputs (txs : List ProjectReplay.Transaction) : List Request :=
-  txs.map fun t => {toInvocation := ProjectReplay.setup t}
+  txs.map fun t => {toInvocation := ProjectReplay.setup t, access := t.access}
 
 open ProjectReplay DSL.Fixed Timed
 

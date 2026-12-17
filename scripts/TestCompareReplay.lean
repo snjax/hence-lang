@@ -7,7 +7,7 @@ open FormalEVM.World FormalEVM.IR.Auto.Batch.ValueReplay FormalEVM.IR.Auto.Batch
 
 def budgets : Balances := [(20,2000000),(21,0)]
 def pay : Transaction := ⟨none, 20, 21, [], 50000, 21000, 2100000000, .returned [],
-  [], [], 110, 10, [(20,1789890),(21,110)]⟩
+  [], [], 110, 10, [(20,1789890),(21,110)],[]⟩
 def cheap := {pay with price := 1, balances := [(21,110),(20,1978890)]}
 def extra := {cheap with balances := [(20,1978880),(21,120)]}
 def costly := {pay with used := 22000, balances := [(20,1779890),(21,110)]}
@@ -21,6 +21,9 @@ def ok (x y : Transaction) : Bool := (summarize budgets [x] [y]).map (·.differe
 
 #guard differ called {called with children := called.children.map fun c => {c with depth := 2}}
 #guard summarize budgets [pay] [] == none
+#guard summarize budgets [pay] [{pay with access := [(21,[])]}] == none
+#guard summarize budgets [{pay with access := [(21,[1,2])]}]
+  [{pay with access := [(21,[2,1])]}] == none
 #guard summarize budgets [pay] [{pay with now := 0}] == none
 #guard summarize budgets [pay] [{pay with value := 0}] == none
 #guard summarize budgets [pay] [{pay with sender := 22}] == none

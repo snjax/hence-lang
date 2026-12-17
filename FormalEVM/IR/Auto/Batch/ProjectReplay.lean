@@ -1,9 +1,10 @@
+import FormalEVM.IR.Auto.Access
 import FormalEVM.IR.Auto.Batch.History
 import FormalEVM.IR.Auto.Batch.PairScope
 
 /-! Independent check of finite Cancun traces for local constructors and
 zero-value top-level calls. Addresses are supplied by the environment. Assume
-valid envelopes, empty access lists, supplied timestamps and a coinbase outside
+valid envelopes, supplied access lists and timestamps and a coinbase outside
 the project. No sender nonce or ETH settlement is modelled. -/
 namespace FormalEVM.IR.Auto.Batch.ProjectReplay
 open World World.Execution
@@ -30,6 +31,10 @@ structure Transaction where
   result : Exit
   logs : List EVM.Storage.Log
   children : List Child
+  access : EVM.Deployment.AccessList := []
+
+def setup (t : Transaction) : Invocation :=
+  Access.call t.sender t.target 0 t.input t.limit t.now t.access
 
 abbrev Images := List (Bytes × Bytes)
 
@@ -71,26 +76,22 @@ structure Runner (α : Type) where
 
 def checkUsing {α : Type} (runner : Runner α)
     (images : Images) (j : State) (t : Transaction) : Except String (State × Option α) := do
-  if Calls.precompile t.target || j.ledger.code t.sender != [] then
+  if !Access.valid t.access || Calls.precompile t.target || j.ledger.code t.sender != [] then
     throw "invalid account"
   if let some i := t.deploy then
     let some (boot, image) := images[i]? | throw "missing image"
     if j.ledger.nonce t.target != 0 || j.ledger.code t.target != [] || t.target == t.sender then
       throw "occupied address"
     let .created code post gas := Creation.run (boot ++ t.input)
-        ⟨t.now, t.sender, t.target, 0, t.limit, []⟩ | throw "creation failed"
+        ⟨t.now, t.sender, t.target, 0, t.limit, t.access⟩ | throw "creation failed"
     if code != image || t.result != .returned code then throw "runtime differs"
     if gas != t.used then throw s!"creation used {gas} gas"
     if post.logs != t.logs || !t.children.isEmpty then throw "creation effects differ"
     return (Creation.activate t.target code post j.ledger {},none)
   if j.ledger.code t.target == [] then throw "no runtime"
-  let intrinsic := t.input.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
-  if t.limit < intrinsic then throw "intrinsic gas"
-  let o : Opening := {
-    timestamp := t.now
-    warm := fun a => a == t.sender || a == t.target || Calls.precompile a }
-  let some (a,trace) := runner.invoke (o.enter j)
-      ⟨t.target, t.target, t.sender, 0, t.input, t.limit - intrinsic, false⟩
+  if t.limit < Access.intrinsic t.input + EVM.Deployment.accessFee t.access then
+    throw "intrinsic gas"
+  let some (a,trace) := runner.invoke ((setup t).enter j) (setup t).frame
     | throw "unsupported execution"
   if a.exit != t.result then throw "exit differs"
   if a.observed.map child != t.children then throw "call trace differs"

@@ -26,10 +26,10 @@ private def images := [image relay, image code]
 private def grant (amount : Nat) := write 4 0x095ea7b3 ++ write 32 42 ++ write 32 amount
 private def read := write 4 0xdd62ed3e ++ write 32 42 ++ write 32 41
 private def deploy : Transaction :=
-  ⟨some 1,77,303,[],100000,54900,10,.returned code,[],[]⟩
-private def approval : Transaction := ⟨none,77,303,grant 12,100000,43456,15,.returned [],[],[]⟩
+  ⟨some 1,77,303,[],100000,54900,10,.returned code,[],[],[]⟩
+private def approval : Transaction := ⟨none,77,303,grant 12,100000,43456,15,.returned [],[],[],[]⟩
 private def clientTx : Transaction :=
-  ⟨some 0,77,404,[],100000,56412,20,.returned relay,[],[]⟩
+  ⟨some 0,77,404,[],100000,56412,20,.returned relay,[],[],[]⟩
 private def txs := [deploy,{deploy with target := 505},approval,clientTx]
 private def tx (x : World.Address) (data : Bytes) (keep := true) : ServiceReplay.Request :=
   {frame := ⟨x,x,41,0,data,180000,false⟩,keep}

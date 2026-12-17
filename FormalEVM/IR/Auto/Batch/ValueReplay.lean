@@ -1,9 +1,10 @@
+import FormalEVM.IR.Auto.ServiceJournal
 import FormalEVM.IR.Auto.Batch.FrameReplay
 import FormalEVM.IR.Auto.Batch.ProjectReplay
 
 /-! Finite Cancun histories with ETH transfers. The input fixes initial balances,
 effective gas prices, timestamps, fresh addresses and valid transaction envelopes.
-No access lists, precompiles, external block rewards or outside activity. Only
+No precompiles, external block rewards or outside activity. Only
 local constructors are supported. Runtime frames use the shared world machine. -/
 namespace FormalEVM.IR.Auto.Batch.ValueReplay
 open World World.Execution
@@ -57,6 +58,7 @@ structure Transaction where
   value : Nat
   price : Nat
   balances : Balances
+  access : EVM.Deployment.AccessList := []
 
 private def setBalance (j : State) (who : Address) (amount : Nat) : State :=
   {j with ledger := {j.ledger with
@@ -71,17 +73,18 @@ private def create (images : Images) (index : Nat) (j : State) (t : Transaction)
   if j.ledger.nonce t.target != 0 || j.ledger.code t.target != [] then
     throw "occupied address"
   let .created code post gas := EVM.Deployment.run (boot ++ t.input)
-      t.sender.val t.target.val t.value t.limit [] | throw "local creation failed"
+      t.sender.val t.target.val t.value t.limit t.access | throw "local creation failed"
   if code != image || t.result != .returned code then throw "runtime differs"
   if gas != t.used then throw s!"creation used {gas} gas"
   if post.logs != t.logs || !t.children.isEmpty then throw "creation effects differ"
   return Creation.activate t.target code post j.ledger {}
 
-private def invoke (before paid : State) (t : Transaction) :
+private def invoke (j : State) (t : Transaction) :
     Except String (State × Option FrameReplay.Node) := do
-  let intrinsic := t.input.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
-  if t.limit < intrinsic then throw "intrinsic gas"
-  let f : World.Frame := ⟨t.target, t.target, t.sender, t.value, t.input, t.limit - intrinsic, false⟩
+  let some req := ServiceReplay.Request.funded t.sender t.target t.value t.input t.limit
+      t.price t.now t.access | throw "intrinsic gas"
+  let paid := req.credit j
+  let f := req.frame
   let some run := FrameReplay.run paid f | throw "unsupported execution"
   let a := run.result
   if a.exit != t.result then throw "exit differs"
@@ -93,12 +96,11 @@ private def invoke (before paid : State) (t : Transaction) :
       throw s!"child {i} differs (depth {node.depth}, forwarded {o.frame.gas}, used {o.frame.gas - o.gasLeft})"
   -- The frame checkpoint already includes msg.value. Roll it back as well
   -- on a root failure, leaving only the prepaid gas outside the checkpoint.
-  let post := a.finish before
+  let post := a.finish (req.before j)
   if post.ledger.state.logs != t.logs then throw "logs differ"
-  let gross := t.limit - a.gasLeft
-  let gas := gross - EVM.Storage.cappedRefund gross post.ledger.state.refund
+  let gas := req.used a post
   if gas != t.used then throw s!"call used {gas} gas"
-  return (post,some (.frame paid f a run.children run.writes))
+  return (req.settle j a,some (.frame paid f a run.children run.writes))
 
 /-- The supplied effective price buys the gas limit before execution. At
     settlement only used gas is charged. The fee recipient lies outside the
@@ -106,7 +108,7 @@ private def invoke (before paid : State) (t : Transaction) :
     spending its full balance, so value CALLs pay the correct account cost. -/
 def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transaction) :
     Except String (State × Option FrameReplay.Node) := do
-  if Calls.precompile t.target || Calls.precompile t.sender || j.ledger.code t.sender != [] then
+  if !Access.valid t.access || Calls.precompile t.target || Calls.precompile t.sender || j.ledger.code t.sender != [] then
     throw "invalid account"
   if !accounts.contains t.sender || !accounts.contains t.target ||
       !t.children.all (fun c => accounts.contains c.sender && accounts.contains c.target) then
@@ -115,18 +117,17 @@ def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transac
   let upfront := t.limit * t.price
   let funds := j.ledger.balance t.sender
   if funds < upfront + t.value then throw "insufficient balance"
-  let o : Opening := {
-    timestamp := t.now
-    warm := fun a => a == t.sender || a == t.target || Calls.precompile a }
-  let opened := o.enter (setBalance j t.sender (funds - upfront))
-  let before := {opened with ledger := {opened.ledger with
-    nonce := fun a => if a = t.sender then 1 else j.ledger.nonce a}}
-  let paid := {before with ledger := before.ledger.transfer t.sender t.target t.value}
-  let (post,root) ← match t.deploy with
-    | some i => do pure (← create images i paid t,none)
-    | none => invoke before paid t
-  let settled := setBalance post t.sender
-    (post.ledger.balance t.sender + (t.limit - t.used) * t.price)
+  let (settled,root) ← match t.deploy with
+    | some i => do
+      let o := Access.opening t.sender t.target t.now t.access
+      let opened := o.enter (setBalance j t.sender (funds - upfront))
+      let before := {opened with ledger := {opened.ledger with
+        nonce := fun a => if a = t.sender then 1 else j.ledger.nonce a}}
+      let paid := {before with ledger := before.ledger.transfer t.sender t.target t.value}
+      let post ← create images i paid t
+      pure (setBalance post t.sender
+        (post.ledger.balance t.sender + (t.limit - t.used) * t.price),none)
+    | none => invoke j t
   if t.balances.length != accounts.length then throw "balance count differs"
   for a in accounts do
     if !t.balances.contains (a, settled.ledger.balance a) then

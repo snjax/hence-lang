@@ -143,7 +143,7 @@ def batch(files, directory, *, base, total, compare=False):
         funded = dict(theorem="Market.Replay.Funded", conditions="coverage.networks.funded",
                       checked="Market.Replay.fundingCheck", balances="afterCreatePrefix")
     plan, link = service_network.market(replay, ROLES,
-        "service.installation.receipt creator {site}.target {site}.limit (by decide)",
+        "service.installation.receipt creator {site}.target {site}.limit {site}.access (by decide)",
         extra=f" (service : Market.Replay.Required {args}) (tokenImage : image1 = Token.code)",
         properties=f"""def serviceSpec := Market.Replay.networkSpec {args}
 def tokenSites := [{tokens}]

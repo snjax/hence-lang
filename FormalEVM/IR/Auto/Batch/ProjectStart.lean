@@ -207,7 +207,7 @@ theorem created {index : Nat} (found : locateFrom images j ts = some d)
             (s := post) (peers := j.ledger) (opening := {})
           obtain ⟨other,installed,path⟩ := follow found clear placed.1 (st := post)
             (by simpa only [project] using placed.2)
-          exact ⟨other,installed,⟨t.target,boot ++ t.input,code,t.limit,fee,post,[]⟩,rfl,
+          exact ⟨other,installed,⟨t.target,boot ++ t.input,code,t.limit,fee,post,t.access⟩,rfl,
             ⟨Shield.request t,t.input,rfl,rfl,deploy,rfl⟩,path⟩
         next => exact ih found chosen
 

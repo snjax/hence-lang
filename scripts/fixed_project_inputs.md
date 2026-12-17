@@ -13,6 +13,11 @@ The file contains one JSON array in execution order. Each object supplies
 `gasLimit` and `timestamp`. A deployment has the additional field `role`.
 Its input contains just the ABI constructor arguments, and `to` is the
 address supplied by the deployment environment. Calls use full calldata.
+Each deployment or call may carry an RPC `accessList` of objects containing
+a 20-byte `address` and an array of 32-byte `storageKeys`. Omission means
+`[]`. Fees count every entry, including duplicates. Warmth lasts one
+transaction and is shared with its child calls. The separate `frameGas`
+request format starts after intrinsic gas and rejects this field.
 Unknown fields, including claimed gas usage, outputs, logs and nested
 calls, are rejected.
 
@@ -114,7 +119,7 @@ such collisions. `ProjectSymbolic.Family` and
 remain available for callers using the lower-level admission checks.
 
 This mode shares the Fixed replay envelope. Assume valid transactions,
-external senders, zero value, empty access lists, supplied deployment addresses
+external senders, zero value, supplied deployment addresses
 and timestamps, and a coinbase outside the project. It does not establish
 nonce-derived CREATE addresses or ETH fee settlement. A revert is a valid
 outcome when the model agrees. Failed creation or unsupported execution

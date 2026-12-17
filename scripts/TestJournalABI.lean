@@ -25,7 +25,7 @@ private def route (hs : List DSL.Fixed.Header) :=
 #guard !FrameProof.Remote.networkPeers [[issuer]] [[0xf1,0x00]]
 
 private def sample : Deployment :=
-  ⟨{ledger := {state := {}}},[],[],⟨some 0,101,202,[],0,0,0,.returned [],[],[]⟩⟩
+  ⟨{ledger := {state := {}}},[],[],⟨some 0,101,202,[],0,0,0,.returned [],[],[],[]⟩⟩
 
 private def toLP (bs : Bytes) :=
   requestsWithABI [⟨303,image,some (headers.map fun h => EVM.methodID h.canonical)⟩,
