@@ -234,7 +234,7 @@ private theorem acceptedOnly (ok : (relay d j f o).exit.success = true) :
     unfold Proof.Account.Proxy.denied at ok
     split at ok <;> contradiction
 
-private theorem activated (ok : (adminReceipt d j f).exit.success = true) :
+theorem activated (ok : (adminReceipt d j f).exit.success = true) :
     (project (adminReceipt d j f).pending f.owner).current =
       ((project j f.owner).store (context j f) tag 1).current := by
   unfold adminReceipt at ok ⊢
