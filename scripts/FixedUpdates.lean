@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.InferUpdates
-import FormalEVM.EVM.Keccak
+import FormalEVM.IR.Auto.ErrorABI
 import Lean.Data.Json
 
 namespace FormalEVM.IR.Auto.Update
@@ -14,18 +14,32 @@ private def emission (log : Emission) : IO Json := do
     ("tag", toJson (EVM.keccak log.event.canonical.toUTF8.toList)),
     ("args", toJson (index.zip (log.values.map Source.json)))]
 
-def callRows (plans : List (List Test × Plan)) : IO (List Json) := do
+def callRows (plans : List (List Test × Plan)) (errors : List DSL.Fixed.ErrorDecl := []) :
+    IO (List Json) := do
+  unless DSL.Fixed.ErrorDecl.catalogValid errors do
+    throw <| IO.userError "invalid or ambiguous ABI error catalogue"
   let rows ← plans.mapM fun (before, p) => do
     unless p.header.valid && !p.header.view do throw <| IO.userError "invalid update header"
     unless p.header.outputs.isEmpty || p.header.outputs = [.scalar .bool] do
       throw <| IO.userError "unsupported update output"
+    let mut failures := #[]
+    let mut tests := #[]
+    for test in p.tests, i in [:p.tests.length] do
+      if let .guard op x y name values := test then
+        let some decl := errors.find? (·.name == name)
+          | throw <| IO.userError s!"unknown ABI error {name}"
+        failures := failures.push (toString i, Json.mkObj [
+          ("selector", toJson decl.selector), ("args", toJson (values.map Source.json))])
+        tests := tests.push (.arr #[.str op, x.json, y.json] : Json)
+      else tests := tests.push test.json
     return Json.mkObj <| [
       ("name", toJson p.header.name),
       ("selector", toJson (EVM.methodID p.header.canonical)),
       ("types", toJson (p.header.layout.map (·.abi))),
-      ("tests", toJson (p.tests.map Test.json)),
+      ("tests", toJson tests),
       ("writes", toJson (p.writes.map fun (k,v) => (k, v.json))),
       ("logs", toJson (← p.logs.mapM emission))] ++
+      (if failures.isEmpty then [] else [("errors", Json.mkObj failures.toList)]) ++
       (if p.header.outputs.isEmpty then [] else [("ack", toJson true)]) ++
       (if before.isEmpty then [] else [("before", toJson (before.map Test.json))])
   return rows
@@ -35,6 +49,9 @@ def exportCalls (plans : List (List Test × Plan)) : IO Unit := do
 
 def exportPlans (plans : List Plan) : IO Unit :=
   exportCalls (plans.map ([],·))
+
+def exportActions (plans : List Plan) (errors : List DSL.Fixed.ErrorDecl) : IO Unit := do
+  IO.println (toJson (← callRows (plans.map ([],·)) errors)).compress
 
 -- Keep the replay partition in one place for both Lean and the lifter.
 def exportLocalRows (data : LocalRows) : IO Unit := do

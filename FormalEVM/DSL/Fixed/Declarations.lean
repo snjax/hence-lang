@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.Core
+import FormalEVM.DSL.Fixed.Protocol
 import Lean.Elab.Tactic.ElabTerm
 
 namespace FormalEVM.DSL.Fixed
@@ -11,6 +11,11 @@ elab "declared_events " ns:ident : term => do
   if (← getEnv).contains name then
     return mkConst name
   mkListLit (mkConst ``DSL.Fixed.Event) []
+
+elab "declared_errors " ns:ident : term => do
+  let name := ns.getId ++ `errors
+  if (← getEnv).contains name then return mkConst name
+  mkListLit (mkConst ``DSL.Fixed.ErrorDecl) []
 
 /-- Reduce just the named predicate, without executing any user tactic.
 An omitted condition is True. An ill-typed declaration is an error. -/

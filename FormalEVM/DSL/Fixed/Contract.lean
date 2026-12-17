@@ -15,6 +15,10 @@ scoped syntax ident noWs "(" term,* ")" : term
 scoped syntax "indexed" wireTy : wireParam
 scoped syntax wireTy : wireParam
 scoped syntax "event" ident "(" wireParam,* ")" : wireEvent
+scoped syntax "error" ident "(" wireTy,* ")" : wireEvent
+scoped syntax:lead "require" "(" term ")" ("else" ident "(" term,* ")")? : term
+scoped macro_rules
+  | `(require ($cond:term)) => `(DSL.Fixed.require $cond)
 scoped syntax "constructor" "(" (ident ":" wireTy),* ")" "=>" term : wireCtor
 scoped syntax "state" ident,+ ":" ident : wireState
 scoped syntax "state" ident,+ ":" ident "[" ident "]" : wireState
@@ -22,6 +26,18 @@ scoped syntax "state" ident,+ ":" ident "[" ident "," ident "]" : wireState
 scoped syntax "contract" ident "(" ident "," ident ")" "{"
   wireState+ (&"reserve" num)?
   ("invariant" term)* wireEvent* ("let" ident ":=" term)* (wireCtor)? wireTransition* wireEntry* "}" : command
+
+-- Resolve error names before Lean elaboration. A local binding must not
+-- silently change which ABI declaration a guard refers to.
+private def bindErrors (errors : Array (Ident × Ident × Nat)) (row : TSyntax cat) :
+    MacroM (TSyntax cat) := do
+  let out ← row.raw.replaceM fun stx => do
+    let `(require ($cond:term) else $id:ident ($args:term,*)) := stx | return none
+    let some (_,decl,n) := errors.find? (·.1.getId == id.getId)
+      | Macro.throwErrorAt id "unknown ABI error"
+    unless n == args.getElems.size do Macro.throwErrorAt id "wrong argument count for ABI error"
+    return some (← `(requireOr $cond $decl:ident [$args,*])).raw
+  return ⟨out⟩
 
 private def parameter : TSyntax `wireParam → MacroM Term
   | `(wireParam| indexed $t:wireTy) => do `(($(← abiField t), true))
@@ -209,8 +225,24 @@ macro_rules
     checkParams #[s,c] keys
     let decls ← keys.mapM fun name => do
       pure (mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope name.getId))
-    let defs ← defs.mapM (inferUpdates s ps)
-    let ms ← ms.mapM (inferUpdates s ps)
+    let mut errors := #[]
+    let mut errorDefs := #[]
+    for e in es do
+      if let `(wireEvent| error $id:ident ($ts:wireTy,*)) := e then
+        let tag := Syntax.mkStrLit id.getId.toString
+        if errors.any (fun (x : Ident × Ident × Nat) => x.1.getId == id.getId) then
+          Macro.throwErrorAt id "duplicate ABI error"
+        let fields ← ts.getElems.mapM abiField
+        let decl := mkIdentFrom id (← withFreshMacroScope <| MonadQuotation.addMacroScope id.getId)
+        let mut words := 0
+        for ty in ts.getElems do
+          match ty with
+          | `(wireTy| $_:ident [$len:num]) => words := words + len.getNat
+          | _ => words := words + 1
+        errors := errors.push (id,decl,words)
+        errorDefs := errorDefs.push (← `(def $decl : ErrorDecl := ⟨$tag, [$fields,*]⟩)).raw
+    let defs ← defs.mapM fun d => do bindErrors errors (← inferUpdates s ps d)
+    let ms ← ms.mapM fun m => do bindErrors errors (← inferUpdates s ps m)
     let mut helpers : Array Transition := #[]
     for row in defs do
       let `(wireTransition| internal $name:ident ($args:ident,*) $[: $rt:ident]? => $b) := row
@@ -244,8 +276,13 @@ macro_rules
       let mut pred := first
       for p in ps[1:] do pred ← `($pred ∧ $p)
       cmds := cmds.push (← `(invariant ($s) := $pred)).raw
+    if !errors.isEmpty then
+      let ids := errors.map (·.2.1)
+      cmds := (cmds ++ errorDefs).push
+        (← `(def $(mkIdent `errors) : List ErrorDecl := [$ids:ident,*])).raw
     let mut names := #[]
     for e in es do
+      if e matches `(wireEvent| error $_:ident ($_:wireTy,*)) then continue
       let `(wireEvent| event $id:ident ($args:wireParam,*)) := e | Macro.throwUnsupported
       let tag := Syntax.mkStrLit id.getId.toString
       let inputs ← args.getElems.mapM parameter

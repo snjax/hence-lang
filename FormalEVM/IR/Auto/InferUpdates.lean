@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Inference
-import FormalEVM.DSL.Fixed.Protocol
+import FormalEVM.IR.Auto.ErrorABI
 import FormalEVM.DSL.Checked
 import Lean.Elab.Tactic.ElabTerm
 
@@ -21,6 +21,7 @@ inductive Source where
   deriving Repr, ToExpr, DecidableEq
 
 inductive Test where
+  | guard (op : String) (lhs rhs : Source) (errorName : String) (values : List Source)
   | eq (lhs rhs : Source)
   | lt (lhs rhs : Source)
   | le (lhs rhs : Source)
@@ -40,6 +41,7 @@ def Source.json : Source → Json
   | .time => toJson ("time", 0)
 
 def Test.json : Test → Json
+  | .guard op x y name vs => .arr #[.str op, x.json, y.json, .str name, toJson (vs.map Source.json)]
   | .add x y => .arr #[.str "add", x.json, y.json]
   | .sub x y => .arr #[.str "sub", x.json, y.json]
   | .subFinite x y => .arr #[.str "subFinite", x.json, y.json]
@@ -121,6 +123,20 @@ private partial def Scope.prefix {α : Type} (env : Scope) (term : Expr)
       return ← withLocalDeclD `tmp (mkConst ``Nat) fun x =>
         Scope.prefix {env with temps := env.temps.push x} (mkApp body.appArg! x)
           (tests.push test) k stop
+    if guard.isAppOfArity ``DSL.Fixed.requireOr 4 then
+      let #[p,_,decl,values] := guard.getAppArgs | throwError "invalid typed guard"
+      let .lit (.strVal name) ← whnf (← mkAppM ``ErrorDecl.name #[decl])
+        | throwError "expected a static ABI error name"
+      let operands ← (← elements values).mapM env.source
+      let mut tagged := tests
+      for test in ← env.conditions p do
+        let (op,x,y) ← match test with
+          | .eq x y => pure ("eq",x,y)
+          | .lt x y => pure ("lt",x,y)
+          | .le x y => pure ("le",x,y)
+          | _ => throwError "expected a predicate in a typed guard"
+        tagged := tagged.push (.guard op x y name operands.toList)
+      return ← env.prefix (mkApp body.appArg! (mkConst ``Unit.unit)) tagged k stop
     if guard.isAppOf ``DSL.Fixed.require then
       return ← env.prefix (mkApp body.appArg! (mkConst ``Unit.unit))
         (tests ++ (← env.conditions guard.appFn!.appArg!).toArray) k stop

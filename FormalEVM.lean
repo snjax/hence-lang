@@ -99,6 +99,7 @@ import FormalEVM.DSL.Checked.Scale
 import FormalEVM.DSL.Fixed.Post
 import FormalEVM.IR.Auto.Batch.Post
 import FormalEVM.IR.Auto.Remote.Sequence.EventReplay
+import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay
 import FormalEVM.DSL.Fixed.CheckedMax
 import FormalEVM.DSL.Fixed.CheckedMath
 import FormalEVM.IR.Auto.Batch.TokenPeer
