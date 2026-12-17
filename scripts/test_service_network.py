@@ -10,7 +10,15 @@ import verify_market_history as market
 
 CONTROLS = """
 namespace FormalEVM.Request
-open Proof IR.Auto.Batch
+open Proof IR.Auto.Batch IR.Auto.ServiceReplay
+
+-- The same theorem delivers the two separate DSL audits and a joint world
+-- for calls alternating between the two Market instances in any order.
+example (h : NetworkDelivery) : Histories site2 := h.2.2.2.1
+example (h : NetworkDelivery) : Histories site3 := h.2.2.2.2.1
+example (h : NetworkDelivery) :
+    ServiceRoots.Histories [site2,site3] plan launched World.Execution.Coverage.Ordinary :=
+  h.2.2.2.2.2
 
 -- The pools have identical constructor and runtime images. Swapping the two
 -- roles must still break both the receipt binding and the CREATE derivation.

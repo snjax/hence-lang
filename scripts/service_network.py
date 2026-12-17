@@ -1,11 +1,12 @@
-"""Emit a checked CREATE plan and an arbitrary-request theorem per service root.
+"""Emit a checked CREATE plan and arbitrary-request theorems for linked roots.
 
 The caller supplies Lean templates for each kind of constructor and for
 the service interface. Only numeric data is interpolated from the workload.
 """
 from value_replay import account, uint
 
-MODULES = ("FormalEVM.Proof.Bundle", "FormalEVM.IR.Auto.ServiceNetwork")
+MODULES = ("FormalEVM.Proof.Bundle", "FormalEVM.IR.Auto.ServiceNetwork",
+           "FormalEVM.IR.Auto.ServiceRoots")
 OPEN = "open Proof IR.Auto.ServiceReplay\n"
 
 
@@ -37,9 +38,15 @@ def generate(replay, roles, constructors, root_index, *, arguments, properties, 
     # (and function-valued postconditions) while searching for a duplicate.
     goals = " ∧\n  ".join(f"Histories {names[i]}" for i in roots)
     calls = ",\n    ".join(root_proof.format(site=names[i], index=i) for i in roots)
+    members = "List.Sublist.slnil"
+    for i in reversed(range(len(names))):
+        ctor = "cons_cons" if i in roots else "cons"
+        members = f"(List.Sublist.{ctor} {names[i]} {members})"
     creator = account(replay.rows[0]["from"])
     declarations = OPEN + f"def creator : World.Address := {creator}\n" + "".join(items) + f"""
 def plan : List Bundle.Item := [{", ".join(names)}]
+
+def serviceRoots : List Bundle.Item := [{", ".join(names[i] for i in roots)}]
 
 def matchesPlan (txs : List ValueReplay.Transaction) (ds : List Bundle.Item) : Bool :=
   let rows := txs.take ds.length
@@ -66,7 +73,8 @@ def NetworkDelivery : Prop :=
   matchesPlan trace plan = true ∧
   Bundle.Certified creator 0 plan ∧
   Bundle.Deployed creator settled plan launched ∧
-  {goals}
+  {goals} ∧
+  ServiceRoots.Histories serviceRoots plan launched World.Execution.Coverage.Ordinary
 """
     valid = "Bundle.receiptsNil"
     for i in reversed(range(len(names))):
@@ -87,7 +95,9 @@ theorem networkDelivery {arguments} : NetworkDelivery := by
   have linked (d : Bundle.Item) (mem : d ∈ plan) :
       ServiceNetwork d plan launched World.Execution.Coverage.Ordinary :=
     ServiceNetwork.dynamic cert free mem (extra := []) (fun _ _ => .inl rfl) checked
+  have subset : serviceRoots ⊆ plan := List.Sublist.subset {members}
   exact ⟨by native_decide, cert, cert.deployed settled free,
-    {calls}⟩
+    {calls},
+    ServiceRoots.certify (cert.deployed settled free).installed linked subset⟩
 """
     return declarations, binding
