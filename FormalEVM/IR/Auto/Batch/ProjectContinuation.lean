@@ -23,7 +23,7 @@ variable {init rt code : Bytes} {peers : Images} {roles : List (Nat × Address)}
 def snapshot (j : State) (d : Bundle.Item) := peer j ⟨d.target,j.ledger.code d.target,none⟩
 
 /-- Each root's code and initial storage come from the updated ledger. -/
-private theorem relink (native : ∀ d ∈ net, Calls.precompile d.target = false)
+theorem relink (native : ∀ d ∈ net, Calls.precompile d.target = false)
     (covered : ∀ x, Coverage.accepts (j.ledger.code x) = true) :
     let roots := net.map (snapshot j)
     Bundle.Installed roots j ∧ ∀ d ∈ roots, ServiceNetwork d roots j Coverage.Ordinary := by
