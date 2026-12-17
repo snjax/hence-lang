@@ -235,7 +235,9 @@ def forecast_report(report, data, raw, audit):
                   "state and resets transaction-local state. Calls start with zero value, depth "
                   "and transient storage. Only sender, client and precompiles start warm. The "
                   "source history, ABI results, ordered token requests, replies, logs and prices "
-                  "refer to the same execution. Used gas includes calldata and capped refunds. "
+                  "refer to the same execution. All seeded and accessed token balances and "
+                  "allowances match the model after every transaction. Used gas includes "
+                  "calldata and capped refunds. "
                   "Deployment includes intrinsic and deposit with a fresh address, zero value, "
                   "empty access list and no suffix. No live state or token deployment history "
                   "is verified.")

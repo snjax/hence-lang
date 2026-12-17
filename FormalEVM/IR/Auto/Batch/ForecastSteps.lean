@@ -12,6 +12,7 @@ set_option maxRecDepth 16000
 structure Prediction where
   answer : Answer
   dialogue : List (Request × Nat)
+  closing : Ledger
 
 variable {σ : Type} {c : Bytes} {pre : σ → Storage.State → Prop}
 
@@ -29,10 +30,11 @@ def projectAll (b : Batch) (rows : List (Row c pre)) :
     guard (d.header.accepts args)
     let prog := d.admit s ⟨q.sender.val,b.client.val,q.timestamp⟩ args
     let step ← predict b.peers b.client row.reads l row.schedule prog
+    guard (accepts (d.header.outputs.flatMap Field.layout) step.result.values)
     let answer := Answer.mk d.header.canonical row.frame step.result.values
         (row.schedule.map (·.canonical)) step.cells
     let tail ← projectAll b rows step.result.state step.closing q.timestamp qs
-    return ⟨answer,step.dialogue⟩ :: tail
+    return ⟨answer,step.dialogue,step.closing⟩ :: tail
 
 def requestFrame (b : Batch) (q : Query) (a : Answer) : Invocation :=
   ⟨direct b q a.frame, some {
@@ -50,7 +52,8 @@ theorem routed (b : Batch) (xs : List Prediction) : ∀ i ∈ route b xs,
 
 def matchesChild (b : Batch) (request : Request × Nat) (o : Observation) : Bool :=
   let r := request.1
-  r.method.accepts r.args && decide (o.kind = (if r.method.view then .staticCall else .call 0) ∧
+  r.method.accepts r.args && accepts (r.method.outputs.flatMap Field.layout) [request.2] &&
+  decide (o.kind = (if r.method.view then .staticCall else .call 0) ∧
     o.frame.owner.val = r.target ∧ o.frame.codeAt = o.frame.owner ∧
     o.frame.readOnly = r.method.view ∧ o.frame.value = 0 ∧ o.frame.sender = b.client ∧
     o.frame.data = Remote.calldata r ∧ o.exit = .returned (payload [request.2]))
@@ -59,11 +62,20 @@ def reconcile (b : Batch) :
     List Query → List Prediction → List Outcome → Option (List Quote)
   | [], [], [] => some []
   | q::qs, p::ps, o::os => do
+    guard (p.answer.returns.all Atom.uint.accepts)
     guard (o.exit = .returned (payload p.answer.returns))
     guard (p.dialogue.length = o.observed.length)
     guard ((p.dialogue.zipWith (matchesChild b) o.observed).all id)
     let tail ← reconcile b qs ps os
     return (p.answer,bill q p.answer.frame o) :: tail
   | _, _, _ => none
+
+/-- Check every seeded or accessed token cell at every transaction boundary,
+    including cells that will not be read again. Hash each key once per batch. -/
+def aligned (b : Batch) (ps : List Prediction) (rs : List Outcome) : Bool :=
+  let keys := seeded b ++ ps.flatMap (·.answer.cells)
+  let slots := keys.map fun (t,cell) => (t, cell.key, cell.slot)
+  ps.length == rs.length && (ps.zip rs).all fun (p,o) =>
+    slots.all fun (t,key,slot) => o.pending.ledger.state.current t slot == p.closing.val t key
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast

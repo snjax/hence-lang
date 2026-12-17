@@ -53,8 +53,11 @@ def solve (b : Batch) (a : σ) (l : Ledger) (q : Query) (row : Row c pre) :
   let i : Input := ⟨q.data,0⟩
   if entry : Region.sig i = FixedEntry.tag d.header ∧ Region.allowed d.header.size i ∧
       b.client.val ≠ 0 ∧ (row.reads = false → d.header.view = false) then
-    let prog := d.admit a ⟨q.sender.val,b.client.val,q.timestamp⟩ (Surface.params d.header i)
+    let args := Surface.params d.header i
+    guard (d.header.accepts args)
+    let prog := d.admit a ⟨q.sender.val,b.client.val,q.timestamp⟩ args
     let pred ← predict b.peers b.client row.reads l row.schedule prog
+    guard (accepts (d.header.outputs.flatMap Field.layout) pred.result.values)
     if sep : separated pred.cells = true then
       return ⟨⟨d.header.canonical,row.frame,pred.result.values,row.schedule.map (·.canonical),pred.cells⟩, by
         refine ⟨d.header,rfl,entry.1,entry.2.1,sep,?_⟩

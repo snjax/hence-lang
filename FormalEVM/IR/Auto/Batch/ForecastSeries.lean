@@ -24,6 +24,7 @@ def Replay (p : Timed.Plan) (ctor : Constructor σ) (b : Batch)
     consistent b l (ps.map Prediction.answer) = true ∧ World.Calls.precompile b.client = false ∧
     apart ds r w (route b ps) = true ∧
     series (route b ps) (beginSeries c b p l) = some (rs,k) ∧
+    aligned b ps rs = true ∧
     reconcile b b.requests ps rs = some xs ∧ path l (route b ps) rs k
 
 def replay (p : Timed.Plan) (ctor : Constructor σ) (b : Batch)
@@ -43,7 +44,9 @@ def replay (p : Timed.Plan) (ctor : Constructor σ) (b : Batch)
           match agree : reconcile b b.requests ps rs with
           | none => none
           | some xs =>
-            return ⟨xs,s,l,table,ps,rs,k,start,seed,tbl,plan,h.1,h.2.1,h.2.2,ran,agree,True.intro⟩
+            if same : aligned b ps rs = true then
+              return ⟨xs,s,l,table,ps,rs,k,start,seed,tbl,plan,h.1,h.2.1,h.2.2,ran,same,agree,True.intro⟩
+            else none
       else none
   | _, _, _ => none
 
@@ -67,13 +70,13 @@ theorem complete {slots : σ → List Nat} {inv : σ → Prop}
       series fs (beginSeries c b p l) = some (rs,k) → path l fs rs k)
     (checked : Replay p ctor b ds r w rows (fun _ _ _ _ => True) xs) :
     Completed boot p ctor b ds r w rows path xs := by
-  obtain ⟨s,l,t,ps,rs,k,start,seed,tbl,plan,ok,native,sep,ran,agree,_⟩ := checked
+  obtain ⟨s,l,t,ps,rs,k,start,seed,tbl,plan,ok,native,sep,ran,same,agree,_⟩ := checked
   have created : ∀ gas, deployment boot c p b ≤ gas → Deployed boot c p b gas := by
     intro gas enough
     have init : invoke ctor (deploy b gas) b.args = .done s := by
       simpa only [invoke,deploy,Nat.mod_eq_of_lt time,Batch.start] using start
     exact cert.progress (r := deploy b gas) len init rfl enough
-  exact ⟨created,s,l,t,ps,rs,k,start,seed,tbl,plan,ok,native,sep,ran,agree,
+  exact ⟨created,s,l,t,ps,rs,k,start,seed,tbl,plan,ok,native,sep,ran,same,agree,
     explain (created _ (Nat.le_refl _)) native (routed b ps) sep ran⟩
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast
