@@ -277,7 +277,9 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_address_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_reserve.py")
-        run("lake", "env", "lean", "--trust=0", "scripts/TestPairExtension.lean")
+        for proof in ("tests/FixedExtension.lean", "tests/FixedAddressExtension.lean",
+                      "scripts/TestPairExtension.lean"):
+            lake_build.run(ROOT, "env", "lean", "--trust=0", proof, check=True)
         run(sys.executable, "-B", "scripts/test_fixed_keep_abi.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_behavior.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
