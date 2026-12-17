@@ -38,7 +38,12 @@ structure Transaction where
 
 def openingLedger (txs : List Transaction) : State :=
   let funds := txs.head?.map (·.initialFunds) |>.getD []
-  {ledger := {state := {}, balance := fun x => (funds.lookup x).getD 0}}
+  -- Local constructors cannot inspect accounts or call peers. Their
+  -- settlement is computed from the actual receipts by ProjectInputs.
+  -- A creator remains live even when its last fee consumed its full balance.
+  {ledger := {state := {}, balance := fun x => (funds.lookup x).getD 0
+              nonce := fun x => if funds.isEmpty then 0 else
+                if txs.any (fun t => t.deploy.isSome && t.sender == x) then 1 else 0}}
 
 def withFunds (balances : List (Address × Nat)) : List Transaction → List Transaction
   | [] => []

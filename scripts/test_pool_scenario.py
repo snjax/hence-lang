@@ -19,6 +19,8 @@ def validate(work):
     original = json.loads(EXAMPLE.read_bytes())
     for section, key, value in (
         ("deployments", "gasLimit", True), ("deployments", "timestamp", -1),
+        ("deployments", "gasPrice", True), ("deployments", "gasPrice", 2**256),
+        ("deployments", "gasPrice", -1), ("deployments", "gasPrice", None),
         ("deployments", "role", "pool"), ("deployments", "role", "coin2"),
         ("deployments", "to", original["deployments"][1]["to"].upper().replace("X", "x")),
         ("deployments", "gasUsed", 0), ("deployments", "result", "0x"),
@@ -152,6 +154,11 @@ def paid(work, package):
 def verify(work, package):
     check(fem(work, "verify", THREE, package, *FLAGS, EXAMPLE))
     paid(work, package)
+    data = json.loads(EXAMPLE.read_bytes())
+    data["requests"] = [dict(data["requests"][0], gasPrice=0, **{"from": "0x" + "00"*19 + "0a"})]
+    invalid = work / "invalid.json"
+    invalid.write_text(json.dumps(data))
+    fem(work, "verify", THREE, package, *FLAGS, invalid, reject="Invalid request envelope index 0 (zero-based)")
     path = work / "constructors.json"
     constructors(path)
     only = fem(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]

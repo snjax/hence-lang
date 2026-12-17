@@ -300,17 +300,22 @@ class CreationReplay(Replay):
     """Bind a prefix to constructor inputs. Lean computes each receipt."""
     materialized = True
 
-    def __init__(self, rows, client, fields, indices, digest):
+    def __init__(self, rows, client, fields, indices, digest, *, allow_prices=False):
         from collections import Counter
         self.balances = {}
+        self.prices = []
+        optional = {"accessList", "gasPrice"} if allow_prices else {"accessList"}
         roles = {**dict(zip(fields, indices, strict=True)), client: 0}
         if not isinstance(rows, list) or len(rows) != len(roles):
             raise ValueError("expected one deployment per role, client last")
         addresses, trace, self.steps = {}, [], []
         for i, row in enumerate(rows, 1):
-            if not isinstance(row, dict) or row.keys() - {"accessList"} != {
+            if not isinstance(row, dict) or row.keys() - optional != {
                     "role", "from", "to", "input", "gasLimit", "timestamp"}:
                 raise ValueError("deployment expects role, from, to, input, gasLimit, timestamp and optional accessList")
+            if "gasPrice" in row and (type(row["gasPrice"]) is not int or not 0 <= row["gasPrice"] < 2**256):
+                raise ValueError("expected uint256 gasPrice on deployment")
+            self.prices.append(row.get("gasPrice"))
             role, gas, now = row["role"], row["gasLimit"], row["timestamp"]
             if (not isinstance(role, str) or role not in roles or role in addresses or
                     (role == client) != (i == len(rows))):
@@ -326,16 +331,28 @@ class CreationReplay(Replay):
             trace.append(dict(row, index=i, type="CREATE", children=[]))
         self.workload = Workload(digest, addresses, [], Counter(), 0, len(rows), trace, roles)
 
+    @property
+    def priced(self):
+        return any(price is not None for price in self.prices)
+
     def definition(self, tag, images):
         steps = ",\n  ".join(self.steps)
         result = f"{tag}Result.getD []"
-        if self.balances:
-            balances = ", ".join(f"({a}, {v})" for a, v in self.balances.items())
+        prefix = extra = ""
+        balances = ", ".join(f"({a}, {v})" for a, v in self.balances.items())
+        if self.priced:
+            prices = ", ".join("none" if p is None else f"some {p}" for p in self.prices)
+            prefix = (f"def {tag}Opening : ProjectReplay.Funds := [{balances}]\n"
+                      f"def {tag}Prices : List (Option Nat) := [{prices}]\n"
+                      f"def {tag}Paid := ProjectReplay.settleCreates {tag}Opening {tag}Prices ({result})\n")
+            extra = f"{tag}Paid.toOption.isSome = true ∧\n    "
+            result = f"ProjectReplay.withFunds ({tag}Paid.toOption.getD []) ({result})"
+        elif self.balances:
             result = f"ProjectReplay.withFunds [{balances}] ({result})"
         return (f"def {tag}Creates : List ProjectReplay.CreateInput := [\n  {steps}]\n"
                 f"def {tag}Result := ProjectReplay.materialize [{images}] {tag}Creates\n"
-                f"def {tag} : List ProjectReplay.Transaction := {result}",
-                f"{tag}Result.isSome = true ∧\n    ")
+                f"{prefix}def {tag} : List ProjectReplay.Transaction := {result}",
+                f"{tag}Result.isSome = true ∧\n    {extra}")
 
     def report(self):
         return dict(source="constructor inputs", sha256=self.workload.digest,

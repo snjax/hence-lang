@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.JournalProbe
+import FormalEVM.IR.Auto.Batch.ProjectInputs
 import FormalEVM.CurveLP.Bootstrap
 
 /-! A writer can change its STATICCALL target through a preceding request.
@@ -54,6 +55,25 @@ private def test : Except String Unit := do
   if (ProjectReplay.openingLedger [t,altered]).ledger.balance 101 != 0 ||
       (ProjectReplay.openingLedger [altered,t]).ledger.balance 101 != budget then
     throw "balance supplied after deployment"
+  let one := {t with limit := 1000, used := 80}
+  let two := {one with sender := 103, used := 100}
+  let three := {one with used := 1000}
+  let start : ProjectReplay.Funds := [(101,2240), (103,100)]
+  let prices := [some 3, none, some 2]
+  let creates := [one,two,three]
+  let .ok settled := ProjectReplay.settleCreates start prices [{one with limit := 700},two,three]
+    | throw "did not return unused gas"
+  if settled != [(101,0),(103,100)] then throw "wrong sender or residual funds"
+  let funded := ProjectReplay.withFunds settled [{one with limit := 700},two,three]
+  let after := ProjectReplay.openingLedger funded
+  if after.ledger.nonce 101 == 0 || !ProjectReplay.creationPaid start prices funded after ||
+      ProjectReplay.creationPaid start prices funded (ProjectReplay.openingLedger creates) then
+    throw "inconsistent funding accepted or empty sender lost"
+  if (ProjectReplay.settleCreates start prices creates).toOption.isSome ||
+      (ProjectReplay.settleCreates start [some 3] creates).toOption.isSome ||
+      (ProjectReplay.settleCreates start [some 0] [{one with used := 1001}]).toOption.isSome ||
+      (ProjectReplay.settleCreates start [some 0] [{one with sender := 1}]).toOption.isSome then
+    throw "invalid deployment admitted"
 
 example : test.toOption.isSome = true := by native_decide
 end FormalEVM.TestJournalProbe

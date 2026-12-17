@@ -160,7 +160,7 @@ def scenario(trace, path):
     if not isinstance(obj, dict) or obj.keys() - {"balances"} != {"deployments", "requests"}:
         raise ValueError("--requests requires deployments and requests when --replay is absent")
     frames = frame_inputs(obj["requests"], raw, allow_empty=True)
-    history = CreationReplay(obj["deployments"], "pool", ROLES, PROVIDERS, frames[1])
+    history = CreationReplay(obj["deployments"], "pool", ROLES, PROVIDERS, frames[1], allow_prices=True)
     raw_balances = obj.get("balances", {})
     if not isinstance(raw_balances, dict):
         raise ValueError("expected balances by address")
@@ -305,6 +305,11 @@ def replay_report(history, trust, requests=None):
     inputs["balances"] = dict(theorem="JournalReplay.Balanced", scope="selected requests",
                               accounts=["root senders", "installed sites", "opening balances"],
                               equation="final + sum(gasUsed * gasPrice) = initial", unit="wei")
+    if getattr(history, "priced", False):
+        inputs["balances"]["activation"] = dict(check="ProjectReplay.creationPaid",
+            equation="afterDeployment + sum(createGasUsed * gasPrice) = initial",
+            advance="gasLimit * gasPrice before every priced deployment")
+        inputs["balances"]["equation"] = "final + sum(callGasUsed * gasPrice) = afterDeployment"
     inputs["selectedNetwork"] = dict(
         theorem="JournalReplay.SelectedNetwork",
         scope="all selected requests", shared=["machine journal", "final ledger"],
@@ -422,6 +427,11 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
                  ",\n  ".join(requests[0]) + "]\n")
         workload = "journalEnvelopes.filterMap id"
         witness += "journalEnvelopes.all Option.isSome = true ∧\n  "
+    priced = getattr(history, "priced", False)
+    if priced:
+        witness += ("deployment.any (fun a => ProjectReplay.creationPaid trace0Opening trace0Prices "
+                    "trace0 a.entry) = true ∧\n  ")
+    witnesses = int(confirmed) + int(requests is not None) + int(priced)
     defs += f"""def deployment := JournalReplay.deploy [(init0,image0),(init1,image1),(init2,image2)]
   trace0 roots
 def journalKeys := JournalReplay.ledgerKeys [lpAddress] books
@@ -641,7 +651,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     localProof, probe.1, ?_, ?_, joint, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
-    """ + ("?_, " * (int(confirmed) + int(requests is not None))) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, catalog,
+    """ + ("?_, " * witnesses) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -659,7 +669,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
     exact stable
-""" + ("  · native_decide\n" * (int(confirmed) + int(requests is not None))) + """  · have completed := selectedJournal.probed
+""" + ("  · native_decide\n" * witnesses) + """  · have completed := selectedJournal.probed
     unfold deployment init0 image0 at completed admissible
     rw [bootBytes,bodyBytes] at completed admissible
     exact IR.Auto.Batch.JournalReplay.selectedNetwork joint completed admissible
@@ -791,7 +801,18 @@ end FormalEVM.Request
     if history is not None:
         binding += """namespace FormalEVM.Request
 #eval show IO Unit from do
-  let some a := deployment | return ()
+"""
+        if getattr(history, "priced", False):
+            binding += """  if let .error i := trace0Paid then
+    IO.println ("FEM_DEPLOY_FUNDS " ++ toString i)
+    return ()
+"""
+        if requests is not None:
+            binding += """  if let some i := journalEnvelopes.findIdx? Option.isNone then
+    IO.println ("FEM_INVALID_ENVELOPE " ++ toString i)
+    return ()
+"""
+        binding += """  let some a := deployment | return ()
   if !IR.Auto.Batch.JournalReplay.direct a journalInputs then
     IO.println "FEM_PROBE envelope"
     return ()
@@ -805,7 +826,10 @@ end FormalEVM.Request
         lpAddress CurveLP.textSource.key then
       IO.println ("FEM_PROBE " ++ toString [idx,owner.val,selector,issuer])
     return ()
-  let finalBalances := (trace0.head?.map (·.initialFunds) |>.getD []).map fun b => last.ledger.balance b.1
+  let accounts := (trace0.head?.map (·.initialFunds) |>.getD [])
+  let afterDeployment := accounts.map fun b => a.entry.ledger.balance b.1
+  IO.println ("FEM_ACTIVATED " ++ (Lean.toJson afterDeployment).compress)
+  let finalBalances := accounts.map fun b => last.ledger.balance b.1
   IO.println ("FEM_BALANCES " ++ (Lean.toJson finalBalances).compress)
   let writer := EVM.methodID "set_name(string,string)"
   let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
@@ -899,13 +923,17 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
             raise ValueError("missing request execution report")
         balances = getattr(history, "balances", {})
         if balances:
-            line, = (x for x in report.splitlines() if x.startswith("FEM_BALANCES "))
-            final = json.loads(line.removeprefix("FEM_BALANCES "))
-            if (not isinstance(final, list) or len(final) != len(balances) or
-                    any(type(v) is not int or not 0 <= v < 2**256 for v in final)):
-                raise ValueError("missing final ETH balances")
-            data["funding"] = dict(initial=balances, final=dict(zip(balances, final, strict=True)),
-                                   unit="wei", fees="priced requests after activation only")
+            def ledger(prefix):
+                line, = (x for x in report.splitlines() if x.startswith(prefix))
+                values = json.loads(line.removeprefix(prefix))
+                if (not isinstance(values, list) or len(values) != len(balances) or
+                        any(type(v) is not int or not 0 <= v < 2**256 for v in values)):
+                    raise ValueError("missing ETH balances")
+                return dict(zip(balances, values, strict=True))
+            data["funding"] = dict(initial=balances, afterDeployment=ledger("FEM_ACTIVATED "),
+                                   final=ledger("FEM_BALANCES "), unit="wei",
+                                   fees="priced deployments and requests" if getattr(history, "priced", False)
+                                   else "priced requests after activation only")
         history.execution = data
 
     with TemporaryDirectory(dir=verify.WORK) as tmp:
@@ -915,6 +943,11 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                                 diagnostics=computed if history is not None else None).encode()
         except SystemExit as failure:
             # Only improve rejection diagnostics. The certificate must still elaborate in full.
+            for prefix, reason in (("FEM_DEPLOY_FUNDS ", "Unpayable deployment"),
+                                   ("FEM_INVALID_ENVELOPE ", "Invalid request envelope")):
+                indices = [line.removeprefix(prefix) for line in str(failure).splitlines() if line.startswith(prefix)]
+                if history is not None and len(indices) == 1 and indices[0].isdigit():
+                    raise ValueError(f"{reason} index {indices[0]} (zero-based)") from None
             unpaid = [line.removeprefix("FEM_FUNDS ") for line in str(failure).splitlines()
                       if line.startswith("FEM_FUNDS ")]
             if history is not None and len(unpaid) == 1 and unpaid[0].isdigit():
