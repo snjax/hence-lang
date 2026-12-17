@@ -17,7 +17,7 @@ import auto_trust
 from fem import method_weights
 import fixed_certify
 import fixed_rules
-from fixed_views import pair_layout
+import fixed_views
 
 
 def compare(reference, candidate):
@@ -74,7 +74,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
            expected_calls=None, call_weights=None, allow_constructor_suffix=False,
            guarded=True, zero_transfer_percent=0, mixed_jumps=False, compact_debits=False,
            fuse_widths=False, compact_indexed=False, compact_pairs=False, place_methods=False, call_history=None,
-           skip_unlimited=False):
+           skip_unlimited=False, optimize=False):
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("expected the certify output directory, without symlinks")
     candidate = bundle.resolve()
@@ -82,11 +82,19 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
         if path is not None and (path.parent.resolve().is_relative_to(candidate) or
                                  path.resolve().is_relative_to(candidate)):
             raise ValueError("trusted inputs must be supplied independently of the bundle")
+    if optimize:
+        for hint, enabled in (("direct-entry", not guarded), ("compact-indexed", compact_indexed),
+                              ("compact-debits", compact_debits), ("compact-pairs", compact_pairs),
+                              ("mixed-jumps", mixed_jumps), ("fuse-widths", fuse_widths),
+                              ("place-methods", place_methods)):
+            if enabled:
+                raise ValueError(f"--optimize cannot be combined with --{hint}")
     if call_history is not None:
-        from fixed_views import call_counts
         if call_weights is not None:
             raise ValueError("choose either --call-weight or --call-history")
-        call_history = call_counts(call_history)
+        # The optimizer uses ordered arguments and senders to predict finite allowance writes.
+        reader = fixed_views.call_rows if optimize else fixed_views.call_counts
+        call_history = reader(call_history)
     if expected_calls is not None and expected_calls < 0:
         raise ValueError("--expected-calls must be nonnegative")
     tokens, distinct, products, liquidity, funded = role_claims(rules, tokens, distinct, products, funded)
@@ -95,7 +103,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
     with TemporaryDirectory() as tmp:
         snapshot = Path(tmp) / source.name
         snapshot.write_bytes(source.read_bytes())
-        if not pair_layout(snapshot.read_text()):
+        if not fixed_views.pair_layout(snapshot.read_text()):
             raise ValueError("expected a Fixed source with a Nat[address,address] field")
         reference = Path(tmp) / "reference"
         # Do not announce success on a temporary result before comparison.
@@ -107,7 +115,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
                                   mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                                   fuse_widths=fuse_widths, compact_indexed=compact_indexed,
                                   compact_pairs=compact_pairs, place_methods=place_methods, skip_unlimited=skip_unlimited,
-                                  call_history=call_history,
+                                  call_history=call_history, optimize=optimize,
                                   allow_constructor_suffix=allow_constructor_suffix)
         compare(reference, bundle)
         proof = "RoleLink" if tokens else "PairScope"
@@ -145,6 +153,7 @@ def main():
     parser.add_argument("--rules", action="append", type=Path, metavar="FILE",
                         help="trusted token, distinct, product, liquidity and funded clauses")
     parser.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json", help="trusted list of direct calls")
+    parser.add_argument("--optimize", action="store_true", help="reproduce automatic Fixed layout selection")
     parser.add_argument("--expected-calls", type=int, metavar="N")
     parser.add_argument("--call-history", type=Path, metavar="REQUESTS.json")
     parser.add_argument("--call-weight", action="append", metavar="METHOD=N")
@@ -169,7 +178,7 @@ def main():
                mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits,
                fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                compact_pairs=args.compact_pairs, place_methods=args.place_methods, call_history=args.call_history,
-               skip_unlimited=args.skip_unlimited,
+               skip_unlimited=args.skip_unlimited, optimize=args.optimize,
                allow_constructor_suffix=args.allow_constructor_suffix)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"verify_pair_bundle: {exc}\n")

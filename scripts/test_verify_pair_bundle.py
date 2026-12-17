@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from test_fixed_pair_certificate import GRANTS
 from test_pair_replay import SMALL as TICKETS
@@ -24,6 +25,28 @@ def reject(action, reason):
         assert reason in str(exc), exc
         return
     raise AssertionError(f"expected rejection for {reason}")
+
+
+def history_inputs(folder):
+    history = folder / "history.json"
+    history.write_text(json.dumps([{"from": f"0x{i:040x}", "value": i, "data": f"0xabcd1234{i:02x}"}
+                                   for i in (2, 1)]))
+    candidate = folder / "candidate"
+    candidate.mkdir()
+    for name in ("Token", "SharePool"):
+        source = ROOT / f"examples/fixed/{name}.lean"
+        for optimize in (False, True):
+            with patch("fixed_certify.certify", side_effect=ValueError("stop before build")) as build:
+                reject(lambda: verify(source, candidate, pair_scope=SCOPE, call_history=history,
+                                      optimize=optimize), "stop before build")
+            options = build.call_args.kwargs
+            assert options["optimize"] is optimize
+            expected = [(2, 2, bytes.fromhex("abcd123402")), (1, 1, bytes.fromhex("abcd123401"))]
+            assert options["call_history"] == (expected if optimize else {"0xabcd1234": 2})
+        reject(lambda: verify(source, candidate, pair_scope=SCOPE, optimize=True, compact_pairs=True),
+               "--optimize cannot be combined with --compact-pairs")
+        reject(lambda: verify(source, candidate, pair_scope=SCOPE, optimize=True, call_history=candidate / "log"),
+               "trusted inputs")
 
 
 def mutations(folder, original, proof):
@@ -129,6 +152,7 @@ def main():
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         rule_inputs(folder)
+        history_inputs(folder)
         exercise(folder, "Grants", GRANTS, "PairScope.lean", ["--call-weight", "approve=7"])
         rules = folder / "Tickets.rules"
         rules.write_text("token asset\nfunded\n")
