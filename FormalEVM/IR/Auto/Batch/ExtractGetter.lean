@@ -82,5 +82,43 @@ theorem Valid.scalar {name : String} {kind : Atom} {get : σ → Nat} {tag : Nat
   obtain ⟨rfl,rfl,same⟩ := scalarAgrees k binding rep h
   exact ⟨t,same,price⟩
 
+private def uniqueIndex? (names : List String) (sig : String) : Option Nat :=
+  match names.zipIdx.filterMap (fun (n,i) => if n == sig then some i else none) with
+  | [i] => some i
+  | _ => none
+
+/-- ABI overloads differ by inputs. A second method with the same inputs
+is ambiguous even if its return type or implementation differs. -/
+def methodIndex? (ds : List (Endpoint σ)) (d : Endpoint σ) :=
+  uniqueIndex? (ds.map fun e => e.header.canonical) d.header.canonical
+
+/-- Look up a scalar independently of the order of the read group.
+The returned index locates the binding, not the physical storage slot. -/
+def layoutIndex? (layout : List (FieldRead σ)) (name : String) :=
+  uniqueIndex? (layout.map fun r => r.endpoint.header.canonical) (DSL.Fixed.signature name [])
+
+theorem named (table : {bs : List GetterEstimate // FrameProof.obligations (Valid c layout) ds bs})
+    (found : (methodIndex? ds d).isSome)
+    (method : ds[(methodIndex? ds d).get found]? = some d)
+    (row : table.val[(methodIndex? ds d).get found]? = some b) :
+    Valid c layout d b := extract table _ method row
+
+theorem Valid.namedScalar {name : String} {kind : Atom} {get : σ → Nat} {tag : Nat}
+    (valid : Valid c layout (scalarQuery name kind get) b)
+    (found : (layoutIndex? layout name).isSome)
+    (binding : ∃ slot, layout[(layoutIndex? layout name).get found]? = some (Surface.scalar name slot kind get))
+    (selector : FixedEntry.tag (scalarQuery name kind get).header = tag) :
+    Scalar c layout tag b.frame get := valid.scalar _ binding selector
+
+/-- Find a unique ABI signature and check the full DSL method and its
+estimate against the same row of the certified table. -/
+macro "verify_getter " table:term : tactic =>
+  `(tactic| exact named $table (by decide +kernel) (by rfl) (by decide +kernel))
+
+/-- Infer the physical slot by unifying the matched layout entry. The
+projection, ABI result type and expected selector must all match. -/
+macro "verify_scalar_getter " valid:term : tactic =>
+  `(tactic| exact Valid.namedScalar $valid (by decide +kernel) (by exact ⟨_,rfl⟩) (by decide +kernel))
+
 end Batch.Timed.Calls.GetterEstimate
 end FormalEVM.IR.Auto

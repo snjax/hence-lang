@@ -10,9 +10,9 @@ def endpoint := Surface.scalarQuery "owner" .address Pool.owner
 def estimate : GetterEstimate := ⟨"owner()",2128,2324⟩
 
 theorem valid : GetterEstimate.Valid code fields endpoint estimate := by
-  verify_getter GetterGas.checked at 4
+  verify_getter GetterGas.checked
 
-theorem tariff : GetterEstimate.Scalar code fields 0x8da5cb5b 2324 Pool.owner :=
-  valid.scalar 4 (by exact ⟨_,rfl⟩) (by decide +kernel)
+theorem tariff : GetterEstimate.Scalar code fields 0x8da5cb5b 2324 Pool.owner := by
+  verify_scalar_getter valid
 
 end FormalEVM.ThreePool.Owner
