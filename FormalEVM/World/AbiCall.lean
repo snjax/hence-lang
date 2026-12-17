@@ -1,7 +1,7 @@
 import FormalEVM.World.StaticRead
 import FormalEVM.World.GateTree
 
-/-! Zero-value GAS CALL with a preallocated input and one-word output window.
+/-! Zero-value GAS CALL with a preallocated input and an arbitrary preallocated output window.
 The proof makes no assumption on the called code, including its return format.
 Child side effects and its real gas consumption are retained exactly. -/
 namespace FormalEVM.World.Execution.AbiCall
@@ -21,17 +21,17 @@ def child (p : Process) (target : Address) (args : Bytes) : Frame :=
   ⟨target,target,p.env.owner,0,args,grant p target,p.env.readOnly⟩
 
 def request (p : Process) (target : Address) (args : Bytes) (rest : List Nat)
-    (off : Nat := 0) : Message :=
-  ⟨(.call 0),target,p.env.gas-2,off,args.length,0,32,rest⟩
+    (off : Nat := 0) (out : Nat := 32) : Message :=
+  ⟨(.call 0),target,p.env.gas-2,off,args.length,0,out,rest⟩
 
 def ticket (p : Process) (target : Address) (args : Bytes) (rest : List Nat)
-    (off : Nat := 0) : Call :=
+    (off : Nat := 0) (out : Nat := 32) : Call :=
   let paused : Process :=
     {env := {p.env with gas := p.env.gas - fee p target - grant p target}
      cpu := ⟨p.cpu.pc+2,rest,buffer p⟩
      journal := p.journal.touch target
      observations := p.observations}
-  ⟨paused,request p target args rest off,child p target args⟩
+  ⟨paused,request p target args rest off out,child p target args⟩
 
 def finish (p : Process) (target : Address) (args : Bytes) (rest : List Nat) (a : Outcome) :
     Process :=
@@ -42,12 +42,12 @@ def finish (p : Process) (target : Address) (args : Bytes) (rest : List Nat) (a 
    observations := p.observations ++ (⟨(.call 0),child p target args,a.exit,a.gasLeft⟩ :: a.observed)}
 
 structure Site (p : Process) (target : Address) (args : Bytes) (rest : List Nat)
-    (off : Nat := 0) : Prop where
+    (off : Nat := 0) (out : Nat := 32) : Prop where
   op : opcode p = 0x5a
   call : (image p)[p.cpu.pc+1]? = some 0xf1
-  stack : p.cpu.stack = target.val::0::off::args.length::0::32::rest
+  stack : p.cpu.stack = target.val::0::off::args.length::0::out::rest
   payload : (p.cpu.memory.drop off).take args.length = args
-  room : 32 ≤ p.cpu.memory.length
+  room : out ≤ p.cpu.memory.length
   width : rest.length ≤ 1017
 
 variable {p : Process} {target : Address} {args : Bytes} {rest : List Nat} {a : Outcome}
@@ -88,29 +88,30 @@ theorem guarded {d : Nat} (gate : Gate.Installed (p.journal.ledger.code p.env.ow
   · exact covered.intact
   · exact .refl ..
 
-variable {off : Nat}
+variable {off out : Nat}
 
-theorem Site.window (h : Site p target args rest off) :
+theorem Site.window (h : Site p target args rest off out) :
     args.length ≤ p.cpu.memory.length - off := by
   have he := congrArg List.length h.payload
   rw [List.length_take,List.length_drop] at he
   omega
 
-theorem Site.size (h : Site p target args rest off) :
-    (request p target args rest off).memorySize (atCall p).cpu.memory =
+theorem Site.size (h : Site p target args rest off out) :
+    (request p target args rest off out).memorySize (atCall p).cpu.memory =
       32 * EVM.words p.cpu.memory.length := by
-  have bounded : max (endOf off args.length) 32 ≤ p.cpu.memory.length := by
+  have bounded : max (endOf off args.length) out ≤ p.cpu.memory.length := by
     have := h.window
     exact Nat.max_le.mpr ⟨by unfold endOf; split <;> omega,h.room⟩
-  simp only [Message.memorySize,request,show endOf 0 32 = 32 from rfl,
+  have span : endOf 0 out = out := by unfold endOf; split <;> omega
+  simp only [Message.memorySize,request,span,
     atCall,StaticRead.atCall,Balance.atCall,next,Nat.max_eq_left bounded]
 
-theorem Site.input (h : Site p target args rest off) :
+theorem Site.input (h : Site p target args rest off out) :
     EVM.slice (buffer p) off args.length = args := by
   have fits : args.length ≤ (p.cpu.memory.drop off).length := by simpa using h.window
   simp [EVM.slice,buffer,StaticRead.buffer_eq,List.drop_append,List.take_append_of_le_length fits,h.payload]
 
-theorem Site.reach (h : Site p target args rest off) (gas : 2 ≤ p.env.gas) :
+theorem Site.reach (h : Site p target args rest off out) (gas : 2 ≤ p.env.gas) :
     step p = .next (atCall p) := by
   have width : ((p.env.gas-2)::p.cpu.stack).length ≤ 1024 := by
     have := h.width
@@ -122,23 +123,23 @@ theorem Site.reach (h : Site p target args rest off) (gas : 2 ≤ p.env.gas) :
   · change ¬ (p.env.gas < 2 ∨ p.env.gas < 0 ∨ ((p.env.gas-2)::p.cpu.stack).length > 1024)
     omega
 
-theorem Site.dispatch (h : Site p target args rest off) :
+theorem Site.dispatch (h : Site p target args rest off out) :
     beginCall (atCall p) =
       if p.env.gas < fee p target then .exception
       else if p.journal.depth + 1 > 1024 then .refused (declined p target rest)
-      else .entered (ticket p target args rest off) := by
-  have decoded : beginCall (atCall p) = invoke (atCall p) (request p target args rest off) := by
+      else .entered (ticket p target args rest off out) := by
+  have decoded : beginCall (atCall p) = invoke (atCall p) (request p target args rest off out) := by
     change (match parse ((image p)[p.cpu.pc+1]?.getD 0) ((p.env.gas-2)::p.cpu.stack) with
        | .unsupported => _
        | .underflow => _
        | .call m => _) = _
     rw [h.call,h.stack]
     have addr : Fin.ofNat (2^160) target.val = target := Fin.ext (Nat.mod_eq_of_lt target.isLt)
-    change invoke (atCall p) ⟨(.call 0),Fin.ofNat _ target.val,p.env.gas-2,off,args.length,0,32,rest⟩ = _
+    change invoke (atCall p) ⟨(.call 0),Fin.ofNat _ target.val,p.env.gas-2,off,args.length,0,out,rest⟩ = _
     rw [addr]
     rfl
   let access := if p.journal.warm target then 100 else 2600
-  have priced : overhead (atCall p) (request p target args rest off) = access := by
+  have priced : overhead (atCall p) (request p target args rest off out) = access := by
     have eq : EVM.memCost (32*EVM.words p.cpu.memory.length) =
         EVM.memCost (atCall p).cpu.memory.length := by
       change EVM.memCost _ = EVM.memCost p.cpu.memory.length
@@ -154,27 +155,27 @@ theorem Site.dispatch (h : Site p target args rest off) :
     have positive : 0 < access := by unfold access; split <;> decide
     omega
   have query : EVM.slice (EVM.slice (atCall p).cpu.memory 0 (32 * EVM.words p.cpu.memory.length))
-      (request p target args rest off).inOffset (request p target args rest off).inSize = args := h.input
+      (request p target args rest off out).inOffset (request p target args rest off out).inSize = args := h.input
   rw [decoded,invoke,priced,h.size,paid]
   simp only [low]
   split
   · rfl
   rw [query]
-  have enter : (atCall p).env.child (request p target args rest off).kind
-      (request p target args rest off).target args
-      (forwarded (p.env.gas - fee p target) (request p target args rest off).requested +
-        stipend (request p target args rest off)) = some (child p target args) := by
+  have enter : (atCall p).env.child (request p target args rest off out).kind
+      (request p target args rest off out).target args
+      (forwarded (p.env.gas - fee p target) (request p target args rest off out).requested +
+        stipend (request p target args rest off out)) = some (child p target args) := by
     simp [Frame.child,child,atCall,StaticRead.atCall,Balance.atCall,next,request,stipend,
       Message.transfer,grant,StaticRead.grant,Balance.grant]
   rw [enter]
-  have refused : finishCall (ticket p target args rest off) (Balance.stop p target) =
+  have refused : finishCall (ticket p target args rest off out) (Balance.stop p target) =
       declined p target rest := by
-    simp only [finishCall,ticket,Balance.stop,List.append_nil]
+    simp only [finishCall,ticket,Balance.stop,List.append_nil,show data .refused = [] from rfl,List.take_nil]
     have safe : grant p target ≤ p.env.gas - fee p target := Balance.grant_le p target
     rw [Nat.sub_add_cancel safe]; rfl
   change (if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < 0 then
-    Begin.refused (finishCall (ticket p target args rest off) (Balance.stop p target))
-    else Begin.entered (ticket p target args rest off)) = _
+    Begin.refused (finishCall (ticket p target args rest off out) (Balance.stop p target))
+    else Begin.entered (ticket p target args rest off out)) = _
   simp only [Nat.not_lt_zero,or_false,refused]
 
 theorem ticket_entry (p : Process) (target : Address) (args : Bytes) (rest : List Nat) :
@@ -184,10 +185,10 @@ theorem ticket_entry (p : Process) (target : Address) (args : Bytes) (rest : Lis
 theorem resumed (p : Process) (target : Address) (args : Bytes) (rest : List Nat) (a : Outcome) :
     resume (ticket p target args rest off) a = finish p target args rest a := rfl
 
-theorem Site.opcode (h : Site p target args rest off) :
+theorem Site.opcode (h : Site p target args rest off out) :
     step (atCall p) = if p.env.gas < fee p target then .halt .exception 0
       else if p.journal.depth + 1 > 1024 then .next (declined p target rest)
-      else .enter (ticket p target args rest off) := by
+      else .enter (ticket p target args rest off out) := by
   have tag : ((image (atCall p))[(atCall p).cpu.pc]?.getD 0).toNat = 0xf1 := by
     change ((image p)[p.cpu.pc+1]?.getD 0).toNat = 0xf1
     rw [h.call]

@@ -643,6 +643,8 @@ import FormalEVM.World.Execution
 import FormalEVM.World.LocalCreate
 import FormalEVM.IR.Auto.AtomicFactory
 import FormalEVM.IR.Auto.FactoryCreate
+import FormalEVM.IR.Auto.CallWindow
+import FormalEVM.IR.Auto.SetupPayload
 import FormalEVM.Token.History
 import FormalEVM.Token.Scope
 import FormalEVM.Token.Reserved
