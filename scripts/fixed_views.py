@@ -528,7 +528,8 @@ theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe :
         bounds = "verify_address_bounds slots, scalarSlots, accountBase"
         lengths = "(by intro s; simp [slots, scalarSlots, EVM.modulus]) (by intros; simp [slots, scalarSlots])"
     if pairs is not None:
-        completion = fixed_pair_certificate.coverage(dsl, out, pairs, param, projection)
+        completion = fixed_pair_certificate.coverage(
+            dsl, out, pairs, param, projection, native_hashes=native_hashes and tactics.closed == "native_decide")
     else:
         completion = f"""theorem certified : Timed.Certified boot code creationPlan {dsl}.init slots Safe router events
     {dsl}.methods groups ready :=

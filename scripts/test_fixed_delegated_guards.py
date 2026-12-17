@@ -1,9 +1,7 @@
-"""Exercise inferred allowance guards up to the successful continuation."""
-from unittest.mock import patch
-
+"""Check full delegated updates and the exact ABI bytes of each typed denial."""
 import fixed_views as v
 from backend import generate, lift_remote
-from test_pair_replay import SMALL
+from test_pair_replay import MODULE, SMALL, TACTIC
 
 PROOF = """
 import FormalEVM.IR.Auto.Remote.Sequence.PairGuard
@@ -45,20 +43,49 @@ def compile_guard(ns, source, book, pairs, first_write, debit):
     require (n ≤ s.{pairs} owner msg.sender) else Denied(msg.sender, s.{pairs} owner msg.sender, n)
     require (n ≤ s.{book} owner) else Insufficient(owner, s.{book} owner, n)
     update s {{ """ + first_write)
-    # Inspect only the inferred plan. A prefix is not a whole pair-write certificate.
-    with patch.object(v.fixed_updates, "Updates", side_effect=lambda x: x):
-        rows = v.propose(v._prelude(ns, source), ns)[2]
-    row, = [r for r in rows if r.get("errors")]
+    pre = v._prelude(ns, source)
+    plan, getters, updates, methods, _, remotes, sends, _ = v.propose(pre, ns)
+    (name, row), = [(n, r) for n, r in updates.rows.items() if r.get("errors")]
     assert row["tests"] == [["le", ["arg", 2], ["slot", 2]], ["le", ["arg", 2], ["slot", 0]],
                             [debit, ["slot", 2], ["arg", 2]]]
     assert row["writes"] == [[2, ["temp", 0]]]
     assert row["errors"]["1"]["args"] == [["arg", 0], ["slot", 0], ["arg", 2]]
-    try:
-        v.fixed_updates.Updates(rows)
-    except ValueError as exc:
-        assert "pair-aware replay" in str(exc), exc
-    else:
-        raise AssertionError("partial prefix incorrectly enabled a full update")
+    runtime = v.fixed_update_image.compile_runtime(
+        updates, getters=getters, methods=methods, order=list(methods),
+        remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
+        expected_calls=100, creation_plan=plan)
+    idx = list(methods).index(name)
+    assert idx in runtime.action_indices
+    pc = runtime.body_pc[idx]
+    path = v.lift.guarded_reason(runtime.code, pc)
+    # Re-lift the modified bytes. They still form valid traces, but no longer
+    # implement the ABI selector or requested amount from the DSL.
+    old, new = (("6329d4fe20", "6329d4fe21") if debit == "subFinite"
+                else ("60443560a052", "60243560a052"))
+    bad = runtime.code.replace(bytes.fromhex(old), bytes.fromhex(new), 1)
+    changed = v.lift.guarded_reason(bad, pc)
+    assert changed != path
+    hashes = " nativeHashes" if debit == "subFinite" else ""
+    replay = f"{TACTIC} errors pairErrors{hashes}"
+    prop = f"obligations (PairWrites.ImplementsTrace events slots pairBase) (pick _root_.{ns}.methods [{idx}])"
+    request = f"""import FormalEVM.{MODULE}
+{pre}
+namespace FormalEVM.FixedRequest
+open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 64000
+def pairErrors : List ErrorDecl := declared_errors {ns}
+def changes : List PairWrites.Trace := [.inr {path}]
+theorem accepted : {prop} changes := by
+  {replay}
+#print axioms accepted
+def altered : List PairWrites.Trace := [.inr {changed}]
+example : {prop} altered ∨ True := by
+  fail_if_success (left; {replay}; done)
+  exact Or.inr True.intro
+"""
+    out = v.fixed._lake("env", "lean", "--trust=0", "--stdin", source=request)
+    assert "sorryAx" not in out and "accepted" in out, out
     prefix, failure = v.fixed_updates.pair_guard(row, "denied")
     image = generate.Image()
     image.emit(f"1 0 TSTORE {prefix} 0 0 TSTORE STOP {failure}")
@@ -88,7 +115,7 @@ example : obligation tr{n} ∨ True := by
 
 def main():
     source = (v.fixed.ROOT / "examples/fixed/Token.lean").read_text()
-    v.build_modules(*v.MIXED, *v.address_modules(source), "IR.Auto.Remote.Sequence.PairGuard",
+    v.build_modules(MODULE, *v.MIXED, *v.address_modules(source), "IR.Auto.Remote.Sequence.PairGuard",
                     "IR.Auto.Remote.Sequence.LocalBound")
     code = compile_guard("Token", source, "balances", "limits", "balances[owner]", "subFinite")
     assert code == compile_guard("Tickets", SMALL, "tickets", "permits", "permits[owner, msg.sender]", "sub")
@@ -111,7 +138,7 @@ def main():
         raise AssertionError("accepted a non-pair hash")
     out = v.fixed._lake("env", "lean", "--trust=0", "--stdin", source=program)
     assert "sorryAx" not in out and "accepted" in out, out
-    print("Inferred two delegated guards. Checked the prefix and rejected owner, amount, selector and hash mutations.")
+    print("Verified delegated updates and typed denials. Rejected owner, amount, selector and hash mutations.")
 
 
 if __name__ == "__main__":
