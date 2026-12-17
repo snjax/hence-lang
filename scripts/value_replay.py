@@ -146,7 +146,7 @@ def _effects(t, before, used):
     return t["error"], t["output"], t["logs"], list(frames(t)), delta
 
 
-def comparison(candidate, reference):
+def comparison_report(candidate, reference):
     """Propose a report. CompareReplay.summarize independently checks every field."""
     if (candidate.initial != reference.initial or candidate.addresses != reference.addresses
             or len(candidate.rows) != len(reference.rows)):
@@ -168,5 +168,24 @@ def comparison(candidate, reference):
             if a > b:
                 regressions.append(i)
         before = x["balances"], y["balances"]
-    return (f"{{ deploy := ⟨{', '.join(map(str, deploy))}⟩, calls := ⟨{', '.join(map(str, calls))}⟩, "
-            f"regressions := {regressions}, differences := {differences} }}")
+
+    def costs(row):
+        count, market_gas, v1_gas = row
+        return dict(count=count, marketGas=market_gas, v1Gas=v1_gas)
+
+    return dict(deploy=costs(deploy), calls=costs(calls),
+                regressions=regressions, differences=differences)
+
+
+def render_comparison(report):
+    """Use the same counts, gas totals and indices in the Lean goal and JSON."""
+    def totals(row):
+        return "⟨" + ", ".join(str(uint(row[k])) for k in ("count", "marketGas", "v1Gas")) + "⟩"
+
+    return (f"{{ deploy := {totals(report['deploy'])}, calls := {totals(report['calls'])}, "
+            f"regressions := {list(map(uint, report['regressions']))}, "
+            f"differences := {list(map(uint, report['differences']))} }}")
+
+
+def comparison(candidate, reference):
+    return render_comparison(comparison_report(candidate, reference))

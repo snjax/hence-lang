@@ -388,7 +388,7 @@ def main():
                          help="Fixed or accounts with 1–64 methods: use a method name for known selectors "
                               "(including reverts) or 0x1234abcd=N for an unknown selector. Right-pad short "
                               "inputs with zeros. Unlisted weights are zero. Total defaults to the count sum.")
-        cmd.add_argument("--zero-transfer-percent", type=int, metavar="PCT", default=0,
+        cmd.add_argument("--zero-transfer-percent", type=int, metavar="PCT", default=argparse.SUPPRESS,
                          help="Fixed: estimated fraction of indexed balance transfers with amount 0 "
                               "(integer 0–100). Requires a call forecast. Affects optimization only.")
         cmd.add_argument("--expected-calls", type=int, metavar="N",
@@ -409,6 +409,11 @@ def main():
             cmd.add_argument("--gas", action="store_true", default=argparse.SUPPRESS,
                              help="three-pool-linked, fixed and auto: include checked gas bounds, assumptions "
                                   "and unknowns in the final JSON for these exact images")
+            cmd.add_argument("--replay", type=Path, default=argparse.SUPPRESS, metavar="DIR",
+                             help="check Cancun receipts and exact gas on market or three-pool-linked "
+                                  "with --trust native")
+            cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,
+                             help="market --replay only, also check the historical V1 run and prefix costs")
             cmd.add_argument("--history", type=Path, default=argparse.SUPPRESS,
                              help="market-slices only: include a concrete deployment and request history in the certificate")
             cmd.add_argument("--workload", type=Path,
@@ -534,6 +539,10 @@ def main():
         if len(args.rules) != 1:
             parser.error("specify --rules only once")
         args.rules = args.rules[0]
+    if getattr(args, "replay", None) is not None and args.engine not in ("market", "three-pool-linked"):
+        parser.error("--replay requires --engine market or --engine three-pool-linked")
+    if getattr(args, "compare", False) and (args.engine != "market" or not getattr(args, "replay", None)):
+        parser.error("--compare requires --engine market --replay DIR")
     if getattr(args, "history", None) is not None and args.engine != "market-slices":
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
@@ -606,7 +615,7 @@ def main():
                                          compact_pairs=args.compact_pairs, place_methods=args.place_methods,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
-                                         zero_transfer_percent=args.zero_transfer_percent,
+                                         zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),
                                          call_history=(fixed_views.call_counts(args.call_history)
                                                        if args.call_history else None),
                                          call_weights=method_weights(args.call_weight))

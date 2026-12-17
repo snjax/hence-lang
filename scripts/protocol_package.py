@@ -72,7 +72,28 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
     print("Methods  " + ", ".join(methods))
 
 
-def linked_pool(source, folder, create, *, gas=False):
+def snapshot_trace(engine, directory, target, compare):
+    """Copy only bounded data. Specialization must see these exact inputs too."""
+    from verify_market import bounded
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Expected a regular replay directory")
+    names = {"history.jsonl": 16_000_000, "gas.tsv": 1_000_000}
+    if engine == "market":
+        names.update({"inputs.json": 100_000, "registry.runtime.hex": 49155,
+                      "registry.creation.hex": 49155})
+        if compare:
+            if (directory / "v1").is_symlink():
+                raise ValueError("Expected a regular v1 replay directory")
+            names.update({"v1/" + name: size for name, size in names.items()
+                          if not name.startswith("registry.")})
+    for name, size in names.items():
+        out = target / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(bounded(directory / name, size))
+    return target
+
+
+def linked_pool(source, folder, create, *, gas=False, trace=None):
     import verify_three_pool as pool
     names = ("curve_lp.runtime.hex", "token.runtime.hex")
     files = pool.prepare(source, folder, export=create, linked=True, extra=names)
@@ -80,11 +101,17 @@ def linked_pool(source, folder, create, *, gas=False):
         files.update(pool.read(ROOT / "backend", names))
     # The same closed bytes supply both the theorem and the reported code hashes.
     peers = tuple(pool.decode_peer(files[name], name) for name in names)
-    files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True)
+    history = pool.receipts(trace) if trace is not None else None
+    if history is not None:
+        import lake_build
+        lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay")
+    files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history)
     lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
     report = dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
                   runtimeSHA256={"lp": lp, "coins": [coin] * 3},
                   sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+    if history is not None:
+        report["replay"] = dict(**history.report(), certificateSHA256=trust["sourceProofSHA256"])
     if gas:
         import three_pool_gas
         # Bind all three images to the exact replay snapshot. Never reopen
@@ -102,7 +129,7 @@ def linked_pool(source, folder, create, *, gas=False):
     return report
 
 
-def replay(engine, source, folder, create, *, gas=False, history=None):
+def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
@@ -112,27 +139,39 @@ def replay(engine, source, folder, create, *, gas=False, history=None):
         # The delivery still proves equality to the unmodified input AST.
         if (n, d) != pool.parse_rate(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
             from pool_workspace import specialize
-            return specialize(engine, source, folder, create, gas=gas)
+            return specialize(engine, source, folder, create, gas=gas, trace=trace)
         if not (source / "Contract.lean").exists():
             for name, data in pool.approved(pool.APPROVED).items():
                 if name != pool.RATE:
                     (source / name).write_bytes(data)
-        report = replay_reference(engine, source, folder, create, gas=gas)
+        report = replay_reference(engine, source, folder, create, gas=gas, trace=trace)
         report["lpRate"] = {"numerator": n, "denominator": d}
         return report
-    return replay_reference(engine, source, folder, create, history=history)
+    return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare)
 
 
-def replay_reference(engine, source, folder, create, *, gas=False, history=None):
+def replay_reference(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False):
     if engine == "three-pool-linked":
-        return linked_pool(source, folder, create, gas=gas)
+        return linked_pool(source, folder, create, gas=gas, trace=trace)
     if engine == "market-slices":
         from verify_market_entry import run
         return run(source, folder, export=create, history=history)
     if engine == "market":
-        from verify_market import run
-        files = run(source, folder, create=create)
+        import verify_market as market
         scope = "Market.Delivery"
+        if trace is not None:
+            from verify_market_history import certify
+            # The joint statement already includes Market.Delivery. Reuse its
+            # ABI and trust audit instead of proving the same bytes twice.
+            files = market.emit(source) if create else market.load(source, folder)
+            abi, summary, trust = certify(files, trace, None, compare=compare)
+            if create:
+                files["abi.json"] = abi
+                market.write(files, folder)
+            return dict(scope=scope, trust=trust,
+                        sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()},
+                        replay=dict(**summary, certificateSHA256=trust["sourceProofSHA256"]))
+        files = market.run(source, folder, create=create)
     else:
         from verify_three_pool import run
         files = run(source, folder, export=create)
@@ -145,15 +184,22 @@ def perform(args):
     engine = args.engine
     gas = getattr(args, "gas", False)
     history = getattr(args, "history", None)
+    trace = getattr(args, "replay", None)
+    compare = getattr(args, "compare", False)
+    if trace is not None and engine not in ("market", "three-pool-linked"):
+        raise ValueError("--replay requires --engine market or --engine three-pool-linked")
+    if compare and (trace is None or engine != "market"):
+        raise ValueError("--compare requires --engine market --replay DIR")
     if history is not None:
         if engine != "market-slices":
             raise ValueError("--history requires --engine market-slices")
         from verify_market import bounded
         history = bounded(history, 1000000)
+    supported = {"source", "command", "engine", "package", "trust", "gas", "history", "replay", "compare"}
     for name, value in vars(args).items():
-        if name not in {"source", "command", "engine", "package", "trust", "gas", "history"} and value is not None and value is not False:
+        if name not in supported and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
-    policy = "native" if engine in ("market-slices", "three-pool-linked") else None
+    policy = "native" if trace is not None or engine in ("market-slices", "three-pool-linked") else None
     if args.command != "explain" and args.trust != policy:
         if policy:
             raise ValueError(f"{engine} requires --trust native")
@@ -172,14 +218,17 @@ def perform(args):
         source = Path(tmp)
         for name, data in files.items():
             (source / name).write_bytes(data)
+        if trace is not None:
+            trace = snapshot_trace(engine, trace, source / "receipts", compare)
+        options = dict(gas=gas, history=history, trace=trace, compare=compare)
         if create:
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:
                 out = Path(staging) / "package"
-                report = replay(engine, source, out, True, gas=gas, history=history)
+                report = replay(engine, source, out, True, **options)
                 if target.exists() or target.is_symlink():
                     raise FileExistsError(target)
                 out.rename(target)
         else:
-            report = replay(engine, source, target, False, gas=gas, history=history)
+            report = replay(engine, source, target, False, **options)
     print(json.dumps(report, sort_keys=True))

@@ -1,0 +1,116 @@
+"""Exercise public receipt options from outside the checkout, with optional full Lean replay."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from protocol_package import ROOT, replay, snapshot_trace
+from test_fem_gas import fem
+
+RESULTS = ROOT / "bench/results"
+MARKET = RESULTS / "v1-market/replay"
+POOL = RESULTS / "three_pool"
+SOURCE = ROOT / "examples/historical"
+THREE = ROOT / "FormalEVM/DSL/ThreePool"
+
+
+def flags(work):
+    out = work / "bad"
+    args = ("build", SOURCE, out, "--engine")
+    fem(work, *args, "market", "--compare", reject="--compare requires")
+    fem(work, *args, "market", "--trust", "native", reject="kernel replay only")
+    for engine in ("fixed", "three-pool", "market-slices"):
+        fem(work, *args, engine, "--replay", POOL, reject="--replay requires")
+    for engine in ("market", "three-pool-linked"):
+        fem(work, *args, engine, "--replay", POOL, reject="requires --trust native")
+        fem(work, "verify", SOURCE, out, "--engine", engine, "--trust", "z3", "--replay", POOL,
+            reject="requires --trust native")
+    fem(work, *args, "three-pool-linked", "--trust", "native", "--replay", POOL,
+        "--compare", reject="--compare requires")
+    # Freeze only inputs belonging to the selected policy. A directory without
+    # V1 is sufficient for plain replay, but must fail if comparison is required.
+    folder = snapshot_trace("market", MARKET, work / "detached", False)
+    assert not (folder / "v1").exists() and not (folder / "operations.tsv").exists()
+    cmd = (*args, "market", "--trust", "native", "--replay", folder)
+    fem(work, *cmd, "--compare", reject="Expected a regular file")
+    (folder / "registry.runtime.hex").write_bytes(b"0x00\n")
+    fem(work, *cmd, reject="history image differs")
+    (folder / "gas.tsv").unlink()
+    (folder / "gas.tsv").symlink_to(MARKET / "gas.tsv")
+    fem(work, *cmd, reject="Expected a regular file")
+    assert not out.exists()
+
+
+def specialization(work):
+    """The inner command must receive the frozen history, even on a cache hit."""
+    from unittest.mock import patch
+    import pool_workspace as ws
+    import verify_three_pool as pool
+
+    def sources(root, package):
+        (root / ws.SOURCE).mkdir(parents=True)
+        (root / ws.SOURCE / pool.RATE).write_bytes((THREE / pool.RATE).read_bytes())
+
+    detached = snapshot_trace("three-pool-linked", POOL, work / "pool", False)
+    rates = {(SOURCE / pool.RATE).read_bytes(): (301, 800), (THREE / pool.RATE).read_bytes(): (3, 8)}
+    with (patch.object(ws, "ROOT", work), patch.object(ws, "_sources", sources),
+          patch.object(ws, "_seed", return_value=True),
+          patch.object(pool, "parse_rate", side_effect=rates.__getitem__),
+          patch.object(ws.subprocess, "run") as invoke):
+        invoke.return_value.returncode = 0
+        invoke.return_value.stdout = "{}"
+        replay("three-pool-linked", SOURCE, work / "package", True, gas=True, trace=detached)
+    inner = invoke.call_args.args[0]
+    assert inner[-5:] == ["--trust", "native", "--gas", "--replay", detached.absolute()]
+
+
+def check(report, folder, market, compare):
+    assert report["sha256"] == {p.name: sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+    trust, replay = report["trust"], report["replay"]
+    assert trust["policy"] == "native"
+    assert {row["provider"] for row in trust["additional"]} == {"native_decide"}
+    assert trust["sourceProofSHA256"] == replay["certificateSHA256"]
+    assert len(bytes.fromhex(replay["certificateSHA256"])) == 32
+    assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (
+        (173, 190, 8162608) if market else (64, 47, 6117185))
+    if compare:
+        assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),
+                                            calls=dict(count=167, marketGas=6103077, v1Gas=6492775),
+                                            regressions=[42, 43], differences=[173])
+    else:
+        assert "comparison" not in replay
+
+
+def run(work, engine):
+    market = engine == "market"
+    folder = work / engine
+    source, history = (SOURCE, MARKET) if market else (THREE, POOL)
+    args = (source, folder, "--engine", engine, "--trust", "native", "--replay", history)
+    comparison = ("--compare",) if market else ()
+    built = fem(work, "build", *args, *comparison)
+    check(built, folder, market, market)
+    verified = fem(work, "verify", *args, *comparison)
+    assert verified == built
+    if market:
+        plain = fem(work, "verify", *args)
+        check(plain, folder, True, False)
+        assert plain["replay"]["certificateSHA256"] != built["replay"]["certificateSHA256"]
+    # Alter the selected image while keeping an intact ABI, source and history.
+    (folder / ("runtime.hex" if market else "curve_lp.runtime.hex")).write_bytes(b"0x00\n")
+    fem(work, "verify", *args, *comparison, reject="history image differs" if market else "native_decide")
+    print(f"Replayed {engine} and rejected an altered runtime", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--round-trip", choices=("market", "three-pool-linked"), action="append", default=[])
+    options = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        flags(Path(tmp))
+        specialization(Path(tmp))
+        print("Receipt options, trace selection and image checks passed", flush=True)
+        for name in options.round_trip:
+            run(Path(tmp), name)

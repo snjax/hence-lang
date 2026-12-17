@@ -100,14 +100,23 @@ def load(source, package):
     return files
 
 
-def export(source, output):
+def emit(source):
     files = read(source, SOURCES)
     for name in IMAGES:
         files[name] = b"0x" + bounded(ROOT / "backend" / f"market.{name}", 100000)
-    files["abi.json"] = certify(files)
+    return files
+
+
+def write(files, output):
     output.mkdir(parents=True)
     for key, data in files.items():
         (output / key).write_bytes(data)
+
+
+def export(source, output):
+    files = emit(source)
+    files["abi.json"] = certify(files)
+    write(files, output)
     return files
 
 

@@ -37,6 +37,28 @@ python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/Linked --engine three
 python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
 ```
 
+### Квитанции Cancun и сравнение газа
+
+Для проверки конкретной истории укажи каталог квитанций в обеих командах. Пакет сохраняет обычный формат. Ту же проверку можно запустить для ранее собранного пакета. Без `--replay` команда проверяет только обычный сертификат выбранного профиля.
+
+```sh
+market=bench/results/v1-market/replay
+pool=bench/results/three_pool
+python3 scripts/fem.py build examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
+python3 scripts/fem.py verify examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
+python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
+python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
+```
+
+В поле `replay` итогового JSON указаны число транзакций, число вложенных вызовов и суммарный газ по квитанциям. Газ дочерних вызовов уже учтён в транзакциях. Поле `replay.certificateSHA256` совпадает с `trust.sourceProofSHA256` и содержит SHA-256 текста заново построенного сертификата Lean. При повторной проверке с теми же данными и версией инструмента сравни этот хеш и поле `sha256` с отчётом сборки. В `trust.additional` перечислены факты, принятые через `native_decide`. Для сохранения сертификата запусти [verify_market_history.py](verify_market_history.py) с теми же квитанциями и режимом сравнения или [verify_three_pool.py](verify_three_pool.py) с `--link-peers`, `--native-images` и `--replay`.
+
+- [Market](../bench/results/v1-market/replay/README.md) использует `inputs.json`, `history.jsonl`, `gas.tsv` и образы `registry.creation.hex`, `registry.runtime.hex`. Lean проверяет также установку токенов, реестр, переводы ETH и балансы участников. Флаг `--compare` добавляет исторический V1 из подкаталога `v1`. В `replay.comparison` поля `deploy` и `calls` сравнивают газ до первого расхождения наблюдаемых результатов. Поле `regressions` указывает номера транзакций на этом префиксе, где Market дороже. Поле `differences` перечисляет расхождения по всей истории. Нумерация начинается с единицы.
+- [ThreePool](../bench/results/three_pool/README.md) использует `history.jsonl` с отметками времени и столбец `ThreePool` из `gas.tsv`. Проверка связывает запуск пула и внешних контрактов с выбранными байтами и сверяет скалярные поля пула с моделью DSL. Если меняешь ставку, передай квитанции для версии с этой ставкой. Независимо от проверки квитанций флаг `--gas` добавляет общие условные границы.
+
+Результаты исполнения и точный расход газа установлены для заданных транзакций. Для других последовательностей действуют условия общих теорем выбранного профиля.
+
+### Проверка формул и внешних контрактов
+
 В обоих профилях пула можно выбрать [коэффициент комиссии за изменение ликвидности](../examples/historical/ThreePool.fem) одним файлом. Все остальные правила берутся из локальной модели. Внешний интерфейс остаётся тем же.
 
 ```sh

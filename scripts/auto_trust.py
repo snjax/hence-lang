@@ -111,6 +111,11 @@ def check_output(out, trust):
             raise FileExistsError(path)
 
 
+def bind_proof(proof, report):
+    """Bind a trust report to the same certificate text with or without a sidecar."""
+    report["sourceProofSHA256"] = hashlib.sha256(proof.encode()).hexdigest()
+
+
 def publish(out, proof, report, *, announce=True):
     """The sidecar covers the entire delivered theorem, including linked programs."""
     if out is not None:
@@ -119,7 +124,7 @@ def publish(out, proof, report, *, announce=True):
             f.write(proof)
     if report is not None:
         from collections import Counter
-        report["sourceProofSHA256"] = hashlib.sha256(proof.encode()).hexdigest()
+        bind_proof(proof, report)
         encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"
         if out is None:
             print(encoded, end="")

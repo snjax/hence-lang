@@ -8,7 +8,7 @@ import lake_build
 import verify
 from verify_market import images, literals, literal, load
 from verify_three_pool import peer_image
-from value_replay import Replay, comparison
+from value_replay import Replay, comparison_report, render_comparison
 
 ROOT = verify.ROOT
 ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
@@ -30,10 +30,15 @@ def read_images(files, directory):
 
 
 def original(directory, pairs, replay):
+    declarations, summary = original_data(directory, pairs, replay)
+    return declarations, render_comparison(summary)
+
+
+def original_data(directory, pairs, replay):
     source = ROOT / "experiment/uniswap"
     original_pair = tuple(peer_image(source / f) for f in ("upstream/exchange.txt", "original.hex"))
     other = Replay(directory / "v1", ROLES, "V1", [original_pair, *pairs[1:]])
-    summary = comparison(replay, other)
+    summary = comparison_report(replay, other)
     declarations = "namespace Original\n"
     declarations += literal("init0", "EVM.Bytes", original_pair[0])
     declarations += literal("image0", "EVM.Bytes", original_pair[1])
@@ -103,23 +108,40 @@ end FormalEVM.Request
 
 
 def run(source, package, directory, out, *, compare=False):
+    return certify(load(source, package), directory, out, compare=compare)
+
+
+def certify(files, directory, out, *, compare=False):
+    """Check the same in-memory source, ABI and images as the package verifier."""
     auto_trust.check_output(out, "native")
-    files = load(source, package)
     pairs = read_images(files, directory)
     replay = Replay(directory, ROLES, "Market", pairs)
-    baseline = original(directory, pairs, replay) if compare else None
+    baseline = None
+    if compare:
+        declarations, comparison = original_data(directory, pairs, replay)
+        baseline = declarations, render_comparison(comparison)
     expected, binding = request(files, pairs, replay, baseline)
     verify.WORK.mkdir(exist_ok=True)
     lake_build.build(*MODULES)
     checked, audit = auto_trust.instrument(binding, "native", ("Request",))
-    inputs = {"Certificate.lean": "import Expected\n", "abi.json": files["abi.json"].decode()}
+    inputs = {"Certificate.lean": "import Expected\n"}
+    if "abi.json" in files:
+        inputs["abi.json"] = files["abi.json"].decode()
     with TemporaryDirectory(dir=verify.WORK) as tmp:
-        verify.replay(inputs, Path(tmp), expected, checked, trust_audit=audit)
-    auto_trust.publish(out, expected + binding.removeprefix("import Expected\n"), audit.report)
+        abi = verify.replay(inputs, Path(tmp), expected, checked, trust_audit=audit)
+    proof = expected + binding.removeprefix("import Expected\n")
+    if out is None:
+        auto_trust.bind_proof(proof, audit.report)
+    else:
+        auto_trust.publish(out, proof, audit.report)
     print(f"Market, Token and Registry certified. Finite replay verified {len(replay.steps)} receipts, "
           f"{replay.nested} nested calls and {replay.gas} gas with ETH settlement.")
+    summary = dict(column="Market", transactions=len(replay.steps), nested=replay.nested,
+                   gasUsed=replay.gas, addresses=replay.addresses)
     if baseline:
         print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
+        summary["comparison"] = comparison
+    return abi.encode(), summary, audit.report
 
 
 if __name__ == "__main__":

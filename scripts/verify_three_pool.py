@@ -245,8 +245,11 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit).encode()
     if "abi.json" in files and files["abi.json"] != abi:
         raise ValueError("ABI differs from the canonical DSL interface")
-    if audit and publish:
+    if audit and (publish or history is not None):
         proof = expected + binding.removeprefix("import Expected\n")
+        if not publish:
+            auto_trust.bind_proof(proof, audit.report)
+            return abi, audit.report
         auto_trust.publish(out, proof, audit.report)
         print("LP and coin ABI, route and exact runtime coverage verified. LP supply, mint, burn and "
               "coin effects require valid represented token states and key premises.")
