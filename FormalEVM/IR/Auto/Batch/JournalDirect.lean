@@ -51,7 +51,7 @@ def TokenConflict (book : Book) (qs : List RecordedCall) :=
 theorem tokenConflict {book : Book} {qs : List RecordedCall}
     (bad : TokenPeers.separate (TokenPeers.cells book.token book.creator [] qs) ≠ true) :
     TokenConflict book qs := by
-  exact SlotIndex.conflict (Bool.eq_false_iff.mpr bad)
+  exact TokenPeers.separate.conflict bad
 
 /-- A collision requires distinct *logical* keys in one account. The same
     numeric slot at another address, or the same key twice, is harmless. -/

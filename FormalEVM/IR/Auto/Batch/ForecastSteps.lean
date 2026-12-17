@@ -96,8 +96,21 @@ def reconcile (b : Batch) :
     including cells that will not be read again. Hash each key once per batch. -/
 def aligned (b : Batch) (ps : List Prediction) (rs : List Outcome) : Bool :=
   let keys := seeded b ++ ps.flatMap (·.answer.cells)
-  let slots := keys.map fun (t,cell) => (t, cell.key, cell.slot)
+  let slots := (SlotIndex.unique keys).map fun (t,cell) => (t, cell.key, cell.slot)
   ps.length == rs.length && (ps.zip rs).all fun (p,o) =>
     slots.all fun (t,key,slot) => o.pending.ledger.state.current t slot == p.closing.val t key
+
+/-- Every prediction has a matching receipt. At each boundary all seeded
+    and accessed cells agree with the DSL ledger, even after the last use. -/
+def Aligned (b : Batch) (ps : List Prediction) (rs : List Outcome) : Prop :=
+  ps.length = rs.length ∧
+    ∀ p o, (p,o) ∈ ps.zip rs → ∀ t cell, (t,cell) ∈ seeded b ++ ps.flatMap (·.answer.cells) →
+      o.pending.ledger.state.current t cell.slot = p.closing.val t cell.key
+
+theorem aligned.sound {b : Batch} {ps : List Prediction} {rs : List Outcome}
+    (ok : aligned b ps rs = true) : Aligned b ps rs := by
+  simp only [aligned,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,List.forall_mem_map,
+    Prod.forall,SlotIndex.mem_unique] at ok
+  exact ok
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast

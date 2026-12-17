@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.SlotIndex
+import FormalEVM.IR.Auto.UniqueCells
 import FormalEVM.IR.Auto.Batch.TokenEstimates
 import FormalEVM.IR.Auto.TokenSeed
 
@@ -32,12 +32,13 @@ def Includes (ks : Keys) (xs : Footprint) : Prop :=
   ∀ t k, (t,k) ∈ xs → ks t k ∧ Token.Apart (ks t) k
 
 def separated (xs : Footprint) : Bool :=
-  SlotIndex.check (fun x => (x.1.val,x.2.slot)) (fun x => x.2.key) xs
+  SlotIndex.check (fun x => (x.1.val,x.2.slot)) (fun x => x.2.key) (SlotIndex.unique xs)
 
 theorem includes {xs : Footprint} (ok : separated xs = true) : Includes (keys xs) xs := by
   intro t k mem
   refine ⟨mem, fun b hb ne eq => ?_⟩
-  exact ne (SlotIndex.sound ok (a := (t,k)) (b := (t,b)) mem hb (Prod.ext rfl eq.symm))
+  exact ne (SlotIndex.sound ok (a := (t,k)) (b := (t,b))
+    (SlotIndex.mem_unique.mpr mem) (SlotIndex.mem_unique.mpr hb) (Prod.ext rfl eq.symm))
 
 abbrev catalog := TokenPeer.entries.map TokenPeer.interface
 variable {σ : Type} {ns : List Nat} {owner t : World.Address} {l : Ledger}

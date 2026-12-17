@@ -24,7 +24,7 @@ def Replay (c : Bytes) (p : Timed.Plan) (ctor : Constructor σ) (b : Batch)
     consistent b l (ps.map Prediction.answer) = true ∧ World.Calls.precompile b.client = false ∧
     apart ds r w (route b ps) = true ∧
     series (route b ps) (beginSeries c b p l) = some (rs,k) ∧
-    aligned b ps rs = true ∧
+    Aligned b ps rs ∧
     reconcile b b.requests ps rs = some xs ∧ path l (route b ps) rs k
 
 def replay (c : Bytes) (p : Timed.Plan) (ctor : Constructor σ) (b : Batch)
@@ -45,7 +45,7 @@ def replay (c : Bytes) (p : Timed.Plan) (ctor : Constructor σ) (b : Batch)
           | none => none
           | some xs =>
             if same : aligned b ps rs = true then
-              return ⟨xs,s,l,table,ps,rs,k,start,seed,tbl,plan,h.1,h.2.1,h.2.2,ran,same,agree,True.intro⟩
+              return ⟨xs,s,l,table,ps,rs,k,start,seed,tbl,plan,h.1,h.2.1,h.2.2,ran,aligned.sound same,agree,True.intro⟩
             else none
       else none
   | _, _, _ => none

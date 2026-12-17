@@ -11,6 +11,16 @@ open World World.Execution IR.Auto IR.Auto.ServiceReplay
 #guard SlotIndex.check (fun p : Nat × Nat => (p.1,0)) Prod.snd [(3,10),(4,11)]
 #guard !(SlotIndex.check (fun p : Nat × Nat => (p.1,0)) Prod.snd [(3,10),(3,11)])
 
+-- Removing duplicates must preserve every initial-state obligation.
+private def rows := [7,7,8,7,8]
+#guard (SlotIndex.unique rows).length == 2
+#guard SlotIndex.validate id id rows (· + 10) (· + 10)
+#guard !SlotIndex.validate id id rows (· + 10) (fun n => if n = 8 then 0 else n + 10)
+#guard !SlotIndex.validate (fun _ => 0) id rows (fun _ => 0) (fun _ => 0)
+#guard SlotIndex.validate (fun _ => 0) id [7,7] (fun _ => 17) (· + 10)
+#guard SlotIndex.validate (fun p : Nat × Nat => (p.1,0)) Prod.snd [(3,10),(4,11),(3,10)]
+  (fun slot => slot.1 + 7) Prod.snd
+
 private def caller : Address := 60
 private def token : Address := 100
 private def accessToken : Bytes :=

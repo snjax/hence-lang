@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.SlotIndex
+import FormalEVM.IR.Auto.UniqueCells
 import FormalEVM.IR.Auto.ServicePeers
 import FormalEVM.IR.Auto.TokenReceipts
 import FormalEVM.Token.Scope
@@ -54,14 +54,23 @@ def peer (target : Address) (keys : Token.Scope) : LeafSpec DSL.State where
 
 /-- Index physical slots once, then check every logical key against the index. -/
 def separate (ks : List Token.Cell) : Bool :=
-  SlotIndex.check Token.Cell.slot Token.Cell.key ks
+  SlotIndex.check Token.Cell.slot Token.Cell.key (SlotIndex.unique ks)
 
-theorem separate.sound {ks} (h : separate ks = true) : Token.separated ks = true := by
+private theorem separated {ks : List Token.Cell}
+    (h : ∀ a ∈ ks, ∀ b ∈ ks, a.slot = b.slot → a.key = b.key) : Token.separated ks = true := by
   simp only [Token.separated,List.all_eq_true,decide_eq_true_eq]
   intro a ha b hb
   by_cases eq : a.slot = b.slot
-  · exact .inl (SlotIndex.sound h ha hb eq)
+  · exact .inl (h a ha b hb eq)
   · exact .inr eq
+
+theorem separate.sound {ks} (h : separate ks = true) : Token.separated ks = true :=
+  separated fun _ ha _ hb => SlotIndex.sound h (SlotIndex.mem_unique.mpr ha) (SlotIndex.mem_unique.mpr hb)
+
+theorem separate.conflict {ks} (bad : separate ks ≠ true) :
+    ∃ a ∈ ks, ∃ b ∈ ks, a.slot = b.slot ∧ a.key ≠ b.key := by
+  obtain ⟨a,ha,b,hb,fail⟩ := SlotIndex.conflict (Bool.eq_false_iff.mpr bad)
+  exact ⟨a,SlotIndex.mem_unique.mp ha,b,SlotIndex.mem_unique.mp hb,fail⟩
 
 variable {target creator : Address} {extra : List Token.Cell} {s : DSL.State}
   {qs : List RecordedCall} {j k : State} {inputs : List Request}
@@ -74,8 +83,8 @@ def check (target creator : Address) (extra : List Token.Cell) (s : DSL.State)
   let ks := cells target creator extra qs
   decide (Calls.precompile target = false ∧ j.ledger.code target = Token.code) &&
     (qs.all fun q => q.frame.owner != target || q.frame.codeAt == target) &&
-    !(calls target qs).isEmpty && separate ks &&
-    ks.all fun c => decide (j.ledger.state.current target c.slot = s c.key)
+    !(calls target qs).isEmpty &&
+    SlotIndex.validate Token.Cell.slot Token.Cell.key ks (j.ledger.state.current target) (fun c => s c.key)
 
 /-- The address must actually be reached. No coverage claim is obtained
     by listing an unrelated installed token. -/
@@ -113,13 +122,14 @@ theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some
     (ok : check target creator extra s j qs = true) :
     Certified target creator extra s j qs k := by
   simp only [check,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true'] at ok
-  obtain ⟨⟨⟨⟨⟨native,installed⟩,direct⟩,seen⟩,sep⟩,matchesAll⟩ := ok
-  have apart := separate.sound sep
+  obtain ⟨⟨⟨⟨native,installed⟩,direct⟩,seen⟩,bindings⟩ := ok
+  obtain ⟨sep,matchesAll⟩ := SlotIndex.validate.sound bindings
+  have apart := separated sep
   have rep : Token.Represents (Token.tracked (cells target creator extra qs)) (project j target) s :=
     by
       intro c mem
       change j.ledger.state.current target c.slot = s c.key
-      exact decide_eq_true_eq.mp (List.all_eq_true.mp matchesAll c mem)
+      exact matchesAll c mem
   refine ⟨native,installed,(by intro h; rw [h] at seen; contradiction),apart,valid,rep,
     linkedOfCells ⟨installed,valid,rep⟩ played ?_ apart⟩
   intro q hq own

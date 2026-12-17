@@ -23,8 +23,8 @@ def consistent (b : Batch) (l : Ledger) (out : List Answer) : Bool :=
     b.certifiedTokens.all (fun s =>
       decide (s.address ≠ b.client ∧ World.Calls.precompile s.address = false)) &&
     b.requests.all (fun q => decide (q.timestamp < modulus)) &&
-    separated all &&
-    all.all (fun x => decide (slots x.1 x.2.slot = l.val x.1 x.2.key))
+    SlotIndex.validate (fun x => (x.1,x.2.slot)) (fun x => x.2.key)
+      all (fun addr => slots addr.1 addr.2) (fun x => l.val x.1 x.2.key)
 
 def prepared (b : Batch) (out : List Answer) : Bool :=
   match prepare b.client b.certifiedTokens with
@@ -70,7 +70,8 @@ theorem linked (entries : FixedEntry.Checked c router headers rows)
   refine ⟨l,seed,?_⟩
   simp only [prepared,seed,consistent,Bool.and_eq_true,Bool.not_eq_true',
     List.all_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨native,peers⟩,time⟩,_⟩,reads⟩ := ok
+  obtain ⟨⟨⟨native,peers⟩,time⟩,bindings⟩ := ok
+  have reads := (SlotIndex.validate.sound bindings).2
   let st := state p (deploy b 0) b.args
   suffices ∀ qs os, All (Guarantee c (Fits encode) b s l) qs os →
       (∀ q ∈ qs, q.timestamp < modulus) →
