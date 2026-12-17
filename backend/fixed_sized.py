@@ -78,7 +78,7 @@ def recover(code, body, methods, names, guarded, assemble):
                  if image[0] == code), None)
 
 
-def improve(image, body, methods, names, guarded, assemble, plan, weights):
+def improve(image, body, methods, names, guarded, assemble, plan, weights, *, savings=None):
     """Keep deployment and each valid entry within the previous budget."""
     code, mode, arms, encoding, tags = image
     if encoding != "absolute":
@@ -88,6 +88,7 @@ def improve(image, body, methods, names, guarded, assemble, plan, weights):
     hits = bucket.costs(tags, False, mode, sized_arms=True)[0]
     base = dispatch.routing(tags, mode, encoding, counts)
     best = (0, budget)
+    selected = {}
     for proposal, owner in _options(body, methods, names, guarded, assemble):
         data, pick, _, kind, order = proposal
         deploy = dispatch.deployment(data, plan)
@@ -102,4 +103,9 @@ def improve(image, body, methods, names, guarded, assemble, plan, weights):
         if (cost - base, deploy) < best:
             best = cost - base, deploy
             image = proposal
+            selected = header
+    if savings is not None and selected:
+        for name, (tag, _, _) in methods.items():
+            if selected[tag]:
+                savings[name] = savings.get(name, 0) + selected[tag]
     return image

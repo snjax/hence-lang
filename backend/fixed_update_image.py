@@ -781,6 +781,13 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                         return linked
                     continue
                 delta = {k: baseline.get(k, 0) + extra.get(k, 0) for k in baseline.keys() | extra.keys()}
+                if attach and linked[0] in sources:
+                    # A different fallthrough can change which jumps fit in
+                    # PUSH1 after the ABI guards shrink. Price the final
+                    # headers, including any shared scalar return, on both sides.
+                    source, labels = sources[linked[0]]
+                    linked = fixed_sized.improve(linked, source, methods, labels, guarded, _assemble,
+                                                 creation_plan, call_weights, savings=delta)
                 gains = {k: delta.get(k, 0) - best_costs.get(k, 0) for k in best_costs.keys() | delta.keys()}
                 if best is None or fixed_dispatch.prefer_direct(
                         best, linked, methods, creation_plan, expected_calls, call_weights, gains,

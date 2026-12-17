@@ -32,6 +32,19 @@ def sample(*, tags=(0, 0x11000000, 0x18000000, 0x22000100, 0x37012345, 0x4000000
 
 
 class Sized(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for Lean")
+    def test_final_layout(self):
+        # With these weights one continuation shrinks from 1385 to 1381
+        # after ABI relocation. Its 1382-byte competitor stays at 1382.
+        path = views.fixed.ROOT / "examples/fixed/SharePool.lean"
+        weights = dict(addLiquidity=7, allowance=3, approve=5, balanceOf=2, quoteX=2, quoteY=1,
+                       removeLiquidity=13, seed=6, sellX=2, sellY=2, totalShares=2,
+                       transfer=3, transferFrom=9)
+        files = views.generate_package("build", path, None, "native", path.read_text(), optimize=True,
+                                       expected_calls=100, call_weights=weights, allow_constructor_suffix=True)
+        code = bytes.fromhex(files["runtime.hex"].strip().removeprefix("0x"))
+        self.assertLessEqual(len(code), 1381)
+
     def test_profiles(self):
         for guided in (True, False):
             expected = project.automatic_profiles(guided, stack=True)
