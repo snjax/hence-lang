@@ -13,7 +13,7 @@ from test_three_pool_queries import rename
 from anvil_history import record
 
 
-def history(package):
+def deploy_pool(node, package):
     def images(stem):
         return tuple(hexcode(ROOT / "backend" / f"{stem}.{kind}.hex")
                      for kind in ("creation", "runtime"))
@@ -21,18 +21,25 @@ def history(package):
     codes = {f"coin{i}": images("token") for i in range(3)}
     codes["lp"] = images("curve_lp")
     codes["pool"] = tuple(hexcode(package / f"{kind}.hex") for kind in ("creation", "runtime"))
+
+    def deploy(role, args=""):
+        return node.deploy("0x" + codes[role][0].hex(), args)
+
+    owner = node.sender
+    coins = [deploy(f"coin{i}") for i in range(3)]
+    lp = deploy("lp")
+    pool = deploy("pool", curve.words(owner, *coins, lp, curve.A, curve.FEE, curve.ADMIN_FEE))
+    assert node.rpc("eth_getCode", owner, "latest") == "0x"
+    assert node.rpc("eth_getCode", coins[0], "latest") != "0x"
+    return codes, lp, pool
+
+
+def history(package):
     methods = {"0x06fdde03": "name", "0x07546172": "minter", "0x1652e9fc": "set_minter",
                "0xe1430e06": "set_name"}
     with curve.anvil() as node:
-        def deploy(role, args=""):
-            return node.deploy("0x" + codes[role][0].hex(), args)
-
+        codes, lp, pool = deploy_pool(node, package)
         owner = node.sender
-        coins = [deploy(f"coin{i}") for i in range(3)]
-        lp = deploy("lp")
-        pool = deploy("pool", curve.words(owner, *coins, lp, curve.A, curve.FEE, curve.ADMIN_FEE))
-        assert node.rpc("eth_getCode", owner, "latest") == "0x"
-        assert node.rpc("eth_getCode", coins[0], "latest") != "0x"
         change = rename(b"new", b"N")
         node.tx(lp, "0x06fdde03")
         node.tx(lp, change, success=False)  # warm EOA
@@ -62,14 +69,14 @@ def history(package):
     return rows[:len(codes)], calls, gas
 
 
-def test(work, package):
-    deployments, calls, gas = history(package)
+def check_inputs(work, package, deployments, calls, gas, keeps):
     # Feed Lean only constructor arguments and call inputs. Anvil's receipts
     # and observed child frames stay on this side of the comparison.
     creates = [{k: t[k] for k in ("role", "from", "to", "input", "gasLimit", "timestamp")}
                for t in deployments]
     requests = [{k: t[k] for k in ("from", "to", "input", "timestamp")} | dict(
-        frameGas=t["gasLimit"] - intrinsic(bytes.fromhex(t["input"][2:])), keep=True) for t in calls]
+        frameGas=t["gasLimit"] - intrinsic(bytes.fromhex(t["input"][2:])), keep=keep)
+        for t, keep in zip(calls, keeps, strict=True)]
     path = work / "inputs.json"
 
     def check(xs, reject=None):
@@ -84,9 +91,15 @@ def test(work, package):
     assert report["sha256"] == sha256(path.read_bytes()).hexdigest()
     assert report["execution"]["deployGas"] == gas[:len(creates)]
     assert report["execution"]["calls"] == [
-        dict(status="returned" if t["ok"] else "reverted", output=t["output"], keep=True,
+        dict(status="returned" if t["ok"] else "reverted", output=t["output"], keep=keep,
              children=len(t["children"]), logs=len(t["logs"]), gasUsed=cost)
-        for t, cost in zip(calls, gas[len(creates):], strict=True)]
+        for t, cost, keep in zip(calls, gas[len(creates):], keeps, strict=True)]
+    return report, requests, check
+
+
+def test(work, package):
+    deployments, calls, gas = history(package)
+    report, requests, check = check_inputs(work, package, deployments, calls, gas, [True] * len(calls))
     lp = report["lp"]
     assert lp["combined"]["covered"] and lp["setName"] == 4
     dialogues = lp["dialogues"]
@@ -101,7 +114,7 @@ def test(work, package):
 
     check(redirect(1), reject=f"Unsupported request index 1 (zero-based), target {requests[7]['to']}, "
           f"selector 0xe1430e06, LP issuer 0x{1:040x}.")
-    check(redirect(creates[0]["to"]), reject="query outside client")
+    check(redirect(deployments[0]["to"]), reject="query outside client")
 
 
 if __name__ == "__main__":
