@@ -89,10 +89,14 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         if sends:
             modules.extend((post.TOKEN_SENDS, *token.MODULES))
     views.build_modules(*views.MIXED, *modules, *views.shared_modules(program), *views.address_modules(program))
+    proposal = None
+    if products or liquidity:
+        from fixed_rule_probe import RuleProbe
+        proposal = RuleProbe(tokens, products, liquidity)
     # Published extensions and historical release inventories pin the exact
     # inlined statement, including its occurrences inside each proof source.
     files = views.generate_package("build", source, directory, trust, program, mixed_built=True,
-                                   inline_images=True,
+                                   inline_images=True, proposal=proposal,
                                    expected_calls=expected_calls, call_weights=call_weights,
                                    zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                                    mixed_jumps=mixed_jumps, compact_debits=compact_debits,

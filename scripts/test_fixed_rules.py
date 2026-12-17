@@ -287,6 +287,27 @@ class Rules(unittest.TestCase):
                 self.assertIn("--rules", p.stdout)
                 self.assertFalse(self.out.exists())
 
+    def test_preflight_only_schedules_extra_checks(self):
+        import fixed_rule_probe as probe
+        from test_fixed_infer_product import Product, swap
+        from test_fixed_product_roles import method
+        # A different spelling of the same valid rate is a disagreement
+        # with the untrusted hint, not grounds to reject the rule.
+        abi = [method("swap", "uint256", "uint256")]
+        plan = (None, None, None, None, abi, [], [], [swap()])
+        result = plan, (Product.slots, None)
+        for fee, extra in (("73", False), ("073", True), ("72", True)):
+            rule = ("swap", "asset", "cash", fee, "80")
+            request = probe.RuleProbe(("asset", "cash"), (rule,), ())
+            with (patch.object(probe.views, "propose", return_value=result) as propose,
+                  patch.object(probe.views.fixed, "_lake", return_value="") as lean):
+                self.assertIs(request.load("source", "Fund"), plan)
+                propose.assert_called_once_with("source", "Fund", flow_names=True)
+                self.assertEqual(lean.call_count, int(extra))
+                if extra:
+                    self.assertIn("verify_product _root_.Fund.methods", lean.call_args.kwargs["source"])
+                    self.assertIn(f"asset cash {int(fee)} 80", lean.call_args.kwargs["source"])
+
     @unittest.skipUnless("--roles" in sys.argv, "requires Lean role replay")
     def test_paired_replay(self):
         source = EXAMPLES / "SharePool.lean"
@@ -302,6 +323,7 @@ class Rules(unittest.TestCase):
                 self.doc.write_text(text.replace(before, after))
                 bad = self.cli("certify", source, self.out, *opts, "--allow-constructor-suffix")
                 self.assertNotEqual(bad.returncode, 0, bad.stdout)
+                self.assertIn("rule preflight failed before bytecode generation", bad.stdout)
                 self.assertIn("could not verify " + message, bad.stdout)
                 self.assertFalse(self.out.exists())
         self.doc.write_text(text + "\nfunded\n")
@@ -328,9 +350,12 @@ class Rules(unittest.TestCase):
         self.doc.write_text(text.replace("sellY coinY coinX 997", "sellY coinY coinX 998"))
         bad = self.cli(*args)
         self.assertNotEqual(bad.returncode, 0, bad.stdout)
+        self.assertIn("rule preflight failed before bytecode generation", bad.stdout)
         self.assertIn("could not verify --product sellY coinY coinX 998 1000", bad.stdout)
         self.assertFalse(self.out.exists())
-        self.doc.write_text(text)
+        # A syntactically different, valid fee reaches both preflight and the
+        # complete bytecode audit. A Python hint cannot veto a valid rate.
+        self.doc.write_text(text.replace("997 1000", "0997 1000"))
         good = self.cli(*args)
         self.assertEqual(good.returncode, 0, good.stdout)
         proof = (self.out / "RoleLink.lean").read_text()
