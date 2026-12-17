@@ -36,13 +36,13 @@ theorem All.failed : All Q .fail := by
   intro tr r ok
   cases tr <;> simp [Flow.replay] at ok
 
-theorem All.reason {message : String} : All Q (.reason message) := by
+theorem All.reason {message : Reason} : All Q (.reason message) := by
   intro tr r ok
   cases tr <;> simp [Flow.replay] at ok
 
 /-- An early exit in a do-block can have a syntactic continuation. -/
 private theorem failBind {β : Type} (k : β → Flow α) : ((.fail : Flow β) >>= k) = .fail := rfl
-private theorem reasonBind {β : Type} (msg : String) (k : β → Flow α) :
+private theorem reasonBind {β : Type} (msg : Reason) (k : β → Flow α) :
     ((.reason msg : Flow β) >>= k) = .reason msg := rfl
 
 theorem All.ret {x : α} (h : Q [] x) : All Q (pure x) := by

@@ -74,7 +74,7 @@ theorem Complete.classify (ok : Complete c p encode events ds gs)
   obtain ⟨d,h,rfl⟩ := List.mem_map.mp here
   exact miss d h
 
-/-- A semantic rejection includes the exact string or empty payload and a
+/-- A semantic rejection includes the exact DSL rejection payload and a
 replay in request order. There is no fallback case for arbitrary REVERT. -/
 inductive Rejection (ds : List (Endpoint σ)) (j : State) (a : σ)
     (f : World.Frame) : Bytes → Prop where
@@ -85,7 +85,7 @@ inductive Rejection (ds : List (Endpoint σ)) (j : State) (a : σ)
       (mem : d ∈ ds) (hit : Hit f d) (bad : ¬ Allows f d) : Rejection ds j a f []
   | source (free : ¬Gate.locked j f.owner) {d : Endpoint σ}
       (mem : d ∈ ds) (hit : Hit f d) (allow : Allows f d) (tr : Transcript)
-      (reason : Option String) (path : (Remote.program d a j f).replay tr = some (.revert reason)) :
+      (reason : Option Reason) (path : (Remote.program d a j f).replay tr = some (.revert reason)) :
       Rejection ds j a f (failureBytes reason)
 
 private theorem empty {cost need : Nat} (bill : Charge j f j (.reverted []) cost need)

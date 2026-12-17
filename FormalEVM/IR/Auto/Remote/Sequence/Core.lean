@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Fixed.ErrorABI
 import FormalEVM.IR.Auto.Remote.Local
 import FormalEVM.IR.Auto.Eventful
 import FormalEVM.IR.Auto.Remote.TokenFold
@@ -53,11 +54,7 @@ structure Sent (j : State) (f : World.Frame) (obs : List Observation)
 
 variable {σ : Type}
 
-/-- Solidity Error(string), with length in UTF-8 bytes and minimal right padding. -/
-def reasonData (message : String) : EVM.Bytes :=
-  let text := message.toUTF8.toList
-  EVM.write 4 0x08c379a0 ++ EVM.write 32 32 ++ EVM.write 32 text.length ++
-    text ++ List.replicate ((32 - text.length % 32) % 32) 0
+abbrev reasonData := DSL.Fixed.Reason.encode
 
 inductive Handles (entry : State) (f : World.Frame) (Q : Postcondition σ) :
     State → List Observation → DSL.Fixed.Flow (Result σ) → Option Outcome → Prop where

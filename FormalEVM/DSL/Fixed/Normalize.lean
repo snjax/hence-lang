@@ -45,7 +45,7 @@ theorem liftSome (x : α) : (liftM (some x) : Flow α) = .done x := rfl
 theorem liftNone : (liftM (none : Option α) : Flow α) = .fail := rfl
 
 theorem failed (k : α → Flow β) : Flow.bind .fail k = .fail := rfl
-theorem denied (reason : String) (k : α → Flow β) :
+theorem denied (reason : Reason) (k : α → Flow β) :
     Flow.bind (.reason reason) k = .reason reason := rfl
 theorem done (x : α) (k : α → Flow β) : Flow.bind (.done x) k = k x := rfl
 theorem called (req : Request) (resume : Reply → Flow α) (k : α → Flow β) :

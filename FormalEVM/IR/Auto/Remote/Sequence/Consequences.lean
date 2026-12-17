@@ -20,7 +20,7 @@ theorem Handles.missing (ok : Handles init f Q j obs prog none) :
 
 /-- An explanation belongs to the stated program, possibly after replies.
     The Handles derivation additionally ties those replies to the executed children. -/
-inductive Explanation (msg : String) : DSL.Fixed.Flow (Result σ) → Prop where
+inductive Explanation (msg : Reason) : DSL.Fixed.Flow (Result σ) → Prop where
   | here : Explanation msg (.reason msg)
   | after {req : Request} {resume : Reply → DSL.Fixed.Flow (Result σ)} {reply : Reply} (i : Explanation msg (resume reply)) :
       Explanation msg (.call req resume)
@@ -44,7 +44,7 @@ theorem Handles.rollback (ok : Handles init f Q j obs prog (some a))
     rintro ⟨msg,reach,data⟩
     exact ⟨msg,.after reach,data⟩
 
-/-- Programs with no error strings retain the empty-revert guarantee. -/
+/-- Programs with no explicit reasons retain the empty-revert guarantee. -/
 theorem Handles.rollback_empty (ok : Handles init f Q j obs prog (some a))
     (failure : a.exit.success = false) (silent : ∀ msg, ¬ Explanation msg prog) :
     a.pending = init ∧ (a.exit = .reverted [] ∨ (a.exit = .exception ∧ a.gasLeft = 0)) := by
