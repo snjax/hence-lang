@@ -68,7 +68,7 @@ def Inputs (addr : World.Address) (left : Model α) (right : Model β)
   ∀ i ∈ xs, i.free ∧ i.opening.isSome = true ∧ Direct addr i.frame ∧
     Supports left right entries i.frame
 
-private theorem clean {i : ServiceReplay.Request} (fresh : i.opening.isSome = true) :
+theorem clean {i : ServiceReplay.Request} (fresh : i.opening.isSome = true) :
     ¬ Gate.locked (i.credit j) i.frame.owner := by
   cases e : i.opening with
   | none => rw [e] at fresh; contradiction
