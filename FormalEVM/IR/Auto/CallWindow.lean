@@ -1,5 +1,5 @@
 import FormalEVM.World.AbiCall
-import FormalEVM.World.LocalCreate
+import FormalEVM.World.LocalCreateSegment
 
 /-! Two-instruction GAS CALL region in a frame that can also create contracts.
     Decoding, memory, forwarding and the rollback checkpoint are shared with
@@ -7,14 +7,6 @@ import FormalEVM.World.LocalCreate
 namespace FormalEVM.World.Execution.AbiCall
 open Calls
 set_option maxHeartbeats 400000
-
-private theorem localStep {p : Process} (op : opcode p ≠ 0xf0) :
-    LocalCreate.step p = step p := by
-  rw [LocalCreate.step,ite_eq_right]
-  intro bad
-  apply op
-  rw [opcode,bad]
-  rfl
 
 variable {p : Process} {target : Address} {args : Bytes} {rest : List Nat} {off out : Nat}
 
@@ -24,7 +16,7 @@ theorem Site.drive (h : Site p target args rest off out) (j : State) (n : Nat) :
       else if p.journal.depth+1 > 1024 then LocalCreate.drive j n (declined p target rest)
       else (run (entry p target) (child p target args)).bind
         (fun a => LocalCreate.drive j n (resume (ticket p target args rest off out) a)) := by
-  rw [LocalCreate.drive,localStep (by rw [h.op]; decide)]
+  rw [LocalCreate.drive,LocalCreate.localStep (by rw [h.op]; decide)]
   by_cases low : p.env.gas < 2
   · have unpaid : p.env.gas < fee p target := by
       unfold fee StaticRead.fee Balance.fee
@@ -37,7 +29,7 @@ theorem Site.drive (h : Site p target args rest off out) (j : State) (n : Nat) :
     rfl
   rw [h.reach (by omega)]
   change LocalCreate.drive j (n+1) (atCall p) = _
-  rw [LocalCreate.drive,localStep (by rw [tag]; decide),h.opcode]
+  rw [LocalCreate.drive,LocalCreate.localStep (by rw [tag]; decide),h.opcode]
   by_cases unpaid : p.env.gas < fee p target
   · rw [ite_eq_left unpaid,ite_eq_left unpaid]; rfl
   rw [ite_eq_right unpaid,ite_eq_right unpaid]
