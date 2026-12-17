@@ -44,8 +44,12 @@ example (j : State) (f : World.Frame) (pool : World.Address) (s : DSL.ThreePool.
     (state : ThreePool.Ready s (project j pool))
     (header : CurveLP.Accepts .set_name (World.Pure.input f))
     (issuer : (project j f.owner).current 0 = pool.val) :
-    ∃ o, run j f = some o ∧ (o.exit.success = true → ¬Gate.locked j pool ∧ f.sender.val = s.owner) :=
-  ThreePool.authorizedByPool j f pool s native img normal deployed state header issuer
+    ∃ o, run j f = some o ∧ (o.exit.success = true → ¬Gate.locked j pool ∧ f.sender.val = s.owner) := by
+  obtain ⟨o,ran,quiet | queried⟩ :=
+    ThreePool.authorizedByPool j f pool s native img normal deployed state header issuer
+  · exact ⟨o,ran,fun ok => False.elim (Bool.noConfusion (quiet.2.symm.trans ok))⟩
+  · obtain ⟨_,_,_,_,_,authorized⟩ := queried
+    exact ⟨o,ran,fun ok => ⟨(authorized ok).1,(authorized ok).2.1⟩⟩
 
 example : NetworkRoles ThreePool.code ThreePool.Ready ThreePool.peerAddresses codes :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.2
