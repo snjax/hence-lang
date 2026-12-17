@@ -246,6 +246,67 @@ private theorem chain {j k start final : State} {qs rs : List RecordedCall}
 
 end Provider
 
+/-- A journal can resume after any change preserving this provider's storage,
+    code and free entry lock. The caller must justify those facts for its
+    particular boundary. Key separation covers both journals together. -/
+def across (txs : List Transaction) (x : Address) (boot code : Bytes)
+    (p0 : Timed.Plan) (ctor : Constructor σ) (slots : σ → List Nat)
+    (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop) (p : Bucket.Plan)
+    (events : List Event) (ds : List (Endpoint σ)) (gs : List (IR.Auto.Coverage.Group σ))
+    (r w : List Nat) (guarded : Bool := true) : Audit :=
+  fun j item net _ qs k =>
+    x ≠ item.target ∧ j.ledger.code x = code ∧ k.ledger.code x = code ∧
+    k.ledger.code = j.ledger.code ∧
+    ∀ start : State, start.ledger.state.current x = k.ledger.state.current x →
+      start.ledger.code x = code → start.ledger.state.transient x 0 = 0 →
+      (∀ a, Coverage.accepts (start.ledger.code a) = true) →
+      let roots := net.map (snapshot start)
+      start.ledger.code x = code ∧
+      ∀ ys, ServiceRoots.admission roots start ys = true →
+        ∀ rs final, driveJournal start ys = some (rs,final) →
+          final.ledger.code x = code ∧
+          (PairScope.check (fun key => LP.limit key.1 key.2) (Provider.keys txs x ds r w qs rs) = true →
+            Provider.Chain txs x boot code p0 ctor slots pairs safe p events ds gs r w guarded
+              qs rs j k start final)
+
+theorem acrossRule
+    (cert : PairCertificate boot code p0 ctor slots pairs safe p events ds gs r w guarded)
+    (localProof : guarded = false → IR.Auto.Coverage.localRows gs = true)
+    (safeImage : guarded = false → Unlocked.image code = true)
+    (quiet : World.Execution.Coverage.localOnly code = true)
+    (hit : ((init,rt)::peers)[i]? = some (boot,code)) (mem : (i,x) ∈ roles)
+    (active : Bootstrap.starts i x txs = true) :
+    Applies init rt peers roles txs
+      (across txs x boot code p0 ctor slots pairs safe p events ds gs r w guarded) := by
+  intro d s fee found made j item net ready origin xs qs k fit ran
+  obtain ⟨_,away,_,image⟩ := ready.role mem hit
+  have placed : Bootstrap.Origin boot code x (Bootstrap.before x txs) (j.ledger.state.current x) := by
+    obtain ⟨ne,_,hist⟩ := Bootstrap.created found active hit
+    simpa only [j,Creation.activate,Opening.enter,ite_eq_right (Ne.symm ne)] using hist
+  let role := roleItem ((init,rt)::peers) j (i,x)
+  have member : role ∈ net := role_mem mem
+  have free : guarded = false → Unlocked.check [role] j = true := by
+    intro off
+    simp [Unlocked.check,role,role_image hit,safeImage off,j,Creation.activate,Opening.enter]
+  obtain ⟨images,prior⟩ := Provider.segment ready.installed ready.linked member
+    (role_image hit) rfl free fit ran
+  have kept := (congrFun images x).trans image
+  refine ⟨away,image,kept,images,?_⟩
+  intro start same unchanged fresh all roots
+  obtain ⟨installed,linked⟩ := relink (net := net) (fun v m => (ready.linked v m).native) all
+  refine ⟨unchanged,?_⟩
+  intro ys admit rs final played
+  have on : snapshot start role ∈ roots := List.mem_map_of_mem member
+  have clear : guarded = false → Unlocked.check [snapshot start role] start = true := by
+    intro off
+    change (Unlocked.image (start.ledger.code x) && start.ledger.state.transient x 0 == 0) && true = true
+    rw [unchanged,safeImage off,fresh]
+    rfl
+  obtain ⟨stable,later⟩ := Provider.segment installed linked on unchanged rfl clear
+    ((ServiceRoots.decideAdmission installed linked ys).mp admit) played
+  exact ⟨(congrFun stable _).trans unchanged,fun pass =>
+    Provider.chain cert localProof quiet placed prior same later (PairScope.separate pass)⟩
+
 /-- Consume the suffix already produced by 'continuation'. Only the client's
     image is replaced. No provider constructor or pre-approved list of keys
     is required at the boundary. -/
@@ -277,39 +338,17 @@ theorem throughRule (accepted : Coverage.accepts next = true)
     Applies init rt peers roles txs
       (through next txs x boot code p0 ctor slots pairs safe p events ds gs r w guarded) := by
   intro d s fee found made j item net ready origin xs qs k fit ran
-  obtain ⟨_,away,_,image⟩ := ready.role mem hit
-  have placed : Bootstrap.Origin boot code x (Bootstrap.before x txs) (j.ledger.state.current x) := by
-    obtain ⟨ne,_,hist⟩ := Bootstrap.created found active hit
-    simpa only [j,Creation.activate,Opening.enter,ite_eq_right (Ne.symm ne)] using hist
-  let role := roleItem ((init,rt)::peers) j (i,x)
-  have member : role ∈ net := role_mem mem
-  have free : guarded = false → Unlocked.check [role] j = true := by
-    intro off
-    simp [Unlocked.check,role,role_image hit,safeImage off,j,Creation.activate,Opening.enter]
-  obtain ⟨images,prior⟩ := Provider.segment ready.installed ready.linked member
-    (role_image hit) rfl free fit ran
-  have kept := (congrFun images x).trans image
+  obtain ⟨away,image,kept,images,resume⟩ := acrossRule cert localProof safeImage quiet hit mem active
+    found made ready origin fit ran
   refine ⟨away,image,kept,?_⟩
-  intro op start roots
-  have unchanged : start.ledger.code x = code := by
+  intro op start
+  refine resume start rfl ?_ rfl ?_
+  · change x ≠ item.target at away
     simp [start,PairHistory.replaceImage,Opening.enter,away,kept]
-  have all (addr) : Coverage.accepts (start.ledger.code addr) = true := by
+  · intro addr
     simp only [start,PairHistory.replaceImage,Opening.enter,images]
     split
     · exact accepted
     · exact ready.covered _
-  obtain ⟨installed,linked⟩ := relink (net := net) (fun v m => (ready.linked v m).native) all
-  refine ⟨unchanged,?_⟩
-  intro ys admit rs final played
-  have on : snapshot start role ∈ roots := List.mem_map_of_mem member
-  have clear : guarded = false → Unlocked.check [snapshot start role] start = true := by
-    intro off
-    change (Unlocked.image (start.ledger.code x) && start.ledger.state.transient x 0 == 0) && true = true
-    rw [unchanged,safeImage off]
-    rfl
-  obtain ⟨stable,later⟩ := Provider.segment installed linked on unchanged rfl clear
-    ((ServiceRoots.decideAdmission installed linked ys).mp admit) played
-  exact ⟨(congrFun stable _).trans unchanged,fun pass =>
-    Provider.chain cert localProof quiet placed prior rfl later (PairScope.separate pass)⟩
 
 end FormalEVM.IR.Auto.Batch.ProjectReplay.ProjectNetwork

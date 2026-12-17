@@ -1,8 +1,8 @@
 """Replay two Fixed projects and a client upgrade from trusted project manifests.
 
 Both client histories share the actual storage at replacement. Optional
-scopes add checked key sets and token books. Proxy execution is outside
-the theorem.
+scopes add checked key sets and token books. With --proxy-config, a separate
+provider theorem spans a real upgrade() call to the generated wrapper.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 import auto_trust
 import fixed_project as project
 import fixed_pair_certificate
+import fixed_proxy
 import fixed_project_replay as network
 import fixed_roles
 import fixed_upgrade as upgrade
@@ -111,7 +112,11 @@ class Mixed:
                "IR.Auto.Batch.PairUpgradeBooks", "IR.Auto.Batch.ProjectTemplate",
                "IR.Auto.Batch.ProjectProviders")
 
-    def __init__(self, assignments, groups, plans, trust, *, scoped):
+    def __init__(self, assignments, groups, plans, trust, *, scoped, proxy=None):
+        self.proxy = proxy
+        if proxy:
+            self.modules += proxy.modules
+            proxy.prepare(groups[0][0])
         self.plan = plans[0]
         self.trust = trust
         self.scoped = scoped
@@ -180,7 +185,61 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
         statement = f"(∃ {' '.join(binders)}, " + " ∧\n    ".join(claims) + " ∧\n    "
         proof = (f"(by\n      refine ⟨{', '.join(witnesses)}, ?_⟩\n"
                  f"      rw [{', '.join(conditions)}]\n      exact ⟨{', '.join(terms)}, ")
+        self.provider_inputs = inputs
         return statement, proof, model, term
+
+    def proxy_history(self, name, later, deploys, closed):
+        """Keep the implementation CREATEs and wrapper on the same network as the providers."""
+        self.declarations += f"""
+def proxyConfig : Proof.Account.Proxy.Config := {self.proxy.config}
+def proxyInit : Bytes := {list(self.proxy.wrapper)}
+def proxyPeers : ProjectReplay.Images :=
+  initialPeers ++ [(EarlierInit, EarlierImage), (LaterInit, LaterImage)]
+def proxyTargets (a : _root_.{name}.State) :=
+  EarlierPeers.targets a ++ [proxyConfig.first.val, proxyConfig.second.val]
+"""
+        def check(plan):
+            return (f"PairProxy.checkTemplate proxyConfig proxyInit {plan} "
+                    f"_root_.{name}.methods _root_.{later}.methods = true")
+
+        images = "((proxyInit, proxyConfig.runtime) :: proxyPeers)"
+        self.proof += f"""
+theorem proxyChecked : {check('Earlier.creationPlan')} := by {closed}
+theorem proxyCoverage : {images}.all
+    (fun i => World.Execution.Coverage.accepts i.2) = true := by {closed}
+"""
+        all_deploys = [*deploys, "firstImpl", "secondImpl"]
+        binders = " ".join(["rootDeploy", *all_deploys])
+        records = "[" + ", ".join(all_deploys) + "]"
+        peers = list(zip(self.plan.indices, deploys, strict=True))
+        first = len(self.plan.paths)
+        roles = "[" + ", ".join([*(f"({i}, {d}.addr)" for i, d in peers),
+                                  f"({first}, proxyConfig.first)", f"({first + 1}, proxyConfig.second)"]) + "]"
+        ns = "ProjectReplay.ProjectNetwork"
+        ps = "ProjectReplay.ProjectSymbolic"
+        txs = f"({ps}.history {images} {records} rootDeploy)"
+        model = term = None
+        for pos, (i, d) in enumerate(peers):
+            v, args, mode = self.provider_inputs[i]
+            member, policy = network.role_evidence(pos, i, mode)
+            audit = f"({ns}.Proxy.via proxyConfig {txs} {d}.addr {args})"
+            rule = (f"({ns}.Proxy.viaRule (cfg := proxyConfig) (i := {i}) (x := {d}.addr) "
+                    f"{v}.certified {policy} leaf{i} (by rfl) {member} "
+                    f"({ps}.active valid rolesMatch {member}))")
+            model = f"({ns}.combine {model}\n          {audit})" if pos else audit
+            term = f"({ns}.Applies.both {term}\n          {rule})" if pos else rule
+        claim = f"""{check('pE')} ∧
+    Timed.Verified proxyInit proxyConfig.runtime pE _root_.{name}.init Earlier.slots
+      (fun a => Earlier.condition a ∧ Earlier.pairBase a = fun _ _ => 0) ∧
+    (∀ {binders} : {ps}.Deploy,
+      {ps}.Family proxyInit proxyConfig.runtime proxyPeers _root_.{name}.init proxyTargets
+        {records} rootDeploy {roles} {model}) ∧
+    """
+        proof = f"""proxyChecked, {ns}.Proxy.template Earlier.certified proxyChecked,
+      (fun {binders} =>
+        {ps}.family ({ns}.Proxy.template Earlier.certified proxyChecked) proxyCoverage
+          (fun valid rolesMatch => {term})), """
+        return claim, proof
 
     def claim(self, args, specs):
         """The same plans and router witnesses appear in both histories and the switch."""
@@ -218,6 +277,10 @@ theorem upgradedCoverage : World.Execution.Coverage.accepts LaterImage = true :=
         head, evidence, model, result = self.provider_histories(
             records, deploys, closed, f"(ProjectReplay.ProjectNetwork.continuation {args})",
             "(prior.2.upgrade Earlier.certified compatible).continueWith Later.certified upgradedCoverage")
+        if self.proxy:
+            claim, proof = self.proxy_history(name, later, deploys, closed)
+            head += claim
+            evidence += proof
         online = "ReservedTransition ∧\n    " + head + f"""(∀ {binders} : ProjectReplay.ProjectSymbolic.Deploy,
       ProjectReplay.ProjectSymbolic.Family EarlierInit EarlierImage initialPeers
         _root_.{name}.init EarlierPeers.targets {records} rootDeploy {roles}
@@ -243,11 +306,15 @@ theorem upgradedCoverage : World.Execution.Coverage.accepts LaterImage = true :=
       fixedEarlier routesEarlier fixedLater routesLater (fun _ => rfl) supplied.1 covered"""
 
 
-def migration(plans, groups, trust, requests):
+class ProviderProxy(fixed_proxy.Template):
+    modules = ("IR.Auto.Batch.ProjectProxy",)
+
+
+def migration(plans, groups, trust, requests, *, proxy=None):
     clients = [items[0] for items in groups]
     assignments = "".join(roles(version, plan, items) + "\n"
                           for version, plan, items in zip(upgrade.VERSIONS, plans, groups, strict=True))
-    extra = Mixed(assignments, groups, plans, trust, scoped=bool(requests))
+    extra = Mixed(assignments, groups, plans, trust, scoped=bool(requests), proxy=proxy)
     abi, expected, proof, _ = upgrade.assemble(clients, trust, keep_behavior=True, requests=requests, extra=extra)
     expected += project.link.REQUEST_HEAD + "\n"
     expected += """
@@ -284,7 +351,8 @@ def bind_images(roots, groups):
                 compare(roots[0] / image.name, image)
 
 
-def verify(old, first, new, second, *, trust=None, out=None):
+def verify(old, first, new, second, *, trust=None, out=None, proxy_config=None):
+    proxy = ProviderProxy(proxy_config, trust) if proxy_config is not None else None
     candidates = (first, second)
     for path in candidates:
         if path.is_symlink() or not path.is_dir():
@@ -296,6 +364,8 @@ def verify(old, first, new, second, *, trust=None, out=None):
     requests = compatible(*sources)
     plans = [plan for plan, _ in sources]
     modules = upgrade.dependencies(sources[0][1][0], True, bool(requests)) + Mixed.modules
+    if proxy:
+        modules += proxy.modules
     generated = project.generate_many(sources, trust, extra_modules=modules)
     groups = [result.items for result in generated]
     with TemporaryDirectory() as folder, ThreadPoolExecutor(max_workers=views.workers()) as pool:
@@ -304,7 +374,7 @@ def verify(old, first, new, second, *, trust=None, out=None):
             root.mkdir()
         builds = [pool.submit(project.deliver, plan, result, trust, root)
                   for plan, result, root in zip(plans, generated, roots, strict=True)]
-        replay = pool.submit(migration, plans, groups, trust, requests)
+        replay = pool.submit(migration, plans, groups, trust, requests, proxy=proxy)
         for build, root, candidate in zip(builds, roots, candidates, strict=True):
             build.result()
             compare(root, candidate)
@@ -329,7 +399,12 @@ def verify(old, first, new, second, *, trust=None, out=None):
         print("Provider origins must cover both segments, including direct calls and every child visit.")
     else:
         print("No static allowance domains. Provider histories use the keys of all actual visits.")
-    print("Proxy execution and cross-version economic rules are outside this theorem.")
+    if proxy:
+        print("Provider DSL histories also span upgrade() on the generated proxy, including failed calls.")
+        print("Both journals require admission and combined key separation per provider, including discarded visits.")
+        print("Client DSL equivalence under delegation and cross-version economics are outside this theorem.")
+    else:
+        print("Proxy execution and cross-version economic rules are outside this theorem.")
 
 
 def main():
@@ -338,10 +413,12 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--trust", choices=auto_trust.POLICIES, help="same policy as both builds, default kernel")
     parser.add_argument("--out", type=Path, help="save the migration theorem and its optional trust report")
+    parser.add_argument("--proxy-config", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"),
+                        help="verify provider histories across a proxy upgrade at these three 20-byte addresses")
     args = parser.parse_args()
     try:
         verify(args.old_manifest, args.old_project, args.new_manifest, args.new_project,
-               trust=args.trust, out=args.out)
+               trust=args.trust, out=args.out, proxy_config=args.proxy_config)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         raise SystemExit(str(exc)) from exc
 
