@@ -185,7 +185,7 @@ example (a : Padded.State) : AddressFee.State := extend_pair_record a to Address
 #guard_msgs in
 example (a : WithFee.State) : AddressFee.State := extend_pair_record a to AddressFee.State
 
-/-- error: reserve requires both Nat[address] and Nat[address, address] -/
+/-- error: reserve requires a Nat[address] table -/
 #guard_msgs in
 contract Unsupported (s, _msg) {
   state issued : Nat

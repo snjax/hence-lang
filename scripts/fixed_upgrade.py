@@ -70,17 +70,19 @@ def behavior(old, new, *, address=False, pairs=False):
 """
     stored = "Later.slots b" if address or pairs else "(Later.slots b).take previous.length"
     storage = [f"Earlier.slots (projectState b) = {stored}"]
-    if pairs:
+    if address or pairs:
         # New fields can be nonzero after the switch. Compare only the old
-        # scalars and both full functions then, with exactly the same offsets.
-        fields = f"(pair_fields _root_.{old}.State) (projectState b)"
+        # scalars and full tables then, with exactly the same offsets.
+        kind = "pair" if pairs else "address"
+        fields = f"({kind}_fields _root_.{old}.State) (projectState b)"
         storage = [
-            f"if pair_reserved _root_.{old}.State = 0 then {storage[0]}\n"
+            f"if {kind}_reserved _root_.{old}.State = 0 then {storage[0]}\n"
             f"      else {fields} = (Later.scalarSlots b).take ({fields}).length",
             "(Earlier.scalarSlots (projectState b)).length = (Later.scalarSlots b).length",
             "Earlier.accountBase (projectState b) = Later.accountBase b",
-            "Earlier.pairBase (projectState b) = Later.pairBase b",
         ]
+        if pairs:
+            storage.append("Earlier.pairBase (projectState b) = Later.pairBase b")
     projected = "".join(f"(∀ b, {part}) ∧\n    " for part in storage)
     relation = f"Timed.KeepsBehavior projectState _root_.{old}.methods _root_.{new}.methods"
     claim = f"""(∀ a, projectState (migrate a) = a) ∧
@@ -92,6 +94,21 @@ theorem behaviorPreserved : {relation} := by
 
 """
     return projection, claim, proof, "(fun _ => rfl), " * (1 + len(storage)) + "behaviorPreserved, "
+
+
+def table_layout(specs, *, pairs):
+    """Pin both physical zero regions and the location of the complete address table."""
+    kind, rule = ("pair", "PairHistory") if pairs else ("address", "AddressTail")
+    retention = witness = ""
+    for version, ns, _, _, _ in specs:
+        state = f"_root_.{ns}.State"
+        retention += (f"{rule}.Reserved {version}.slots ({kind}_fields {state}) "
+                      f"({kind}_reserved {state}) ∧\n    ")
+        witness += f"{rule}.reserved {version}.accountBase (fun _ => rfl), "
+    retention += ("(∀ a, Later.scalarSlots (migrate a) = Earlier.scalarSlots a) ∧\n    "
+                  "(∀ a, Later.accountBase (migrate a) = Earlier.accountBase a) ∧\n    ")
+    witness += "(fun _ => rfl), (fun _ => rfl), "
+    return retention, witness
 
 
 def pair_upgrade(specs, retention, witness, *, extra=None):
@@ -111,13 +128,9 @@ def pair_upgrade(specs, retention, witness, *, extra=None):
     PairHistory.Total {args} ∧
     p{tag}.allowSuffix = {suffix} ∧""")
         terms.extend(version + "." + n for n in ("creationPlan", "router", "groups", "pairReadIds", "pairWriteIds"))
-        state = f"_root_.{ns}.State"
-        retention += (f"PairHistory.Reserved {version}.slots (pair_fields {state}) "
-                      f"(pair_reserved {state}) ∧\n    ")
-        witness += f"PairHistory.reserved {version}.accountBase (fun _ => rfl), "
-    retention += ("(∀ a, Later.scalarSlots (migrate a) = Earlier.scalarSlots a) ∧\n    "
-                  "(∀ a, Later.accountBase (migrate a) = Earlier.accountBase a) ∧\n    ")
-    witness += "(fun _ => rfl), (fun _ => rfl), "
+    guarantees, proofs = table_layout(specs, pairs=True)
+    retention += guarantees
+    witness += proofs
     layout = "Earlier.slots Later.slots Earlier.pairBase Later.pairBase"
     link = layout + " Earlier.condition Later.condition migrate"
     _, ns, _, code, _ = specs[-1]
@@ -278,6 +291,9 @@ def linear_upgrade(specs, address, trust, claim, witness):
     continuation, resume = (("ContinueWithPeers", "resumeWithPeers Later.certified") if remote else
                             ("Continue", "resume Later.certified (by decide +kernel)"))
     if address:
+        guarantees, proofs = table_layout(specs, pairs=False)
+        claim += guarantees
+        witness += proofs
         extend, columns, relation = "extend_address_record", "address_names", "AddressMigration"
         resume = "extension." + resume
         compatible = """  refine ⟨rfl, ?_, fun _ => rfl, ?_⟩

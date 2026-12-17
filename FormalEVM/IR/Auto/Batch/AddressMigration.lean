@@ -12,7 +12,7 @@ variable {α β : Type} {left : α → List Nat} {right : β → List Nat}
 
 structure AddressMigration (prev next : List String) (left : α → List Nat)
     (right : β → List Nat) (P : α → Prop) (Q : β → Prop) (extend : α → β) : Prop where
-  names : next = prev
+  names : AddressTail.retains prev next = true
   width : ∀ a, (left a).length = prev.length + (2^160 - 1) ∧ (left a).length ≤ modulus
   slots : ∀ a, right (extend a) = left a
   preserves : ∀ a, Words left a → P a → Q (extend a)

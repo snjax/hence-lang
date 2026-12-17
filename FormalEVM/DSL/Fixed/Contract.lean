@@ -233,11 +233,11 @@ macro_rules
       $[$fields:ident : $types:term := $defaults:term]*)
     let mut cmds := #[start.raw,decl.raw]
     if let some n := gap then
-      unless book && pairs do
-        Macro.throwErrorAt n "reserve requires both Nat[address] and Nat[address, address]"
+      unless book do
+        Macro.throwErrorAt n "reserve requires a Nat[address] table"
       cmds := cmds.push (← `(def $(mkIdent `State.__fixedReserved) : Nat := $n:num)).raw
     -- Both scalar types elaborate to Nat. Retain the address positions for upgrades.
-    if pairs && addressMask != 0 then
+    if (book || pairs) && addressMask != 0 then
       let mask := Syntax.mkNumLit (toString addressMask)
       cmds := cmds.push (← `(def $(mkIdent `State.__fixedAddressMask) : Nat := $mask:num)).raw
     if let some first := ps[0]? then

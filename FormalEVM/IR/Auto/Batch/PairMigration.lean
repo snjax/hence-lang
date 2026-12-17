@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.PairHistory
+import FormalEVM.IR.Auto.Batch.AddressExtension
 
 /-! A transaction-boundary code change for a Fixed contract with one address
 table and one pair table. The source migration preserves the whole pair
@@ -8,14 +9,7 @@ open EVM World.Execution DSL.Fixed FrameProof Coverage
 
 variable {α β : Type}
 
-/-- Empty names are reserved zero slots. Only a suffix of such slots can
-be claimed by later declarations. The physical width must remain unchanged. -/
-def retains : List String → List String → Bool
-  | [], [] => true
-  | old :: os, new :: ns =>
-    if old.isEmpty then (os.all String.isEmpty && os.length == ns.length)
-    else old == new && retains os ns
-  | _, _ => false
+abbrev retains := AddressTail.retains
 
 /-- The two table names count as fields. Only the address table occupies
 consecutive slots. Pair keys lie above the end of this prefix. -/
