@@ -225,7 +225,10 @@ def replay_report(history, trust, requests=None):
                                  provider="lp", selectors="all", scan="Query.only",
                                  scope="every direct LP call after any admitted prefix",
                                  result=["Gate.Intact", "readOnly subtree", "pool StrictStep"],
-                                 includesReverts=True, model="pool"),
+                                 includesReverts=True, model="pool",
+                                 authorization=dict(method="set_name(string,string)",
+                                                    when="accepted header and current issuer equals pool",
+                                                    success=["pool unlocked", "sender equals current pool owner"])),
                     books=dict(theorem="ProjectReplay.BooksFromActivation", tokens=list(ROLES[1:]),
                                keys="direct and nested frames of each journal", requires="Token.separated"))
     inputs = dict(afterCreate=start["index"], domain="JournalReplay.Eligible",
@@ -349,7 +352,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   ProjectReplay.NetworkFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots ∧
   ProjectReplay.QueriesFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
-    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress lpImage ∧
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress lpImage
+    ThreePool.authorized ∧
   JournalReplay.Linked boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
@@ -424,7 +428,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · refine ⟨by native_decide, ?_⟩
     native_decide
   · exact IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals
-      (by native_decide) (by native_decide)
+      (by native_decide) (by native_decide) ThreePool.authorizedByPool
   · exact IR.Auto.Batch.JournalReplay.linked journals origins
   · exact catalog.classified admissible (by native_decide)
   · native_decide

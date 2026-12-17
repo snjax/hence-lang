@@ -47,49 +47,65 @@ theorem QueryReceipt.total
   obtain ⟨free,_,eq⟩ := (auth q.env.sender).mp (ok success)
   exact ⟨free,eq⟩
 
-variable {σ scope : Type} {layout : List (Surface.FieldRead σ)}
-    {field : σ → Nat} {p : TextSource scope} {l : TextLayout}
+variable {σ : Type} {layout : List (Surface.FieldRead σ)}
+    {field : σ → Nat}
     {code peer : Bytes} {price fee : Nat} {accepts : EVM.Input → Prop}
 
-def TextSource.Linked (p : TextSource scope) (code : Bytes) (accepts : EVM.Input → Prop)
-    (peer : Bytes) (layout : List (Surface.FieldRead σ)) (field : σ → Nat) : Prop :=
-  ∀ (live : scope) (s : DSL.State) (j : State) (f : Frame) (target : Address) (provider : σ),
-    p.valid s → p.rep live (project j f.owner) s →
+def Linked (code : Bytes) (accepts : EVM.Input → Prop)
+    (key : Nat) (peer : Bytes) (layout : List (Surface.FieldRead σ)) (field : σ → Nat) : Prop :=
+  ∀ (j : State) (f : Frame) (target : Address) (provider : σ),
     World.Calls.precompile f.codeAt = false → j.ledger.code f.codeAt = code →
-    accepts (Pure.input f) → target.val = p.target s →
+    accepts (Pure.input f) → (project j f.owner).current key = target.val →
     World.Calls.precompile target = false → j.ledger.code target = peer →
     Surface.Represents layout provider (project j target) →
     Authorized (run j f) (¬ Gate.locked j target ∧ f.sender.val = field provider)
 
-theorem TextSource.Complete.link
-    (proof : p.Complete l code accepts price fee meter)
-    (getter : GetterBinding peer layout field p.owner) :
-    p.Linked code accepts peer layout field := by
-  intro live s j f target provider valid rep native img accept addr external peerCode state
-  obtain ⟨e,_,law⟩ := proof.execution
-  have step := law live s j f valid rep native img accept
-  split at step
-  · obtain ⟨k,bad⟩ := step
+theorem linkProvider {sig : DSL.Signature} {name : String} {a : DSL.Bounded.Action}
+    {key startPC pc dst : Nat}
+    (reader : Installed code accepts startPC price (fields a.params))
+    (writes : InstalledWrites code accepts a name sig key price fee pc dst effect meter)
+    (getter : GetterBinding peer layout field sig) :
+    Linked code accepts key peer layout field := by
+  intro j f target provider native img accept addr external peerCode state
+  cases decoded : stack (f.data.drop 4) (fields a.params) [] with
+  | none =>
+    have invalid := reader j f native img accept
+    unfold FrameResult at invalid
+    rw [decoded] at invalid
+    obtain ⟨k,bad⟩ := invalid
     split at bad <;> exact ⟨_,bad,by intro; contradiction⟩
-  obtain ⟨_,_,actual,_,_,id,q,env,pre,_,path⟩ := step
-  have same : actual = target := Fin.ext (id.trans addr.symm)
-  subst actual
-  split at path
-  · exact ⟨_,path,by intro; contradiction⟩
-  have ledger : (StaticRead.entry q target).ledger = j.ledger := by
-    change q.journal.ledger = _
-    rw [pre]
-    have eq := congrArg World.Calls.Journal.ledger (patch_project j f.owner)
-    exact eq
-  have storage : Surface.Represents layout provider (project (StaticRead.entry q target) target) := by
-    unfold Surface.Represents project
-    rw [ledger]
-    exact state
-  have child := getter (StaticRead.entry q target) (StaticRead.child q target (payload p.owner))
-    provider (by rw [ledger]; exact peerCode) external rfl rfl storage
-  have result := path.total child
-  unfold Gate.locked at result ⊢
-  rw [ledger,env] at result
-  exact result
+  | some ys =>
+    obtain ⟨q,_,same,env,_,_,_,_,path⟩ :=
+      writes.2.2 j f native img accept ys decoded target addr
+    split at path
+    · exact ⟨_,path,by intro; contradiction⟩
+    have ledger : (StaticRead.entry q target).ledger = j.ledger := same
+    have storage : Surface.Represents layout provider (project (StaticRead.entry q target) target) := by
+      unfold Surface.Represents project
+      rw [ledger]
+      exact state
+    have child := getter (StaticRead.entry q target) (StaticRead.child q target (payload sig))
+      provider (by rw [ledger]; exact peerCode) external rfl rfl storage
+    have result := path.total child
+    unfold Gate.locked at result ⊢
+    rw [ledger,env] at result
+    exact result
+
+/-- In a linked deployment the caller's storage selects the provider.
+    Other entries in the caller's storage need no representation hypothesis. -/
+def Policy (accepts : EVM.Input → Prop) (key : Nat) (field : σ → Nat)
+    (j : State) (f : Frame) (target : Address) (s : σ) : Prop :=
+  accepts (Pure.input f) → (project j f.owner).current key = target.val →
+  Authorized (run j f) (¬ Gate.locked j target ∧ f.sender.val = field s)
+
+theorem Linked.policy {key : Nat} {ready : σ → EVM.Storage.State → Prop}
+    (proof : Linked code accepts key peer layout field)
+    (readable : ∀ {s st}, ready s st → Surface.Represents layout s st)
+    (j : State) (f : Frame) (target : Address) (s : σ)
+    (native : World.Calls.precompile f.codeAt = false) (img : j.ledger.code f.codeAt = code)
+    (normal : World.Calls.precompile target = false) (deployed : j.ledger.code target = peer)
+    (state : ready s (project j target)) :
+    Policy accepts key field j f target s :=
+  fun accept addr => proof j f target s native img accept addr normal deployed (readable state)
 
 end FormalEVM.IR.Auto.Dynamic

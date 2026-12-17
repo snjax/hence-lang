@@ -143,6 +143,8 @@ def inputs(work, package, rows):
     assert dialogue["method"] == "set_name(string,string)" and dialogue["view"] == "owner()"
     assert "JournalReplay.Dialogues journalClient journalModels deployment journalInputs lpAddress" in proof.read_text()
     assert "JournalReplay.Catalogued deployment" in proof.read_text()
+    assert "ThreePool.authorized ∧" in proof.read_text()
+    assert "ThreePool.authorizedByPool" in proof.read_text()
     assert "JournalReplay.Classified deployment" in proof.read_text()
     assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
@@ -167,7 +169,10 @@ def test(work, package):
     assert replay["journals"]["queries"] == dict(
         theorem="ProjectReplay.QueriesFromActivation", provider="lp", selectors="all", scan="Query.only",
         scope="every direct LP call after any admitted prefix",
-        result=["Gate.Intact", "readOnly subtree", "pool StrictStep"], includesReverts=True, model="pool")
+        result=["Gate.Intact", "readOnly subtree", "pool StrictStep"], includesReverts=True, model="pool",
+        authorization=dict(method="set_name(string,string)",
+                           when="accepted header and current issuer equals pool",
+                           success=["pool unlocked", "sender equals current pool owner"]))
     selected = replay["journals"]["inputs"]
     assert selected["source"] == "trace inputs" and selected["count"] == 16 + len(invalid())
     assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]

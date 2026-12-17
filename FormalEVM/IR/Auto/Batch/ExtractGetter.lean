@@ -110,6 +110,19 @@ theorem Valid.namedScalar {name : String} {kind : Atom} {get : σ → Nat} {tag 
     (selector : FixedEntry.tag (scalarQuery name kind get).header = tag) :
     Scalar c layout tag b.frame get := valid.scalar _ binding selector
 
+/-- Bind the width guarantee to the same field and signature as the getter. -/
+theorem Valid.addressWidth {name : String} {get : σ → Nat}
+    (_valid : Valid c layout (scalarQuery name .address get) b)
+    (found : (layoutIndex? layout name).isSome)
+    (binding : ∃ slot, layout[(layoutIndex? layout name).get found]? = some (Surface.scalar name slot .address get)) :
+    ∀ s st, Represents layout s st → get s < 2^160 := by
+  intro s st rep
+  obtain ⟨_,h⟩ := binding
+  exact of_decide_eq_true (rep _ (List.mem_of_getElem? h) 0 (show 0 < 1 by decide)).2
+
+macro "verify_address_width " valid:term : tactic =>
+  `(tactic| exact Valid.addressWidth $valid (by decide +kernel) (by exact ⟨_,rfl⟩))
+
 /-- Find a unique ABI signature and check the full DSL method and its
 estimate against the same row of the certified table. -/
 macro "verify_getter " table:term : tactic =>

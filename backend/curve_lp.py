@@ -209,6 +209,8 @@ def artifacts():
     yield "FormalEVM/CurveLP/RenameBlocks.lean", storage_suffix.render(
         "FormalEVM.CurveLP", rt, labels["commitName"], 2 * len(list(dynamic_abi.fields(RENAME))))
     yield "FormalEVM/CurveLP/Text.lean", text_binding.render("CurveLP", "DSL.CurveLP", "set_name", "rename")
+    yield "FormalEVM/ThreePool/Rename.lean", text_binding.render_policy(
+        "CurveLP", "set_name", "ThreePool", "Pool", "owner", "Owner")
 
 
 if __name__ == "__main__":

@@ -100,15 +100,19 @@ variable {σ : Type} {init rt code : Bytes} {plan : Timed.Plan} {ctor : Construc
 
 def queryImage (images : Images) (txs : List Transaction) (token : Address) (code : Bytes) :=
   Query.only code && (locate images txs).any fun d =>
-    decide (token ≠ d.request.addr) && d.peers.code token == code
+    decide (token ≠ d.request.addr) && d.peers.code token == code &&
+      !World.Calls.precompile token && !World.Calls.precompile d.request.addr
 
 /-- The pool state is taken from the completed journal prefix. Each actual
     query under this peer, including children of a discarded attempt, has
-    a Fixed DSL step on that state when it targets the client's own code. -/
+    a Fixed DSL step on that state when it targets the client's own code.
+    The supplied policy is also checked on every next direct call, even
+    when its gas budget would not suffice to issue a query. -/
 def QueriesFromActivation (init rt : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
     (encode : σ → List Nat) (inv : σ → Prop) (router : Bucket.Plan) (ds : List (Endpoint σ))
     (groups : List (IR.Auto.Coverage.Group σ)) (ready : σ → EVM.Storage.State → Prop)
-    (peers : Images) (txs : List Transaction) (roots : List Root) (token : Address) (code : Bytes) : Prop :=
+    (peers : Images) (txs : List Transaction) (roots : List Root) (token : Address) (code : Bytes)
+    (policy : State → Frame → Address → σ → Prop) : Prop :=
   ∃ d s fee, locate ((init,rt)::peers) txs = some d ∧
     Creation.run (init ++ d.tx.input) d.request = .created rt s fee ∧
     ∀ op : Opening,
@@ -119,6 +123,8 @@ def QueriesFromActivation (init rt : Bytes) (plan : Timed.Plan) (ctor : Construc
           invoke ctor d.request (decode plan.types.length d.tx.input) = .done a ∧ inv a ∧
           History ds a b ∧ ready b (project k d.request.addr) ∧
           Exact (encode b) (project k d.request.addr) ∧ k.ledger.code token = code ∧
+          (∀ i : ServiceReplay.Request, i.frame.owner = token → i.frame.codeAt = token →
+            policy (i.credit k) i.frame d.request.addr b) ∧
           ∀ i : ServiceReplay.Request, i.frame.owner = token → i.frame.codeAt = token → i.payable k →
             let j := i.credit k
             Coverage.Ordinary j i.frame →
@@ -128,16 +134,20 @@ def QueriesFromActivation (init rt : Bytes) (plan : Timed.Plan) (ctor : Construc
                   ∃ y, IR.Auto.Coverage.StrictStep router ds groups encode z b g t y))
                 j (start j i.frame) o
 
-theorem queriesFromActivation
+theorem queriesFromActivation {policy : State → Frame → Address → σ → Prop}
     (v : Certified init rt plan ctor encode inv router events ds groups ready)
     (active : NetworkFromActivation init rt plan ctor encode inv router ds groups ready peers txs roots)
     (checked : validated ((init,rt)::peers) txs = true)
-    (image : queryImage ((init,rt)::peers) txs token code = true) :
-    QueriesFromActivation init rt plan ctor encode inv router ds groups ready peers txs roots token code := by
+    (image : queryImage ((init,rt)::peers) txs token code = true)
+    (cert : ∀ j f pool b, World.Calls.precompile f.codeAt = false → j.ledger.code f.codeAt = code →
+      World.Calls.precompile pool = false → j.ledger.code pool = rt →
+      ready b (project j pool) → policy j f pool b) :
+    QueriesFromActivation init rt plan ctor encode inv router ds groups ready peers txs roots token code policy := by
   obtain ⟨d,s,fee,found,created,all⟩ := active
   have known := checkedCode checked found (fun _ => rfl)
-  simp only [queryImage,found,Option.any,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at image
-  obtain ⟨scan,different,installed⟩ := image
+  simp only [queryImage,found,Option.any,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,
+    Bool.not_eq_true'] at image
+  obtain ⟨scan,⟨⟨different,installed⟩,native⟩,poolOK⟩ := image
   refine ⟨d,s,fee,found,created,?_⟩
   intro op entry network xs fit
   obtain ⟨_,rule⟩ := all op
@@ -152,7 +162,13 @@ theorem queriesFromActivation
     simp only [Creation.activate,Opening.enter,ite_eq_right different]
     exact installed
   refine ⟨qs,k,a,b,ran,invoked,good,path.history .nil,v.closed.openTxn pre current,
-    current.trans exactSlots,tokenCode,?_⟩
+    current.trans exactSlots,tokenCode,?_,?_⟩
+  · intro i _ atToken
+    refine cert _ _ _ _ (atToken ▸ native) ?_ poolOK ?_ ?_
+    · rw [atToken,i.images]; exact tokenCode
+    · rw [i.images,same]
+      simp only [Creation.activate,Opening.enter,↓reduceIte]
+    · exact v.closed.openTxn pre ((congrFun (i.slots k) _).trans slots)
   intro i own atToken _ j ordinary
   have sameCode : j.ledger.code = entry.ledger.code := (i.images k).trans same
   have covered : Coverage.Network j i.frame := by

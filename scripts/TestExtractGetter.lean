@@ -11,6 +11,16 @@ def rate : GetterEstimate := ⟨"fee()",2128,2324⟩
 theorem feeValid : GetterEstimate.Valid code fields fee rate := by
   verify_getter GetterGas.checked
 
+example : ∀ s st, Surface.Represents fields s st → s.owner < 2^160 := by
+  fail_if_success verify_address_width feeValid
+  verify_address_width Owner.valid
+
+example : True := by
+  fail_if_success
+    have : ∀ s st, Surface.Represents fields s st → s.futureOwner < 2^160 := by
+      verify_address_width Owner.valid
+  trivial
+
 example : GetterEstimate.Scalar code fields 0xddca3f43 2324 Pool.fee := by
   verify_scalar_getter feeValid
 

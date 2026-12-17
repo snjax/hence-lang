@@ -34,6 +34,18 @@ example : ThreePool.Rename ThreePool.code CurveLP.code :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2.2
 
 #print axioms ThreePool.rename
+#print axioms ThreePool.authorizedByPool
+
+-- The caller's other slots, including balances, need no invariant.
+-- Authorization is checked against the current owner and the actual issuer.
+example (j : State) (f : World.Frame) (pool : World.Address) (s : DSL.ThreePool.Pool)
+    (native : World.Calls.precompile f.codeAt = false) (img : j.ledger.code f.codeAt = CurveLP.code)
+    (normal : World.Calls.precompile pool = false) (deployed : j.ledger.code pool = ThreePool.code)
+    (state : ThreePool.Ready s (project j pool))
+    (header : CurveLP.Accepts .set_name (World.Pure.input f))
+    (issuer : (project j f.owner).current 0 = pool.val) :
+    ∃ o, run j f = some o ∧ (o.exit.success = true → ¬Gate.locked j pool ∧ f.sender.val = s.owner) :=
+  ThreePool.authorizedByPool j f pool s native img normal deployed state header issuer
 
 example : NetworkRoles ThreePool.code ThreePool.Ready ThreePool.peerAddresses codes :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.2
