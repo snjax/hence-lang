@@ -8,6 +8,29 @@ _PULL = "transferFrom(address,address,uint256)", 0x23B872DD
 _PAY = "transfer(address,uint256)", 0xA9059CBB
 
 
+def _coefficient(product, *factors):
+    """Match exactly the requested factors and one literal, in any order."""
+    atoms, todo = [], [product]
+    while todo:
+        match todo.pop():
+            case ("mul", x, y):
+                # A shared temp can appear twice. Stop before expanding an
+                # oversized tree, even when the input plan itself is short.
+                if len(atoms) + len(todo) >= len(factors):
+                    return None
+                todo.extend((x, y))
+            case atom:
+                atoms.append(atom)
+    for factor in factors:
+        if factor not in atoms:
+            return None
+        atoms.remove(factor)
+    match atoms:
+        case [("lit", n)]:
+            return n
+    return None
+
+
 def _pricing(steps, amount):
     # Read replies and checked arithmetic append temps. A guard or an
     # acknowledged transfer does not. Resolve only previously defined temps.
@@ -39,11 +62,16 @@ def _pricing(steps, amount):
     # Match the quotient paid to the caller, not an unrelated calculation
     # containing the same literals. In particular, use measured input, not arg0.
     match paid:
-        case ("div", ("mul", ("mul", ("sub", "last", "first"), ("lit", fee)) as net, "reserve"),
-              ("add", ("mul", "first", ("lit", scale)), again)):
-            if (net == again and 0 < scale and fee <= scale and
-                    ("lt", ("lit", 0), paid) in guards and ("le", ("arg", 1), paid) in guards):
-                return str(fee), str(scale)
+        case ("div", numerator, ("add", a, b)):
+            received = ("sub", "last", "first")
+            fee = _coefficient(numerator, received, "reserve")
+            if (fee is None or ("lt", ("lit", 0), paid) not in guards or
+                    ("le", ("arg", 1), paid) not in guards):
+                return None
+            for base, net in ((a, b), (b, a)):
+                scale = _coefficient(base, "first")
+                if scale and fee <= scale and _coefficient(net, received) == fee:
+                    return str(fee), str(scale)
     return None
 
 

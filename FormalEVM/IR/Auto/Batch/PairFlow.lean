@@ -59,8 +59,16 @@ macro "verify_exchange " table:ident : tactic =>
     · with_reducible assumption
     · decide
     · decide
-    · with_reducible assumption
-    · exact Eq.refl _))
+    -- Normalize only the successful Nat calculation. Do not reorder the
+    -- checked operations in the DSL or cross a subtraction or division.
+    · first
+      | with_reducible assumption
+      | simp only [Nat.mul_comm, Nat.add_comm] at *
+        with_reducible assumption
+    · first
+      | exact Eq.refl _
+      | simp only [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm, Nat.add_comm]
+        done))
 
 end Timed
 
