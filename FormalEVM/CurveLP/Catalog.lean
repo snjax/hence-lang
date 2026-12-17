@@ -19,6 +19,6 @@ def catalog : Leaf.Catalog Unit := (core.atScope allPairs).add
 
 def withKeys (d : Leaf.Ledger.Domain) : Leaf.Catalog Unit :=
   ((core.atScope d.live).restrict d.permit).add
-    (ledger_rows CurveLP DSL.CurveLP [balanceOf,allowance,transfer,approve] within d)
+    (ledger_rows CurveLP DSL.CurveLP [balanceOf,allowance,transfer,approve,transferFrom] within d using [FormalEVM.CurveLP.Segments])
 
 end FormalEVM.CurveLP.External

@@ -58,7 +58,7 @@ private def keys := collect 303 [grant,readPair,delegated,{outside with owner :=
 private def d : Domain := ⟨keys,by native_decide⟩
 private def plain := LP.External.withKeys d
 private def wrapper := CurveLP.External.withKeys d
-#guard plain.entries.length == 7 && wrapper.entries.length == 7
+#guard plain.entries.length == 7 && wrapper.entries.length == 8
 #guard plain.covers 303 [grant,readPair,delegated]
 #guard plain.covers 303 [call 202 "transferFrom(address,address,uint256)" [101,404,913]]
 #guard !plain.covers 303 [{delegated with sender := 103}]
@@ -67,7 +67,8 @@ private def wrapper := CurveLP.External.withKeys d
 #guard !wrapper.covers 303 [dirty]
 #guard !wrapper.covers 303 [outside]
 #guard !wrapper.covers 303 [call 202 "allowance(address,address)" [202,101]]
-#guard !wrapper.covers 303 [delegated]
+#guard wrapper.covers 303 [delegated]
+#guard !wrapper.covers 303 [{delegated with sender := 103}]
 #guard !wrapper.covers 303 [call 101 "increaseAllowance(address,uint256)" [202,1]]
 
 -- The domain proof alone cannot authorize a setter without the corresponding

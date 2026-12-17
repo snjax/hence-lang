@@ -3,6 +3,20 @@ import FormalEVM.IR.Bounded
 
 /- Compose already verified basic blocks, keeping the machine and gas
    preconditions in the proof term. The index is only a search hint. -/
+namespace FormalEVM.IR.ReachedFrom
+open EVM
+
+/-- SSTORE to the slot of the immediately preceding SLOAD. The path still
+contains the exact price and the stipend guard. Only its upper bound changes. -/
+theorem storeTouched {origin : Frame} {c : Bytes} {i : Input} {e : Storage.Env}
+    {s t : Storage.State} {cap pc k v : Nat} {xs : List Nat} {m : Bytes}
+    (p : ReachedFrom origin c i e s cap ⟨pc,k::v::xs,m⟩ (t.touch k))
+    (op : (c[pc]?.getD 0).toNat = 0x55) (ok : e.static = false) (lim : xs.length ≤ 1024) :
+    ReachedFrom origin c i e s (cap+20000) ⟨pc+1,xs,m⟩ ((t.touch k).store e k v) :=
+  p.trans (Storage.writeStep op ok lim) (Nat.max_le.mpr ⟨by decide,Storage.writeTouched _ _ _ _⟩)
+
+end FormalEVM.IR.ReachedFrom
+
 namespace FormalEVM.IR.Auto.Stitch
 open Lean Meta Elab Tactic
 
@@ -83,6 +97,7 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) :
       replaceMainGoal [← (← getMainGoal).clear id]
     | some 0x55 =>
       let arm ← `(tactic| first
+        | have $h := ReachedFrom.storeTouched $h (by decide +kernel) (by first | assumption | rfl) (by simp)
         | have $h := ReachedFrom.store $h (by decide +kernel) (by first | assumption | rfl) (by simp)
         | have $h := ReachedFrom.staticWrite $h (by decide +kernel) (by first | assumption | rfl))
       try withoutRecover (evalTactic arm)
@@ -106,5 +121,17 @@ elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " to " "[" cuts:nu
     tactic => do
   let paths ← index mods.getElems
   withoutRecover <| focus do go paths h (cuts.getElems.toList.map (·.getNat)) []
+
+/-- Resolve cut points from verified fragment fields, with no duplicated offsets. -/
+elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " until " "[" cuts:term,* "]" :
+    tactic => withMainContext do
+  let paths ← index mods.getElems
+  let mut positions := #[]
+  for cut in cuts.getElems do
+    let pos ← instantiateMVars (← Term.elabTerm cut (some (mkConst ``Nat)))
+    let some n ← getNatValue? (← whnf pos)
+      | throwErrorAt cut "cannot resolve cut position {pos}"
+    positions := positions.push n
+  withoutRecover <| focus do go paths h positions.toList []
 
 end FormalEVM.IR.Auto.Stitch

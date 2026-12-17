@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.Allowance
 import FormalEVM.IR.Auto.Batch.LedgerDomain
 import FormalEVM.DSL.Source
 import FormalEVM.DSL.Bounded
@@ -82,7 +83,7 @@ def pairs : LP.Scope := fun _ _ => True
 -- implementations instead accept Decodes directly.
 open Lean Elab Meta in
 private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident)
-    (expected : Option Expr) :
+    (blocks : Option (Array Ident)) (expected : Option Expr) :
     Term.TermElabM Expr := do
   let proj (id : Ident) (n : Name) := mkIdentFrom id (id.getId ++ n)
   let src := proj dsl `program
@@ -100,7 +101,7 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident
   let permit ← match domain with
     | none => `(unrestricted)
     | some d => `(Domain.permit $d)
-  let mut rs := #[]
+  let mut rs : Array Term := #[]
   let mut seen := #[]
   for m in methods do
     let name := m.getId
@@ -108,6 +109,82 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident
     if seen.contains name then throwErrorAt m "duplicate method {name}"
     seen := seen.push name
     let tag := mkIdentFrom m (``Token.Method ++ name)
+    -- View constructors determine arity. For an action, use the DSL's
+    -- equality for one or two addresses and a final amount.
+    let getter := validId.getPrefix ++ `View ++ name
+    let specified ← match (← getEnv).find? getter with
+      | some ctor =>
+        let method := mkIdentFrom m getter
+        let mut v : Term := method
+        let mut facts := #[]
+        for i in [:ctor.type.getNumHeadForalls] do
+          let offset := Syntax.mkNumLit (toString (4+32*i))
+          v ← `($v (Token.arg i $offset))
+          let bound ← match i with
+            | 0 => `(ok.first (by simp))
+            | 1 => `(ok.second (by simp))
+            | _ => throwErrorAt m "unsupported getter arity"
+          facts := facts.push bound
+        `(($eq (v := $v) pre.1 f.sender.isLt
+            (by simp [$accepts:ident,$args:ident, $[$facts:term],*])).mpr ⟨rfl,rfl⟩)
+      | none =>
+        let iff := proj dsl (.str .anonymous (name.getString! ++ "_iff"))
+        let spec ← getConstInfo (← resolveGlobalConstNoOverload iff)
+        let mut num := 0
+        let mut sigType := spec.type
+        while sigType.isForall do
+          if sigType.bindingInfo!.isExplicit then num := num + 1
+          sigType := sigType.bindingBody!
+        match num with
+        | 4 => `(($iff pre.1 f.sender.isLt (ok.first (by simp))
+            (show Token.arg i 36 < 2^256 from EVM.read_lt 32 _)).mpr (Prod.eta _))
+        | 5 => `(($iff pre.1 f.sender.isLt (ok.first (by simp)) (ok.second (by simp))
+            (show Token.arg i 68 < 2^256 from EVM.read_lt 32 _)).mpr (Prod.eta _))
+        | _ => throwErrorAt m "unsupported ledger transition arity"
+    if name == `transferFrom then
+      if let some mods := blocks then
+        let some d := domain | throwErrorAt m "delegated transfers require a separated key scope"
+        -- Derive the policy candidate from the DSL. Both the storage paths
+        -- and the DSL transition must check against the same candidate.
+        let issuer := proj dsl `minter
+        let extended := (← getEnv).contains (validId.getPrefix ++ `minter)
+        let fragment := proj ns (if extended then `fragment else `fragment.toShared)
+        let entry := proj ns `beginCall
+        let policy ← if extended then `(Allowance.Policy.issuerOrMax)
+                      else `(Allowance.Policy.metered)
+        let owner ← if extended then `($issuer:ident) else `(fun _ => 0)
+        let ownerEq ← if extended then `(fun h _ => h.info.owner) else `(fun _ h => nomatch h)
+        let lp ← if extended then `(fun h => h.lp) else `(fun h => h)
+        let ledger ← if extended then `(fun h => h.ledger) else `(fun h => h)
+        let same := proj ns `Represents.same
+        let move := proj ns `Represents.move
+        let approve := proj ns `Represents.approve
+        let transfer := proj dsl `Valid.transfer
+        let spend := proj dsl `Valid.spend
+        let model ← `(({
+                        policy := $policy, issuer := $owner, valid := $valid, repr := $rep,
+                        lp := $lp, ledger := $ledger, owner := $ownerEq,
+                        stable := fun _ _ _ _ => rfl,
+                        same := fun h eq => $same h eq,
+                        move := fun h x y => $move h x y,
+                        approve := fun h sep pair => $approve h sep pair,
+                        transfer := fun h b ok => $transfer h b ok,
+                        spend := fun h b caller ok => $spend h b caller ok } : Allowance.Layout))
+        let normalize ← if extended then `(tactic| skip)
+                         else `(tactic| rw [Allowance.metered _ _ _ _ _ _ _ (by rfl)] at charged)
+        rs := rs.push (← `(bind $src _ $tag $permit (by
+          have tail : Allowance.Tail $fragment $policy := by verify_spend $fragment using [$mods,*]
+          intro j f permitted native image i zero size tag clean _ s pre
+          change $valid s ∧ $rep $live (project j f.owner) s at pre
+          have ok := decoded (m := $tag) zero size tag clean
+          have charged := Allowance.receipt $fragment $model tail native image
+            (Allowance.start $fragment (($entry ok (context j f) (project j f.owner)).relax (by decide)))
+            (ok.first (by simp)) (ok.second (by simp)) pre.1 pre.2
+            (Domain.separate $d) (Domain.uses $d (m := $tag) (f := f) j permitted)
+          $normalize:tactic
+          refine ⟨_,?_,charged⟩
+          exact $specified) (by rfl) (by rfl)))
+        continue
     let impl := proj ns name
     let id ← resolveGlobalConstNoOverload impl
     let info ← getConstInfo id
@@ -142,38 +219,6 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident
             throwErrorAt m "unhandled ledger premise {t.bindingName!} for {id}"
         call ← `($call $arg)
       t := t.bindingBody!
-    -- View constructors determine arity. For an action, use the DSL's
-    -- equality for one or two addresses and a final amount.
-    let getter := validId.getPrefix ++ `View ++ name
-    let specified ← match (← getEnv).find? getter with
-      | some ctor =>
-        let method := mkIdentFrom m getter
-        let mut v : Term := method
-        let mut facts := #[]
-        for i in [:ctor.type.getNumHeadForalls] do
-          let offset := Syntax.mkNumLit (toString (4+32*i))
-          v ← `($v (Token.arg i $offset))
-          let bound ← match i with
-            | 0 => `(ok.first (by simp))
-            | 1 => `(ok.second (by simp))
-            | _ => throwErrorAt m "unsupported getter arity"
-          facts := facts.push bound
-        `(($eq (v := $v) pre.1 f.sender.isLt
-            (by simp [$accepts:ident,$args:ident, $[$facts:term],*])).mpr ⟨rfl,rfl⟩)
-      | none =>
-        let iff := proj dsl (.str .anonymous (name.getString! ++ "_iff"))
-        let spec ← getConstInfo (← resolveGlobalConstNoOverload iff)
-        let mut num := 0
-        let mut sigType := spec.type
-        while sigType.isForall do
-          if sigType.bindingInfo!.isExplicit then num := num + 1
-          sigType := sigType.bindingBody!
-        match num with
-        | 4 => `(($iff pre.1 f.sender.isLt (ok.first (by simp))
-            (show Token.arg i 36 < 2^256 from EVM.read_lt 32 _)).mpr (Prod.eta _))
-        | 5 => `(($iff pre.1 f.sender.isLt (ok.first (by simp)) (ok.second (by simp))
-            (show Token.arg i 68 < 2^256 from EVM.read_lt 32 _)).mpr (Prod.eta _))
-        | _ => throwErrorAt m "unsupported ledger transition arity"
     rs := rs.push (← `(bind $src _ $tag $permit (by
       intro j f permitted native image i zero size tag clean _ s pre
       change $valid s ∧ $rep $live (project j f.owner) s at pre
@@ -186,10 +231,16 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident
 /-- Supply the namespace of the compiled provider, its DSL and a list of
 operations. The expected profile fixes the image, representation and cap. -/
 elab "ledger_rows " ns:ident dsl:ident "[" ms:ident,* "]" : term <= expected =>
-  rows ns dsl ms.getElems none expected
+  rows ns dsl ms.getElems none none expected
 
 elab "ledger_rows " ns:ident dsl:ident "[" ms:ident,* "]" " within " d:ident : term <= expected =>
-  rows ns dsl ms.getElems (some d) expected
+  rows ns dsl ms.getElems (some d) none expected
+
+/-- Regenerate delegated spending from verified basic blocks, including
+issuers and unlimited approvals when the DSL authorizes those branches. -/
+elab "ledger_rows " ns:ident dsl:ident "[" ms:ident,* "]" " within " d:ident
+    " using " "[" mods:ident,* "]" : term <= expected =>
+  rows ns dsl ms.getElems (some d) (some mods.getElems) expected
 
 end Ledger
 end FormalEVM.IR.Auto.Batch.Leaf
