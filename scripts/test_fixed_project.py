@@ -21,6 +21,25 @@ POOL = EXAMPLES / "Pool.json"
 
 
 class TestProject(unittest.TestCase):
+    def test_guard_profile(self):
+        plan = project.read(EXAMPLES / "MarketGuard.json")
+        self.assertTrue(plan.guided)
+        expected = project.automatic_profiles(True, entry=True)
+        self.assertNotIn("guard_args", expected["client"])
+        expected["client"].update(guard_args=True)
+        self.assertEqual(plan.profiles, expected)
+        topic = project.read(EXAMPLES / "MarketGuardTopic.json")
+        self.assertTrue(topic.guided)
+        expected = project.automatic_profiles(True, compact=True)
+        expected["providers"]["early_topic"] = True
+        expected["client"]["guard_args"] = True
+        self.assertEqual(topic.profiles, expected)
+        self.assertEqual(project.profiles({"client": {"guardArgs": True}}), {"client": {"guard_args": True}})
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            project.profiles({"client": {"guardArgs": 1}})
+        with self.assertRaisesRegex(ValueError, "providers"):
+            project.profiles({"providers": {"guardArgs": True}})
+
     def test_entry_profile(self):
         plan = project.read(EXAMPLES / "MarketEntry.json")
         self.assertTrue(plan.guided)

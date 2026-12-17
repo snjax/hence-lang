@@ -565,13 +565,26 @@ def _mixed_slots(call, budget):
     return {key for key, n in reads.most_common(budget) if n > 1}
 
 
-def retained_arguments(call, budget, calls=()):
-    """Keep calldata after the first arithmetic use, never across a prior failure edge."""
+def guarded_arguments(call):
+    """Positive input guards before the normal arithmetic cache starts."""
+    for op, a, b in call.before:
+        if op in fixed_updates.ARITHMETIC:
+            break
+        if op == "lt" and a == ["lit", 0] and b[0] == "arg":
+            yield tuple(b)
+
+
+def retained_arguments(call, budget, calls=(), *, from_checks=False):
+    """Keep calldata at the first arithmetic use, optionally at an earlier positive guard."""
     # A stack-relative argument in place of CALLDATALOAD could otherwise
     # split a shared commit into separate post-CALL continuations.
     if any(c is not call and c.effect and c.effect["tests"] == call.effect["tests"] for c in calls):
         return set()
     counts = Counter()
+    if from_checks:
+        # One real load per entry guard, including fused 0 < n <= limit.
+        # Retain at the original guard, never before a possible failure.
+        counts.update(guarded_arguments(call))
     previous = ()
     for step in (call, *call.following):
         counts.update(tuple(v) for op, a, b in step.before if op in fixed_updates.ARITHMETIC
@@ -586,6 +599,8 @@ def retained_arguments(call, budget, calls=()):
     final = [tuple(v) for _, a, b in call.effect["tests"] for v in (a, b) if tuple(v) in counts]
     # Fused guards and paired effects can duplicate an operand. Count
     # only one final use on mixed paths. Preserve ordinary call layouts.
+    if from_checks:
+        final += [tuple(v) for _, v in call.effect["writes"] if tuple(v) in counts]
     counts.update(set(final) if call.reads else final)
     # One 6-gas load and N 3-gas DUPs beat N loads from the third use.
     return {k for k, count in counts.most_common(budget) if count >= 3}
@@ -635,7 +650,7 @@ def _paired_effect(effect, saved, resolve, depth, reject, *, compact_debits=Fals
 def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, share_mixed=True,
          inline_mixed_reads=False, scale=True, simplify_div=True, live_targets=True, last_use=True,
          exit_owner=None, batch=False, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
-         reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True, compact_sequences=False):
+         reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True, compact_sequences=False, guard_costs=None):
     if not calls:
         return
     windows = (False, False, False) if inline else _windows(calls)
@@ -674,6 +689,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         # storage obligation as a reload. Never hoist it over a failure edge.
         saved = {}
         pending = set()
+        guarded_args = set()
         if (not call.reads and not any(s.before for s in call.following) and
                 call.before and call.effect and not call.effect["logs"]):
             pending = _cache(call, max(0, _headroom(call, len(keys))), reuse)
@@ -681,7 +697,17 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             # Reserve room for every retained destination.
             pending = _mixed_slots(call, budget - len(cached))
             if cache_args and budget > len(cached) + len(pending):
-                pending.update(retained_arguments(call, budget - len(cached) - len(pending), calls))
+                room = budget - len(cached) - len(pending)
+                ordinary = retained_arguments(call, room, calls)
+                if guard_costs is not None:
+                    extended = retained_arguments(call, room, calls, from_checks=True)
+                    if ordinary <= extended:
+                        guarded_args = extended.intersection(guarded_arguments(call))
+                        # Forecast one load replaced by DUP per retained word
+                        # on success. The actual bytes determine deploy cost.
+                        for member, _ in group:
+                            guard_costs[member.name] = 3 * len(guarded_args)
+                pending.update(ordinary | guarded_args)
             budget -= len(pending)
 
         # A retired binding stays in DSL numbering (including nonzero
@@ -728,8 +754,16 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 if not pending:
                     break
                 needed = pending.intersection(tuple(v) for v in (a, b)
-                                              if v[0] == "slot" or op in fixed_updates.ARITHMETIC)
+                                              if v[0] == "slot" or op in fixed_updates.ARITHMETIC or
+                                              (tests is call.before and op == "lt" and a == ["lit", 0]
+                                               and tuple(v) in guarded_args))
                 if needed:
+                    if guarded_args and tests is call.before and index + 1 < len(tests) and _fused(tests, index + 1):
+                        # Preserve the original bound-first order, including
+                        # when a later shared checked suffix uses both words.
+                        bound = tuple(tests[index+1][2])
+                        if bound in pending and bound[0] == "slot":
+                            needed.add(bound)
                     # Keep a fused guard intact and load its bound where the
                     # original emitter loads it, even after returned words.
                     split = index - int(bool(call.reads) and _fused(tests, index))
@@ -737,7 +771,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                     for part in requirements(block, reject, depth):
                         emit(part)
                     depth += fixed_updates.results(block)
-                    for k in sorted(needed):
+                    for k in sorted(needed, key=lambda k: (k in guarded_args, k)):
                         emit(resolve(k, depth))
                         saved[k] = depth + len(saved)
                         saved_at.append(depth)

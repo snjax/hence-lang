@@ -12,7 +12,8 @@ def measure(name, package):
     versions = pm.toolchain.activate()
     market = name.startswith("Market")
     minimax = name.endswith("Minimax")
-    entry = name.endswith("Entry")
+    guard = name.endswith("Guard")
+    entry = guard or name.endswith("Entry")
     topic = name.endswith("Topic")
     compact = topic or name.endswith("LeanOps")
     folder = pm.OUT if market else pp.OUT
@@ -21,13 +22,18 @@ def measure(name, package):
     token = "fixed/auto"
     if entry:
         variant, token, client = "entry", "fixed/auto+early-topic+header", "fixed/auto-entry"
+    if guard:
+        variant, client = "guard", "fixed/auto-guard"
     if topic:
         variant, token = "topic", "fixed/auto+early-topic"
     source = pm.EXAMPLES / (name + ".json")
     plan = pm.fixed_project.read(source)
-    expected = pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact, entry=entry)
+    expected = pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact, entry=entry, guard=guard)
     if topic:
         expected["providers"]["early_topic"] = True
+    if name == "MarketGuardTopic":
+        variant, client = "guard-topic", "fixed/auto-compact+guard"
+        expected["client"]["guard_args"] = True
     assert plan.guided and plan.profiles == expected
     paths, abis, project = pm.checked_images(package, plan, pm.liq.MARKET if market else pm.liq.SHARE)
     assert project["history"]["sha256"] == plan.history.digest
@@ -59,7 +65,7 @@ def measure(name, package):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=("MarketAuto", "PoolAuto", "MarketMinimax", "PoolMinimax",
-                                         "MarketLeanOps", "PoolLeanOps", "MarketTopic", "MarketEntry"))
+                                         "MarketLeanOps", "PoolLeanOps", "MarketTopic", "MarketEntry", "MarketGuard", "MarketGuardTopic"))
     parser.add_argument("package", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")

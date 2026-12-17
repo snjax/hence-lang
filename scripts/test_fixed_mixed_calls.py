@@ -176,12 +176,46 @@ def repeated_argument():
         trace = lift_remote.trace(image.code, image.body_pc[0], effects=True, mixed=True, arithmetic=True)
         assert trace.count(".next .input") == (2 if image == current else 4)
         assert trace.split("(.direct ")[0].count(".next .input") == 1
+    # An opt-in placement can retain the word at the earlier entry guard.
+    # The ordinary profile and its byte-for-byte replay stay available.
+    def check_guard():
+        plain = build(expected_calls=100)
+        guarded = build(expected_calls=100, guard_args=True)
+        assert len(guarded.code) < len(plain.code)
+        assert build(match_code=guarded.code) == guarded
+        assert build(match_code=plain.code) == plain
+        lifted = lift_remote.trace(guarded.code, guarded.body_pc[0], effects=True, mixed=True, arithmetic=True)
+        assert lifted.count(".next .input") == 1
+        assert lifted.split("(.direct ")[0].count(".next .input") == 1
+
+    check_guard()
+    for flag, text in [(True, "build hint"), (1, "boolean")]:
+        try:
+            build(match_code=current.code, guard_args=flag)
+        except ValueError as error:
+            assert text in str(error)
+        else:
+            raise AssertionError("accepted argument placement hint for archived bytecode")
     # Leaving this argument in the common continuation must take priority.
     call = fixed_sends.Send.parse(row)
     assert not fixed_sends.retained_arguments(call, 1, [call, replace(call, name="second")])
     # Only two uses after the guard no longer justify caching.
     pay["args"] = ["temp1"]
     assert not fixed_sends.retained_arguments(fixed_sends.Send.parse(row), 1)
+    check_guard()
+    row["before"].append(["le", n, ["slot", 2]])
+    check_guard()  # The upper bound must still be loaded once, before GT.
+    # Without arithmetic, three physical uses including the checked
+    # caller input and the commit still justify one retained word.
+    del pay["before"]
+    pay["args"] = ["arg0"]
+    row["effect"] = dict(tests=[], writes=[[2, n]], logs=[])
+    check_guard()
+    # Two uses and one real load repeated in unchanged request memory
+    # cannot justify caching the word across the first child.
+    row["following"].append(dict(pay))
+    row["effect"]["writes"] = [[2, ["temp", 0]]]
+    assert build(guard_args=True) == build()
 
 
 def caller_snapshot(first="add", second="add", *, reverse=False):
@@ -415,6 +449,10 @@ contract MeasuredPair (s, msg) {
     runtime = bytes.fromhex(files["runtime.hex"])
     assert runtime.count(b"\x5a\xf1") == 1
     assert runtime.count(bytes.fromhex("600254")) == 1  # The single load of quota.
+    early = compiler.generate_package("build", source, None, "native", source.read_text(), mixed_built=True,
+                                      guard_args=True)
+    assert len(early["runtime.hex"]) < len(files["runtime.hex"])
+    compiler.replay(early, "native")
     plan = fixed_sends.call_windows
 
     def changed(calls, **options):
