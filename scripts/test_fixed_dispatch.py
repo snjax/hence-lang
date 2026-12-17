@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import fixed_views
-from backend import bucket, constructor, fixed, fixed_dispatch, fixed_placement, fixed_updates, generate
+from backend import bucket, constructor, fixed, fixed_dispatch, fixed_placement, fixed_updates, generate, fixed_update_image
 from backend.fixed_update_image import compile_runtime
 
 TAGS = (0x01020304, 0x005b0001, 0x1122335b, 0x01020102)
@@ -263,6 +263,27 @@ class Dispatch(unittest.TestCase):
         placed = fixed_placement.propose(image, names, guarded=True)
         self.assertEqual(placed.source, (hot + " " + cold + " " + tail).split())
         self.assertIsNone(fixed_placement.propose(placed, names, guarded=True))
+
+    def test_relocation_reuse(self):
+        # Relocation depends on prefix length and the reject PC. The prefix
+        # itself still depends on the order and the selected hash function.
+        assemble = fixed_update_image._assemble
+
+        def uncached(body, methods, names, tags, mode, width, guarded, mixed_jumps=False, layouts=None):
+            return assemble(body, methods, names, tags, mode, width, guarded, mixed_jumps)
+
+        for n in (13, 37):
+            tags = [(0xab54cd91*i + 0xb4652539) % 2**32 for i in range(n)]
+            args = dict(expected_calls=150, call_weights={"g0": 4, "g1": 8, "g3": 2},
+                        place_methods=True, mixed_jumps=True)
+            with patch.object(bucket, "fixed_layout", wraps=bucket.fixed_layout) as calls:
+                image = getters(tags, **args)
+                count = calls.call_count
+                calls.reset_mock()
+                with patch.object(fixed_update_image, "_assemble", uncached):
+                    self.assertEqual(getters(tags, **args), image)
+                self.assertLess(count, calls.call_count)
+            self.assertEqual(getters(tags, match_code=image.code), image)
 
     def test_skewed_chains(self):
         # Four hot methods lead the four short chains. Cold hits can

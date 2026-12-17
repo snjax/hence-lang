@@ -167,12 +167,17 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
         if expected_calls is None:
             expected_calls = sum(weights.values())
 
+    # Within a single body, only the length of the router and the rejection
+    # destination affect the relocation fixed point. A new selector order or
+    # bit slice still needs its own prefix. Never share across body variants.
+    layouts = {}
+
     def assemble(mode, width, order=tags):
-        image = _assemble(body, methods, names, order, mode, width, guarded, mixed_jumps)
+        image = _assemble(body, methods, names, order, mode, width, guarded, mixed_jumps, layouts)
         if image[3] == "linearMixed" and match_code is None:
             # PUSH1 and PUSH2 cost the same at execution. Relocation also
             # changes zero bytes in the constructor, so price both images.
-            wide = _assemble(body, methods, names, order, mode, 2, guarded)
+            wide = _assemble(body, methods, names, order, mode, 2, guarded, layouts=layouts)
             if len(wide[0]) <= 24576 and (fixed_dispatch.deployment(wide[0], creation_plan)
                                           < fixed_dispatch.deployment(image[0], creation_plan)):
                 return wide
@@ -188,7 +193,7 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
     return default
 
 
-def _assemble(body, methods, names, tags, mode, width, guarded=True, mixed_jumps=False):
+def _assemble(body, methods, names, tags, mode, width, guarded=True, mixed_jumps=False, layouts=None):
     # Absolute jump destinations save a shift and need no padding. Only
     # the start of the last collision chain has to fit in one byte.
     absolute = not width
@@ -202,9 +207,15 @@ def _assemble(body, methods, names, tags, mode, width, guarded=True, mixed_jumps
             absolute = False
             continue
         reject = len(stub) - len(bucket.refusal(None)) if width else bucket.table_miss(guarded, absolute)
-        data, labels, targets = bucket.fixed_layout(body, methods, stub, names, reject_pc=reject)
-        arms = tuple((tag, labels[names[name]], labels[names[name]+".body"], 4 + 32*n)
-                     for name, (tag, n, _) in methods.items())
+        key = len(stub), reject
+        if layouts is not None and key in layouts:
+            data, arms, targets = layouts[key]
+        else:
+            data, labels, targets = bucket.fixed_layout(body, methods, stub, names, reject_pc=reject)
+            arms = tuple((tag, labels[names[name]], labels[names[name]+".body"], 4 + 32*n)
+                         for name, (tag, n, _) in methods.items())
+            if layouts is not None:
+                layouts[key] = data, arms, targets
         if width == 1:
             # Widening one immediate can push the next landing over PC 255.
             # Start narrow and relink until the set stops growing.
