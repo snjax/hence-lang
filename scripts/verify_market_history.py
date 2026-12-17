@@ -7,45 +7,17 @@ import auto_trust
 import lake_build
 import service_network
 import verify
-from verify_market import images, literals, literal, load
-from verify_three_pool import peer_image
-from value_replay import Replay, comparison_report, render_comparison
+import service_receipts as receipts
+from service_receipts import ROLES
+from verify_market import literals, load
 
-ROOT = verify.ROOT
-ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
-MODULES = ("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json",
-           "FormalEVM.Registry.Certified", "FormalEVM.IR.Auto.Batch.TokenPeer",
-           "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceTrace",
+MODULES = ("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json", *receipts.MODULES,
            "FormalEVM.Market.StateHistory", *service_network.MODULES)
 OPTIONS = """namespace FormalEVM.Request
 open IR.Auto.Batch
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 """
-
-
-def read_images(files, directory):
-    pairs = [tuple(images(files))]
-    for parent, name in ((ROOT / "backend", "token"), (directory, "registry")):
-        pairs.append(tuple(peer_image(parent / f"{name}.{part}.hex") for part in ("creation", "runtime")))
-    return pairs
-
-
-def original(directory, pairs, replay):
-    declarations, summary = original_data(directory, pairs, replay)
-    return declarations, render_comparison(summary)
-
-
-def original_data(directory, pairs, replay):
-    source = ROOT / "experiment/uniswap"
-    original_pair = tuple(peer_image(source / f) for f in ("upstream/exchange.txt", "original.hex"))
-    other = Replay(directory / "v1", ROLES, "V1", [original_pair, *pairs[1:]])
-    summary = comparison_report(replay, other)
-    declarations = "namespace Original\n"
-    declarations += literal("init0", "EVM.Bytes", original_pair[0])
-    declarations += literal("image0", "EVM.Bytes", original_pair[1])
-    declarations += other.definition() + "end Original\n"
-    return declarations, summary
 
 
 def network(replay):
@@ -89,47 +61,8 @@ theorem rootHistory (d : Bundle.Item)
 def request(files, pairs, replay, baseline=None):
     plan, link = network(replay)
     imports = "".join(f"import {module}\n" for module in MODULES)
-    peers = "".join(literal(f"{name}{i}", "EVM.Bytes", code)
-                    for i, pair in enumerate(pairs[1:], 1)
-                    for name, code in zip(("init", "image"), pair, strict=True))
-    roles = ", ".join(replay.addresses[k] for k in ("tokenA", "tokenB", "poolA", "poolB"))
-    addresses = ", ".join(f'({replay.addresses[k]}, {i})' for k, i in ROLES.items())
-    declarations = extra = ""
-    proof = "native_decide"
-    if baseline:
-        declarations, summary = baseline
-        extra = f""" ∧
-  installed Original.trace ∧
-  ValueReplay.firstFailure Original.images initial Original.trace = none ∧
-  CompareReplay.summarize initial trace Original.trace = some {summary}"""
-        proof = """refine ⟨?_, ?_, ?_, ?_⟩
-    · native_decide
-    · unfold installed
-      native_decide
-    · native_decide
-    · native_decide"""
-    expected = imports + OPTIONS + literals(files) + peers + f"""
-def init0 := boot
-def image0 := body
-def registry : Registry.Config := ⟨{roles}⟩
-{replay.definition()}
-{declarations}
-{plan}
-def layout : ServiceTrace.Layout where
-  slot
-    | .scalar "token" => some 0
-    | .scalar "shares" => some 1
-    | .scalar "factory" => some Exchange.factorySlot
-    | .field "units" a => some (LP.units a)
-    | .relation "limit" a b => some (LP.limit a b)
-    | _ => none
-  derived := [.scalar "tokenName",.scalar "tokenSymbol",.scalar "tokenDecimals"]
-  observed := [.scalar "factory",.scalar "token",.scalar "shares"] ++
-    initial.flatMap fun row => .field "units" row.1.val ::
-      initial.map fun col => .relation "limit" row.1.val col.1.val
-def installations : List (World.Address × Nat) := [{addresses}]
-def installed (txs : List ValueReplay.Transaction) : Prop :=
-  (txs.filterMap fun t => t.deploy.map (t.target, ·)) = installations
+    values, extra, proof = receipts.inputs(pairs, replay, baseline)
+    expected = imports + OPTIONS + literals(files) + values + plan + f"""
 
 def Required : Prop :=
   Market.Delivery shares base actions boot body ∧
@@ -172,12 +105,7 @@ def run(source, package, directory, out, *, compare=False):
 def certify(files, directory, out, *, compare=False):
     """Check the same in-memory source, ABI and images as the package verifier."""
     auto_trust.check_output(out, "native")
-    pairs = read_images(files, directory)
-    replay = Replay(directory, ROLES, "Market", pairs)
-    baseline = None
-    if compare:
-        declarations, comparison = original_data(directory, pairs, replay)
-        baseline = declarations, render_comparison(comparison)
+    pairs, replay, baseline, summary = receipts.prepare(files, directory, compare, "DSL.Exchange.Full.program")
     expected, binding = request(files, pairs, replay, baseline)
     verify.WORK.mkdir(exist_ok=True)
     lake_build.build(*MODULES)
@@ -202,12 +130,9 @@ def certify(files, directory, out, *, compare=False):
         initialBalances="afterCreatePrefix", transactionFees=False,
         requires=["LP.Separate", "Request.payable", "Market.Replay.Inputs", "Coverage.Ordinary"],
         guarantees=["driveJournal", "Market.Audit", "Exchange.Represents", "ServiceNetwork.Observed"])
-    summary = dict(column="Market", transactions=len(replay.steps), nested=replay.nested,
-                   gasUsed=replay.gas, addresses=replay.addresses,
-                   serviceModel="DSL.Exchange.Full.program", serviceNetwork=network_report)
+    summary["serviceNetwork"] = network_report
     if baseline:
         print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
-        summary["comparison"] = comparison
     return abi.encode(), summary, audit.report
 
 

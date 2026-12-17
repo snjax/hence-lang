@@ -410,10 +410,10 @@ def main():
                              help="three-pool-linked, fixed and auto: include checked gas bounds, assumptions "
                                   "and unknowns in the final JSON for these exact images")
             cmd.add_argument("--replay", type=Path, default=argparse.SUPPRESS, metavar="DIR",
-                             help="check Cancun receipts and exact gas on market or three-pool-linked "
+                             help="check Cancun receipts and exact gas on market, market-slices or three-pool-linked "
                                   "with --trust native")
             cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,
-                             help="market --replay only, also check the historical V1 run and prefix costs")
+                             help="for market and market-slices with --replay, also check the historical V1 run and prefix costs")
             cmd.add_argument("--history", type=Path, default=argparse.SUPPRESS,
                              help="market-slices only: include a concrete deployment and request history in the certificate")
             cmd.add_argument("--workload", type=Path,
@@ -539,10 +539,10 @@ def main():
         if len(args.rules) != 1:
             parser.error("specify --rules only once")
         args.rules = args.rules[0]
-    if getattr(args, "replay", None) is not None and args.engine not in ("market", "three-pool-linked"):
-        parser.error("--replay requires --engine market or --engine three-pool-linked")
-    if getattr(args, "compare", False) and (args.engine != "market" or not getattr(args, "replay", None)):
-        parser.error("--compare requires --engine market --replay DIR")
+    if getattr(args, "replay", None) is not None and args.engine not in ("market", "market-slices", "three-pool-linked"):
+        parser.error("--replay requires --engine market, market-slices or three-pool-linked")
+    if getattr(args, "compare", False) and (args.engine not in ("market", "market-slices") or not getattr(args, "replay", None)):
+        parser.error("--compare requires market or market-slices with --replay DIR")
     if getattr(args, "history", None) is not None and args.engine != "market-slices":
         parser.error("--history requires --engine market-slices")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):

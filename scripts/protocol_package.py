@@ -78,7 +78,7 @@ def snapshot_trace(engine, directory, target, compare):
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Expected a regular replay directory")
     names = {"history.jsonl": 16_000_000, "gas.tsv": 1_000_000}
-    if engine == "market":
+    if engine in ("market", "market-slices"):
         names.update({"inputs.json": 100_000, "registry.runtime.hex": 49155,
                       "registry.creation.hex": 49155})
         if compare:
@@ -154,7 +154,7 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
         return linked_pool(source, folder, create, gas=gas, trace=trace)
     if engine == "market-slices":
         from verify_market_entry import run
-        return run(source, folder, export=create, history=history)
+        return run(source, folder, export=create, history=history, trace=trace, compare=compare)
     if engine == "market":
         import verify_market as market
         scope = "Market.Delivery"
@@ -185,10 +185,10 @@ def perform(args):
     history = getattr(args, "history", None)
     trace = getattr(args, "replay", None)
     compare = getattr(args, "compare", False)
-    if trace is not None and engine not in ("market", "three-pool-linked"):
-        raise ValueError("--replay requires --engine market or --engine three-pool-linked")
-    if compare and (trace is None or engine != "market"):
-        raise ValueError("--compare requires --engine market --replay DIR")
+    if trace is not None and engine not in ("market", "market-slices", "three-pool-linked"):
+        raise ValueError("--replay requires --engine market, market-slices or three-pool-linked")
+    if compare and (trace is None or engine not in ("market", "market-slices")):
+        raise ValueError("--compare requires market or market-slices with --replay DIR")
     if history is not None:
         if engine != "market-slices":
             raise ValueError("--history requires --engine market-slices")

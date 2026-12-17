@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from value_replay import descendants
 from verify_market import IMAGES
-from verify_market_history import ROOT, ROLES, Replay, original, read_images
+from service_receipts import ROOT, ROLES, Replay, original, read_images
 from verify_three_pool import receipts, trace_binding
 
 

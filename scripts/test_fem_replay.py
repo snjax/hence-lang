@@ -20,9 +20,9 @@ def flags(work):
     args = ("build", SOURCE, out, "--engine")
     fem(work, *args, "market", "--compare", reject="--compare requires")
     fem(work, *args, "market", "--trust", "native", reject="kernel replay only")
-    for engine in ("fixed", "three-pool", "market-slices"):
+    for engine in ("fixed", "three-pool"):
         fem(work, *args, engine, "--replay", POOL, reject="--replay requires")
-    for engine in ("market", "three-pool-linked"):
+    for engine in ("market", "market-slices", "three-pool-linked"):
         fem(work, *args, engine, "--replay", POOL, reject="requires --trust native")
         fem(work, "verify", SOURCE, out, "--engine", engine, "--trust", "z3", "--replay", POOL,
             reject="requires --trust native")
@@ -74,7 +74,10 @@ def check(report, folder, market, compare):
     assert len(bytes.fromhex(replay["certificateSHA256"])) == 32
     assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (
         (173, 190, 8162608) if market else (64, 47, 6117185))
-    if market:
+    if report["scope"] == "market-linked-slices":
+        assert "dependencies shares base" in replay["serviceModel"]
+        assert any("checkedService" in row["claim"] for row in trust["additional"])
+    elif market:
         assert replay["serviceModel"] == "DSL.Exchange.Full.program"
     else:
         assert replay["activation"] == dict(theorem="ProjectReplay.FromActivation", transaction=5,
@@ -91,9 +94,23 @@ def check(report, folder, market, compare):
 
 
 def run(work, engine):
-    market = engine == "market"
+    market = engine in ("market", "market-slices")
     folder = work / engine
     source, history = (SOURCE, MARKET) if market else (THREE, POOL)
+    if engine == "market-slices":
+        import verify_market
+        from test_fem_market import edits, move_transitions
+
+        original = verify_market.read(SOURCE, verify_market.SOURCES)
+        source = work / "edited"
+        source.mkdir()
+        for name, content in edits(original).items():
+            (source / name).write_bytes(content)
+        fem(work, "build", source, folder, "--engine", engine, "--trust", "native",
+            "--replay", history, reject="history image differs")
+        assert not folder.exists()
+        for name, content in move_transitions(original).items():
+            (source / name).write_bytes(content)
     args = (source, folder, "--engine", engine, "--trust", "native", "--replay", history)
     comparison = ("--compare",) if market else ()
     built = fem(work, "build", *args, *comparison)
@@ -106,7 +123,9 @@ def run(work, engine):
         assert plain["replay"]["certificateSHA256"] != built["replay"]["certificateSHA256"]
     # Alter the selected image while keeping an intact ABI, source and history.
     (folder / ("runtime.hex" if market else "curve_lp.runtime.hex")).write_bytes(b"0x00\n")
-    fem(work, "verify", *args, *comparison, reject="history image differs" if market else "native_decide")
+    refusal = {"market-slices": "images differ from recompilation",
+               "market": "history image differs", "three-pool-linked": "native_decide"}
+    fem(work, "verify", *args, *comparison, reject=refusal[engine])
     print(f"Replayed {engine} and rejected an altered runtime", flush=True)
 
 
@@ -114,7 +133,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--round-trip", choices=("market", "three-pool-linked"), action="append", default=[])
+    parser.add_argument("--round-trip", choices=("market", "market-slices", "three-pool-linked"), action="append", default=[])
     options = parser.parse_args()
     with TemporaryDirectory() as tmp:
         flags(Path(tmp))

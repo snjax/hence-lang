@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 
 import lake_build
 import verify_market
+import service_receipts
 import verify_market_history as market
 
 
@@ -36,8 +37,8 @@ end FormalEVM.Request
 
 
 def main():
-    files = verify_market.emit(market.ROOT / "examples/historical")
-    directory = market.ROOT / "bench/results/v1-market/replay"
+    files = verify_market.emit(service_receipts.ROOT / "examples/historical")
+    directory = service_receipts.ROOT / "bench/results/v1-market/replay"
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "History.lean"
         _, report, trust = market.certify(files, directory, path)
@@ -47,12 +48,12 @@ def main():
         assert any(".networkDelivery." in f["name"] for f in trust["additional"])
         assert {f["provider"] for f in trust["additional"]} == {"native_decide"}
         # Recompile only the shared definitions for the negative controls.
-        pairs = market.read_images(files, directory)
-        replay = market.Replay(directory, market.ROLES, "Market", pairs)
+        pairs = service_receipts.read_images(files, directory)
+        replay = service_receipts.Replay(directory, market.ROLES, "Market", pairs)
         data, _ = market.request(files, pairs, replay)
         path = Path(tmp) / "Controls.lean"
         path.write_text(data + CONTROLS)
-        lake_build.run(market.ROOT, "env", "lean", "--trust=0", path, check=True)
+        lake_build.run(service_receipts.ROOT, "env", "lean", "--trust=0", path, check=True)
     print("Verified both Market roots and rejected changed CREATE receipts")
 
 

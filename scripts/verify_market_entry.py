@@ -475,7 +475,7 @@ def token_history(history):
     return history is not None and "certifiedTokens" in json.loads(history.decode("utf-8"), object_pairs_hook=verify.unique)
 
 
-def request(files, base, total, *, history=None):
+def request(files, base, total, *, history=None, receipts=None):
     extra = discharge = ""
     main = "delivered"
     module = replay.TOTAL_HISTORY
@@ -495,8 +495,23 @@ def Delivery : Prop :=
 theorem delivered : Delivery :=
   ⟨contractCertified, Candidate.stages.verify.{theorem} Candidate.sources Candidate.historyAccepted⟩
 """
+    more = ""
+    if receipts is not None:
+        from service_receipts import MODULES
+        more = "".join(f"import {name}\n" for name in MODULES)
+        prior = "Required"
+        if history is not None:
+            prior = "Delivery"
+            discharge = discharge.replace("theorem delivered :", "theorem withHistory :")
+            previous = "withHistory"
+        else:
+            main = previous = "contractCertified"
+        extra += receipts.expected
+        discharge += f"""
+theorem delivered : {prior} ∧ Receipts := ⟨{previous}, Candidate.receiptsAccepted⟩
+"""
     # Expected is independent of the compiler witness, including any concrete history.
-    expected = f"""import {ENTRY}
+    expected = more + f"""import {ENTRY}
 import {replay.FRAME_GAS}
 import {module}
 import {ABI}
@@ -549,14 +564,19 @@ def regenerate(files, *, export):
     return proof + SOURCE_BINDING
 
 
-def certify(files, *, export=False, history=None):
+def certify(files, *, export=False, history=None, trace=None, compare=False):
     proof = regenerate(files, export=export)
-    inputs = {"Certificate.lean": proof}
+    inputs = {}
     if not export:
         inputs["abi.json"] = files["abi.json"].decode("utf-8")
     init, code = package.images(files)
     base, total = replay.pricing(init, code)
-    expected, binding = request(files, base, total, history=history)
+    receipts = None
+    if trace is not None:
+        import service_receipts
+        receipts = service_receipts.batch(files, trace, compare=compare)
+        proof += receipts.certify
+    expected, binding = request(files, base, total, history=history, receipts=receipts)
     if history is not None:
         check, tokens = "witness.replay", ""
         if token_history(history):
@@ -568,7 +588,8 @@ theorem historyAccepted :
       {base} {total} Request.replayBatch Request.replayFuel{tokens} = true := by native_decide
 end FormalEVM.Candidate
 """
-        inputs["Certificate.lean"] = proof
+    inputs["Certificate.lean"] = proof
+    plain = binding
     binding, _ = auto_trust.instrument(binding, "native", ("Candidate",))
     audit = MarketAudit()
     with TemporaryDirectory(dir=verify.WORK) as tmp:
@@ -593,19 +614,31 @@ end FormalEVM.Candidate
                 includesDiscarded=True, requiresVisit=True)
     if export:
         files["abi.json"] = abi.encode("utf-8")
-    return dict(scope="market-linked-slices", trust=audit.report, intrinsic=base, deployment=total,
-                coverage=coverage, proofSHA256=hashlib.sha256(proof.encode()).hexdigest(),
-                sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
+    report = dict(scope="market-linked-slices", trust=audit.report, intrinsic=base, deployment=total,
+                  coverage=coverage, proofSHA256=hashlib.sha256(proof.encode()).hexdigest(),
+                  sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
+
+    if receipts is not None:
+        if not any(item["name"].startswith("FormalEVM.Candidate.receiptsAccepted.")
+                   and "checkedService" in item["claim"] for item in audit.report["additional"]):
+            raise ValueError("Missing checked DSL replay")
+        auto_trust.bind_proof(expected + proof + plain, audit.report)
+        report["replay"] = dict(**receipts.summary, certificateSHA256=audit.report["sourceProofSHA256"])
+    return report
 
 
-def run(source, folder, *, export=False, history=None):
+def run(source, folder, *, export=False, history=None, trace=None, compare=False):
     files = package.read(source, package.SOURCES) if export else package.load(source, folder)
     if export and (folder.exists() or folder.is_symlink()):
         raise FileExistsError(folder)
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build(*replay.REPLAY_MODULES, ABI, *((TOKEN_HISTORY,) if token_history(history) else ()),
+    modules = ()
+    if trace is not None:
+        from service_receipts import MODULES
+        modules = MODULES
+    lake_build.build(*replay.REPLAY_MODULES, ABI, *modules, *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
-    report = certify(files, export=export, history=history)
+    report = certify(files, export=export, history=history, trace=trace, compare=compare)
     if export:
         folder.mkdir(parents=True)
         for name, data in files.items():

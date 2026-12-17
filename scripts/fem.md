@@ -46,6 +46,7 @@ market=bench/results/v1-market/replay
 pool=bench/results/three_pool
 python3 scripts/fem.py build examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
 python3 scripts/fem.py verify examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
+python3 scripts/fem.py build examples/historical .work/MarketSlices --engine market-slices --trust native --replay "$market" --compare
 python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
 python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
 ```
@@ -56,6 +57,10 @@ python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/PoolTrace --engine t
 - [ThreePool](../bench/results/three_pool/README.md) использует `history.jsonl` с отметками времени и столбец `ThreePool` из `gas.tsv`. Проверка связывает запуск пула и внешних контрактов с выбранными байтами и сверяет скалярные поля пула с моделью DSL. Если меняешь ставку, передай квитанции для версии с этой ставкой. Независимо от проверки квитанций флаг `--gas` добавляет общие условные границы.
 
 Результаты исполнения и точный расход газа установлены для заданных транзакций. Для других последовательностей действуют условия общих теорем выбранного профиля.
+
+Для `market` поле `replay.serviceNetwork` описывает дополнительное утверждение для двух пулов. Lean проверяет установку пяти контрактов через CREATE. Затем можно выбрать любой один пул и произвольную последовательность обращений к нему при условиях из `requires`. Вызовы второго пула внутри такой последовательности допускаются. Начальные балансы ETH берутся после развёртывания, оплата газа отправителем в них не учитывается.
+
+В `market-slices` флаги `--replay` и `--compare` работают и после правок DSL. Проверка заново разбирает три исходных файла, пересобирает оба образа и требует их совпадения с указанными в записи. Перенос внутреннего перехода между файлами может сохранить байткод. Если поменялся байткод, нужны новые квитанции. Гарантия совпадения поведения с отредактированной моделью относится к указанной истории. Для произвольных входов действуют ограничения из `coverage`.
 
 Для `three-pool-linked` поле `replay.activation` указывает адрес и номер транзакции создания пула. [ProjectReplay.FromActivation](../FormalEVM/IR/Auto/Batch/Activation.lean) проверяет префикс вплоть до этого шага, сопоставляет адреса ролей из конструктора DSL с установленным кодом и выводит соответствие модели для произвольной последовательности прямых вызовов пула из полученного состояния. В примере это шаг 5. Допускаются отказы вызовов. Для учёта активов по тем же квитанциям сохраняются условия представимости состояний внешних контрактов и разделения ключей токенов. Последующие прямые операции с токенами, включая выдачу разрешений, покрыты в рамках конкретной записи.
 
