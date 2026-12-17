@@ -106,10 +106,11 @@ def describe(report, data, files):
 
 
 FORECAST = "IR.Auto.Batch.ForecastReceipt"
+SERIES = "IR.Auto.Batch.ForecastSeries"
 THEOREM = "FormalEVM.FixedGas.verifiedForecast"
 
 
-def forecast_source(ns, *, address=False):
+def _independent(ns, address):
     slots = "slots, scalarSlots" if address else "slots"
     return f"""
 def forecastRows := Calls.Forecast.price code forecast creationPlan <|
@@ -126,6 +127,43 @@ theorem verifiedForecast :
   exact ⟨Calls.Forecast.linked entries (Calls.Forecast.launch (safe := Safe) deployed (by intro a h; first | exact h | exact h.1)
     (by intro a; simp [{slots}, EVM.modulus]) (by decide +kernel) (by decide +kernel)
     ok.1.1) ok.1.2,ok.2⟩
+"""
+
+
+def _series(ns, paired):
+    methods = f"_root_.{ns}.methods"
+    ctor = f"_root_.{ns}.init"
+    if paired:
+        ids = "pairReadIds pairWriteIds"
+        path = (f"PairPath code forecast creationPlan {ctor} slots pairBase Safe "
+                f"router events {methods} groups {ids}")
+        link = "linkPair certified created native direct scope ran"
+    else:
+        ids = "[] []"
+        path = f"ScalarPath code forecast creationPlan {ctor} slots router {methods} groups ready"
+        link = "linkScalar certified created native direct ran"
+    return f"""
+def schedule := do
+  let reads ← Calls.Forecast.table (reads := true) tokenReads (fun h e => Calls.Forecast.ofRead tokenEffects h e)
+  let moves ← Calls.Forecast.table (reads := false) tokenMoves (fun h e => Calls.Forecast.ofMove h e)
+  return reads ++ moves
+
+def forecastRows := Calls.Forecast.replay creationPlan {ctor} forecast {methods} {ids} schedule
+def answers := (forecastRows.map Subtype.val).getD []
+
+theorem verifiedForecast :
+    Calls.Forecast.Completed boot creationPlan {ctor} forecast {methods} {ids} schedule
+      (Calls.Forecast.{path}) answers := by
+  have ok := Calls.Forecast.extract forecastRows (by native_decide)
+  refine Calls.Forecast.complete deployed (by decide +kernel) (by decide +kernel) ?_ ok
+  intro l fs rs k created native direct scope ran
+  exact Calls.Forecast.{link}
+"""
+
+
+def forecast_source(ns, *, address=False, paired=False, sequential=False):
+    proof = _series(ns, paired) if sequential else _independent(ns, address)
+    return proof + """
 
 def childJson (x : World.Execution.Observation) : Json :=
   Json.mkObj [
@@ -185,3 +223,16 @@ def forecast_report(report, data, raw, audit):
         "trust": audit,
         "calls": calls,
     }
+    if inputs.get("sequential"):
+        report["token"]["requests"].update(
+            sequential=True,
+            scope="One deployment and an ordered history of successful transactions at the "
+                  "specified frame budgets. The client starts at the constructor result and "
+                  "the certified tokens at the declared seeds. Each request inherits persistent "
+                  "state and resets transaction-local state. Calls start with zero value, depth "
+                  "and transient storage. Only sender, client and precompiles start warm. The "
+                  "source history, ABI results, ordered token requests, replies, logs and prices "
+                  "refer to the same execution. Used gas includes calldata and capped refunds. "
+                  "Deployment includes intrinsic and deposit with a fresh address, zero value, "
+                  "empty access list and no suffix. No live state or token deployment history "
+                  "is verified.")

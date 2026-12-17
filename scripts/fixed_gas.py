@@ -62,10 +62,10 @@ def source(ns, code, *, shared, paths, files, requests=None):
     if requests is not None:
         if shared or not external:
             raise ValueError("Fixed token forecast requires a certified external call schedule")
-        inputs = fixed_prediction_inputs.render(requests)
+        inputs, sequential = fixed_prediction_inputs.parse(requests)
         imports += "\nimport Lean.Elab.Tactic.ElabTerm\nimport Lean.Util.CollectAxioms"
-        imports += "\nimport FormalEVM." + fixed_token_gas.FORECAST
-        forecast = fixed_token_gas.forecast_source(ns, address=address)
+        imports += "\nimport FormalEVM." + (fixed_token_gas.SERIES if sequential else fixed_token_gas.FORECAST)
+        forecast = fixed_token_gas.forecast_source(ns, address=address, paired=paired, sequential=sequential)
         audits.append("#print axioms " + fixed_token_gas.THEOREM)
         audits.append(auto_trust.REPORT.replace("FormalEVM.Request.delivered", fixed_token_gas.THEOREM))
         output.append('("forecasts", toJson (answers.map forecastJson))')
@@ -161,7 +161,7 @@ def _forecast_audit(output, facts, trust):
     audit.collect(facts, "", output)
     audit.report["theorem"] = fixed_token_gas.THEOREM
     # All imported native claims must agree with the independently replayed
-    # certificate. The only new decision is the success of Forecast.certify.
+    # certificate. Only the result of the selected forecast may add a decision.
     base = {row["name"]: row for row in trust.get("additional", [])}
     decisions = []
     for row in audit.report["additional"]:
@@ -286,7 +286,8 @@ def evaluate(folder, ns, files, trust, *, shared, requests=None):
     if requests is not None:
         if (trust or {}).get("policy") != "native":
             raise ValueError("Fixed token forecast requires --trust native")
-        extra.append(fixed_token_gas.FORECAST)
+        _, sequential = fixed_prediction_inputs.parse(requests)
+        extra.append(fixed_token_gas.SERIES if sequential else fixed_token_gas.FORECAST)
     text = source(ns, code, shared=shared, paths=paths, files=files, requests=requests)
     if extra:
         fixed._lake("build", *("FormalEVM." + m for m in extra))

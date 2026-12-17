@@ -1,0 +1,69 @@
+import FormalEVM.IR.Auto.Batch.ForecastReceipt
+import FormalEVM.IR.Auto.Batch.PairExecuted
+
+/-! Compute a series from the source. Both client state and token ownership
+    advance before the next request. Compare the complete call dialogue with
+    observations from the independently executed bytecode. -/
+namespace FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast
+open EVM World.Execution DSL.Fixed FrameProof
+set_option maxHeartbeats 2000000
+set_option maxRecDepth 16000
+
+structure Prediction where
+  answer : Answer
+  dialogue : List (Request × Nat)
+
+variable {σ : Type} {c : Bytes} {pre : σ → Storage.State → Prop}
+
+def projectAll (b : Batch) (rows : List (Row c pre)) :
+    σ → Ledger → Nat → List Query → Option (List Prediction)
+  | _, _, _, [] => some []
+  | s, l, last, q::qs => do
+    guard (last ≤ q.timestamp ∧ q.timestamp < modulus)
+    let i : Input := ⟨q.data,0⟩
+    let [row] := rows.filter (fun row => Region.sig i == FixedEntry.tag row.endpoint.header)
+      | none
+    let d := row.endpoint
+    guard (Region.allowed d.header.size i)
+    let args := Surface.params d.header i
+    guard (d.header.accepts args)
+    let prog := d.admit s ⟨q.sender.val,b.client.val,q.timestamp⟩ args
+    let step ← predict b.peers b.client row.reads l row.schedule prog
+    let answer := Answer.mk d.header.canonical row.frame step.result.values
+        (row.schedule.map (·.canonical)) step.cells
+    let tail ← projectAll b rows step.result.state step.closing q.timestamp qs
+    return ⟨answer,step.dialogue⟩ :: tail
+
+def requestFrame (b : Batch) (q : Query) (a : Answer) : Invocation :=
+  ⟨direct b q a.frame, some {
+    timestamp := ⟨q.timestamp % modulus, Nat.mod_lt _ (by decide)⟩
+    warm := fun x => x == q.sender || x == b.client || World.Calls.precompile x}⟩
+
+def route (b : Batch) (xs : List Prediction) :=
+  (b.requests.zip xs).map fun (q,x) => requestFrame b q x.answer
+
+theorem routed (b : Batch) (xs : List Prediction) : ∀ i ∈ route b xs,
+    Coverage.Direct b.client i.frame := by
+  intro i hi
+  obtain ⟨⟨q,x⟩,_,rfl⟩ := List.mem_map.mp hi
+  exact ⟨rfl,rfl⟩
+
+def matchesChild (b : Batch) (request : Request × Nat) (o : Observation) : Bool :=
+  let r := request.1
+  r.method.accepts r.args && decide (o.kind = (if r.method.view then .staticCall else .call 0) ∧
+    o.frame.owner.val = r.target ∧ o.frame.codeAt = o.frame.owner ∧
+    o.frame.readOnly = r.method.view ∧ o.frame.value = 0 ∧ o.frame.sender = b.client ∧
+    o.frame.data = Remote.calldata r ∧ o.exit = .returned (payload [request.2]))
+
+def reconcile (b : Batch) :
+    List Query → List Prediction → List Outcome → Option (List Quote)
+  | [], [], [] => some []
+  | q::qs, p::ps, o::os => do
+    guard (o.exit = .returned (payload p.answer.returns))
+    guard (p.dialogue.length = o.observed.length)
+    guard ((p.dialogue.zipWith (matchesChild b) o.observed).all id)
+    let tail ← reconcile b qs ps os
+    return (p.answer,bill q p.answer.frame o) :: tail
+  | _, _, _ => none
+
+end FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast

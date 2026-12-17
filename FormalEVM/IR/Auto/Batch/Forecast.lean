@@ -51,6 +51,8 @@ structure Plan (reads : Bool) (ns : List Nat) (owner : World.Address) (l : Ledge
     (hs : List Header) (prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)) where
   result : DSL.Fixed.Result σ
   cells : Footprint
+  closing : Ledger
+  dialogue : List (Request × Nat)
   proof : ∀ ks, Includes ks cells →
     if reads then PredictedReads catalog (listed ns) ks l.val result prog hs
     else PredictedMoves (listed ns) ks owner result l.val prog hs
@@ -61,6 +63,8 @@ def Plan.query (addr : req.target = t.val) (mem : listed ns t)
     (tail : Plan reads ns owner l rest (k (.returned [n]))) :
     Plan reads ns owner l (req.method::rest) (.call req k) where
   result := tail.result
+  closing := tail.closing
+  dialogue := (req,n)::tail.dialogue
   cells := (readCells req).map (t,·) ++ tail.cells
   proof := by
     intro ks inc
@@ -103,6 +107,8 @@ def Plan.pay (addr : req.target = t.val) (mem : listed ns t)
     (tail : Plan false ns owner (s.commit owner t l) rest (k (.returned [1]))) :
     Plan false ns owner l (req.method::rest) (.call req k) where
   result := tail.result
+  closing := tail.closing
+  dialogue := (req,1)::tail.dialogue
   cells := (touched owner req).map (t,·) ++ tail.cells
   proof := by
     intro ks inc
@@ -122,8 +128,10 @@ def Plan.pay (addr : req.target = t.val) (mem : listed ns t)
 def predict (ns : List Nat) (owner : World.Address) :
     (reads : Bool) → (l : Ledger) → (hs : List Header) →
     (prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)) → Option (Plan reads ns owner l hs prog)
-  | reads, _, [], .done r => some ⟨r, [], by intro ks _; split <;> constructor⟩
+  | reads, l, [], .done r => some ⟨r, [], l, [], by intro ks _; split <;> constructor⟩
   | reads, l, h::hs, .call req k => do
+    -- Encoding a logical address as an ABI word must not truncate it.
+    guard (req.method.accepts req.args)
     if eq : req.method = h then
       if bound : req.target < 2^160 then
         let t : World.Address := ⟨req.target,bound⟩

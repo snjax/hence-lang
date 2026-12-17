@@ -276,6 +276,7 @@ def main():
         anvil = ["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []
         run(sys.executable, "-B", "scripts/test_fixed_forecast_plans.py")
         run(sys.executable, "-B", "scripts/test_fixed_predictions.py", *anvil)
+        run(sys.executable, "-B", "scripts/test_fixed_predictions.py", "--sequential", *anvil)
         run(sys.executable, "-B", "scripts/test_fixed_vault_admin.py", *anvil)
         run(sys.executable, "-B", "scripts/test_fixed_send_logs.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_logs.py", "--funded", *anvil)

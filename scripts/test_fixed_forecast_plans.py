@@ -62,6 +62,13 @@ def trial (limit : Nat) (rs : List Request) (reads := false)
 -- Target, widths, mode and the exact header schedule are checked separately.
 #guard (trial 9 [request .balanceOf [400] 201]).isNone
 #guard (trial 9 [request .balanceOf [400] (2^160+200)]).isNone
+#guard trial 9 [balance (2^160 - 1)] true == some [0]
+#guard (trial 9 [balance (2^160)] true).isNone
+#guard (trial 9 [balance (2^256+777)] true).isNone
+#guard (trial 9 [request .allowance [2^256+777,300]] true).isNone
+#guard (trial 9 [request .allowance [400,2^160]] true).isNone
+#guard (trial 9 [request .totalSupply [0]] true).isNone
+#guard (trial 9 [balance (2^256+400),pull 1]).isNone
 #guard (trial 9 [request .transfer [2^160+400,1]]).isNone
 #guard (trial 9 [send (2^256)]).isNone
 #guard (trial 9 [pull 1] true).isNone

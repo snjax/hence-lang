@@ -79,6 +79,7 @@ import FormalEVM.IR.Auto.Batch.TokenPlan
 import FormalEVM.IR.Auto.Batch.TokenMoveBudget
 import FormalEVM.IR.Auto.Batch.TokenBudget
 import FormalEVM.IR.Auto.Batch.TokenEstimates
+import FormalEVM.IR.Auto.Batch.ForecastSeries
 import FormalEVM.IR.Auto.Batch.TokenValues
 import FormalEVM.IR.Auto.Batch.TokenCoverage
 import FormalEVM.IR.Auto.Batch.AccountLayout
