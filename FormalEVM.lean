@@ -646,6 +646,7 @@ import FormalEVM.IR.Auto.FactoryCreate
 import FormalEVM.IR.Auto.CallWindow
 import FormalEVM.IR.Auto.SetupPayload
 import FormalEVM.IR.Auto.CheckCreated
+import FormalEVM.IR.Auto.CreateRefusal
 import FormalEVM.IR.Auto.SetupCall
 import FormalEVM.IR.Auto.WriteWord
 import FormalEVM.IR.Auto.FactoryFinalize

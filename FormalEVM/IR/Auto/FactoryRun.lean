@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.CreateRefusal
 import FormalEVM.IR.Auto.FactoryFinalize
 import FormalEVM.IR.Auto.FactoryCreate
 
@@ -161,5 +162,35 @@ theorem creates {make : Site} (pre : ToCreate cfg code boot rt make)
   apply preRun
   intro _ n room
   exact FactoryRun.run (p := p) ok here rfl fresh (step ready) room
+
+/-- A vacant registry slot does not imply that CREATE may proceed.
+    Check refusal against the same frame, including collisions and static calls. -/
+def AllCreates (cfg : DSL.AtomicFactory.Config) (code boot rt : Bytes) (make : Site) : Prop :=
+  ∀ (j : State) (f : World.Frame) (key : Nat), j.ledger.code f.codeAt = code →
+    World.Calls.precompile f.codeAt = false →
+    route cfg (World.Pure.input f) = some (.create key) → book j f key = 0 →
+    let p := childSite code boot make j f key
+    LocalCreate.run j f = if f.gas < paid make boot j f key then some ⟨j,.exception,0,[]⟩
+      else if CreateBoot.admissible p then receipt cfg code boot rt j p key
+      else CreateRefusal.receipt j p boot
+
+theorem allCreates {make : Site} (pre : ToCreate cfg code boot rt make)
+    (copied : CopyInit.checked code (GuardSlot.after code make.pc) boot = true)
+    (ok : checked cfg code boot (tailPC code make) = true)
+    (good : Creates cfg code boot rt make) : AllCreates cfg code boot rt make := by
+  intro j f key img ordinary op free p
+  by_cases yes : CreateBoot.admissible p = true
+  · rw [ite_eq_left yes]
+    exact good j f key img ordinary op free (CreateBoot.ready yes)
+  rw [ite_eq_right yes]
+  have bad : ¬ CreateBoot.Ready p := fun h =>
+    yes (decide_eq_true ⟨h.writable,h.depth,h.nonce,h.vacant,h.blank⟩)
+  have atCreate : (code[p.cpu.pc]?.getD 0) = 0xf0 := by
+    simp only [CopyInit.checked,Bool.and_eq_true,decide_eq_true_eq] at copied
+    exact copied.1.1.2
+  apply (pre j f key img ordinary op free).2.2
+  intro _ n room
+  exact CreateRefusal.drive (key := key) bad img atCreate rfl rfl
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1 room
 
 end FormalEVM.IR.Auto.FactoryRun

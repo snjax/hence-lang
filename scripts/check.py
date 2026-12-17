@@ -823,7 +823,7 @@ def protocol_probes(bundle):
     return (
         "Underflow", "Network", "LiveInputs", "CodeDirect", "CodeProbe", "CodeReceipts", "ServiceTotal", "ServiceJournal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
         "LocalCreate", "LocalCreateStorage", "AtomicFactory", "CreateBoot",
-        "ReadWord", "WriteWord", "GuardSlot", "CopyInit", "CheckCreated", "SetupPayload", "EmptyReply",
+        "ReadWord", "WriteWord", "GuardSlot", "CopyInit", "CheckCreated", "CreateRefusal", "SetupPayload", "EmptyReply",
         "ClientBudget", "ProjectAdmission", "LocalSelector", "UpdateFilters",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal", "TokenReceipts",
         "LocalMethods", "Roles", "LPExternal", "Projection", "Preservation",

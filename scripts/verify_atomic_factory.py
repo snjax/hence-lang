@@ -6,6 +6,7 @@ JSON row labels are descriptive only. Validate redundant frame charges,
 image lengths and first address against the data bound into the theorem.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ import verify_market as market
 ROOT = verify.ROOT
 sys.path.insert(0, str(ROOT))
 MODULES = ("FormalEVM.IR.Auto.AtomicFactory", "FormalEVM.Market.Delivery",
-           "FormalEVM.IR.Auto.FactoryRun", "FormalEVM.DSL.Json")
+           "FormalEVM.IR.Auto.FactoryRun", "FormalEVM.DSL.Json", "FormalEVM.DSL.Service.Json")
 
 
 def quantity(n, bits=64):
@@ -93,14 +94,22 @@ def records(report, boot, code):
     return rows
 
 
-def request(files, boot, code, report):
+def request(files, boot, code, report=None):
     sites, entry = auto_entry.factory(code, 0x06f2bf62, 0x1648f38e)
     pc, paid = sites["lookup"]
     lookup_base = paid + auto_entry.read_fee(code, pc)
     get, make = ('⟨%d,%d⟩' % sites[k] for k in ('lookup', 'create'))
-    sender = quantity(report["sender"], 160)
-    factory = quantity(report["factory"], 160)
-    rows = records(report, boot, code)
+    factory, rows, history, concrete = "0", "", "", ""
+    if report is not None:
+        rows = records(report, boot, code)
+        sender = quantity(report["sender"], 160)
+        factory = quantity(report["factory"], 160)
+        history = f""" ∧
+  EVM.Deployment.run initFactory {sender} net.factory.val 0 1000000 [] =
+    .created codeFactory (EVM.Deployment.initial net.factory.val []) {quantity(report["deploy"])} ∧
+  checked net {sender} boot records = true"""
+        concrete = """,
+      IR.Auto.CreateBoot.deploy_zero parent _ _ (by native_decide) (by decide),by native_decide"""
     expected = "".join(f"import {m}\n" for m in MODULES) + f"""
 namespace FormalEVM.Request
 open IR.Auto.AtomicFactory
@@ -121,12 +130,11 @@ def Required : Prop :=
   IR.Auto.FactoryEntry.Lookup net.cfg codeFactory {lookup_base} ∧
   IR.Auto.FactoryEntry.Duplicate net.cfg codeFactory {sites["create"][1] + 18} ∧
   IR.Auto.FactoryEntry.ToCreate net.cfg codeFactory boot body {make} ∧
-  IR.Auto.FactoryRun.Creates net.cfg codeFactory boot body {make} ∧
-  EVM.Deployment.run initFactory {sender} net.factory.val 0 1000000 [] =
-    .created codeFactory (EVM.Deployment.initial net.factory.val []) {quantity(report["deploy"])} ∧
-  checked net {sender} boot records = true
+  IR.Auto.FactoryRun.AllCreates net.cfg codeFactory boot body {make}{history}
 
-#eval IO.println ("ABI " ++ (DSL.abiJson {{functions := [net.cfg.lookupABI,net.cfg.createABI]}}).compress)
+#eval IO.println ("ABI " ++ (Lean.Json.mkObj [
+  ("factory", DSL.abiJson {{functions := [net.cfg.lookupABI,net.cfg.createABI]}}),
+  ("exchange", DSL.Exchange.Full.program.abiJson)]).compress)
 end FormalEVM.Request
 """
     binding = """import Expected
@@ -141,25 +149,37 @@ theorem delivered : Required :=
     have child : Proof.Inventory.Boot.checked IR.Auto.CreateBoot.emptyPlan
       IR.Auto.CreateBoot.noSlot boot body = true := by native_decide
     have guardOK : IR.Auto.GuardSlot.check codeFactory CREATE_PC = true := by native_decide
-    have toCreate := dispatch.toCreate (boot := boot) (rt := body) guardOK (by native_decide) child
+    have copied : IR.Auto.CopyInit.checked codeFactory
+        (IR.Auto.GuardSlot.after codeFactory CREATE_PC) boot = true := by native_decide
+    have toCreate := dispatch.toCreate guardOK copied child
+    have tailOK : IR.Auto.FactoryRun.checked net.cfg codeFactory boot
+        (IR.Auto.FactoryRun.tailPC codeFactory MAKE_SITE) = true := by native_decide
+    have creates := IR.Auto.FactoryRun.creates toCreate tailOK (by native_decide)
     exact ⟨Market.delivery,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
       dispatch.duplicate guardOK,toCreate,
-      IR.Auto.FactoryRun.creates toCreate (by native_decide) (by native_decide),
-      IR.Auto.CreateBoot.deploy_zero parent _ _ (by native_decide) (by decide),by native_decide⟩
+      IR.Auto.FactoryRun.allCreates toCreate copied tailOK createsCONCRETE⟩
 #print axioms delivered
 end FormalEVM.Request
 """
-    return expected, binding.replace("CREATE_PC", str(sites["create"][0]))
+    binding = binding.replace("CREATE_PC", str(sites["create"][0])).replace("MAKE_SITE", make)
+    return expected, binding.replace("CONCRETE", concrete)
+
+
+def replay(files, boot, code, report=None):
+    expected, binding = request(files, boot, code, report)
+    proof = expected + binding.removeprefix("import Expected\n")
+    instrumented, audit = auto_trust.instrument(binding, "native", ("Request",))
+    with TemporaryDirectory(dir=ROOT / ".work") as tmp:
+        abi = verify.replay({"Certificate.lean": "import Expected\n"}, Path(tmp),
+                            expected, instrumented, trust_audit=audit)
+    auto_trust.bind_proof(proof, audit.report)
+    return proof, audit.report, json.loads(abi)
 
 
 def certify(files, boot, code, report, out):
     auto_trust.check_output(out, "native")
-    expected, binding = request(files, boot, code, report)
-    proof = expected + binding.removeprefix("import Expected\n")
-    with TemporaryDirectory(dir=ROOT / ".work") as tmp:
-        audit = auto_trust.check({"Certificate.lean": "import Expected\n"}, Path(tmp),
-                                 expected, binding, "native", ("Request",))
+    proof, audit, _ = replay(files, boot, code, report)
     auto_trust.publish(out, proof, audit)
     return audit
 
