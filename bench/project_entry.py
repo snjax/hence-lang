@@ -108,12 +108,48 @@ def report(name, package):
                     print(folder.name, key, part, method, sum(counts.values()), *sums, sep="\t")
 
 
+def providers(name, package, baseline):
+    """Replay the separate direct-token corpus on unmodified project images."""
+    pm.toolchain.activate()
+    plan = pm.fixed_project.read(pm.EXAMPLES / f"{name}.json")
+    paths, abi, _ = pm.checked_images(package, plan, pm.liq.MARKET)
+    prior = pm.fixed_project.read(pm.EXAMPLES / "MarketPacked.json")
+    old, old_abi, _ = pm.checked_images(baseline, prior, pm.liq.MARKET)
+    assert old_abi == abi
+    _, best = references(pm.OUT, frontier=True)
+    choices = [(r["client"], r["token"]) for r in best]
+    variants = pm.references(paths, abi, choices, {})[1]
+    images = {r["image"]: variants[r["token"]] for r in best}
+    images.update(MarketPacked=pm.code(old[1]))
+    images[name] = pm.code(paths[1])
+    requests = (pm.tok.OUT / "strict" / "requests.json").read_text()
+    columns = []
+    saved = None
+    for image in images.values():
+        with pm.chain.anvil() as rpc:
+            pm.tok.check_gas_schedule(rpc)
+            rows, costs, history = pm.tok.replay(rpc, *image, abi[1], True, constructor_suffix=False)
+        assert pm.tok.requests_json(history) == requests
+        pm.tok.tally(rows, costs, history)
+        if saved is not None:
+            assert saved == (rows, history)
+        saved = rows, history
+        columns.append(costs)
+    data = [row + list(gas) for row, gas in zip(rows, zip(*columns, strict=True), strict=True)]
+    print(pm.tsv([["case", "method", "status", *images], *data]), end="")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=("MarketTopic", "MarketEntry", "MarketMemory", "MarketMemoryTopic",
-                                         "MarketPacked", "MarketPackedTopic"))
+                                         "MarketPacked", "MarketPackedTopic", "MarketStack", "MarketStackTopic"))
     parser.add_argument("package", type=Path)
+    parser.add_argument("--provider-baseline", type=Path,
+                        help="run the direct provider corpus against this MarketPacked package")
     if not __debug__:
         parser.error("assertions must be enabled")
     args = parser.parse_args()
-    report(args.name, args.package)
+    if args.provider_baseline is not None:
+        providers(args.name, args.package, args.provider_baseline)
+    else:
+        report(args.name, args.package)

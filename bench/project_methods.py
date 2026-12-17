@@ -27,7 +27,8 @@ def references(directory, *, frontier=False):
     return gas, best
 
 
-def report(directory, *, entry=False, memory=False, packed=False):
+def report(directory, *, entry=False, memory=False, packed=False, stack=False):
+    packed = packed or stack
     memory = memory or packed
     # One measured binary pair per compiler and workload, even for losing methods.
     gas, best = references(directory, frontier=entry or memory)
@@ -36,7 +37,9 @@ def report(directory, *, entry=False, memory=False, packed=False):
         layouts += ("guard-topic", "memory-topic", "guard", "memory")
     if packed:
         layouts += ("packed-topic", "packed")
-    for before, after in (("guard", "memory"), ("memory", "packed")):
+    if stack:
+        layouts += ("stack-topic", "stack")
+    for before, after in (("guard", "memory"), ("memory", "packed"), ("packed", "stack")):
         if after not in layouts:
             continue
         for suffix in ("", "-topic"):
@@ -74,6 +77,8 @@ def report(directory, *, entry=False, memory=False, packed=False):
                 savings = int(row["MarketGuard" + suffix]) - int(row["MarketMemory" + suffix])
                 if savings < 0:
                     raise ValueError(f"{directory} MSIZE regression on receipt {row['index']}")
+        if stack and any(int(row["MarketStack" + s]) > int(row["MarketPacked" + s]) for s in ("", "Topic")):
+            raise ValueError(f"{directory} stack regression on receipt {row['index']}")
         key = row["group"], row["method"], row["ok"]
         groups.setdefault(key, []).append(row)
     print(directory.relative_to(BASE.parent))
@@ -93,6 +98,8 @@ if __name__ == "__main__":
                         help="include the pair memory profiles and compare MarketMemory by method")
     parser.add_argument("--packed", action="store_true",
                         help="include packed selectors and compare MarketPacked by method")
+    parser.add_argument("--stack", action="store_true",
+                        help="compare stack windows with packed entry per receipt and method")
     args = parser.parse_args()
     for path in (BASE, BASE / "holdout"):
-        report(path, entry=args.entry, memory=args.memory, packed=args.packed)
+        report(path, entry=args.entry, memory=args.memory, packed=args.packed, stack=args.stack)

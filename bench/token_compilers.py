@@ -138,7 +138,7 @@ def deploy(rpc, init, rt, actors, topics, supply, tail=""):
     return Ledger({"supply": supply}, actors, token, topics), int(receipt["gasUsed"], 16)
 
 
-def replay(rpc, init, rt, abi, strict, *, cases=workload):
+def replay(rpc, init, rt, abi, strict, *, cases=workload, constructor_suffix=True):
     actors = rpc.call("eth_accounts")[:3]
     a, b, c = actors
     tags = {e["name"]: rpc.keccak(signature(e).encode())[2:10] for e in abi if e["type"] == "function"}
@@ -185,8 +185,8 @@ def replay(rpc, init, rt, abi, strict, *, cases=workload):
         tx = {"from": a, "gas": hex(1_000_000), "data": "0x"+init.hex()+args, "value": hex(value)}
         execute(rpc, tx, (False, "0x"))
     for users, amount, tail in [([b, c, a], MAX, "01"), ([c, a, b], 0, word(17))]:
-        other, _ = deploy(rpc, init, rt, users, topics, amount, tail)
-        other.check(rpc, tags, "constructor with suffix")
+        other, _ = deploy(rpc, init, rt, users, topics, amount, tail if constructor_suffix else "")
+        other.check(rpc, tags, "constructor with suffix" if constructor_suffix else "exact constructor")
         for case in validation(users, amount, abi, tags):
             run(other, case)
     return rows, costs, history

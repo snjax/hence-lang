@@ -12,7 +12,8 @@ def measure(name, package):
     versions = pm.toolchain.activate()
     market = name.startswith("Market")
     minimax = name.endswith("Minimax")
-    packed = name.endswith("Packed")
+    stack = name.endswith("Stack")
+    packed = stack or name.endswith("Packed")
     memory = packed or name.endswith("Memory")
     guard = memory or name.endswith("Guard")
     entry = guard or name.endswith("Entry")
@@ -30,23 +31,28 @@ def measure(name, package):
         variant, token = "memory", token + "+size-keys"
     if packed:
         variant, token = "packed", token + "+packed"
+    if stack:
+        variant, token = "stack", token + "+stack"
     if topic:
         variant, token = "topic", "fixed/auto+early-topic"
     source = pm.EXAMPLES / (name + ".json")
     plan = pm.fixed_project.read(source)
     expected = pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact, entry=entry,
-                                                   guard=guard, memory=memory, packed=packed)
+                                                   guard=guard, memory=memory, packed=packed, stack=stack)
     if topic:
         expected["providers"]["early_topic"] = True
-    if name in ("MarketGuardTopic", "MarketMemoryTopic", "MarketPackedTopic"):
+    if name in ("MarketGuardTopic", "MarketMemoryTopic", "MarketPackedTopic", "MarketStackTopic"):
         variant, client = "guard-topic", "fixed/auto-compact+guard"
         expected["client"]["guard_args"] = True
-    if name in ("MarketMemoryTopic", "MarketPackedTopic"):
+    if name in ("MarketMemoryTopic", "MarketPackedTopic", "MarketStackTopic"):
         variant, token = "memory-topic", token + "+size-keys"
         expected["providers"]["size_keys"] = True
-    if name == "MarketPackedTopic":
+    if name in ("MarketPackedTopic", "MarketStackTopic"):
         variant, token = "packed-topic", token + "+packed"
         expected["providers"]["packed_entry"] = True
+    if name == "MarketStackTopic":
+        variant, token = "stack-topic", token + "+stack"
+        expected["providers"]["stack_windows"] = True
     assert plan.guided and plan.profiles == expected
     paths, abis, project = pm.checked_images(package, plan, pm.liq.MARKET if market else pm.liq.SHARE)
     assert project["history"]["sha256"] == plan.history.digest
@@ -79,7 +85,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=("MarketAuto", "PoolAuto", "MarketMinimax", "PoolMinimax",
                                          "MarketLeanOps", "PoolLeanOps", "MarketTopic", "MarketEntry", "MarketGuard", "MarketGuardTopic",
-                                         "MarketMemory", "MarketMemoryTopic", "MarketPacked", "MarketPackedTopic"))
+                                         "MarketMemory", "MarketMemoryTopic", "MarketPacked", "MarketPackedTopic",
+                                         "MarketStack", "MarketStackTopic"))
     parser.add_argument("package", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
