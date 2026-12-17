@@ -110,14 +110,20 @@ def stepClient {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
     (s : σ) (q : Sample) : Except String σ :=
   ProjectReplay.stepTree routes s q.tx q.entry q.frame q.receipt
 
+/-- Pre-state of an executed root. This includes attempts whose effects
+    were deliberately discarded. These values are computed, never supplied. -/
+structure OpeningState (σ : Type) where
+  state : σ
+  books : LeafReplay.Books
+  sample : Sample
+
 /-- Audit an arbitrary sequence of fresh or discarded frames. Check client
     views against both DSLs. A failed query to an address without code is
     checked against the actual code map and the caller's DSL. -/
-def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
+def auditTrace {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
     (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample)
-    (observe : α → σ → LeafReplay.Books → Sample → Except String α) (seed : α) :
-    Except String ((σ × LeafReplay.Books) × α) := do
-  let mut acc := seed
+    : Except String ((σ × LeafReplay.Books) × List (OpeningState σ)) := do
+  let mut acc := []
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
   let mut state := initial
   let mut books := leaves
@@ -141,16 +147,27 @@ def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
       pure state
     ProjectReplay.checkStorage m after (o.pending.ledger.state.current client)
     -- Even discarded attempts are observed, always in their own pre-state.
-    acc ← observe acc state books q
+    acc := ⟨state,books,q⟩ :: acc
     if q.keep then
       state := after
       books := next
-  return ((state,books),acc)
+  return ((state,books),acc.reverse)
+
+def observeAll {σ α : Type} (steps : List (OpeningState σ))
+    (observe : α → σ → LeafReplay.Books → Sample → Except String α) (seed : α) :=
+  steps.foldlM (fun a q => observe a q.state q.books q.sample) seed
+
+def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
+    (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample)
+    (observe : α → σ → LeafReplay.Books → Sample → Except String α) (seed : α) :
+    Except String ((σ × LeafReplay.Books) × α) := do
+  let (result,steps) ← auditTrace m client initial leaves samples
+  return (result,← observeAll steps observe seed)
 
 def audit {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
     (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample) :
     Except String (σ × LeafReplay.Books) :=
-  (auditWith m client initial leaves samples (fun _ _ _ _ => pure ()) ()).map Prod.fst
+  (auditTrace m client initial leaves samples).map Prod.fst
 
 def visits (qs : List RecordedCall) :=
   qs.flatMap fun q => q.frame :: q.receipt.observed.map (·.frame)
@@ -206,14 +223,18 @@ def initializeBooks {σ : Type} (m : ProjectReplay.Model σ)
 
 /-- Constructor and call semantics are checked separately from admission.
     Model builders discover their slots from the actual entered frames. -/
+def checkedTrace {σ : Type} (m : ProjectReplay.Model σ)
+    (models : List ProjectReplay.Transaction → List LeafReplay.Model)
+    (a : Deployment) (samples : List Sample) : Except String (List (OpeningState σ)) := do
+  let (s,books) ← initializeBooks m models a samples
+  return (← auditTrace m a.client.target s books samples).2
+
 def auditSamples {σ : Type} (m : ProjectReplay.Model σ)
     (models : List ProjectReplay.Transaction → List LeafReplay.Model)
-    (a : Deployment) (samples : List Sample) : Option String := do
-  match initializeBooks m models a samples with
-  | .error reason => return reason
-  | .ok (s,books) =>
-    if let .error e := audit m a.client.target s books samples then return e
-    none
+    (a : Deployment) (samples : List Sample) : Option String :=
+  match checkedTrace m models a samples with
+  | .error reason => some reason
+  | .ok _ => none
 
 def divergence {σ : Type} (m : ProjectReplay.Model σ)
     (models : List ProjectReplay.Transaction → List LeafReplay.Model)

@@ -3,7 +3,8 @@ import FormalEVM.CurveLP.Replay
 import FormalEVM.ThreePool.Code
 import FormalEVM.ThreePool.Storage
 import FormalEVM.IR.Auto.Batch.ProjectInputs
-import FormalEVM.IR.Auto.Batch.JournalReplay
+import FormalEVM.IR.Auto.Batch.JournalDialogue
+import FormalEVM.IR.Auto.Batch.ServiceLeaves
 
 /-! An ordinary transfer creates a surplus. The pool pays it out, then
     exhausts its own gas while still processing the other coins. -/
@@ -39,7 +40,7 @@ private def exercise : Except String Unit := do
   let xs := [give,withdraw 25000 4,balance 5,withdraw 30000 6,balance 7,withdraw 40000 8,
     balance 9,withdraw 40852 10,balance 11,withdraw 40853 12,balance 13]
   let some (qs,_) := play d.entry xs | throw "execution"
-  let [_,early,a,denied,b,reverted,c,late,e,success,g] := qs | throw "missing receipts"
+  let [funding,early,a,denied,b,reverted,c,late,e,success,g] := qs | throw "missing receipts"
   for (q,kinds) in [(early,[true,true]),(denied,[true,true,false]),(late,[true,true,true,true])] do
     let o := q.receipt.result
     if o.exit != .exception || o.gasLeft != 0 || o.observed.map (·.exit.success) != kinds then
@@ -64,6 +65,14 @@ private def exercise : Except String Unit := do
   let keys := ledgerKeys [303] (coins.map fun coin => ⟨coin,101⟩)
   if !ready d.network keys d.entry xs then throw "network admission"
   if let some err := auditSamples model peers d qs then throw err
+  -- The observer selects no calls. Even so, collect must audit the entire history.
+  let [] ← collect model peers d qs 401 0xdeadbeef 0 | throw "unexpected observations"
+  if (collect {model with methods := []} peers d qs 401 0xdeadbeef 0).toOption.isSome then
+    throw "accepted unobserved call outside the DSL"
+  let assets := fun ts => ServiceTrace.token 1 [101,202] :: peers ts
+  discard <| collect model assets d qs 401 0xdeadbeef 0
+  if (collect model assets d [{funding with keep := false},early] 401 0xdeadbeef 0).toOption.isSome then
+    throw "accepted payment after discarded surplus"
   let (state,books) ← initializeBooks model peers d qs
   discard <| audit model 202 state books [early]
   let [view,_] := early.receipt.result.observed | throw "missing observations"

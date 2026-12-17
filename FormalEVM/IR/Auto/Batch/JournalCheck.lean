@@ -25,7 +25,6 @@ def checkJournal : Bool :=
        decide ((partitionOf c token program writer qs).map Prod.fst = some count) &&
        coversWriter c token acceptsInput qs
      else false) &&
-    (auditSamples m models a samples).isNone &&
     ((collect m models a samples token writer view).toOption.any fun rows =>
        rows.length == count && rows.map (·.parent) == selected token writer samples &&
        rows.all (Visit.valid m a.client.target))
@@ -51,8 +50,12 @@ theorem checkJournal.sound
     | some result =>
       have played := (play_erase a.entry xs).symm
       rw [h] at played
-      simp only [checkJournal,Option.any_some,h,Bool.and_eq_true,Option.isNone_iff_eq_none] at checked
-      obtain ⟨⟨⟨⟨envelope,allowed⟩,book⟩,audit⟩,dialogue⟩ := checked
+      simp only [checkJournal,Option.any_some,h,Bool.and_eq_true] at checked
+      obtain ⟨⟨⟨envelope,allowed⟩,book⟩,dialogue⟩ := checked
+      have audit : auditSamples m models a result.1 = none := by
+        cases rowEq : (collect m models a result.1 token writer view).toOption with
+        | none => rw [rowEq] at dialogue; contradiction
+        | some rows => exact collect_audited rowEq
       split at book
       next sep =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at book

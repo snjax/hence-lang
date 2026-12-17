@@ -146,10 +146,18 @@ abbrev Models := List ProjectReplay.Transaction → List LeafReplay.Model
 def collect (m : ProjectReplay.Model σ) (models : Models) (a : Deployment)
     (samples : List Sample) (token : Address) (selector view : Nat) :
     Except String (List (Visit σ)) := do
-  let (s,books) ← initializeBooks m models a samples
-  let (_,rows) ← auditWith m a.client.target s books samples
-    (observe m a.client.target token selector view) []
+  let steps ← checkedTrace m models a samples
+  let rows ← observeAll steps (observe m a.client.target token selector view) []
   return rows.reverse
+
+/-- Collecting the dialogues already requires a successful audit of the
+    whole history, including roots outside the selected method. -/
+theorem collect_audited {m : ProjectReplay.Model σ} {models a samples token selector view rows}
+    (ok : (collect m models a samples token selector view).toOption = some rows) :
+    auditSamples m models a samples = none := by
+  cases h : checkedTrace m models a samples with
+  | error e => simp [collect, h, bind, Except.bind, Except.toOption] at ok
+  | ok _ => simp [auditSamples, h]
 
 def selected (token : Address) (selector : Nat) (samples : List Sample) :=
   (visits (samples.map Sample.record)).filter fun f =>
