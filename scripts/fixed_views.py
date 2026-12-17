@@ -136,10 +136,10 @@ def pairReadIds := infer_pair_reads allReads using pairBase
 def pairReads := IR.Auto.FrameProof.pick allReads pairReadIds
 def ordinaryReads := allReads.zipIdx.filterMap fun (d,i) =>
   if pairReadIds.contains i then none else some d"""
-            extra = """def pairIds := infer_pair_moves localActions using accountBase with_pairs pairBase with_events events
+            extra = f"""def pairIds := infer_pair_moves localActions using accountBase with_pairs pairBase with_events events
 def paired := infer_pair_plans (IR.Auto.FrameProof.pick localActions pairIds) using accountBase with_pairs pairBase with_events events
 #eval IO.println (Lean.toJson (pairReads.map (·.header.name))).compress
-#eval IR.Auto.Update.exportPlans paired"""
+#eval IR.Auto.Update.exportActions paired (declared_errors {ns})"""
             recognized = "(moveIds ++ pairIds)"
         select = f"""def moveIds := infer_address_moves localActions using accountBase with_events events
 def moved := infer_move_plans (IR.Auto.FrameProof.pick localActions moveIds) using accountBase with_events events

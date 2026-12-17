@@ -73,23 +73,30 @@ private def Scope.propose (env : Scope) (d : Expr) : MetaM Expr := do
     if !delegated then
       let granted := mkApp4 (mkConst ``assign) env.pairs sender args[0]! args[1]!
       return ← env.finish d args body env.book granted [] (.arg 1)
-    unless body.isAppOf ``Bind.bind do throwError "expected a checked move"
-    let step := body.appFn!.appArg!.consumeMData
-    let move := mkApp4 (mkConst ``transferUnits) env.book args[0]! args[1]! args[2]!
-    unless step.isAppOf ``liftM && step.appArg!.consumeMData.isAppOfArity ``transferUnits 4 &&
-        (← isDefEq step.appArg! move) do
-      throwError "expected a move from owner to recipient for the delegated amount"
-    withLocalDeclD `moved (← mkArrow nat nat) fun moved => do
-      let available := mkApp2 env.pairs args[0]! sender
-      let masked := mkApp2 (mkConst ``finiteDebit) available args[2]!
-      Update.withPrefix env.ctx args #[available,masked] (mkApp body.appArg! moved)
-          fun temps tests result => do
-        let op ← match tests with
-          | #[.sub (.slot 0) (.arg 2)] => pure Update.Test.sub
-          | #[.sub (.slot 0) (.slot 1)] => pure Update.Test.subFinite
-          | _ => throwError "expected a checked debit of the caller's permission"
-        let limits := mkApp4 (mkConst ``assign) env.pairs args[0]! sender temps[0]!
-        env.finish d args result moved limits [op (.slot 2) (.arg 2)] (.temp 0)
+    -- Indexed pseudo-slots are snapshots, including on self-transfer. Prefix
+    -- guards cannot introduce temporaries because the debit result uses temp 0.
+    let available := mkApp2 env.pairs args[0]! sender
+    let cells := #[mkApp env.book args[0]!, mkApp env.book args[1]!, available]
+    Update.withTemps env.ctx args cells #[] body
+      (fun locals guards body => do
+        unless locals.isEmpty do throwError "expected comparisons before a delegated move"
+        unless body.isAppOf ``Bind.bind do throwError "expected a checked move"
+        let step := body.appFn!.appArg!.consumeMData
+        let move := mkApp4 (mkConst ``transferUnits) env.book args[0]! args[1]! args[2]!
+        unless step.isAppOf ``liftM && step.appArg!.consumeMData.isAppOfArity ``transferUnits 4 &&
+            (← isDefEq step.appArg! move) do
+          throwError "expected a move from owner to recipient for the delegated amount"
+        withLocalDeclD `moved (← mkArrow nat nat) fun moved => do
+          let masked := mkApp2 (mkConst ``finiteDebit) available args[2]!
+          Update.withPrefix env.ctx args #[available,masked] (mkApp body.appArg! moved)
+              fun temps tests result => do
+            let op ← match tests with
+              | #[.sub (.slot 0) (.arg 2)] => pure Update.Test.sub
+              | #[.sub (.slot 0) (.slot 1)] => pure Update.Test.subFinite
+              | _ => throwError "expected a checked debit of the caller's permission"
+            let limits := mkApp4 (mkConst ``assign) env.pairs args[0]! sender temps[0]!
+            env.finish d args result moved limits (guards.toList ++ [op (.slot 2) (.arg 2)]) (.temp 0))
+      (fun op => pure (op.consumeMData.isAppOfArity ``transferUnits 4))
 
 private def infer (ds table pairs es : Term) (select : Bool) : Term.TermElabM Expr := do
   let book ← Term.elabTerm table none

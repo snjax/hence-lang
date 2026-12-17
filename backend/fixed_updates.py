@@ -501,13 +501,33 @@ def needs_sequence(row):
     return bool(row.get("errors")) or "moveBase" in row
 
 
+def pair_guard(row, denied):
+    """Emit a Sequence.pairGuard prefix plus its out-of-line refusal.
+
+    On success [allowance] remains on stack, with owner and caller in memory.
+    This fragment does not schedule the remaining pair writes or their log.
+    """
+    error = row.get("errors", {}).get("0", {})
+    tag = error.get("selector")
+    if ("pairBase" not in row or row.get("types") != ["address", "address", "uint256"]
+            or row.get("tests", [])[:1] != [["le", ["arg", 2], ["slot", 2]]]
+            or error.get("args") != [["caller", 0], ["slot", 2], ["arg", 2]]
+            or type(tag) is not int or not 0 < tag < 2**32):
+        raise ValueError("unsupported typed allowance guard")
+    key = fixed.pair_key("4 LOAD", "CALLER")
+    return (f"{key} SLOAD DUP1 68 LOAD GT @{denied} JUMPI",
+            f"{denied}: DEST {tag} 0 STORE CALLER 32 STORE 64 STORE 68 LOAD 96 STORE 100 28 REVERT")
+
+
 def _validate_errors(row):
     errors = row["errors"]
     if not isinstance(errors, dict):
         raise ValueError("expected a guard error map")
     if not errors:
         return
-    if type(row.get("ack", False)) is not bool or row.get("before") or "pairBase" in row or "senderBase" in row:
+    if "pairBase" in row:
+        raise ValueError("typed delegated guards require pair-aware replay")
+    if type(row.get("ack", False)) is not bool or row.get("before") or "senderBase" in row:
         raise ValueError("typed guards require an ordinary void or bool update")
     guards = {str(i) for i, (op, _, _) in enumerate(row["tests"]) if op in ("eq", "lt", "le")}
     if not errors.keys() <= guards:

@@ -1,0 +1,118 @@
+"""Exercise inferred allowance guards up to the successful continuation."""
+from unittest.mock import patch
+
+import fixed_views as v
+from backend import generate, lift_remote
+from test_pair_replay import SMALL
+
+PROOF = """
+import FormalEVM.IR.Auto.Remote.Sequence.PairGuard
+import FormalEVM.IR.Auto.Remote.Sequence.LocalBound
+namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+open EVM DSL.Fixed
+set_option maxRecDepth 20000
+set_option maxHeartbeats 200000
+def declared : ErrorDecl := ⟨"Denied",[.scalar .address,.scalar .uint,.scalar .uint]⟩
+def obligation (tr : Trace) : Prop :=
+  ∀ (σ : Type) (data : Nat → Nat) (i : Input) (e : Storage.Env)
+    (clock : Nat) (logs : List Storage.Log) (Q : Postcondition σ)
+    (s : Storage.State) (k : Unit → DSL.Fixed.Flow (Result σ)) (available : Nat),
+    s.current (LP.limit (data 4) e.caller) = available →
+    (¬ data 68 ≤ available → declared.accepts [e.caller, available, data 68] = true) →
+    (data 68 ≤ available → Trace.eval data i e clock logs Q .done [available]
+      (s.touch (LP.limit (data 4) e.caller)) [data 4,e.caller] (k ())) →
+    Trace.eval data i e clock logs Q tr [] s []
+      ((requireOr (data 68 ≤ available) declared [e.caller,available,data 68]).bind k)
+
+theorem tag : declared.selector = 701824544 := by native_decide
+macro "check_guard" : tactic => `(tactic|
+  (unfold obligation
+   intros
+   with_reducible apply pairGuard
+   · with_reducible assumption
+   · decide +kernel
+   · decide +kernel
+   · with_reducible exact tag.symm
+   · with_reducible assumption
+   · with_reducible assumption))
+"""
+
+
+def compile_guard(ns, source, book, pairs, first_write, debit):
+    source = source.replace("  constructor", """  error Denied(address, uint256, uint256)
+  error Insufficient(address, uint256, uint256)
+  constructor""").replace("=>\n    update s { " + first_write, f"""=> do
+    require (n ≤ s.{pairs} owner msg.sender) else Denied(msg.sender, s.{pairs} owner msg.sender, n)
+    require (n ≤ s.{book} owner) else Insufficient(owner, s.{book} owner, n)
+    update s {{ """ + first_write)
+    # Inspect only the inferred plan. A prefix is not a whole pair-write certificate.
+    with patch.object(v.fixed_updates, "Updates", side_effect=lambda x: x):
+        rows = v.propose(v._prelude(ns, source), ns)[2]
+    row, = [r for r in rows if r.get("errors")]
+    assert row["tests"] == [["le", ["arg", 2], ["slot", 2]], ["le", ["arg", 2], ["slot", 0]],
+                            [debit, ["slot", 2], ["arg", 2]]]
+    assert row["writes"] == [[2, ["temp", 0]]]
+    assert row["errors"]["1"]["args"] == [["arg", 0], ["slot", 0], ["arg", 2]]
+    try:
+        v.fixed_updates.Updates(rows)
+    except ValueError as exc:
+        assert "pair-aware replay" in str(exc), exc
+    else:
+        raise AssertionError("partial prefix incorrectly enabled a full update")
+    prefix, failure = v.fixed_updates.pair_guard(row, "denied")
+    image = generate.Image()
+    image.emit(f"1 0 TSTORE {prefix} 0 0 TSTORE STOP {failure}")
+    return image.link()
+
+
+def trace(n, code, *, valid=False):
+    hint = lift_remote.trace(code, 0, effects=True, mixed=True)
+    src = f"""
+def bytes{n} : Bytes := {list(code)}
+abbrev tr{n} : Trace := {hint}
+#guard tr{n}.check bytes{n} (jumpdests bytes{n}) 4
+#guard tr{n}.localLimit.isSome
+"""
+    if valid:
+        return src + f"""
+theorem accepted{n} : obligation tr{n} := by check_guard
+#print axioms accepted{n}
+"""
+    return src + f"""
+#guard !(tr0.check bytes{n} (jumpdests bytes{n}) 4)
+example : obligation tr{n} ∨ True := by
+  fail_if_success (left; check_guard; done)
+  exact Or.inr True.intro
+"""
+
+
+def main():
+    source = (v.fixed.ROOT / "examples/fixed/Token.lean").read_text()
+    v.build_modules(*v.MIXED, *v.address_modules(source), "IR.Auto.Remote.Sequence.PairGuard",
+                    "IR.Auto.Remote.Sequence.LocalBound")
+    code = compile_guard("Token", source, "balances", "limits", "balances[owner]", "subFinite")
+    assert code == compile_guard("Tickets", SMALL, "tickets", "permits", "permits[owner, msg.sender]", "sub")
+    program = PROOF + trace(0, code, valid=True)
+    # PUSH2 destinations in larger images. The gap follows an unconditional STOP.
+    pc = code.index(bytes.fromhex("6024575f5f5d00"))
+    failure = pc + 7
+    wide = code[:pc] + bytes.fromhex("610100575f5f5d00") + bytes(255 - failure) + code[failure:]
+    program += trace(5, wide, valid=True)
+    for n, (old, new) in enumerate((("600435", "602435"), ("604435606052", "602435606052"),
+                                    ("6329d4fe20", "6329d4fe21")), 1):
+        changed = code.replace(bytes.fromhex(old), bytes.fromhex(new), 1)
+        assert changed != code
+        program += trace(n, changed)
+    try:
+        trace(4, code.replace(bytes.fromhex("60405f20"), bytes.fromhex("60205f20")))
+    except ValueError as exc:
+        assert "expected KECCAK over two words" in str(exc)
+    else:
+        raise AssertionError("accepted a non-pair hash")
+    out = v.fixed._lake("env", "lean", "--trust=0", "--stdin", source=program)
+    assert "sorryAx" not in out and "accepted" in out, out
+    print("Inferred two delegated guards. Checked the prefix and rejected owner, amount, selector and hash mutations.")
+
+
+if __name__ == "__main__":
+    main()

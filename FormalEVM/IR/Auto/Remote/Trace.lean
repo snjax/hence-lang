@@ -59,7 +59,7 @@ def Trace.check (c : EVM.Bytes) (labels : List Nat) : Trace → Nat → Bool
 
 def safeOp (held : Bool) : EmitOp → Prop
   | .store => held = true
-  | .log _ | .logFrom .. | .hashPair => False
+  | .log _ | .logFrom .. => False
   | _ => True
 
 variable {σ : Type}
