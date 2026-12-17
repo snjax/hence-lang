@@ -247,17 +247,23 @@ theorem proxyCoverage : {images}.all
             proof += f"{host}.blocked proxyConfig, "
             earlier = fixed_proxy.implementation("Earlier", name)
             newer = fixed_proxy.implementation("Later", later)
-            claim += f"""PairProxy.Delivers {earlier} {newer} proxyConfig migrate ∧
+            claim += f"""PairProxy.GuardedProject proxyConfig proxyInit pE _root_.{name}.init
+      {earlier} {newer} migrate EarlierPeers.targets EarlierPeers.images ∧
     """
             for version, client in [("Earlier", name), ("Later", later)]:
                 self.proof += f"""
 theorem {version}Width : PairProxy.ReplyBound _root_.{client}.methods 100 := by
   verify_reply_bound
 """
-            proof += f"""PairProxy.delivers (PairProxy.Model.verified Earlier.certified)
-        (PairProxy.Model.verified Later.certified) compatible
-        (PairProxy.relay ({host}.protects proxyConfig Earlier.certified)
-          ({host}.protects proxyConfig Later.certified)) EarlierWidth LaterWidth, """
+            proof += f"""PairProxy.GuardedUniversal.project
+        (PairProxy.Delivers.universal
+          (PairProxy.delivers (PairProxy.Model.verified Earlier.certified)
+            (PairProxy.Model.verified Later.certified) compatible
+            (PairProxy.relay ({host}.protects proxyConfig Earlier.certified)
+              ({host}.protects proxyConfig Later.certified)) EarlierWidth LaterWidth)
+          (PairProxy.Model.verified Earlier.certified) ({host}.template Earlier.certified proxyChecked))
+        (t₂ := LaterPeers.targets) (roles := EarlierPeers.roles)
+        ⟨fixedEarlier, routesEarlier, fixedLater, routesLater, fun _ => rfl, supplied.1⟩, """
         return claim, proof
 
     def claim(self, args, specs):
@@ -331,7 +337,7 @@ class ProviderProxy(fixed_proxy.Template):
 
 class GuardedProxy(ProviderProxy):
     gated = True
-    modules = ("IR.Auto.Batch.GuardedDelivery", "IR.Auto.Batch.GuardedUpgrade")
+    modules = ("IR.Auto.Batch.GuardedRoles", "IR.Auto.Batch.GuardedUpgrade")
 
 
 def migration(plans, groups, trust, requests, *, proxy=None):
@@ -430,9 +436,9 @@ def verify(old, first, new, second, *, trust=None, out=None, proxy_config=None, 
         print("Provider DSL histories also span upgrade() on the generated proxy, including failed calls.")
         print("Both journals require admission and combined key separation per provider, including discarded visits.")
         if proxy.gated:
-            print("Locked entries fail, including upgrade(). Unlocked direct calls execute the selected DSL step,")
-            print("migration or rollback given pinned code, tracked state, supported calls and separated keys.")
-            print("The proxy theorem covers one call from any such state. Cross-version economics are excluded.")
+            print("Locked entries fail, including upgrade(). After successful creation, pinned peer and")
+            print("implementation images and separate pair keys cover every direct zero-value, fee-free")
+            print("request sequence, including retries, rollback and migration. Cross-version economics are excluded.")
         else:
             print("Client DSL equivalence under delegation and cross-version economics are outside this theorem.")
     else:

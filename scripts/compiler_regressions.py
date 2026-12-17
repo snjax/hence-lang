@@ -172,6 +172,9 @@ def controls(linked):
                        "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "ExtractGetter", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
         modules.extend(["ThreePool.Code", "CurveLP.Code", "CurveLP.Replay", "CurveLP.Bootstrap", "CurveLP.Catalog", "LP.Catalog"])
         modules.extend(["IR.Auto.ProxyJournal", "IR.Auto.Batch.PairProxyTemplate", "IR.Auto.Batch.PairProxyLaunch"])
+        modules.extend(["IR.Auto.Batch.GuardedRoles", "IR.Auto.Batch.GuardedUpgrade"])
+        probes.extend(["PairGate", "PairRelay", "PairRelayStep", "PairProxyReturns", "GuardedUpgrade",
+                       "ProxyAdmin", "PairGatedSeries", "GuardedUniversal"])
         probes.extend(["LeafReplay", "StaticQueries", "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
@@ -202,13 +205,18 @@ def main():
     controls(args.linked)
     run(sys.executable, "-B", "scripts/test_checked_relation.py")
     upgrade = (["--packages", *(p.resolve() for p in args.upgrade_projects)] if args.upgrade_projects else [])
-    run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade, *(["--unscoped"] if args.linked else []))
+    run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade,
+        *(["--unscoped"] if args.linked else []), *(["--gated-proxy"] if args.linked and upgrade else []))
+    run(sys.executable, "-B", "scripts/test_proxy_relay.py")
+    run(sys.executable, "-B", "scripts/test_pair_preflight.py")
+    run(sys.executable, "-B", "scripts/proxy_admin.py", "--check")
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
-    subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
-                   env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
+    for name in ("dispatch", "sized"):
+        subprocess.run([sys.executable, "-B", f"scripts/test_fixed_{name}.py"], cwd=ROOT,
+                       env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
     for name in ("test_pool_scenario", "test_fixed_packed", "test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",

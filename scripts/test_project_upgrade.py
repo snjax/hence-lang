@@ -191,7 +191,9 @@ class TestTransition(unittest.TestCase):
                 claim, rule = mixed.proxy_history("First", "Next", ["left", "right"], "native_decide")
                 self.assertEqual(claim.count("ProjectNetwork.Guarded.via "), 2)
                 self.assertIn("Guarded.Blocked proxyConfig.gatedRuntime", claim)
-                self.assertIn("PairProxy.Delivers", claim)
+                self.assertIn("PairProxy.GuardedProject", claim)
+                self.assertIn("PairProxy.GuardedUniversal.project", rule)
+                self.assertIn("fixedEarlier, routesEarlier, fixedLater, routesLater", rule)
                 self.assertNotIn("proxyConfig.runtime", claim)
                 self.assertEqual(rule.count("Guarded.protects proxyConfig"), 2)
 
@@ -429,7 +431,9 @@ def linked(folder, packages, *, reserve=False, proxy=False, gated=False):
         assert f"{check}.checkTemplate proxyConfig proxyInit pE " in text
         if gated:
             assert "Guarded.Blocked proxyConfig.gatedRuntime" in text
-            assert "PairProxy.Delivers" in text
+            assert "PairProxy.GuardedProject" in text
+            assert "PairProxy.Delivers.universal" in text
+            assert "PairProxy.ReadySeries" not in text
             assert text.count("verify_reply_bound") == 2
         assert "(2, proxyConfig.first), (3, proxyConfig.second)" in text
         assert f"ProjectSymbolic.Family proxyInit {runtime} proxyPeers " in text
