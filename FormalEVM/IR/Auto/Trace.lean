@@ -12,7 +12,7 @@ set_option maxRecDepth 10000
 inductive Op where
   | push (width value : Nat)
   | label | zero | input | size | value | caller | load | pop | iszero
-  | shr
+  | shr | dupTop
   | binary (op : Checked.Plain)
   deriving Repr
 
@@ -28,6 +28,7 @@ def Op.insn : Op → Region.Insn
   | .pop => .op 0x50
   | .iszero => .op 0x15
   | .shr => .op 0x1c
+  | .dupTop => .op 0x80
   | .binary op => .op op.code
 
 def Op.bytes : Op → Nat
@@ -50,6 +51,7 @@ def Op.exec (data : Nat → Nat) (i : Input) (e : Storage.Env) : Op → List Nat
   | .load, k::xs, t => some (t.current k::xs,t.touch k)
   | .pop, _::xs, t => some (xs,t)
   | .iszero, x::xs, t => some (flag (x = 0)::xs,t)
+  | .dupTop, x::xs, t => some (x::x::xs,t)
   | .shr, k::x::xs, t => some ((x >>> k)::xs,t)
   | .binary op, x::y::xs, t => some (op.word x y::xs,t)
   | _, _, _ => none
@@ -77,6 +79,10 @@ theorem Op.simulateCap (m : Bytes) {op : Op} (ok : Region.sees c pc [op.insn] = 
       cases run
       rw [bytes,← Nat.add_assoc]
       exact ⟨3,by decide,Nat.le_refl _,Storage.step_next (Checked.pushWide hw ok.1 ok.2)⟩
+  case dupTop =>
+    cases xs <;> try contradiction
+    cases run
+    exact ⟨3, by decide, by decide, Storage.step_next (by simp only [step,ok]; rfl)⟩
   case shr =>
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
     cases run

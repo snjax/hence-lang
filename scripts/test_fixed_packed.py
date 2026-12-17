@@ -8,7 +8,7 @@ import unittest
 from test_fixed_dispatch import ROOT, getters
 import fixed_project
 import fixed_views as views
-from backend import constructor, fixed_dispatch, fixed_packed
+from backend import constructor, fixed, fixed_dispatch, fixed_packed, fixed_updates, lift
 from backend.fixed_update_image import compile_runtime
 
 TAGS = [1, 2, 3, 4, 6, 8]
@@ -60,6 +60,45 @@ class Packed(unittest.TestCase):
             if image.encoding == "packed":
                 self.assertEqual(image.mode, 11)
 
+    def test_stack_repricing_and_byte_recovery(self):
+        from test_fixed_move_layout import catalogue, paths
+        hints = fixed_project.automatic_profiles(True, stack=True)
+        self.assertTrue(hints["providers"].pop("stack_windows"))
+        self.assertEqual(hints, fixed_project.automatic_profiles(True, packed=True))
+        with self.assertRaisesRegex(ValueError, "directEntry"):
+            fixed_project.profiles({"providers": {"stackWindows": True}})
+        with self.assertRaisesRegex(ValueError, "direct-entry"):
+            getters(TAGS, stack_windows=True)
+        for base in (3, 256, 2**160):
+            opts = catalogue(base, unlimited=base != 256)
+            del opts["sends"]
+            del opts["methods"]["mint"]
+            hints = dict(expected_calls=100, compact_indexed=True, compact_debits=True, early_topic=True,
+                         compact_pairs=True, size_keys=True, fuse_widths=True, packed_entry=True)
+            old, new = [compile_runtime(**opts, guarded=False, **hints, stack_windows=v) for v in (False, True)]
+            self.assertEqual(new.encoding, old.encoding)
+            self.assertLess(fixed_dispatch.deployment(new.code, None), fixed_dispatch.deployment(old.code, None))
+            self.assertEqual(new, compile_runtime(**opts, guarded=False, match_code=new.code))
+            self.assertEqual([p.count(".store") for p in paths(new)], [1, 3, 2])
+            self.assertIn(".dupTop", lift.trace(new.code, new.body_pc[1]))
+            self.assertNotIn(".dupTop", lift.trace(old.code, old.body_pc[1]))
+
+    def test_index_ranges(self):
+        def one(width, **options):
+            getters = fixed.Getters.parse([["index", 11, "uint256", width]])
+            methods = {"index": (0xabcdef23, 1, True)}
+            return compile_runtime(fixed_updates.Updates([]), getters=getters, methods=methods,
+                                   order=methods, guarded=False, **options)
+
+        self.assertEqual(one(511), one(511, stack_windows=True))
+        out = one(256, stack_windows=True)
+        self.assertLess(len(out.code), len(one(256).code))
+        self.assertEqual(one(256, match_code=out.code), out)
+        # Reject using the second stack word as the checked index.
+        i = out.code.index(bytes.fromhex("6004358060"), out.body_pc[0]) + 3
+        with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+            one(256, match_code=out.code[:i] + b"\x81" + out.code[i+1:])
+
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for Lean")
     def test_checked_bytes(self):
         out = table()
@@ -89,13 +128,61 @@ class Packed(unittest.TestCase):
         with TemporaryDirectory() as root:
             path = Path(root) / "Units.lean"
             path.write_text(program)
-            files = views.generate_package("build", path, None, "native", program, mixed_built=True,
-                                           guarded=False, expected_calls=100, compact_debits=True,
-                                           compact_indexed=True, compact_pairs=True, size_keys=True,
-                                           place_methods=True, mixed_jumps=True, fuse_widths=True,
-                                           early_topic=True, packed_entry=True)
-            self.assertIn(".packed ", files["Certificate.lean"])
-            views.replay(files, "native")
+            for stack in (False, True):
+                files = views.generate_package("build", path, None, "native", program, mixed_built=True,
+                                               guarded=False, expected_calls=100, compact_debits=True,
+                                               compact_indexed=True, compact_pairs=True, size_keys=True,
+                                               place_methods=True, mixed_jumps=True, fuse_widths=True,
+                                               early_topic=True, packed_entry=True, stack_windows=stack)
+                self.assertIn(".packed ", files["Certificate.lean"])
+                self.assertEqual(".dupTop" in files["Certificate.lean"], stack)
+                views.replay(files, "native")
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
+    def test_stack_costs(self):
+        from allowance_fixture import chain, encode, word
+        from run import check_gas_schedule
+        from test_fixed_move_layout import catalogue
+        opts = catalogue(256, unlimited=False)
+        del opts["sends"]
+        del opts["methods"]["mint"]
+        with chain.anvil() as rpc:
+            check_gas_schedule(rpc)
+            owner, agent = rpc.call("eth_accounts")[:2]
+
+            def receipts(stack):
+                image = compile_runtime(**opts, guarded=False, expected_calls=100, compact_indexed=True,
+                                        compact_debits=True, early_topic=True, compact_pairs=True,
+                                        size_keys=True, fuse_widths=True, packed_entry=True, stack_windows=stack)
+                send = {"from": owner, "gas": hex(2_000_000)}
+                init = constructor.creation(image.code, [], [])
+                dep = rpc.send(dict(send, data="0x"+init.hex()))
+                at = dep["contractAddress"]
+                rpc.call("anvil_setStorageAt", at, "0x"+word(256+int(owner, 16)), "0x"+word(20))
+                costs = [int(dep["gasUsed"], 16)]
+                for method, sender, args, expected in (
+                        ("balanceOf", owner, [owner], 20),
+                        ("balanceOf", owner, [2**160], None),
+                        ("approve", owner, [agent, 3], 1),
+                        ("allowance", owner, [owner, agent], 3),
+                        ("transferFrom", agent, [owner, agent, 4], None),
+                        ("transferFrom", agent, [owner, agent, 3], 1),
+                        ("send", agent, [agent, 2], 1),
+                        ("balanceOf", agent, [agent], 3)):
+                    tx = dict(send, to=at, data=f"0x{opts['methods'][method][0]:08x}" + encode(args))
+                    tx["from"] = sender
+                    result = (False, "0x") if expected is None else (True, "0x"+word(expected))
+                    self.assertEqual(rpc.query(tx), result)
+                    receipt = rpc.send(tx)
+                    self.assertEqual(receipt["status"], hex(int(result[0])))
+                    costs.append(int(receipt["gasUsed"], 16))
+                return costs
+
+            old, new = receipts(False), receipts(True)
+            self.assertLess(new[0], old[0])
+            # A dirty address reverts after an extra DUP1. Price it separately.
+            self.assertEqual([b-a for a, b in zip(old[1:], new[1:], strict=True)],
+                             [-3, 3, -14, 0, -1, -2, -1, -3])
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_misses(self):

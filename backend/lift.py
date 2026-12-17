@@ -168,6 +168,10 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
                 raise ValueError(f"underflow at pc {pc}")
             out = stack[:len(stack)-pop] + (None,) * push
             return f"(.{name} {walk(pc + 1, out, seen)})"
+        elif op == 0x80:
+            if not stack:
+                raise ValueError(f"underflow at pc {pc}")
+            name, nxt, out = ".dupTop", pc + 1, stack + (stack[-1],)
         elif op in OPS:
             name, pop, push = OPS[op]
             if len(stack) < pop:

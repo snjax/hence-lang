@@ -46,12 +46,12 @@ def profiles(spec, *, base=Path()):
             fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets", "compactSequences", "guardArgs"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
-                           "compactPairs", "placeGetters", "earlyTopic", "sizeKeys", "packedEntry"))
+                           "compactPairs", "placeGetters", "earlyTopic", "sizeKeys", "packedEntry", "stackWindows"))
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
         for flag, arg in (("placeMethods", "place_methods"), ("mixedJumps", "mixed_jumps"),
-                          ("sizeKeys", "size_keys"), ("packedEntry", "packed_entry"),
+                          ("sizeKeys", "size_keys"), ("packedEntry", "packed_entry"), ("stackWindows", "stack_windows"),
                           ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("borrowTargets", "borrow_targets"), ("minimaxDispatch", "minimax_dispatch"),
@@ -63,6 +63,8 @@ def profiles(spec, *, base=Path()):
                 if type(hints[flag]) is not bool:
                     raise ValueError(f"{flag} must be boolean")
                 options[arg] = not hints[flag] if flag == "directEntry" else hints[flag]
+        if options.get("stack_windows") and options.get("guarded", True):
+            raise ValueError("stackWindows requires directEntry")
         if options.get("packed_entry") and options.get("guarded", True):
             raise ValueError("packedEntry requires directEntry")
         if options.get("early_topic") and not options.get("compact_indexed"):
@@ -95,12 +97,13 @@ def profiles(spec, *, base=Path()):
     return result
 
 
-def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False, packed=False):
+def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False, packed=False, stack=False):
     """Use the linked layout search without asking the author to pick EVM encodings.
 
     Only local, certified pair providers can omit the entry guard. A client can
     have outbound calls even if the recorded workload never reached one.
     """
+    packed = packed or stack
     memory = memory or packed
     guard = guard or memory
     entry = entry or guard
@@ -124,6 +127,8 @@ def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, gua
         providers["size_keys"] = True
     if packed:
         providers["packed_entry"] = True
+    if stack:
+        providers["stack_windows"] = True
     return dict(client=client, providers=providers)
 
 
@@ -176,7 +181,8 @@ def read(source):
     minimax = spec.get("optimization") == "auto-minimax"
     compact = spec.get("optimization") == "auto-compact"
     entry = spec.get("optimization") == "auto-entry"
-    packed = spec.get("optimization") == "auto-packed"
+    stack = spec.get("optimization") == "auto-stack"
+    packed = stack or spec.get("optimization") == "auto-packed"
     memory = packed or spec.get("optimization") == "auto-memory"
     guard = memory or spec.get("optimization") == "auto-guard"
     auto = guard or entry or minimax or compact or spec.get("optimization") == "auto"
@@ -221,7 +227,7 @@ def read(source):
                 raise ValueError("duplicate set of proof obligations after inferring history scope")
             seen.append(option)
     if auto:
-        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard, memory=memory, packed=packed)
+        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard, memory=memory, packed=packed, stack=stack)
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

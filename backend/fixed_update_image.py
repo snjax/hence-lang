@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_stack, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -440,7 +440,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
-                    size_keys=False, packed_entry=False):
+                    size_keys=False, packed_entry=False, stack_windows=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -464,6 +464,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     guard_args considers retaining arguments from positive entry checks.
     price_headers includes the method prologue when optimizing peak dispatch gas.
     early_topic additionally lets grants bypass a SWAP2 before a shared LOG3.
+    stack_windows shortens local address checks and event paths without increasing deployment.
     packed_entry compares relative tables of unique selector residues on local entry.
     size_keys uses MSIZE to form offsets, lengths and tags for pair hashes.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
@@ -486,6 +487,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     minimax_dispatch minimizes the worst selector path first, then the
     usual forecast cost among eligible layouts with that same maximum.
     """
+    if type(stack_windows) is not bool or (stack_windows and (guarded or match_code is not None)):
+        raise ValueError("stack_windows is a direct-entry build hint")
     if type(packed_entry) is not bool or (packed_entry and (guarded or match_code is not None)):
         raise ValueError("packed_entry is a direct-entry build hint")
     if type(size_keys) is not bool or (size_keys and match_code is not None):
@@ -570,14 +573,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         windows = [(False, False)]
         if has_window:
             windows.insert(0, (True, False))
-        if b"\x59\x52\x59\x5f\x20" in match_code:
+        if b"\x59\x52\x59\x5f\x20" in match_code or fixed_stack.hint(match_code):
             windows.insert(0, (False, True))
     for batch, fuse, (reuse_window, size_keys) in product(batches, modes, windows):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
-                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry)
+                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry, stack_windows)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -586,9 +589,11 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry):
+            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry, stack_windows):
 
-    def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
+    replay_stack = not guarded and match_code is not None and fixed_stack.hint(match_code)
+
+    def candidate(lock_local, *, costs=None, windows=False, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None, getter_owner=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
@@ -616,6 +621,11 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
 
         if literals or compact_pairs or size_keys:
             _fold_pair_keys(image, names, literals, compact_pairs, size_keys=size_keys)
+
+        if windows:
+            image = fixed_stack.schedule(image, names, getters, joins)
+            if image is None:
+                return None
 
         def link(body):
             # Relative tables reorder the arms. Leave order-dependent literal
@@ -931,7 +941,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         topics = (False, True) if early_topic else ((False,) if compact_indexed else ())
         if match_code is not None:
             topics = tuple(early for early, prefix in ((True, b"\x91\x5b\xa3"), (False, b"\x5b\x91\xa3"))
-                           if prefix in match_code)
+                           if prefix in match_code or (early and replay_stack))
         candidates = tuple(latest)
         for early in topics:
             for opts, gains in candidates:
@@ -1009,6 +1019,9 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             # options even when these bytes appear as data in PUSH literals.
             legacy = b"\x80\x91\x90\x03\x80\x91\x10" in match_code
             variants.insert(int(legacy), short)
+    if replay_stack:
+        variants = [dict(v, windows=True) for v in variants] + variants
+    selected = None
     for options, (layout, gains) in product(variants, layouts):
         if layout.get("prefixes") and options != full and not options.get("compact_sequences"):
             continue
@@ -1028,7 +1041,18 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         if linked is None or fixed_dispatch.prefer_direct(
                 linked, choice, methods, creation_plan, expected_calls, call_weights, difference,
                 minimax=minimax_dispatch, price_headers=price_headers):
-            linked, best = choice, gains
+            linked, best, selected = choice, gains, options | layout
+    if stack_windows and selected is not None:
+        # Spend the saved bytes on faster exits only within the selected
+        # deployment budget. Keep the router, selector order and all guards.
+        try:
+            faster = candidate(False, windows=True, **selected)
+        except fixed_dispatch.RuntimeTooLarge:
+            faster = None
+        if (faster and faster[1] == linked[1] and faster[3:] == linked[3:]
+                and fixed_dispatch.deployment(faster[0], creation_plan)
+                <= fixed_dispatch.deployment(linked[0], creation_plan)):
+            linked = faster
     if linked is None and match_code is None:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     if match_code is not None and linked is None and sum(bool(c.reads) for c in calls) >= 2:
