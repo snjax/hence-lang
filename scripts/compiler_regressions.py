@@ -153,7 +153,7 @@ def controls(linked):
                        "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "ServiceRootInputs", "FundedInputs", "TokenPeers", "JournalTree"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity",
                         "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts", "IR.Auto.Batch.ProjectExecution",
-                        "IR.Auto.Batch.ProjectTemplate", "IR.Auto.Batch.ProjectDirect",
+                        "IR.Auto.Batch.ProjectTemplate", "IR.Auto.Batch.ProjectAfter",
                         "IR.Auto.Batch.ProjectProviders"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
@@ -168,7 +168,7 @@ def controls(linked):
         probes.extend(["FixedDialogue", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
                        "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
         modules.extend(["ThreePool.Code", "CurveLP.Code", "CurveLP.Replay", "CurveLP.Bootstrap", "CurveLP.Catalog", "LP.Catalog"])
-        modules.extend(["IR.Auto.ProxyJournal", "IR.Auto.Batch.PairProxy", "IR.Auto.Batch.PairProxyLaunch"])
+        modules.extend(["IR.Auto.ProxyJournal", "IR.Auto.Batch.PairProxyTotal", "IR.Auto.Batch.PairProxyLaunch"])
         probes.extend(["LeafReplay", "StaticQueries", "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
@@ -207,7 +207,7 @@ def main():
     subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
                    env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
-    for name in ("test_pool_scenario", "test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
+    for name in ("test_pool_scenario", "test_fixed_packed", "test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",
                  "test_fixed_share_payments", "test_fixed_project_inputs", "test_value_replay"):
         run(sys.executable, "-B", f"scripts/{name}.py")
