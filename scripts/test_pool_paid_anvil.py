@@ -101,6 +101,27 @@ def balances(node, accounts, block="latest"):
     return {a: int(node.rpc("eth_getBalance", a, block), 16) for a in accounts}
 
 
+def frame_status(frame):
+    error = frame.get("error", "").lower()
+    return "returned" if not error else "reverted" if "revert" in error else "exception"
+
+
+def effects(receipt, trace):
+    """Take committed logs from the receipt and all attempted subcalls from the trace."""
+    logs = [dict(address=log["address"].lower(), topics=[topic.lower() for topic in log["topics"]],
+                 data=log["data"].lower()) for log in receipt["logs"]]
+    children = []
+    pending = list(reversed(trace.get("calls", [])))
+    while pending:
+        child = pending.pop()
+        assert child["type"] in ("CALL", "STATICCALL"), child
+        children.append(dict(kind=child["type"], sender=child["from"].lower(), target=child["to"].lower(),
+                             value=int(child.get("value", "0x0"), 16), input=child["input"].lower(),
+                             status=frame_status(child), output=child.get("output", "0x").lower()))
+        pending.extend(reversed(child.get("calls", [])))
+    return dict(logs=logs, children=children)
+
+
 def mine(node, row):
     # Compute the envelope independently of the compiler's gas_meter.
     raw = bytes.fromhex(row["input"][2:])
@@ -118,13 +139,13 @@ def mine(node, row):
     assert int(mined["gas"], 16) == limit and int(trace["gas"], 16) == row["frameGas"]
     assert mined.get("accessList", []) == row.get("accessList", [])
     assert int(mined["value"], 16) == value
-    error = trace.get("error", "").lower()
-    status = "returned" if not error else "reverted" if "revert" in error else "exception"
+    status = frame_status(trace)
     assert int(receipt["status"], 16) == (status == "returned")
     used = int(receipt["gasUsed"], 16)
+    details = effects(receipt, trace)
     call = dict(status=status, output=trace.get("output", "0x"), gasUsed=used, keep=True,
-                children=len(trace.get("calls", [])), logs=len(receipt["logs"]))
-    return call, fees_for(limit, used, price), digest
+                children=len(details["children"]), logs=len(details["logs"]))
+    return call, details, fees_for(limit, used, price), digest
 
 
 def insufficient(attempt):
@@ -158,10 +179,10 @@ def measure(node, package):
     node.rpc("anvil_setBalance", node.sender, hex(10**18))
     snapshot = node.rpc("evm_snapshot")
     source, transactions, measured = deploy(node, package)
-    calls, fees = [], []
+    calls, receipts, fees = [], [], []
     last = measured["afterDeployment"]
     for index, row in enumerate(source["requests"]):
-        call, charge, digest = mine(node, row)
+        call, receipt, charge, digest = mine(node, row)
         current = balances(node, last)
         # Successful calls carry no ETH. All nonzero attempts must roll back
         # the credit on every contract, including on exceptional termination.
@@ -178,10 +199,15 @@ def measure(node, package):
             assert (stop["gas"] + stop["refund"]) * charge["price"] == charge["returnedWei"]
         last = current
         calls.append(call)
+        receipts.append(receipt)
         fees.append(charge)
     assert calls[6]["gasUsed"] - calls[5]["gasUsed"] == 4300 - 2000
     assert calls[7]["gasUsed"] - calls[6]["gasUsed"] == 4300
     assert calls[9]["status"] == "reverted" and calls[8]["output"] == calls[10]["output"]
+    # The reverted swap erases the token log, but its successful transferFrom is still in the trace.
+    assert receipts[9]["logs"] == [] and len(receipts[9]["children"]) == 1
+    assert receipts[9]["children"][0]["status"] == "returned"
+    assert receipts[9]["children"][0]["input"].startswith("0x23b872dd")
     assert int(calls[12]["output"], 16) - int(calls[10]["output"], 16) == 999599
     assert fees[-1]["returnedWei"] == 0
 
@@ -193,7 +219,7 @@ def measure(node, package):
     assert balances(node, last) == last
     assert node.rpc("evm_revert", snapshot)
     check_deploy_limit(node, source, transactions, measured)
-    return source, short, dict(measured, calls=calls, fees=fees, final=last)
+    return source, short, dict(measured, calls=calls, receipts=receipts, fees=fees, final=last)
 
 
 def check(work, package, source, short, measured):
@@ -215,6 +241,8 @@ def check(work, package, source, short, measured):
     assert execution["funding"]["afterDeployment"] == measured["afterDeployment"]
     assert execution["funding"]["final"] == measured["final"]
     for i, (proved, mined) in enumerate(zip(execution["calls"], measured["calls"], strict=True)):
+        assert proved == mined, (i, proved, mined)
+    for i, (proved, mined) in enumerate(zip(execution["receipts"], measured["receipts"], strict=True)):
         assert proved == mined, (i, proved, mined)
     bad = dict(source, requests=source["requests"] + [short])
     path.write_text(json.dumps(bad))
