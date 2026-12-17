@@ -104,14 +104,13 @@ def snapshot_trace(engine, directory, target, compare):
 
 def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None):
     import verify_three_pool as pool
-    requests = pool.read_requests(requests) if requests is not None else None
+    history, requests = pool.scenario(trace, requests)
     names = ("curve_lp.runtime.hex", "token.runtime.hex")
     files = pool.prepare(source, folder, export=create, linked=True, extra=names)
     if create:
         files.update(pool.read(ROOT / "backend", names))
     # The same closed bytes supply both the theorem and the reported code hashes.
     peers = tuple(pool.decode_peer(files[name], name) for name in names)
-    history = pool.receipts(trace) if trace is not None else None
     if history is not None:
         pool.build_replay()
     files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history, requests=requests)
@@ -120,7 +119,7 @@ def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None)
                   runtimeSHA256={"lp": lp, "coins": [coin] * 3},
                   sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
     if history is not None:
-        report["replay"] = pool.replay_report(history, trust, requests)
+        report["scenario" if trace is None else "replay"] = pool.replay_report(history, trust, requests)
     if gas:
         import three_pool_gas
         # Bind all three images to the exact replay snapshot. Never reopen
@@ -140,8 +139,8 @@ def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None)
 
 def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False, model=False,
            requests=None):
-    if requests is not None and (trace is None or engine != "three-pool-linked"):
-        raise ValueError("--requests requires --engine three-pool-linked with --replay DIR")
+    if requests is not None and engine != "three-pool-linked":
+        raise ValueError("--requests requires --engine three-pool-linked")
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)

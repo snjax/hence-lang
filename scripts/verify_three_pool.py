@@ -89,7 +89,8 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
-                     "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalReplay")
+                     "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalReplay",
+                     "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -135,9 +136,27 @@ def initializations(history):
 
 def read_requests(path):
     """Fresh frame inputs only. Never accept a claimed exit or a child transcript."""
-    from fixed_project_replay import _bytes, _hex
     raw = bounded(path, 4 * 1024 * 1024)
     rows = json.loads(raw, object_pairs_hook=verify.unique)
+    return frame_inputs(rows, raw)
+
+
+def scenario(trace, path):
+    if trace is not None:
+        return receipts(trace), read_requests(path) if path is not None else None
+    if path is None:
+        return None, None
+    from fixed_project_replay import CreationReplay
+    raw = bounded(path, 4 * 1024 * 1024)
+    obj = json.loads(raw, object_pairs_hook=verify.unique)
+    if not isinstance(obj, dict) or obj.keys() != {"deployments", "requests"}:
+        raise ValueError("--requests requires deployments and requests when --replay is absent")
+    frames = frame_inputs(obj["requests"], raw)
+    return CreationReplay(obj["deployments"], "pool", ROLES, PROVIDERS, frames[1]), frames
+
+
+def frame_inputs(rows, raw):
+    from fixed_project_replay import _bytes, _hex
     if not isinstance(rows, list) or not rows:
         raise ValueError("--requests requires a nonempty JSON array")
     terms = []
@@ -223,7 +242,13 @@ def replay_report(history, trust, requests=None):
                         requires="every LP frame covered by the local catalog",
                         selected="JournalReplay.Classified", covered=count == 0,
                         setName=count, keys="actual root and nested frames")
+    if requests is not None and getattr(history, "execution", None) is not None:
+        inputs["execution"] = history.execution
     journals["inputs"] = inputs
+    from fixed_project_replay import CreationReplay
+    if isinstance(history, CreationReplay):
+        return dict(**history.report(), activation=activation, journals=journals,
+                    certificateSHA256=trust["sourceProofSHA256"])
     return dict(**history.report(), activation=activation, lpModel=lp, journals=journals,
                 certificateSHA256=trust["sourceProofSHA256"])
 
@@ -398,7 +423,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     refine ⟨rfl, writable, """ + ", ".join(["?_"] * len(bases)) + """⟩
 """
     proof += initialized("writable", "d.live", "    ")
-    return ("import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.JournalReplay\n"
+    from fixed_project_replay import CreationReplay
+    materialize = "import FormalEVM.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
+    report = "import FormalEVM.IR.Auto.Batch.JournalReport\n" if requests is not None else ""
+    return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.JournalReplay\n"
             "import FormalEVM.IR.Auto.Batch.QueryNetwork\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
@@ -494,6 +522,11 @@ theorem delivered : Required := by
 #print axioms delivered
 end FormalEVM.Request
 """
+    if requests is not None:
+        binding += """namespace FormalEVM.Request
+#eval IO.println ("FEM_JOURNAL " ++ (IR.Auto.Batch.JournalReplay.report deployment journalInputs).compress)
+end FormalEVM.Request
+"""
     return expected, binding
 
 
@@ -549,8 +582,16 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         checked, audit = auto_trust.instrument(binding, "native", ("Request",))
     else:
         checked = binding
+    def computed(report):
+        line, = (x for x in report.splitlines() if x.startswith("FEM_JOURNAL "))
+        data = json.loads(line.removeprefix("FEM_JOURNAL "), object_pairs_hook=verify.unique)
+        if not isinstance(data, dict) or len(data["calls"]) != len(requests[0]):
+            raise ValueError("missing request execution report")
+        history.execution = data
+
     with TemporaryDirectory(dir=verify.WORK) as tmp:
-        abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit).encode()
+        abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit,
+                            diagnostics=computed if requests is not None else None).encode()
     if "abi.json" in files and files["abi.json"] != abi:
         raise ValueError("ABI differs from the canonical DSL interface")
     if audit and (publish or history is not None):
@@ -562,7 +603,9 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         print("LP and coin ABI, route and exact runtime coverage verified. LP supply, mint, burn and "
               "coin effects require valid represented token states and key premises.")
         if history is not None:
-            print("Verified arbitrary direct invocations and allowed interleavings from activation, exact gas for the trace",
+            from fixed_project_replay import CreationReplay
+            print("Computed constructor receipts and verified requests" if isinstance(history, CreationReplay) else
+                  "Verified arbitrary direct invocations and allowed interleavings from activation, exact gas for the trace",
                   json.dumps(replay_report(history, audit.report, requests), sort_keys=True))
     return abi, audit.report if audit else None
 
@@ -604,10 +647,8 @@ def prepare(source, folder, *, export, linked, rebuild=False, extra=()):
 
 def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None, native_images=False,
         trace=None, requests=None):
-    if requests is not None:
-        if trace is None:
-            raise ValueError("--requests requires --replay")
-        requests = read_requests(requests)
+    if requests is not None and link is None:
+        raise ValueError("--requests requires --link-peers")
     if trace is not None and link is None:
         raise ValueError("--replay requires --link-peers")
     if native_images and link is None:
@@ -630,7 +671,7 @@ def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin
     # Only explicit local rebuilds may overwrite generated modules. When
     # checking a delivery we only read bytes, before starting the Lean build.
     files = prepare(source, folder, export=export, rebuild=rebuild, linked=peers is not None)
-    history = receipts(trace) if trace is not None else None
+    history, requests = scenario(trace, requests)
     if history is not None:
         build_replay()
     files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images,
@@ -664,7 +705,7 @@ def main():
     parser.add_argument("--replay", type=Path, metavar="DIR",
                         help="with --link-peers, certify history.jsonl, gas.tsv and mixed calls from activation")
     parser.add_argument("--requests", type=Path, metavar="JSON",
-                        help="also run an independent request sequence from the --replay CREATE prefix")
+                        help="run deployments and requests, or a request array from the --replay CREATE prefix")
     args = parser.parse_args()
     try:
         run(args.source, args.package, export=args.export, rebuild=args.rebuild,

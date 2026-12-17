@@ -137,7 +137,8 @@ def controls(linked):
     modules.extend(["IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.CompareReplay",
                     "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
     modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens", "IR.Auto.ServiceEquiv",
-                    "IR.Auto.Batch.FixedBooks", "IR.Auto.Batch.QueryNetwork", "IR.Auto.Batch.JournalReplay"])
+                    "IR.Auto.Batch.FixedBooks", "IR.Auto.Batch.QueryNetwork", "IR.Auto.Batch.JournalReplay",
+                    "IR.Auto.Batch.ProjectInputs", "IR.Auto.Batch.JournalReport"])
     modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport"])
     probes = ["ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]
@@ -203,7 +204,7 @@ def main():
     subprocess.run([sys.executable, "-B", "scripts/test_fixed_dispatch.py"], cwd=ROOT,
                    env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
-    for name in ("test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
+    for name in ("test_pool_scenario", "test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",
                  "test_fixed_share_payments", "test_value_replay"):
         run(sys.executable, "-B", f"scripts/{name}.py")
@@ -256,6 +257,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_token_link.py")
         run(sys.executable, "-B", "scripts/test_gas_inputs.py")
         run(sys.executable, "-B", "scripts/test_three_pool_gas.py")
+        run(sys.executable, "-B", "scripts/test_pool_scenario.py", "--linked")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_token_reads.py")
             run(sys.executable, "-B", "scripts/test_fixed_address_gas.py")

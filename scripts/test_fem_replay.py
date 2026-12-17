@@ -30,7 +30,8 @@ def flags(work):
         "--compare", reject="--compare requires")
     requests = work / "calls.json"
     requests.write_text('[{"output":"0x"}]')
-    fem(work, *args, "three-pool-linked", "--requests", requests, reject="--requests requires")
+    fem(work, "build", THREE, out, "--engine", "three-pool-linked", "--trust", "native",
+        "--requests", requests, reject="--requests requires")
     fem(work, *args, "market-slices", "--requests", requests, "--replay", MARKET, reject="--requests requires")
     fem(work, "build", THREE, out, "--engine", "three-pool-linked", "--trust", "native", "--replay", POOL,
         "--requests", requests, reject="--requests expects only")

@@ -211,7 +211,7 @@ def _check_modules(env, *modules):
         raise SystemExit("Replay failed\n" + check.stdout + check.stderr)
 
 
-def replay(package, folder, expected, binding, *, trust_audit=None, extensions=()):
+def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(), diagnostics=None):
     env = environment(folder)
     if trust_audit is not None:
         env["FEM_SOLVER_PYTHON"] = sys.executable
@@ -294,7 +294,10 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
         for job in jobs:
             images.update(job.result())
         unchanged(images)
-    return _audit(package, trust_audit, expected_report, certificate, request_report)
+    result = _audit(package, trust_audit, expected_report, certificate, request_report)
+    if diagnostics is not None:
+        diagnostics(request_report)
+    return result
 
 
 def delivered_axioms(request_report):

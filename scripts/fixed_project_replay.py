@@ -172,20 +172,23 @@ class Replay:
         claim = f"({ns}.Certified {params} {model} ∧\n      {ns}.Replayed {params} {result})"
         return claim, "\n".join(proof), f"{ns}.complete {tag}Ready {rule} {tag}Executed {resolve}"
 
+    def definition(self, tag, images):
+        steps = ",\n  ".join(self.steps)
+        return f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]", ""
+
     def render(self, index, fields, indices, client, closed, *, targets="targets",
                slots="Client.slots", tables=False, replay="Batch.ProjectReplay.firstDivergence"):
         tag = f"trace{index}"
         peers = ", ".join(f"({i}, {address})"
                           for i, address in self.roles(fields, indices))
         images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices)))
-        steps = ",\n  ".join(self.steps)
-        definition = f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]"
+        definition, valid = self.definition(tag, images)
         def statement(ids):
             model = f"{{ctor := {client}.init, methods := {client}.methods, slots := {slots}}}"
             if tables:
                 model = (f"(Batch.ProjectReplay.withTables {model} Client.accountBase Client.pairBase "
                          f"{ids} {tag})")
-            return (f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
+            return (valid + f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
                     f"{replay} [{images}] {model} {tag} = none")
 
         # Required quantifies the table ids of the same PairCertificate. Only
@@ -193,3 +196,42 @@ class Replay:
         concrete = statement("Client.pairReadIds Client.pairWriteIds")
         proof = f"theorem {tag}Checked : {concrete} := by\n  {closed}"
         return definition, f"({statement('rd0 wr0')})", proof, tag + "Checked"
+
+
+class CreationReplay(Replay):
+    """Bind a prefix to constructor inputs. Lean computes each receipt."""
+    def __init__(self, rows, client, fields, indices, digest):
+        from collections import Counter
+        from fixed_project_history import Workload
+        roles = {**dict(zip(fields, indices, strict=True)), client: 0}
+        if not isinstance(rows, list) or len(rows) != len(roles):
+            raise ValueError("expected one deployment per role, client last")
+        addresses, trace, self.steps = {}, [], []
+        for i, row in enumerate(rows, 1):
+            if not isinstance(row, dict) or row.keys() != {"role", "from", "to", "input", "gasLimit", "timestamp"}:
+                raise ValueError("deployment expects only role, from, to, input, gasLimit and timestamp")
+            role, gas, now = row["role"], row["gasLimit"], row["timestamp"]
+            if (not isinstance(role, str) or role not in roles or role in addresses or
+                    (role == client) != (i == len(rows))):
+                raise ValueError("expected one deployment per role, client last")
+            if type(gas) is not int or not 0 <= gas < 2**64 or type(now) is not int or not 0 <= now < 2**256:
+                raise ValueError("expected uint64 gasLimit and uint256 timestamp")
+            sender, addr = _hex(row["from"], 20).lower(), _hex(row["to"], 20).lower()
+            if addr in addresses.values():
+                raise ValueError("deployment addresses must be distinct")
+            addresses[role] = addr
+            self.steps.append(f"⟨{roles[role]}, {sender}, {addr}, {_bytes(row['input'])}, {gas}, {now}⟩")
+            trace.append(dict(row, index=i, type="CREATE", children=[]))
+        self.workload = Workload(digest, addresses, [], Counter(), 0, len(rows), trace, roles)
+
+    def definition(self, tag, images):
+        steps = ",\n  ".join(self.steps)
+        return (f"def {tag}Creates : List ProjectReplay.CreateInput := [\n  {steps}]\n"
+                f"def {tag}Result := ProjectReplay.materialize [{images}] {tag}Creates\n"
+                f"def {tag} : List ProjectReplay.Transaction := {tag}Result.getD []",
+                f"{tag}Result.isSome = true ∧\n    ")
+
+    def report(self):
+        return dict(source="constructor inputs", sha256=self.workload.digest,
+                    deployments=self.workload.rows, addresses=self.workload.addresses,
+                    check="ProjectReplay.materialize", receipts="computed", addressesSupplied=True)
