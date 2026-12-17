@@ -12,7 +12,7 @@ example {lp exchange actions raw boot body base total w} {roots plan : List Bund
     (h : Checked raw boot body base total w) (sources : Sources lp exchange actions raw)
     (shared : Histories plan plan j check) (subset : roots ⊆ plan)
     (linked : ∀ d ∈ roots, ServiceNetwork d plan j check)
-    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val []) :
+    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val d.access) :
     (networkSpec lp exchange actions boot body base total).RootAuditsWith
       w.preservesSlots roots plan j check :=
   h.rootAuditsWith sources
