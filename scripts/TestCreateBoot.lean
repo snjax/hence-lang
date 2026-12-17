@@ -4,6 +4,31 @@ import FormalEVM.Market.Boot
 namespace TestCreateBoot
 open FormalEVM World World.Execution IR.Auto.CreateBoot Proof.Inventory
 
+-- The same runtime can use a self-contained constructor or branch into
+-- its embedded empty revert arm. Prices include creation tx and code deposit.
+private def body : Bytes := [0x5b,0x5f,0x5f,0xfd]
+private def compact : Bytes := [0x34,0x60,13,0x57,0x60,4,0x80,0x60,13,0x5f,0x39,0x5f,0xf3] ++ body
+private def full : Bytes :=
+  [0x34,0x15,0x60,8,0x57,0x5f,0x5f,0xfd,0x5b,0x60,4,0x80,0x60,18,0x5f,0x39,0x5f,0xf3] ++ body
+
+#guard checked compact body && checked full body
+#guard !checked (compact.set 2 14) body
+#guard !checked (compact.set 8 12) body
+#guard !checked (compact.set 16 0) (body.set 3 0)
+#guard price full body [] == 54195
+#guard price compact body [] == 54111
+#guard match receipt compact body 12 0 54110 [] with
+  | .exception 54110 => true
+  | _ => false
+#guard match receipt compact body 12 1 54111 [] with
+  | .reverted [] 53294 => true
+  | _ => false
+
+example (sender addr : Nat) :
+    EVM.Deployment.run compact sender addr 0 58411 [(addr,[1])] =
+      .created body (EVM.Deployment.initial addr [(addr,[1])]) 58411 :=
+  deploy_zero (by decide) sender addr rfl (by decide)
+
 -- Reuse an existing deployment certificate directly, with no contract-specific
 -- hypotheses about gas, constructor behaviour or EIP-150.
 #check create (initcode := Market.init) (rt := Market.code) Market.image

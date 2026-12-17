@@ -1,4 +1,4 @@
-import FormalEVM.Proof.Inventory.Boot
+import FormalEVM.Proof.Inventory.BootFlexible
 import FormalEVM.World.LocalCreate
 
 /-! Verify a zero-value CREATE of a service with no constructor arguments or
@@ -9,6 +9,39 @@ open EVM Proof.Inventory World.Execution
 
 def emptyPlan : DSL.Inventory.Scheme := ⟨"Service", [], [], []⟩
 def noSlot (_ : String) := 0
+/- Creation transaction for the parent. Flexible checks the entire initcode
+   and the exact runtime, including any embedded revert destination. -/
+abbrev checked (boot code : Bytes) := Boot.Flexible.checked emptyPlan noSlot boot code
+
+abbrev receipt (boot code : Bytes) (addr value gas : Nat) (access : Deployment.AccessList) :=
+  Boot.Flexible.receipt emptyPlan noSlot boot code addr value gas access
+
+/-- With no constructor writes the access fee is paid once and the execution
+    cost is independent of the contract address (represented here by 0). -/
+def price (boot code : Bytes) (access : Deployment.AccessList) : Nat :=
+  Deployment.base boot + Deployment.accessFee access +
+    Boot.Flexible.cost emptyPlan noSlot boot code 0 access + Deployment.deposit code
+
+theorem deploy {boot code : Bytes} (h : checked boot code = true)
+    (sender addr value gas : Nat) (access : Deployment.AccessList) :
+    Deployment.run boot sender addr value gas access = receipt boot code addr value gas access :=
+  Boot.Flexible.runFresh h sender addr value gas access ⟨by simp [emptyPlan], by simp [emptyPlan]⟩
+
+theorem deploy_zero {boot code : Bytes} (h : checked boot code = true)
+    (sender addr : Nat) {gas gasUsed : Nat} {access : Deployment.AccessList}
+    (exactPrice : price boot code access = gasUsed) (limit : gasUsed ≤ gas) :
+    Deployment.run boot sender addr 0 gas access =
+      .created code (Deployment.initial addr access) gasUsed := by
+  rw [deploy h]
+  change Deployment.install gas (Deployment.base boot + Deployment.accessFee access)
+    (price boot code access) code (Deployment.initial addr access) = _
+  have enough : Deployment.base boot + Deployment.accessFee access ≤ gas := by
+    unfold price at exactPrice
+    omega
+  rw [Deployment.install, ite_eq_right (Nat.not_lt.mpr enough), exactPrice,
+    ite_eq_right (Nat.not_lt.mpr limit)]
+
+/- Internal CREATE of the child with the standalone prologue. -/
 def exec (rt : Bytes) := 19 + Boot.returnFee rt.length
 def need (rt : Bytes) := exec rt + Deployment.deposit rt
 
