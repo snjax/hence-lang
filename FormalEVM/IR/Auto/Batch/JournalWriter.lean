@@ -85,7 +85,7 @@ variable {p} {accepts : EVM.Input → Prop} [∀ i, Decidable (accepts i)]
   {xs : List Request} {qs : List RecordedCall}
 
 omit [∀ i, Decidable (accepts i)] in
-private theorem writeStep (live : scope)
+theorem writeStep (live : scope)
     (repr : ∀ a st, c.profile.repr () a st ↔ p.valid a ∧ p.rep live st a)
     (cert : p.Success c.profile.code accepts) {f : Frame} {o : Outcome} (keep : Bool)
     (entry : (c.peer token ()).ready j s)

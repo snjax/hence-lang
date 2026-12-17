@@ -91,7 +91,7 @@ def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
                      "FormalEVM.IR.Auto.Batch.JournalCheck", "FormalEVM.CurveLP.Text",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport",
-                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalLedger",
+                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalPrefix",
                      "FormalEVM.CurveLP.Wire")
 
 
@@ -252,6 +252,14 @@ def replay_report(history, trust, requests=None):
         rejection="exact revert or gas exhaustion, unchanged LP state and no children",
         result="same executed journal, pool projection, independent LP and coin histories or key conflicts",
         scope="all admitted request sequences from activation")
+    inputs["prefixHistory"] = dict(
+        theorem="JournalReplay.PrefixHistory", domain="JournalReplay.direct",
+        methods=LP_WRITABLE + ["set_name"], value=0, fee=None, direct=True, keep=[True, False],
+        calldata="any on pool, coins and LP", scope="every maximal executed prefix from activation",
+        result="LP state history or a pair of distinct colliding allowance keys",
+        authority="current issuer, actual STATICCALL response",
+        callbacks="entire static subtree on the ledger before the write",
+        stop="JournalReplay.Diagnosed")
     inputs["probed"] = dict(
         inputs["automatic"], domain="JournalReplay.complete", calldata="any on pool, coins and LP",
         selected=True, diagnostic=dict(
@@ -395,6 +403,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books
     JournalReplay.complete ∧
   JournalReplay.Diagnosed deployment lpAddress (CurveLP.Accepts .set_name) CurveLP.textSource.key ∧
+  JournalReplay.PrefixHistory deployment lpAddress CurveLP.External.withKeys journalInitial
+    CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
   deployment.any (fun a => JournalReplay.complete a journalInputs) = true ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
@@ -495,9 +505,9 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
       (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys) ThreePool.roles
       [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
   have peers := IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2
+  have services := ThreePool.certified.boundRoles routes (IR.Auto.Batch.JournalReplay.fits.services fit peers.2)
   have covered := IR.Auto.Batch.ProjectReplay.mixedFromActivation (roots := roots)
-      ThreePool.certified ThreePool.fixedPeers routes peers.1
-      (ThreePool.certified.boundRoles routes (IR.Auto.Batch.JournalReplay.fits.services fit peers.2)) active access
+      ThreePool.certified ThreePool.fixedPeers routes peers.1 services active access
   have registered : (⟨lpAddress,CurveLP.code,some lpTags⟩ : IR.Auto.Batch.ProjectReplay.Root) ∈ roots := by
     rw [← lpBytes]
     exact .head _
@@ -511,7 +521,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     ThreePool.authorizedByPool
   have probe := IR.Auto.Batch.JournalReplay.probed (providers := [lpAddress]) journals origins query checked
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
-    localProof, probe.1, ?_, selectedJournal.probed, admissible, catalog,
+    localProof, probe.1, ?_, ?_, selectedJournal.probed, admissible, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -523,6 +533,15 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
     exact probe.2
+  · unfold deployment init0 image0
+    rw [bootBytes,bodyBytes]
+    have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog) ThreePool.certified
+      ThreePool.fixedPeers services active journals present (by native_decide)
+    have cert := CurveLP.installedText
+    unfold CurveLP.InstalledText at cert
+    exact IR.Auto.Batch.JournalReplay.prefixHistory (fun _ => CurveLP.External.rejection)
+      probe.2 foreign startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
+      IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
   · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
@@ -548,7 +567,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n"
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
             "import FormalEVM.IR.Auto.Batch.ServiceLeaves\n"
-            "import FormalEVM.IR.Auto.Batch.JournalLedger\n"
+            "import FormalEVM.IR.Auto.Batch.JournalPrefix\n"
             "import FormalEVM.CurveLP.Wire\n"
             "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)

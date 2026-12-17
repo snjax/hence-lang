@@ -140,6 +140,12 @@ def inputs(work, package, rows):
     assert extra["localHistory"]["excluded"] == dict(target="lp", selector="0xe1430e06", minBytes=68)
     assert "CurveLP.External.rejection" in proof.read_text()
     assert "JournalReplay.LocalHistory boot body" in proof.read_text()
+    assert "JournalReplay.PrefixHistory deployment lpAddress" in proof.read_text()
+    assert "JournalReplay.foreignEntries" in proof.read_text()
+    assert "JournalReplay.prefixHistory" in proof.read_text()
+    assert extra["prefixHistory"]["methods"] == extra["localHistory"]["methods"] + ["set_name"]
+    assert extra["prefixHistory"]["domain"] == "JournalReplay.direct"
+    assert extra["prefixHistory"]["stop"] == "JournalReplay.Diagnosed"
     assert "lpTags.eraseDups.length = 13" in proof.read_text()
     assert ".mergeSort = lpTags.mergeSort" in proof.read_text()
     assert extra["automatic"]["calldata"] == "any on pool and coins, local selectors on LP"
