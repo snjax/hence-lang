@@ -8,37 +8,50 @@ import FormalEVM.World.LocalCreateStorage
 namespace FormalEVM.IR.Auto.GuardSlot
 open EVM World.Execution
 
+/-- A conditional jump to a verified rollback arm. `pc` points at the PUSH. -/
 private def width (code : Bytes) (pc : Nat) :=
-  if (code[pc+1]?.getD 0).toNat = 0x60 then 1 else 2
+  if (code[pc]?.getD 0).toNat = 0x60 then 1 else 2
 
-def destination (code : Bytes) (pc : Nat) := read (width code pc) (code.drop (pc+2))
-def after (code : Bytes) (pc : Nat) := pc + 2 + width code pc + 1
+def target (code : Bytes) (pc : Nat) := read (width code pc) (code.drop (pc+1))
+def fallThrough (code : Bytes) (pc : Nat) := pc + 1 + width code pc + 1
+
+def branch (code : Bytes) (pc : Nat) : Bool :=
+  decide ((code[pc]?.getD 0).toNat = 0x60 ∨ (code[pc]?.getD 0).toNat = 0x61) &&
+  decide ((code[pc+1+width code pc]?.getD 0).toNat = 0x57) &&
+  Region.reject code (target code pc)
+
+def destination (code : Bytes) (pc : Nat) := target code (pc+1)
+def after (code : Bytes) (pc : Nat) := fallThrough code (pc+1)
 
 def check (code : Bytes) (pc : Nat) : Bool :=
-  decide ((code[pc]?.getD 0).toNat = 0x54) &&
-  decide ((code[pc+1]?.getD 0).toNat = 0x60 ∨ (code[pc+1]?.getD 0).toNat = 0x61) &&
-  decide ((code[pc+2+width code pc]?.getD 0).toNat = 0x57) &&
-  Region.reject code (destination code pc)
+  decide ((code[pc]?.getD 0).toNat = 0x54) && branch code (pc+1)
 
 def cost (j : State) (f : World.Frame) (key paid : Nat) :=
   paid + Storage.sloadCost (j.warmSlot f.owner key) + 13
 
 variable {code : Bytes} {pc key paid : Nat} {j : State} {f : World.Frame}
 
-private theorem jump {i : Input} {value : Nat} (ok : check code pc = true) :
-    Path code i ⟨pc+1,[value,key],[]⟩ 13
-      ⟨if value = 0 then after code pc else destination code pc,[key],[]⟩ := by
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨_,op⟩,branch⟩,arm⟩ := ok
+theorem jump {i : Input} {value : Nat} {xs : List Nat} {mem : Bytes}
+    (ok : branch code pc = true) (room : xs.length ≤ 1022) :
+    Path code i ⟨pc,value::xs,mem⟩ 13
+      ⟨if value = 0 then fallThrough code pc else target code pc,xs,mem⟩ := by
+  simp only [branch, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨op,cond⟩,arm⟩ := ok
   have valid := of_decide_eq_true (Bool.and_eq_true_iff.mp arm).2
   refine Path.first (g := 3)
-    (b := ⟨pc+2+width code pc,[destination code pc,value,key],[]⟩) ?_ (by simp) ?_
+    (b := ⟨pc+1+width code pc,target code pc::value::xs,mem⟩) ?_ (by simp; omega) ?_
   · rcases op with h | h
-    · simp only [destination, width, h, ↓reduceIte]
+    · simp only [target, width, h, ↓reduceIte]
       exact Proof.Steps.push1 h rfl
-    · simp only [destination, width, h, show (0x61 : Nat) ≠ 0x60 by decide, ↓reduceIte]
+    · simp only [target, width, h, show (0x61 : Nat) ≠ 0x60 by decide, ↓reduceIte]
       exact Region.push2 h rfl
-  exact .first (Proof.Steps.conditional branch valid) (by simp) (.refl _)
+  exact .first (Proof.Steps.conditional cond valid) (by simp; omega) (.refl _)
+
+theorem denial (ok : branch code pc = true) : Gate.Deny code (target code pc) := by
+  have arm := (Bool.and_eq_true_iff.mp ok).2
+  simp only [Region.reject, Region.sees, Bool.and_eq_true, decide_eq_true_eq] at arm
+  obtain ⟨⟨a,b,c,d,_⟩,_⟩ := arm
+  exact ⟨a,b,c,d⟩
 
 private theorem route (ok : check code pc = true)
     (path : Path code (World.Pure.input f) {} paid ⟨pc,[key,key],[]⟩) :
@@ -46,12 +59,10 @@ private theorem route (ok : check code pc = true)
       (cost j f key paid)
       ⟨if j.ledger.state.current f.owner key = 0 then after code pc else destination code pc,
         [key],[]⟩ ((project j f.owner).touch key) := by
-  have op : (code[pc]?.getD 0).toNat = 0x54 := by
-    simp only [check, Bool.and_eq_true, decide_eq_true_eq] at ok
-    exact ok.1.1.1
+  obtain ⟨op,checked⟩ := Bool.and_eq_true_iff.mp ok
   have load := Region.load (i := World.Pure.input f) (e := context j f)
-    (s := project j f.owner) (k := key) (xs := [key]) (mem := []) op (by simp)
-  exact Storage.join (Storage.join (.ofPure path) load) (.ofPure (jump ok))
+    (s := project j f.owner) (k := key) (xs := [key]) (mem := []) (of_decide_eq_true op) (by simp)
+  exact Storage.join (Storage.join (.ofPure path) load) (.ofPure (jump checked (by simp)))
 
 theorem vacantPath (ok : check code pc = true)
     (path : Path code (World.Pure.input f) {} paid ⟨pc,[key,key],[]⟩)
@@ -80,10 +91,7 @@ theorem occupied (ok : check code pc = true)
       else ⟨j,.reverted [],f.gas-(cost j f key paid + 5),[]⟩) := by
   have guarded := route (j := j) ok path
   rw [ite_eq_right busy] at guarded
-  have arm := (Bool.and_eq_true_iff.mp ok).2
-  simp only [Region.reject, Region.sees, Bool.and_eq_true, decide_eq_true_eq] at arm
-  obtain ⟨⟨a,b,c,d,_⟩,_⟩ := arm
-  have deny : Gate.Deny code (destination code pc) := ⟨a,b,c,d⟩
+  have deny : Gate.Deny code (destination code pc) := denial (Bool.and_eq_true_iff.mp ok).2
   have full := Storage.join guarded (.ofPure (deny.path _ _ _ (by simp)))
   have stop : EVM.step code (World.Pure.input f)
       ⟨destination code pc+3,[0,0,key],[]⟩ = .halt 0 true [] := by
