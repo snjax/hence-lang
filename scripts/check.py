@@ -1027,8 +1027,9 @@ MARKET_TESTS = (
     "proportion", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
     "trade_entry", "routes", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
+    "token_composition",
 )
-MARKET_BUNDLE_TESTS = ("denial",)  # Requires the pinned Anvil staged by release.py.
+MARKET_BUNDLE_TESTS = ("denial", "model", "recompile")  # Includes tests using the pinned Anvil.
 
 
 def market_cases(bundle):
@@ -1119,9 +1120,7 @@ def checks(args):
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     protocol_args = ["--round-trip", "market-slices"] if args.bundle else []
     run(sys.executable, "-B", "scripts/test_fem_protocol.py", *protocol_args)
-    run(sys.executable, "-B", "scripts/test_market_history.py")
     run(sys.executable, "-B", "scripts/test_example_market_token.py")
-    run(sys.executable, "-B", "scripts/test_market_token_composition.py")
     run(sys.executable, "-B", "scripts/test_fem_market.py", "--explain-only")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")

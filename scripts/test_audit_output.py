@@ -43,12 +43,21 @@ class LeanBatch(unittest.TestCase):
             FixedPostExpr FixedPost FixedSends Preservation ServiceQuery ServiceReserve
             ServiceCharge ServiceTradeDecision InferKernelRows InferSeriesRows InferQueryRows
             LocatePair LocatePayout FixedMeasure FixedProperties AutoWorld AutoWorldProperty
+            TokenReceipts ServiceEffects ServiceTrace ServiceEvery ServiceEquiv Activation ModelReplay
+            ValueReplay CompareReplay
         """.split())
         extra = set("""
             FixedDialogue FixedChecked FixedMax FixedMin FixedState TimedProperty Assumed
             InferRemote InferSends FixedPeer TokenPeer TokenSends RoleTokens RoleHistory
             RoleBalances RoleAssets RoleAccounts Ordered TokenCoverage TokenValues
             TokenBudget TokenMoveBudget RemoteLocal MoveLocal FramePlan
+            JournalWriter JournalPartition JournalDirect ServiceNetwork ServiceRoots ServiceLeaves
+            ServiceSlotPolicy ServiceVisits ServiceRootAudits ServiceProjection ServiceFunds ServiceRootInputs
+            FundedInputs TokenPeers JournalTree RoleShares RoleSeed RoleInventory PairDomain PairInterleave
+            PairMixedResults PairNetwork ServiceUnlocked ProjectNetwork ProjectSymbolic ProjectUpgrade
+            ProjectContinuation ProjectProviders ProjectExecution ProjectDirect ExtractGetter
+            PairGate PairRelay PairRelayStep PairProxyReturns GuardedUpgrade ProxyAdmin PairGatedSeries
+            GuardedUniversal GuardedFunding LeafReplay StaticQueries LedgerCatalog Allowance ProxyJournal PairProxy
         """.split())
         for bundle in (False, True):
             names = list(check.protocol_probes(bundle))
@@ -68,7 +77,7 @@ class LeanBatch(unittest.TestCase):
         paths = {p.stem.removeprefix("test_market_")
                  for p in Path(__file__).parent.glob("test_market_*.py")}
         self.assertCountEqual(check.market_cases(True), paths)
-        self.assertCountEqual(check.market_cases(False), paths - {"denial"})
+        self.assertCountEqual(check.market_cases(False), paths - {"denial", "model", "recompile"})
 
     def test_auto_inventory(self):
         linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select auto_grouped auto_workload " \
@@ -76,7 +85,7 @@ class LeanBatch(unittest.TestCase):
         cases = [("auto", "--full"), ("auto_routing",), ("auto_denials",),
                  ("auto_arguments",), ("auto_entity",), ("auto_issuance",),
                  ("auto_bank_constructor",), ("auto_transfer",), ("auto_field_inference",),
-                 ("auto_totals",), ("auto_bank_upgrade", "--linked"),
+                 ("auto_totals",), ("auto_bank_upgrade", "--linked"), ("auto_instruction",),
                  ("auto_retention",), ("auto_gas",), ("auto_leaf",), ("auto_constructor_gas",),
                  ("auto_curves", "--linked", "--history"),
                  *((case, "--linked") for case in linked.split())]
