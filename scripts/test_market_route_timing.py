@@ -101,7 +101,7 @@ def main():
     cap = (1 << 248) + 0x5b00
     guard = "require eth > minEth"
     assert modified.count(guard) == 1
-    modified = modified.replace(guard, f"{guard} && eth < {cap}")
+    modified = modified.replace(guard, f"{guard} && eth < {cap + 1} && eth <= {cap + 8} && eth >= minEth")
     sources = [original, modified]
     counts = []
     for source, plan in zip(sources, replay.market.trade_plans(sources)):

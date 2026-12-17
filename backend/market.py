@@ -136,7 +136,7 @@ def proportional(emit, row, label, issue):
     else:
         emit("DUP3 4 LOAD")
     emit(f"{factor(row['y'], 5)} {factor(row['x'], 6)} @proportion JUMP")
-    emit(f"{label}: DEST {price_guards(row['limits'])}")
+    emit(f"{label}: DEST {price_guards(tight_limits(row['limits']))}")
     emit(f"{label}.checked:")
 
 
@@ -232,6 +232,32 @@ def predicates(guards, prior=()):
     if peer:
         checks.insert(0, address_test(peer))
     return disjunction(checks)
+
+
+def tight_limits(limits):
+    """Reduce one pure conjunction. The replay still uses every original predicate."""
+    kept = {}
+    for test in limits:
+        side = test["bound"]
+        key = (test["slot"], side, None if "literal" in test else test["argument"])
+        if "literal" not in test:
+            if key not in kept or test["strict"]:
+                kept[key] = test
+            continue
+        # On Nat an open endpoint is equivalent to the next closed one.
+        # Leave < 0 and > MAX open: neither neighbour fits a PUSH.
+        sign = 1 if side == "min" else -1
+        endpoint = test["literal"] + sign * test["strict"]
+        if endpoint == 0 and side == "min":
+            continue
+        if key in kept:
+            old = kept[key]
+            if sign * endpoint <= sign * old["literal"] + old["strict"]:
+                continue
+        if test["strict"] and 0 <= endpoint < 1 << 256:
+            test = dict(test, literal=endpoint, strict=False)
+        kept[key] = test
+    return kept.values()
 
 
 def price_guards(limits):
@@ -380,7 +406,7 @@ def route_limits(emit, site, variants, entries, collect):
     """
     groups = {}
     for row in variants:
-        limits = {frozenset(test.items()): test for test in row["limits"]}
+        limits = {frozenset(test.items()): test for test in tight_limits(row["limits"])}
         groups.setdefault(frozenset(limits), (limits, []))[1].append(row["name"])
     (default, fallthrough), *extra = sorted(groups.values(), key=lambda g: -len(g[1]))
     emit(f"{site}Price: DEST")

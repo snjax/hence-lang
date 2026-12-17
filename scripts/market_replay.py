@@ -59,10 +59,9 @@ def fragments(code, labels, row, side, *, costs=None):
     add = side == "add"
     end = labels["issued" if add else "refundShares"]
     sites = [i for i in segments.boundaries(code) if start <= i < end]
-    # A zero-constraint policy executes just JUMPDEST. Otherwise the first
-    # JUMPI consumes the combined failure bit for the entire list.
-    checks = row["limits"]
-    stop = next(i for i in sites if code[i] == 0x57) + 1 if checks else start + 1
+    # An entire source conjunction can reduce to true on Nat. The linked
+    # boundary is only a hint: verify_limits proves both branch destinations.
+    stop = labels[side + "Priced.checked"]
     fees = {}
     plain, indexed = "x y z", "funds key x y z"
 
