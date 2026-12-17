@@ -105,24 +105,25 @@ def describe(report, data, files):
     }
 
 
-FORECAST = "IR.Auto.Batch.ForecastLaunch"
+FORECAST = "IR.Auto.Batch.ForecastWorld"
 THEOREM = "FormalEVM.FixedGas.verifiedForecast"
 
 
 def forecast_source(ns, *, address=False):
     slots = "slots, scalarSlots" if address else "slots"
     return f"""
-def forecastRows := Calls.Forecast.certify _root_.{ns}.init forecast
+def forecastRows := Calls.Forecast.materialize forecast <| Calls.Forecast.certify _root_.{ns}.init forecast
   (Calls.Forecast.table (reads := true) tokenReads (fun h e => Calls.Forecast.ofRead tokenEffects h e))
   (Calls.Forecast.table (reads := false) tokenMoves (fun h e => Calls.Forecast.ofMove h e))
 
 def answers := (forecastRows.map Subtype.val).getD []
 
 theorem verifiedForecast :
-    Calls.Forecast.Installed boot code creationPlan _root_.{ns}.init slots forecast answers :=
-  Calls.Forecast.launch (safe := Safe) deployed (by intro a h; first | exact h | exact h.1)
+    Calls.Forecast.CheckedWorld boot code creationPlan _root_.{ns}.init slots forecast answers := by
+  have ok := Calls.Forecast.extract forecastRows (by native_decide)
+  exact Calls.Forecast.linked entries (Calls.Forecast.launch (safe := Safe) deployed (by intro a h; first | exact h | exact h.1)
     (by intro a; simp [{slots}, EVM.modulus]) (by decide +kernel) (by decide +kernel)
-    (Calls.Forecast.extract forecastRows (by native_decide))
+    ok.1) ok.2
 
 def forecastJson (a : Calls.Forecast.Answer) : Json :=
   Json.mkObj [
@@ -161,8 +162,10 @@ def forecast_report(report, data, raw, audit):
                  "Deployment includes intrinsic and deposit, with fresh address, zero value, "
                  "empty access list and no suffix. The constructor establishes the invariant. "
                  "Each frame budget guarantees success and ABI return words for that input "
-                 "under the entry conditions, including the matching token storage cells. "
-                 "Does not establish that a live deployment has those balances or allowances.",
+                 "in a concrete journal with the client's deployed storage and the certified "
+                 "token code and slots computed from the seeds. Calls start with zero value, "
+                 "depth, transient storage and warm sets. No live state or token deployment "
+                 "history is verified.",
         "trust": audit,
         "calls": calls,
     }

@@ -31,10 +31,13 @@ def Includes (ks : Keys) (xs : Footprint) : Prop :=
   ∀ t k, (t,k) ∈ xs → ks t k ∧ Token.Apart (ks t) k
 
 def separated (xs : Footprint) : Bool :=
-  xs.all fun a => xs.all fun b =>
-    decide (a.1 = b.1 → a.2.key ≠ b.2.key → b.2.slot ≠ a.2.slot)
+  -- Compute each Keccak slot once, outside the pairwise comparison.
+  let cells := xs.map fun x => (x.1,x.2.key,x.2.slot)
+  cells.all fun a => cells.all fun b =>
+    decide (a.1 = b.1 → a.2.1 ≠ b.2.1 → b.2.2 ≠ a.2.2)
 
 theorem includes {xs : Footprint} (ok : separated xs = true) : Includes (keys xs) xs := by
+  simp only [separated,List.all_map,Function.comp_def] at ok
   intro t k mem
   refine ⟨mem, fun b hb => ?_⟩
   exact of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp ok (t,k) mem) (t,b) hb) rfl
