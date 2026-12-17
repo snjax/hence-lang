@@ -163,7 +163,7 @@ def controls(linked):
         probes.extend(["FixedDialogue", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
                        "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
         modules.extend(["CurveLP.Code", "CurveLP.Replay", "CurveLP.Bootstrap", "CurveLP.Catalog", "LP.Catalog"])
-        probes.extend(["LeafReplay", "LedgerCatalog"])
+        probes.extend(["LeafReplay", "LedgerCatalog", "Allowance"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
