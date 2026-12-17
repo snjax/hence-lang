@@ -1039,6 +1039,7 @@ def market_cases(bundle):
 AUTO_TESTS = (
     ("auto", "--full"),
     ("auto_routing",),
+    ("auto_entry",),
     ("auto_gas",),
     ("auto_leaf",),
     ("auto_instruction",),

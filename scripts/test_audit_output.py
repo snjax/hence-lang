@@ -84,7 +84,7 @@ class LeanBatch(unittest.TestCase):
     def test_auto_inventory(self):
         linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select auto_grouped auto_workload " \
                  "auto_quotient auto_product auto_muldiv auto_fees"
-        cases = [("auto", "--full"), ("auto_routing",), ("auto_denials",),
+        cases = [("auto", "--full"), ("auto_routing",), ("auto_entry",), ("auto_denials",),
                  ("auto_arguments",), ("auto_entity",), ("auto_issuance",),
                  ("auto_bank_constructor",), ("auto_transfer",), ("auto_field_inference",),
                  ("auto_totals",), ("auto_bank_upgrade", "--linked"), ("auto_instruction",),
