@@ -447,6 +447,11 @@ class MarketAudit(auto_trust.Audit):
                         inputs=[*admission, "Exchange.Ambient.Valid"],
                         funded=dict(theorem="Market.Replay.FundedDeployments", inputs=admission,
                                     additional=["Funds.total < EVM.modulus", "Funds.noDelegate"]),
+                        admission=dict(theorem="Market.Replay.CheckedDeployments",
+                                       deployment="coverage.networks.funded",
+                                       check="ServiceRoots.admission", assumesReceipts=False,
+                                       freeClosed="Coverage.Direct", dynamic="Coverage.Probe",
+                                       fuel="frame.gas + 1", reachedPrecompile="reject"),
                         guarantees=["driveJournal", "order", "codePreserved", "ServiceNetwork.Observed"],
                         pools=dict(requires="ServiceRoots.Checks.Separated", result="ServiceRoots.Checks.Projected"),
                         tokens=dict(requires="Token.separated", result="TokenPeers.Accounted"))
@@ -525,7 +530,7 @@ theorem delivered : {prior} ∧ Receipts := ⟨{previous}, Candidate.receiptsAcc
 import {replay.FRAME_GAS}
 import {module}
 import {ABI}
-import FormalEVM.Market.Funded
+import FormalEVM.Market.RootInputs
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -556,6 +561,8 @@ example : Market.Replay.Deployments shares base actions boot body {base} {total}
   {main}.networks
 theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=
   Market.Replay.Deployments.funded {main}.networks
+theorem checkedNetworks : Market.Replay.CheckedDeployments shares base actions boot body {base} {total} :=
+  Market.Replay.FundedDeployments.checkedInputs fundedNetworks
 """ + COVERAGE.replace("delivered.", main + ".") + discharge + """
 end FormalEVM.Request
 """
@@ -641,7 +648,7 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     if trace is not None:
         from service_receipts import SLICES_MODULES
         modules = SLICES_MODULES
-    lake_build.build(*replay.REPLAY_MODULES, ABI, "FormalEVM.Market.Funded", *modules,
+    lake_build.build(*replay.REPLAY_MODULES, ABI, "FormalEVM.Market.RootInputs", *modules,
                      *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)

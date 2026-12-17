@@ -147,9 +147,9 @@ def controls(linked):
     if linked:
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
-        modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.Funded"])
+        modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.RootInputs"])
         probes.extend(["ServiceNetwork", "ServiceRoots", "ServiceLeaves", "ServiceSlotPolicy", "ServiceVisits",
-                       "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "FundedInputs", "TokenPeers", "JournalTree"])
+                       "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "ServiceRootInputs", "FundedInputs", "TokenPeers", "JournalTree"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity",
                         "IR.Auto.Batch.PairNetwork"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",

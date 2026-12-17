@@ -15,19 +15,24 @@ def domain (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total 
   ambient u f := (Exchange.ambient u f).Valid
   covers := inputsOfMember
 
+def Results (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State)
+    (xs : List Request) : Prop :=
+  let c := checks lp exchange actions boot body base total
+  ∃ qs k, driveJournal j xs = some (qs,k) ∧
+    qs.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
+    k.ledger.code = j.ledger.code ∧ ServiceNetwork.Observed plan qs k ∧
+    (∀ q ∈ qs, q.frame.codeAt = q.frame.owner ∧ Coverage.Network q.entry q.frame) ∧
+    (c.Separated roots qs → c.Projected roots plan j xs qs k) ∧
+    (∀ x ∈ tokens, Token.separated (TokenPeers.cells x creator [] qs) = true →
+      TokenPeers.Accounted x creator j qs k)
+
 /-- Vary the entry policy while keeping every execution and DSL guarantee identical. -/
 def UniversalFor (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State)
     (allowed : Domain) : Prop :=
-  let c := checks lp exchange actions boot body base total
   ∀ xs, ServiceRoots.Admits plan allowed Coverage.Ordinary j xs →
-    ∃ qs k, driveJournal j xs = some (qs,k) ∧
-      qs.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
-      k.ledger.code = j.ledger.code ∧ ServiceNetwork.Observed plan qs k ∧
-      (∀ q ∈ qs, q.frame.codeAt = q.frame.owner ∧ Coverage.Network q.entry q.frame) ∧
-      (c.Separated roots qs → c.Projected roots plan j xs qs k) ∧
-      (∀ x ∈ tokens, Token.separated (TokenPeers.cells x creator [] qs) = true →
-        TokenPeers.Accounted x creator j qs k)
+    Results lp exchange actions boot body base total roots plan creator tokens j xs
 
 def Universal (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State) : Prop :=

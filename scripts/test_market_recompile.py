@@ -47,6 +47,9 @@ def main():
         universal = replay["serviceNetwork"]["interleaved"]["universal"]
         assert universal["theorem"] == "Market.Replay.Universal"
         assert universal["tokens"] == ["tokenA", "tokenB"]
+        assert universal["admission"] == dict(theorem="ServiceRoots.Decides",
+            check="ServiceRoots.admission", workloadAccepted=True, inputs=168,
+            checkedInputs="Market.Replay.CheckedInputs")
         networks = report["coverage"]["networks"]
         assert "Exchange.Ambient.Valid" in networks["inputs"]
         assert networks["funded"] == dict(theorem="Market.Replay.FundedDeployments",
