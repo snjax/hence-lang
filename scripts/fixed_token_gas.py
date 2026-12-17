@@ -102,3 +102,50 @@ def describe(report, data, files):
             "Model checks include balances and allowances.",
         ],
     }
+
+
+FORECAST = "IR.Auto.Batch.ForecastBatch"
+THEOREM = "FormalEVM.FixedGas.verifiedForecast"
+
+
+def forecast_source(ns):
+    return f"""
+def forecastRows := Calls.Forecast.certify _root_.{ns}.init forecast
+  (Calls.Forecast.readTable tokenEffects tokenReads) (Calls.Forecast.moveTable tokenMoves)
+
+def answers := (forecastRows.map Subtype.val).getD []
+
+theorem verifiedForecast :
+    Calls.Forecast.Proven code
+      (Eventful.Ready (fun a => FrameProof.Words slots a ∧ Safe a) slots)
+      _root_.{ns}.init forecast answers :=
+  Calls.Forecast.extract forecastRows (by native_decide)
+
+def forecastJson (a : Calls.Forecast.Answer) : Json :=
+  Json.mkObj [
+    ("signature", toJson a.signature), ("frame", toJson a.frame),
+    ("returns", toJson a.returns), ("requests", toJson a.requests),
+    ("cells", toJson (a.cells.map fun (peer, cell) =>
+      Json.mkObj [("token", toJson peer.val), ("slot", toJson cell.slot)]))]
+"""
+
+
+def forecast_report(report, data, raw, audit):
+    calls = data["forecasts"]
+    inputs = json.loads(raw, object_pairs_hook=verify.unique)
+    methods = {m["selector"]: m for m in report["methods"] if "prediction" in m}
+    if not calls or "token" not in report:
+        raise ValueError("Missing certified Fixed token predictions")
+    for request, call in zip(inputs["requests"], calls, strict=True):
+        method = methods.get(request["data"][:10].lower())
+        if not method or any(call[k] != method[k] for k in ("signature", "frame", "requests")):
+            raise ValueError("Forecast differs from certified method")
+    report["token"]["requests"] = {
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "scope": "Independent calls from the constructor result and declared token seeds. "
+                 "Each frame budget guarantees success and ABI return words for that input "
+                 "under the entry conditions, including the matching token storage cells. "
+                 "Does not establish that a live deployment has those balances or allowances.",
+        "trust": audit,
+        "calls": calls,
+    }

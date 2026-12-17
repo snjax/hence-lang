@@ -3,6 +3,9 @@ import hashlib
 import json
 import re
 
+import auto_trust
+import fixed_prediction_inputs
+
 import fixed_action_gas
 import fixed_query_gas
 import fixed_ramp_action_gas
@@ -40,7 +43,7 @@ def tables(shared, files=None):
     return groups
 
 
-def source(ns, code, *, shared, paths, files):
+def source(ns, code, *, shared, paths, files, requests=None):
     """Check the final byte image against the DSL-derived subset in source order.
 
     For a shared kernel, the public reads use a different proof namespace and
@@ -54,6 +57,17 @@ def source(ns, code, *, shared, paths, files):
     audits, output = [], []
     external = fixed_token_gas.enabled(files)
     paired = fixed_action_gas.paired(files)
+    inputs = forecast = ""
+    if requests is not None:
+        if shared or not external:
+            raise ValueError("Fixed token forecast requires a certified external call schedule")
+        inputs = fixed_prediction_inputs.render(requests)
+        imports += "\nimport Lean.Elab.Tactic.ElabTerm\nimport Lean.Util.CollectAxioms"
+        imports += "\nimport FormalEVM." + fixed_token_gas.FORECAST
+        forecast = fixed_token_gas.forecast_source(ns)
+        audits.append("#print axioms " + fixed_token_gas.THEOREM)
+        audits.append(auto_trust.REPORT.replace("FormalEVM.Request.delivered", fixed_token_gas.THEOREM))
+        output.append('("forecasts", toJson (answers.map forecastJson))')
     address = not shared and "def fields := infer_address_reads " in files["Certificate.lean"]
     if address:
         selector, getter = "infer_address_read_rows", "infer_address_reads"
@@ -90,6 +104,7 @@ def source(ns, code, *, shared, paths, files):
     audit = "\n".join(audits)
     return f"""{imports}
 import Certificate
+{inputs}
 namespace FormalEVM.FixedGas
 open EVM IR IR.Auto IR.Auto.FrameProof DSL.Fixed IR.Auto.Batch.Timed FixedRequest Lean
 {scope}
@@ -113,6 +128,7 @@ def checked : {{bs : List Calls.GetterEstimate //
 {fixed_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.pair_source(ns) if paired else ""}
 {fixed_token_gas.source(ns, address=address) if external else ""}
+{forecast}
 def dispatch (h : DSL.Fixed.Header) :=
   Calls.frameEstimate {router} {{ h with «view» := true }} 0
 
@@ -137,7 +153,7 @@ end FormalEVM.FixedGas
 """
 
 
-def parse(output, files, trust, *, shared):
+def parse(output, files, trust, *, shared, requests=None):
     # Any native facts must already have been audited on the base certificate.
     roots = re.findall(r"^'FormalEVM\.FixedGas\.(\w+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
     lines = re.findall(r"^FIXED_GAS (.+)$", output, re.M)
@@ -145,12 +161,23 @@ def parse(output, files, trust, *, shared):
     expected = ["dispatch_eq", *(name for name, _, _ in groups)]
     if fixed_token_gas.enabled(files):
         expected.append("tokenEffects")
+    if requests is not None:
+        expected.append("verifiedForecast")
     if sorted(k for k, _ in roots) != sorted(expected) or len(lines) != 1:
         raise ValueError("Missing or ambiguous Fixed gas evidence")
-    used = {item.strip() for _, items in roots for item in items.split(",")}
+    used = {item.strip() for key, items in roots if key != "verifiedForecast" for item in items.split(",")}
     allowed = verify.ALLOWED | {fact["name"] for fact in (trust or {}).get("additional", [])}
     if used - allowed:
         raise ValueError(f"Unexpected Fixed gas axioms: {sorted(used - allowed)}")
+    if requests is not None:
+        facts = {item.strip() for item in dict(roots)["verifiedForecast"].split(",")}
+        audit = auto_trust.Audit("native", namespaces=("FixedGas", "FixedRequest"))
+        audit.collect(facts, "", output)
+        audit.report["theorem"] = fixed_token_gas.THEOREM
+        if any(f not in allowed and not f.startswith(fixed_token_gas.THEOREM + "._native.")
+               for f in facts):
+            raise ValueError("Unexpected Fixed forecast assumption")
+        used.update(facts)
     data = json.loads(lines[0], object_pairs_hook=verify.unique)
     methods = data["methods"]
     abi = json.loads(files["abi.json"], object_pairs_hook=verify.unique)
@@ -227,10 +254,12 @@ def parse(output, files, trust, *, shared):
             "PairHistory.Covers over the accessed pairs.")
     if fixed_token_gas.enabled(files):
         fixed_token_gas.describe(report, data, files)
+    if requests is not None:
+        fixed_token_gas.forecast_report(report, data, requests, audit.report)
     return report
 
 
-def evaluate(folder, ns, files, trust, *, shared):
+def evaluate(folder, ns, files, trust, *, shared, requests=None):
     # The private replay directory contains only regenerated and checked modules.
     code = bytes.fromhex(files["runtime.hex"])
     paths = "paths"
@@ -238,9 +267,13 @@ def evaluate(folder, ns, files, trust, *, shared):
         paths = "readPaths" if "def readPaths :" in files["Certificate.lean"] else "[]"
     extra = [module for module, enabled in ((fixed_token_gas.MODULE, fixed_token_gas.enabled(files)),
                                             (PAIR_MODULE, fixed_action_gas.paired(files))) if enabled]
+    if requests is not None:
+        if (trust or {}).get("policy") != "native":
+            raise ValueError("Fixed token forecast requires --trust native")
+        extra.append(fixed_token_gas.FORECAST)
+    text = source(ns, code, shared=shared, paths=paths, files=files, requests=requests)
     if extra:
         fixed._lake("build", *("FormalEVM." + m for m in extra))
-    text = source(ns, code, shared=shared, paths=paths, files=files)
     path = folder / "FixedGas.lean"
     path.write_text(text)
     env = verify.environment(folder)
@@ -249,4 +282,4 @@ def evaluate(folder, ns, files, trust, *, shared):
     if proc.returncode:
         raise ValueError(proc.stdout + proc.stderr)
     verify._check_modules(env, "FixedGas")
-    return parse(proc.stdout, files, trust, shared=shared)
+    return parse(proc.stdout, files, trust, shared=shared, requests=requests)
