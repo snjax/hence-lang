@@ -19,6 +19,7 @@ from backend.fixed_update_image import compile_runtime
 TAGS = (0x01020304, 0x005b0001, 0x1122335b, 0x01020102)
 # Perfect high and low tables. Only the low table leaves index zero free.
 SHORT = (0x01000001, 0x18000002, 0x44000003, 0x75000004)
+SKEW = (100, 20, 50, 100, 100, 100, 50, 100, 10, 10, 20, 10, 5)
 
 
 def getters(tags, **kwargs):
@@ -190,6 +191,8 @@ class Dispatch(unittest.TestCase):
             getters(range(1, 16), expected_calls=10000),
             getters([0, 2, 3], call_weights={"g0": 1}),
             getters(SHORT[:3], minimax_dispatch=True, call_weights={"g0": 100, "0x10000001": 4}),
+            getters(SHORT, call_weights={"0xf8000001": 2000}),
+            getters(range(1, 14), call_weights={f"g{i}": n for i, n in enumerate(SKEW)}),
             getters(range(1, 17), expected_calls=3000, place_methods=True,
                     call_weights={f"g{i}": 1 for i in range(4)}),
         )):
@@ -542,14 +545,22 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(getters(tags, match_code=middle.code), middle)
         with self.assertRaisesRegex(ValueError, "differs from local compilation"):
             getters(tags, match_code=middle.code[:-1])
-        # A valid table with equal hit and deployment cost still cannot
-        # replace the deterministic tie winner in a replayed package.
+        # Both tables have equal hit and deployment cost. Misses can break
+        # the tie: the low bucket is occupied and the high one is empty.
         ordinary = getters(SHORT)
+        self.assertEqual(ordinary.mode, "low")
         targets = {tag: pc for tag, pc, *_ in ordinary.arms}
         high = bucket.prefix(targets, None, "high", gate=True, absolute=True)
         other = high + ordinary.code[len(high):]
+        winner = getters(SHORT, call_weights={"0xf8000001": 2000})
+        self.assertEqual(winner.code, other)
+        self.assertEqual(getters(SHORT, match_code=other), winner)
+        # Route an unrecognised selector into a method chain. The verifier
+        # must reconstruct every entry, including those for empty buckets.
+        bad = bytearray(other)
+        bad[11 + 31] = bad[11]
         with self.assertRaisesRegex(ValueError, "differs from local compilation"):
-            getters(SHORT, match_code=other)
+            getters(SHORT, match_code=bytes(bad))
         for calls in (-1, True, 1.5):
             with self.assertRaises(ValueError):
                 getters(tags, expected_calls=calls)

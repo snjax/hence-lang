@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from test_fixed_dispatch import ROOT, TAGS, getters
+from test_fixed_dispatch import ROOT, TAGS, SHORT, SKEW, getters
 from auto_tune import sandbox
 from backend import constructor, fixed_dispatch, fixed_updates
 from backend.fixed_update_image import compile_runtime
@@ -93,7 +93,7 @@ class WeightedDispatch(unittest.TestCase):
         # Same hit order. Unknown selectors can tip both break-even points.
         tags = range(1, 11)
         mixed = {**{f"g{i}": 3 for i in range(10)}, "0x00000000": 7}
-        for n, before, after in ((200, "high", 5), (275, 5, "low")):
+        for n, before, after in ((200, "high", 6), (275, 5, "low")):
             self.assertEqual(getters(tags, expected_calls=n).mode, before)
             image = getters(tags, expected_calls=n, call_weights=mixed)
             self.assertEqual(image.mode, after)
@@ -104,6 +104,12 @@ class WeightedDispatch(unittest.TestCase):
             image = getters(range(1, 16), call_weights={selector: 275})
             self.assertEqual(image.mode, mode)
             self.assertEqual(getters(range(1, 16), match_code=image.code), image)
+
+    def test_nonuniform_winner(self):
+        tags = range(1, 14)
+        hot = getters(tags, call_weights={f"g{i}": n for i, n in enumerate(SKEW)})
+        self.assertEqual(hot.mode, 8)
+        self.assertEqual(getters(tags, match_code=hot.code), hot)
 
     def test_cli_weights(self):
         self.assertIsNone(fem.method_weights(None))
@@ -188,6 +194,40 @@ class WeightedDispatch(unittest.TestCase):
                                     ("verify", [])):
                 subprocess.run([sys.executable, "-B", "scripts/fem.py", action, source, target,
                                 "--engine", "fixed", *options], cwd=ROOT, check=True)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
+    def test_weighted_savings(self):
+        # Compare the previous winning modes with the full search. Use the
+        # same orders within each bucket and actual Cancun deployment gas.
+        with sandbox() as (rpc, _, _):
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+            for tags, counts, previous, delta in (
+                (range(1, 14), dict(enumerate(SKEW, 1)), 7, (-864, 2200)),
+                (SHORT, {0xf8000001: 2000}, "low", (0, 68000)),
+            ):
+                names = {t: f"g{i}" for i, t in enumerate(tags)}
+                weights = {names.get(t, f"0x{t:08x}"): n for t, n in counts.items()}
+                variants = fixed_dispatch.alternatives
+
+                def restrict(*args, **kwargs):
+                    return (image for image in variants(*args, **kwargs)
+                            if image[1] == previous and image[3] == "absolute")
+
+                with patch.object(fixed_dispatch, "alternatives", restrict):
+                    before = getters(tags, call_weights=weights)
+                after = getters(tags, call_weights=weights)
+                costs = []
+                for image in (before, after):
+                    init = constructor.creation(image.code, types=[], bindings=[])
+                    tx = rpc.send(dict(base, data="0x"+init.hex()))
+                    self.assertEqual(tx["status"], "0x1")
+                    cost = 0
+                    for tag, count in counts.items():
+                        receipt = rpc.send(dict(base, to=tx["contractAddress"], data=f"0x{tag:08x}"))
+                        self.assertEqual(receipt["status"], "0x1" if tag in tags else "0x0")
+                        cost += count * int(receipt["gasUsed"], 16)
+                    costs.append((int(tx["gasUsed"], 16), cost))
+                self.assertEqual(tuple(x - y for x, y in zip(*costs)), delta)
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_miss_receipts(self):

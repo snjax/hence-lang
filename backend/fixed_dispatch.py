@@ -254,8 +254,6 @@ class Pricing:
         self.mode = cache(bucket.choose)
         self.depth = cache(lambda mode: max(map(len, bucket.groups(tags, mode, sized_arms=True))))
         self.hits = cache(lambda mode, enc: hits(tags, mode, enc))
-        self.worst = cache(lambda mode, enc: worst(tags, mode, enc))
-        self.peak = cache(lambda mode, enc: header_peak(tags, mode, enc, arms, reorder=True))
 
         @cache
         def rank(mode, enc, price_headers, minimax):
@@ -311,57 +309,15 @@ def choose(tags, default, assemble, prices, calls, match_code, *, guarded=True, 
     try another body. No profile or proof is loaded from the package.
     """
     weights = prices.weights
-    options = []
-    # Compare short linear chains inside a bucket even for small ABIs
-    # when a caller supplies a nonuniform profile. Uniform prices cannot
-    # rule out a cheap small table that separates only the hot methods.
-    check_peak = minimax or match_code is not None
-    deep = check_peak or (hybrid and weights is not None and len(tags) > 3)
-    for image in alternatives(tags, default, assemble, prices, hybrid=deep):
-        code, mode, _, encoding, _ = image
-        if len(code) <= 24576:
-            options.append((len(tags) * prices.deploy(code), prices.hits(mode, encoding), image))
+    # A table losing every uniform forecast can still have cheaper hot
+    # selectors or empty buckets for frequent misses. Rank all legal
+    # layouts under the requested objective. Replay has no profile, so
+    # enumerate their union and require an exact byte match.
+    deep = minimax or match_code is not None or (hybrid and weights is not None and len(tags) > 3)
+    options = [image for image in alternatives(tags, default, assemble, prices, hybrid=deep)
+               if len(image[0]) <= 24576]
     if not options:
         raise RuntimeTooLarge("invalid runtime size")
-
-    def additional(image):
-        return deep and image != default and not image[3].startswith("linear") and prices.depth(image[1]) > 2
-
-    # Preserve the historical tie-break even on replay, when the search
-    # also considers minimax-only layouts with three methods.
-    classic = ([row for row in options if row[2] == default or len(tags) > 3 and not additional(row[2])]
-               if deep and linear_fits(len(tags)) else options)
-
-    def winner(n, rows=classic):
-        return min(rows, key=lambda row: (row[0] + n * row[1], row[1]))[2]
-
-    def can_win(cost, hit, image, rows):
-        # First integral N where this image beats all slower alternatives.
-        # If a faster or tied one already wins there, it always will.
-        n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in rows if h > hit])
-        return winner(n, rows) == image
-
-    # A table minimizing the longest chain can lose the uniform-cost
-    # comparison for every N. Admit its own canonical winners on replay.
-    fastest = []
-    fastest_headers = []
-    if check_peak and linear_fits(len(tags)):
-        peaks = [prices.worst(image[1], image[3]) for _, _, image in options]
-        bound = min(peaks)
-        fastest = [row for row, peak in zip(options, peaks) if peak == bound]
-
-        if price_headers or match_code is not None:
-            peaks = [prices.peak(image[1], image[3])
-                     for _, _, image in options]
-            bound = min(peaks)
-            fastest_headers = [row for row, peak in zip(options, peaks) if peak == bound]
-
-    def eligible(cost, hit, image):
-        if not linear_fits(len(tags)) or additional(image):
-            return True
-        return (can_win(cost, hit, image, classic)
-                or (bool(fastest) and can_win(cost, hit, image, fastest))
-                or (bool(fastest_headers) and can_win(cost, hit, image, fastest_headers)))
 
     if (minimax or price_headers) and weights is None:
         weights = dict.fromkeys(tags, 1)
@@ -370,10 +326,7 @@ def choose(tags, default, assemble, prices, calls, match_code, *, guarded=True, 
         # No target or instruction width changes, so deployment cost is stable.
         volume = sum(weights.values())
         ranked_options = []
-        for row in options:
-            image = row[2]
-            if image != default and not eligible(*row):
-                continue
+        for image in options:
             linear = image[3].startswith("linear")
             ranked = prices.rank(image[1], image[3], price_headers, minimax)
             if ranked != tags:
@@ -383,11 +336,11 @@ def choose(tags, default, assemble, prices, calls, match_code, *, guarded=True, 
             ranked_options.append((peak, volume * prices.deploy(code) + calls * cost, cost, image))
         return min(ranked_options, key=lambda row: row[:3])[3]
     if calls is not None:
-        return winner(calls)
-    for row in options:
-        image = row[2]
-        if image != default and not eligible(*row):
-            continue
+        def uniform(image):
+            cost = prices.hits(image[1], image[3])
+            return len(tags) * prices.deploy(image[0]) + calls * cost, cost
+        return min(options, key=uniform)
+    for image in options:
         linear = image[3].startswith("linear")
         order = (linear_order(match_code, tags, guarded=guarded) if linear
                  else chain_order(tags, image[1], code=match_code, reference=image[0],
