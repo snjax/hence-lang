@@ -13,7 +13,7 @@ namespace Batch.FrameReplay
 
 abbrev EntryCheck := State → Frame → Bool
 
-private def accepts (check : EntryCheck) : Nat → Kind × Node → Bool
+def accepts (check : EntryCheck) : Nat → Kind × Node → Bool
   | 0, _ => false
   | n+1, (_, .frame j f _ cs _) => check j f && cs.all (accepts check n)
 
