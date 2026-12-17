@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Exchange.Interfaces
 import FormalEVM.DSL.Exchange.Fee
 import FormalEVM.DSL.LP
 import FormalEVM.DSL.Includes
@@ -39,8 +40,6 @@ def setup : Method :=
 def getAddress (key : String) : Method :=
   {name := key ++ "Address", inputs := [], output := .address,
    mutability := .view, result := .scalar key}
-
-def balanceOf : Signature := ⟨"balanceOf",[.address],.uint,.view⟩
 
 def query : Interaction :=
   ⟨.scalar "token",balanceOf,[.scalar "$self"],.abi,.closed⟩

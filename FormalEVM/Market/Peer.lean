@@ -1,5 +1,5 @@
 import FormalEVM.Market.Guards
-import FormalEVM.DSL.Exchange.Actions
+import FormalEVM.DSL.Exchange.Interfaces
 import FormalEVM.IR.ServiceCall
 
 /-! ETH-facing peer calls by the exchange router. The peers are ABI-only.

@@ -1,4 +1,6 @@
-import FormalEVM.IR.Auto.ServicePriceLimits
+import FormalEVM.IR.Region
+import FormalEVM.World.GatedStorage
+import FormalEVM.World.Send
 import FormalEVM.World.BoolReturn
 import FormalEVM.World.GateSites
 

@@ -1,11 +1,10 @@
+import FormalEVM.Exchange.Push
 import FormalEVM.Exchange.PriceBlocks
 
 namespace FormalEVM.Exchange.Price
 open EVM DSL.Exchange IR.Region
 set_option maxHeartbeats 900000
 
-def size (dest : Nat) := if dest = 0 then 0 else if dest < 256 then 1 else 2
-def pushFee (dest : Nat) := if dest = 0 then 2 else 3
 def divideFee : Exact → Nat | .input => 5 | .output => 11
 def divideBytes : Exact → Nat | .input => 1 | .output => 4
 def divideOps : Exact → List Insn

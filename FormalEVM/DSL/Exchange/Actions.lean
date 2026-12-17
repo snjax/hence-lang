@@ -1,18 +1,8 @@
+import FormalEVM.DSL.Exchange.Interfaces
 import FormalEVM.DSL.Exchange.Source
 import FormalEVM.DSL.Service.Source
 
 namespace FormalEVM.DSL.Exchange.Full
-
-def factoryABI : Interface := {
-  functions := [⟨"getExchange",[.address],.address,.view⟩]
-}
-
-def peerABI : Interface := {
-  functions := [
-    ⟨"getEthToTokenOutputPrice",[.uint],.uint,.view⟩,
-    ⟨"ethToTokenTransferInput",[.uint,.uint,.address],.uint,.nonpayable⟩,
-    ⟨"ethToTokenTransferOutput",[.uint,.uint,.address],.uint,.nonpayable⟩]
-}
 
 def imports : Service.Imports :=
   {source := Exchange.raw, base := Exchange.imports,

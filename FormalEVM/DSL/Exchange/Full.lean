@@ -1,17 +1,11 @@
-import FormalEVM.DSL.Service.Quote
-import FormalEVM.DSL.Exchange.Actions
+import FormalEVM.DSL.Exchange.Program
 
+/-! Check the entire source in parallel with replay blocks using the quoted
+    program. Both branches remain mandatory dependencies of Market.Replay. -/
 namespace FormalEVM.DSL.Exchange.Full
 
 set_option maxRecDepth 120000
 set_option maxHeartbeats 256000000
-
-def program : Service.Program := by_elab
-  Service.quoteExtension ``Exchange.program raw imports
-
-theorem base : program.base = Exchange.program := rfl
-
-theorem valid : program.valid = true := by decide +kernel
 
 theorem translated : Service.Translation raw imports program := ⟨by decide +kernel⟩
 

@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Exchange.Liquidity.Model
-import FormalEVM.DSL.Exchange.Full
+import FormalEVM.DSL.Exchange.Program
 
 namespace FormalEVM.DSL.Exchange.Full.Liquidity.Term
 open Service (Action Body Entry Answer)

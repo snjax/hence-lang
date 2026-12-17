@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Exchange.Actions
+import FormalEVM.DSL.Exchange.Interfaces
 import FormalEVM.IR.ServiceCall
 import FormalEVM.World.StaticAddress
 import FormalEVM.World.Boundary
