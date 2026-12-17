@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import fixed_views
+from auto_tune import sandbox
 from backend import bucket, constructor, fixed, fixed_dispatch, fixed_placement, fixed_updates, generate, fixed_update_image
 from backend.fixed_update_image import compile_runtime
 
@@ -482,9 +483,7 @@ class Dispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_minimax_unknown(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             for n in (2, 8, 23, 64):
                 tags = list(range(1, n + 1))
@@ -557,13 +556,11 @@ class Dispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_forecast_cost(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
         tags = range(1, 11)
         plan = dict(types=["address"], bindings=[(0, "arg", 0)])
         deltas = set()
         scores = []
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             for n in (0, 275, 10000):
                 out = getters(tags, expected_calls=n, creation_plan=plan)
@@ -591,10 +588,8 @@ class Dispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_getter_exits(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
         plan = dict(types=[], bindings=[(slot, "lit", 51 + slot) for slot in range(5)])
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             # The first physical arm need not be the first declared getter.
             # Also exercise the all-indexed case and a zero-suffix selector.
@@ -643,12 +638,10 @@ class Dispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for CREATE")
     def test_short_gas(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
         out = getters(SHORT)
         targets = {tag: pc for tag, pc, *_ in out.arms}
         high = bucket.prefix(targets, None, "high", gate=True, absolute=True)
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
 
             def run(code):
@@ -680,9 +673,7 @@ class Dispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for CREATE")
     def test_anvil(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             for tags in ([0], [0x12340000, TAGS[0]], [0, 0x12000000, 0x12340000, 0x12345600]):
                 out = getters(tags)

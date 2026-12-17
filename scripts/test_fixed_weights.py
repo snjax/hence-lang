@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from test_fixed_dispatch import ROOT, TAGS, getters
+from auto_tune import sandbox
 from backend import constructor, fixed_dispatch, fixed_updates
 from backend.fixed_update_image import compile_runtime
 import fem
@@ -189,11 +190,9 @@ class WeightedDispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_miss_receipts(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
         # Keep calldata fixed when comparing layouts. The intrinsic cost,
         # lock probe and matched body or rejection should stay constant.
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             for count in (10, 15, 24, 64):
                 tags = range(1, count + 1)
@@ -215,13 +214,11 @@ class WeightedDispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_chain_receipts(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
         tags = list(range(1, 11))
         weights = {f"g{i}": 4 if i < 5 else 3 for i in range(10)}
         images = [getters(tags, expected_calls=275, call_weights=w) for w in (None, weights)]
         totals = []
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             for image in images:
                 init = constructor.creation(image.code, types=[], bindings=[])
@@ -242,15 +239,13 @@ class WeightedDispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_receipts(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
         tags = [0x12345600, *TAGS]
         counts = [9, 3, 1, 0, 1]
         names = {f"g{i}": w for i, w in enumerate(counts)}
         weights = dict(zip(tags, counts, strict=True))
         plan = dict(types=[], bindings=[(i, "lit", i+1) for i in range(len(tags))])
         prices = []
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             for out in (getters(tags, expected_calls=100), getters(tags, call_weights=names), getters(tags)):
                 init = constructor.creation(out.code, **plan)

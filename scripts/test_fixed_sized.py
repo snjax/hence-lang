@@ -1,11 +1,10 @@
 """Fold the four-byte minimum into nonempty ABI headers. Keep it on nullaries."""
 import os
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from test_fixed_dispatch import ROOT
+from auto_tune import sandbox
 import fixed_project as project
 import fixed_views as views
 from backend import bucket, constructor, fixed, fixed_dispatch, fixed_updates
@@ -105,9 +104,7 @@ class Sized(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_refusal(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = dict(gas=hex(2_000_000)) | {"from": rpc.call("eth_accounts")[0]}
             gas = []
             for out in (sample(), sample(sized_entry=True)):

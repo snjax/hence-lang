@@ -1,10 +1,10 @@
 """Opt-in compact linear dispatch, including legacy replay and direct entry."""
 import os
 import subprocess
-import sys
 import unittest
 
 from test_fixed_dispatch import ROOT, getters, fixed_dispatch, constructor
+from auto_tune import sandbox
 
 TAGS = [*range(1, 16), 0x12340000]  # the final selector also needs a short-data gate
 PROFILE = dict(expected_calls=100, call_weights={f"g{i}": 4 if i < 8 else 3 for i in range(16)})
@@ -52,9 +52,7 @@ class MixedJumps(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Cancun receipts")
     def test_anvil_landing_and_gas(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             plan = dict(types=[], bindings=[(slot, "lit", slot+17) for slot in range(len(TAGS))])
             calls = [f"{tag:08x}" for tag in TAGS] + ["", "12", "1234", "123400", "ffffffff"]

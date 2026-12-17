@@ -3,7 +3,7 @@ import os
 import unittest
 
 from allowance_fixture import chain, create, encode, word
-from run import check_gas_schedule
+from auto_tune import sandbox
 from backend import constructor, fixed_updates, generate
 from backend.fixed_update_image import compile_runtime as build
 from test_fixed_move_layout import catalogue
@@ -83,8 +83,7 @@ class SkipUnlimited(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_cancun(self):
-        with chain.anvil() as rpc:
-            check_gas_schedule(rpc)
+        with sandbox() as (rpc, _, _):
             for base, options in CASES:
                 with self.subTest(base=base):
                     opts = local(base)

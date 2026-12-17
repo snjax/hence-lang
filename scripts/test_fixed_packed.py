@@ -1,12 +1,12 @@
 """PC-relative selector tables, measured charges and independent byte checks."""
 import os
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from test_fixed_dispatch import ROOT, getters
+from auto_tune import sandbox
 import fixed_project
 import fixed_views as views
 from backend import constructor, fixed, fixed_dispatch, fixed_packed, fixed_updates, lift
@@ -164,14 +164,12 @@ class Packed(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_stack_costs(self):
-        from allowance_fixture import chain, encode, word
-        from run import check_gas_schedule
+        from allowance_fixture import encode, word
         from test_fixed_move_layout import catalogue
         opts = catalogue(256, unlimited=False)
         del opts["sends"]
         del opts["methods"]["mint"]
-        with chain.anvil() as rpc:
-            check_gas_schedule(rpc)
+        with sandbox() as (rpc, _, _):
             owner, agent = rpc.call("eth_accounts")[:2]
 
             def receipts(stack):
@@ -210,10 +208,8 @@ class Packed(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_misses(self):
-        sys.path.insert(0, str(ROOT / "experiment/erc20"))
-        import chain
         out = table()
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
             create = "0x" + constructor.creation(out.code, [], []).hex()
             base["to"] = rpc.send(dict(base, data=create))["contractAddress"]

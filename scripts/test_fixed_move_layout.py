@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from allowance_fixture import chain, create, encode, word
+from auto_tune import sandbox
 from backend import constructor, fixed_dispatch, fixed_update_image, fixed_updates, generate, lift
 from test_fixed_pairs import mixed
 
@@ -310,7 +311,7 @@ class MoveLayout(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
     def test_cancun(self):
         opts = catalogue()
-        with chain.anvil() as rpc:
+        with sandbox() as (rpc, _, _):
             owner, agent = rpc.call("eth_accounts")[:2]
 
             def exercise(code):
