@@ -1,0 +1,299 @@
+{
+  "hardfork": "Cancun",
+  "historySHA256": "5327c714dbaec733501803ee4f0bd2a8eacf698e024e0956f900112c1ea570b7",
+  "images": {
+    "PoolAuto": {
+      "client": {
+        "creation": {
+          "bytes": 1411,
+          "sha256": "8500cfd1f20ce856d34661f708650b00a834a20a978c0935e42fdc7c7692a291"
+        },
+        "runtime": {
+          "bytes": 1337,
+          "sha256": "980d5334732a4c308d64eaa9946ca06c657ba74047e4036103a8eefe077a4ad3"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 482,
+          "sha256": "97cbe8f962469587f8b4067121dab2ad917ac6be3599bab538c3febe86bfb934"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "87f5469050f52daf4b9f9dcd36695ad2cfdb99f5fafdd0e3736ad0ff6dca43a9"
+        }
+      }
+    },
+    "PoolLeanOps": {
+      "client": {
+        "creation": {
+          "bytes": 1386,
+          "sha256": "a89a969cffa0d8560fea73a8142b0b093012e7642a56603d0e3402d8ea843f58"
+        },
+        "runtime": {
+          "bytes": 1312,
+          "sha256": "ad07e8eb9a2615fc2aefbe39b6d603be8ab0b23e1a838974f7231d3c52fcd55a"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 482,
+          "sha256": "97cbe8f962469587f8b4067121dab2ad917ac6be3599bab538c3febe86bfb934"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "87f5469050f52daf4b9f9dcd36695ad2cfdb99f5fafdd0e3736ad0ff6dca43a9"
+        }
+      }
+    },
+    "PoolMinimax": {
+      "client": {
+        "creation": {
+          "bytes": 1515,
+          "sha256": "c0bf7e607ca1f217c6e102d09b70ac51c3b84bba46aaf8563263c2a42fb165f6"
+        },
+        "runtime": {
+          "bytes": 1441,
+          "sha256": "9559c81bed700f2eb1c6996fb7962f3a9020b6be9fdf52ae19014e15e3ba2983"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 482,
+          "sha256": "97cbe8f962469587f8b4067121dab2ad917ac6be3599bab538c3febe86bfb934"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "87f5469050f52daf4b9f9dcd36695ad2cfdb99f5fafdd0e3736ad0ff6dca43a9"
+        }
+      }
+    },
+    "lithe-calls": {
+      "client": {
+        "creation": {
+          "bytes": 2283,
+          "sha256": "8d89467bf28f43445d974f3a677511041f85fcb86b379df68368335b46f0b389"
+        },
+        "runtime": {
+          "bytes": 2194,
+          "sha256": "e7b97b35b3b2b464919c27d614a5bd9a3ec30be3ed574ffb546e581bb86f33b7"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 580,
+          "sha256": "f7417bac64bc74709bced3c10332b3717edefbfd6e50e7060680762e27089514"
+        },
+        "runtime": {
+          "bytes": 509,
+          "sha256": "9531d303ae98f3372e60c1758203da054e297f3a8a1f22b477651b71fdf551c3"
+        }
+      }
+    },
+    "lithe-deploy": {
+      "client": {
+        "creation": {
+          "bytes": 2273,
+          "sha256": "b7b1784e306b89ab12388d5675220090479c602dad34a34464ef0571a437c66b"
+        },
+        "runtime": {
+          "bytes": 2184,
+          "sha256": "74f24b75981f0197a83c8954866fe0196b83bcf1436fbe7ac74f99150a47488a"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 552,
+          "sha256": "b237c5e1f184ae8196a6d4e94df0e2476a55d0e7df3ad35d0ad1d3c8d1290549"
+        },
+        "runtime": {
+          "bytes": 481,
+          "sha256": "e9d8cb490028e8ec0d86de8dbdb44a970143dc3739c172a0c900867c8ade0ec6"
+        }
+      }
+    },
+    "lithe-total": {
+      "client": {
+        "creation": {
+          "bytes": 2273,
+          "sha256": "b7b1784e306b89ab12388d5675220090479c602dad34a34464ef0571a437c66b"
+        },
+        "runtime": {
+          "bytes": 2184,
+          "sha256": "74f24b75981f0197a83c8954866fe0196b83bcf1436fbe7ac74f99150a47488a"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 580,
+          "sha256": "f7417bac64bc74709bced3c10332b3717edefbfd6e50e7060680762e27089514"
+        },
+        "runtime": {
+          "bytes": 509,
+          "sha256": "9531d303ae98f3372e60c1758203da054e297f3a8a1f22b477651b71fdf551c3"
+        }
+      }
+    },
+    "solar-calls": {
+      "client": {
+        "creation": {
+          "bytes": 1601,
+          "sha256": "dc29cf78e6ca6b3a681099088523c460aa30f202a7201b2b48a9d87e74e6fa01"
+        },
+        "runtime": {
+          "bytes": 1511,
+          "sha256": "39ff0861458adde88e92c7b305c3bd5fab6d75c1c7f3373785ce1435fa4fa40c"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 560,
+          "sha256": "13b799dcbaf59ee44c3e7207bcee88e54dacb347ba8ba99d79ce9e4748d13a81"
+        },
+        "runtime": {
+          "bytes": 495,
+          "sha256": "c5737f41d35f46f427c6ce2949ac19e762f610436fc73bc296cf818a85b52c3a"
+        }
+      }
+    },
+    "solar-deploy": {
+      "client": {
+        "creation": {
+          "bytes": 1498,
+          "sha256": "70aa9d844360e6d7b3c9c8bd8c45ffbf3238494bf0f7ff91649a25d7029e7395"
+        },
+        "runtime": {
+          "bytes": 1408,
+          "sha256": "d6182aa859f74048641be3307c04699421b160cf671b4739c9af83af1a001faa"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 503,
+          "sha256": "da9401a6f66a128b6d871e3936b413026fcdd8e1d530a9bbcf2551b706d7a917"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "ef5cb5f8a2ec2fec3fe484fba86f94ec2c48ad9ba4de1ce8e6f3906866dd5b2f"
+        }
+      }
+    },
+    "solar-total": {
+      "client": {
+        "creation": {
+          "bytes": 1498,
+          "sha256": "70aa9d844360e6d7b3c9c8bd8c45ffbf3238494bf0f7ff91649a25d7029e7395"
+        },
+        "runtime": {
+          "bytes": 1408,
+          "sha256": "d6182aa859f74048641be3307c04699421b160cf671b4739c9af83af1a001faa"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 535,
+          "sha256": "869f279f85ad7dcfb374a5d11fc813f86be1debc43ee74102569863083eb6b95"
+        },
+        "runtime": {
+          "bytes": 470,
+          "sha256": "7251701a999da699b890fe7561236569301c98ac5f441260e1babc6d349e3dbd"
+        }
+      }
+    },
+    "solc-calls": {
+      "client": {
+        "creation": {
+          "bytes": 2954,
+          "sha256": "f26bf8e847bd7719dfee943215ca7fc0b1e97d4947939c84d286ec1fc412e0ff"
+        },
+        "runtime": {
+          "bytes": 2763,
+          "sha256": "e8930cea8a64636f35df4b81c7e5389f92d6c2f8d9544bcc9cf4889b2cb43131"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 1416,
+          "sha256": "2d4dae5d2cc9bd78f7aa4c813480b0b8b352d8a22d9284acd834f95cc3fe90a5"
+        },
+        "runtime": {
+          "bytes": 1276,
+          "sha256": "6db6abf58dedb3c33b11db776b2987f041e4b1ca76ebdf0e5adab658a79a21ca"
+        }
+      }
+    },
+    "solc-deploy": {
+      "client": {
+        "creation": {
+          "bytes": 2252,
+          "sha256": "ca8802b37db548bc8aed18cf7d9f84d89482a50095d4d2c1e6c03946f8094c7e"
+        },
+        "runtime": {
+          "bytes": 2061,
+          "sha256": "2e93041f5c49ee5cf2073cc89937a5aa97c5c001b131f77921a153260a7c0f99"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 845,
+          "sha256": "da8bbf1e8db9f3e08a0172b87a2ecc41483b13e484de0b8433de1efd1ab5d009"
+        },
+        "runtime": {
+          "bytes": 705,
+          "sha256": "8c7c6aeef18eaf441d2d21e3d3355385420789e5c9b83ca1529127fbeea142a7"
+        }
+      }
+    },
+    "solc-total": {
+      "client": {
+        "creation": {
+          "bytes": 2252,
+          "sha256": "ca8802b37db548bc8aed18cf7d9f84d89482a50095d4d2c1e6c03946f8094c7e"
+        },
+        "runtime": {
+          "bytes": 2061,
+          "sha256": "2e93041f5c49ee5cf2073cc89937a5aa97c5c001b131f77921a153260a7c0f99"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 948,
+          "sha256": "a4037960e45a4d8f0d32a9184988bfe2fccd06729bf7e8c3b32c095f2cf5ebcc"
+        },
+        "runtime": {
+          "bytes": 808,
+          "sha256": "0e2998ad7736b37745ad010ca87b525d36799c0433399a5a4462b331a9c63130"
+        }
+      }
+    }
+  },
+  "selectionSHA256": "1fbfa7b19559b39d42445e79978d4a17d86eba74d3ce5b8d00bfbbdac06a5897",
+  "sources": {
+    "SharePool": {
+      "eager.lithe": "387a2048a7045fcfa2f6f4b8e35055389c69a3fb2ad0662454e7775b30509677",
+      "eager.sol": "5a0a87ae0df7cf17a024da69ea6886865c40368e31b04bbc0dbac0a59adbf325",
+      "lazy.lithe": "30d08e3e9a23de002926f4a237b62f943a71d7168ceccd70cc996b66fa43c310",
+      "lazy.sol": "125ed9b6eb953a3af995b62a02056b1b55e75ed2c96771050c62c2e6e6bd265c",
+      "slots-tag.sol": "d90cbd4c155630077bb0c4f69f1c6bbdbb052c051f90c3adb3f024f4fc69c967"
+    },
+    "Token": {
+      "mapping-skip.lithe": "f558f46ea2601697e205869ef23a4b6fb2136d25b634d9a7688701b6d93b506d",
+      "mapping-skip.sol": "722a42870ac846ef873bfef68a65671328d8b00d18a8a02af4dade15077ef0a4",
+      "mapping.lithe": "85068a1eb28ee136d549b1fdad9fdd3558cf1da8ffd18cc2ba0272fd1ea81e5a",
+      "mapping.sol": "223c8b6670f23d9b019dd8f43752cdfe5269b35dd95f4a103b76cf04d978b755",
+      "tag-skip.sol": "a259fe0b7cf3e1671afc55b2d8683f4a2e66674bc1a1438fd4fc3e49314fd3a5",
+      "tag.sol": "577ce03eaa0e4b83be8ac59bb32ffb2954b903630ded1d0f8b7d8aabc0aac380"
+    }
+  },
+  "stateChecks": {
+    "count": 1007,
+    "sha256": "7b1afc66edb884e1847620fb4fde1c16f702a6374dd182dfae9489284837d97e"
+  },
+  "trainingSHA256": "576992e2a969e04f304f8f3902884ba53dc538be52eb5ee0f6e6a4a1fea274ad",
+  "versions": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}

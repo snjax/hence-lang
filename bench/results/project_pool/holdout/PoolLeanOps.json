@@ -1,0 +1,14 @@
+{
+  "client": "../../../../examples/fixed/SharePool.lean",
+  "providers": "../../../../examples/fixed/Token.lean",
+  "rules": "../../../../examples/fixed/SharePool.rules",
+  "optimization": "auto-compact",
+  "history": {
+    "file": "../history.jsonl",
+    "clientRole": "pool",
+    "replay": [
+      { "gas": "../compact/gas.tsv", "column": "PoolLeanOps" },
+      { "file": "history.jsonl", "gas": "gas.tsv", "column": "PoolLeanOps" }
+    ]
+  }
+}

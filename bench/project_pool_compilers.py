@@ -18,10 +18,11 @@ def settings(folder):
         return list(csv.DictReader(f, delimiter="\t"))
 
 
-def competitors(versions, sources):
+def competitors(versions, sources, frozen=None):
     """Freeze choices before the project run. Rebuild and match both standalone images."""
     profile = pm.liq.SHARE
-    choices = pm.selected(profile)
+    choices = pm.selected(profile) if frozen is None else {
+        (r["client"], r["token"]): r["image"].split("-")[1:] for r in frozen if r["image"] not in PROJECTS}
     folders = (profile.out, pm.tok.OUT / "strict")
     fixtures = [pr.metadata(folder) for folder in folders]
     abis = tuple(f["abi"] for f in fixtures)
@@ -53,11 +54,14 @@ def history(versions):
     return workload, saved["stateChecks"]
 
 
-def observe(workload, checks, label, paths, abis):
-    h, _ = pp.exercise(paths, abis)
+def state_checks(h):
+    return dict(count=len(h.reads), sha256=pm.digest(json.dumps(
+        h.reads, sort_keys=True, separators=(",", ":")).encode()))
+
+
+def observe(workload, checks, label, h):
     assert h.steps == workload.trace, f"{label}: observable history changed"
-    assert checks == dict(count=len(h.reads), sha256=pm.digest(json.dumps(
-        h.reads, sort_keys=True, separators=(",", ":")).encode())), label
+    assert checks == state_checks(h), label
     return h.gas
 
 
@@ -84,23 +88,41 @@ def prepare(root):
                 for file in ("abi.json", "creation.hex", "runtime.hex"):
                     (dest / file).write_text(files[file])
             abis = tuple(json.loads((p / "abi.json").read_bytes()) for p in paths)
-            used = observe(workload, checks, label, paths, abis)
+            used = observe(workload, checks, label, pp.exercise(paths, abis)[0])
         (root / sub).mkdir()
         candidate = root / sub / "gas.tsv"
         candidate.write_text(gas_table(workload, {label: used}))
         print(candidate, sum(used), "gas before certification")
 
 
-def measure(root, lean):
+def measure(root, lean, holdout=False):
     versions = pm.toolchain.activate()
     workload, checks = history(versions)
+    training, frozen, sample = workload, settings(OUT) if holdout else None, None
     meta = dict(versions=versions, hardfork="Cancun", stateChecks=checks, sources={},
                 historySHA256=workload.digest, images={})
     summary = [["image", "client", "token", *pm.GROUPS, *pr.COSTS]]
     columns, images = {}, {}
 
     def run(label, pair, paths, abis):
-        used = observe(workload, checks, label, paths, abis)
+        nonlocal workload, checks, sample
+        if holdout:
+            import project_pool_holdout
+            h = project_pool_holdout.exercise(paths, abis)
+            if sample is None:
+                sample = "".join(json.dumps(s, sort_keys=True, separators=(",", ":"))+"\n" for s in h.steps)
+                with TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "history.jsonl"
+                    path.write_text(sample)
+                    workload = pr.history.read(path, pp.ROLES[-1], pp.ROLES[:-1], [1, 1])
+                assert set(workload.addresses.values()).isdisjoint(training.addresses.values())
+                assert {r["from"] for r in h.steps}.isdisjoint(r["from"] for r in training.trace)
+                checks = state_checks(h)
+                meta.update(historySHA256=workload.digest, trainingSHA256=training.digest, stateChecks=checks,
+                            selectionSHA256=pm.digest((OUT / "settings.tsv").read_bytes()))
+        else:
+            h, _ = pp.exercise(paths, abis)
+        used = observe(workload, checks, label, h)
         groups = dict.fromkeys(pm.GROUPS, 0)
         for s, gas in zip(workload.trace, used, strict=True):
             groups[s["group"]] += gas
@@ -115,22 +137,30 @@ def measure(root, lean):
         folder = pp.OUT / sub
         plan = pm.fixed_project.read(pm.EXAMPLES / (label+".json"))
         paths, abis, info = pm.checked_images(root / label, plan, pm.liq.SHARE)
-        assert info["history"]["sha256"] == workload.digest
+        assert info["history"]["sha256"] == training.digest
         row, = settings(folder)
         assert row["image"] == label
         published = pr.metadata(folder)
         assert published["compilerOptions"] == plan.profiles and published["versions"] == versions
-        assert published["historySHA256"] == workload.digest
+        assert published["historySHA256"] == training.digest
         assert published["forecasts"] == info["history"]["forecasts"]
         run(label, (row["client"], row["token"]), paths, abis)
-        assert columns[label] == pr.replay.Replay(workload, folder / "gas.tsv", label).used
         assert meta["images"][label] == published["images"][label]
-        assert summary[-1][3:] == [int(row[k]) for k in (*pm.GROUPS, *pr.COSTS)]
-    for variant in competitors(versions, meta["sources"]):
+        if not holdout:
+            assert columns[label] == pr.replay.Replay(workload, folder / "gas.tsv", label).used
+            assert summary[-1][3:] == [int(row[k]) for k in (*pm.GROUPS, *pr.COSTS)]
+    for variant in competitors(versions, meta["sources"], frozen):
         run(*variant)
 
     tables = {"settings.tsv": pm.tsv(summary), "gas.tsv": gas_table(workload, columns),
               "inputs.json": json.dumps(meta, indent=2, sort_keys=True)+"\n"}
+    if holdout:
+        baseline = pr.metadata(OUT)
+        assert [r[:3] for r in summary[1:]] == [[r[k] for k in summary[0][:3]] for r in frozen]
+        assert baseline["historySHA256"] == training.digest
+        for k in ("images", "versions", "sources", "hardfork"):
+            assert baseline[k] == meta[k], f"{k} changed since selection"
+        tables["history.jsonl"] = sample
     if lean:
         with TemporaryDirectory() as tmp:
             tsv = Path(tmp) / "gas.tsv"
@@ -146,6 +176,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="parent of " + ", ".join(PROJECTS) + ", or fresh staging directory")
     parser.add_argument("--lean", type=Path, help="check gas and effects in Lean and write a fresh .lean file")
+    parser.add_argument("--holdout", action="store_true", help="new history, frozen programs and compiler choices")
+    parser.add_argument("--linked", type=Path, help="also check the dual-history PoolLeanOps package")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
@@ -153,20 +185,34 @@ def main():
     if not __debug__:
         parser.error("assertions must be enabled")
     args = parser.parse_args()
+    if args.linked:
+        if not args.holdout or not args.check:
+            parser.error("--linked requires --holdout --check")
+        plan = pm.fixed_project.read(pp.OUT / "holdout" / "PoolLeanOps.json")
+        _, _, info = pm.checked_images(args.linked, plan, pm.liq.SHARE)
+        original = pr.metadata(pp.OUT / "compact")
+        assert info["history"] == {**plan.history.report(), "forecasts": original["forecasts"]}
+        assert plan.profiles == original["compilerOptions"]
+        for sub, replay in zip(("compact", "holdout"), plan.history.replays, strict=True):
+            folder = pp.OUT / sub
+            assert replay.workload.digest == pr.metadata(folder)["historySHA256"]
+            assert replay.column == "PoolLeanOps" and replay.digest == pm.digest((folder / "gas.tsv").read_bytes())
+        assert all(info["images"][k].items() >= image.items() for k, image in original["images"]["PoolLeanOps"].items())
     if args.prepare_gas:
-        if args.lean or args.root.exists():
-            parser.error("--prepare-gas needs a fresh directory and cannot issue a certificate")
+        if args.holdout or args.lean or args.root.exists():
+            parser.error("--prepare-gas needs a fresh directory and cannot use --lean or --holdout")
         return prepare(args.root)
     if args.lean:
         pr.auto_trust.check_output(args.lean, "native")
-    tables = measure(args.root, args.lean)
+    dest = pp.OUT / "holdout" if args.holdout else OUT
+    tables = measure(args.root, args.lean, args.holdout)
     print(tables["settings.tsv"], end="")
     for name, text in tables.items():
         if args.write:
-            OUT.mkdir(parents=True, exist_ok=True)
-            (OUT / name).write_text(text)
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / name).write_text(text)
         if args.check:
-            assert (OUT / name).read_bytes() == text.encode(), f"{name} differs"
+            assert (dest / name).read_bytes() == text.encode(), f"{name} differs"
 
 
 if __name__ == "__main__":
