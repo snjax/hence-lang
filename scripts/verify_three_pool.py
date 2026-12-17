@@ -89,7 +89,7 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
-                     "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalReplay",
+                     "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalDialogue",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport")
 
 
@@ -244,6 +244,11 @@ def replay_report(history, trust, requests=None):
                         setName=count, keys="actual root and nested frames")
     if requests is not None and getattr(history, "execution", None) is not None:
         inputs["execution"] = history.execution
+    inputs["lp"]["dialogues"] = dict(
+        theorem="JournalReplay.Dialogues", scope="selected requests only",
+        method="set_name(string,string)", view="owner()", count=count,
+        source="executed STATICCALL", includesDiscarded=True,
+        checks=["caller plan", "both ABIs", "client view", "client storage", "child observation"])
     journals["inputs"] = inputs
     from fixed_project_replay import CreationReplay
     if isinstance(history, CreationReplay):
@@ -337,6 +342,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   JournalReplay.Classified deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
     (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
   JournalReplay.divergence journalClient journalModels deployment journalInputs = none ∧
+  JournalReplay.Dialogues journalClient journalModels deployment journalInputs lpAddress
+    (EVM.methodID "set_name(string,string)") (EVM.methodID "owner()") {journal_queries(history, requests)} ∧
   ProjectReplay.BooksFromActivation boot body [(init1,image1),(init2,image2)] trace0 books ∧
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress CurveLP.External.core ∧
@@ -396,7 +403,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
       (token := lpAddress) (c := CurveLP.External.withKeys d) present
     exact ⟨present, IR.Auto.Batch.ProjectReplay.initialized writable
       (CurveLP.Bootstrap.repr issuer0 lpName lpSymbol 18 d.live) clean0⟩
-  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, admissible, catalog, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, admissible, catalog, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
@@ -406,6 +413,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · exact IR.Auto.Batch.JournalReplay.linked journals origins
   · exact catalog.classified admissible (by native_decide)
   · native_decide
+  · exact IR.Auto.Batch.JournalReplay.dialogues (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present
 """
@@ -428,6 +436,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n" if requests is not None else ""
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.JournalReplay\n"
             "import FormalEVM.IR.Auto.Batch.QueryNetwork\n"
+            "import FormalEVM.IR.Auto.Batch.JournalDialogue\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
 

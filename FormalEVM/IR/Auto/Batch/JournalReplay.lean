@@ -88,9 +88,11 @@ def Sample.tx (q : Sample) : ProjectReplay.Transaction :=
 /-- Audit an arbitrary sequence of fresh or discarded frames. A leaf may
     query the client through an isolated STATICCALL. Verify that interaction
     twice, once against the leaf DSL and again as a client view. -/
-def audit {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
-    (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample) :
-    Except String (σ × LeafReplay.Books) := do
+def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
+    (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample)
+    (observe : α → σ → LeafReplay.Books → Sample → Except String α) (seed : α) :
+    Except String ((σ × LeafReplay.Books) × α) := do
+  let mut acc := seed
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
   let mut state := initial
   let mut books := leaves
@@ -112,10 +114,17 @@ def audit {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
       ProjectReplay.checkViews routes m client state q.tx
       pure state
     ProjectReplay.checkStorage m after (o.pending.ledger.state.current client)
+    -- Even discarded attempts are observed, always in their own pre-state.
+    acc ← observe acc state books q
     if q.keep then
       state := after
       books := next
-  return (state,books)
+  return ((state,books),acc)
+
+def audit {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
+    (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample) :
+    Except String (σ × LeafReplay.Books) :=
+  (auditWith m client initial leaves samples (fun _ _ _ _ => pure ()) ()).map Prod.fst
 
 def visits (qs : List RecordedCall) :=
   qs.flatMap fun q => q.frame :: q.receipt.observed.map (·.frame)
@@ -155,6 +164,20 @@ theorem admits.sound {d keys xs} (ok : admits d keys xs = true) : Eligible d key
   | none => contradiction
   | some a => exact ⟨a,rfl,ready.sound ok⟩
 
+/-- Initialize the client and all monitored peers from their actual creations. -/
+def initializeBooks {σ : Type} (m : ProjectReplay.Model σ)
+    (models : List ProjectReplay.Transaction → List LeafReplay.Model)
+    (a : Deployment) (samples : List Sample) : Except String (σ × LeafReplay.Books) := do
+  let peers := models (a.creates ++ samples.map Sample.tx)
+  let mut books := []
+  for t in a.creates.dropLast do
+    books ← LeafReplay.inspect peers t a.entry none books
+  if let some reason := LeafReplay.missing peers books then throw reason
+  let args := decode (m.ctor.inputs.flatMap DSL.Fixed.Field.layout).length a.client.input
+  let .done s := m.ctor.init (ProjectReplay.context a.client) args | throw "client init failed"
+  ProjectReplay.checkStorage m s (a.entry.ledger.state.current a.client.target)
+  return (s,books)
+
 /-- Constructor and call semantics are checked separately from admission.
     Model builders discover their slots from the actual entered frames. -/
 def divergence {σ : Type} (m : ProjectReplay.Model σ)
@@ -162,19 +185,11 @@ def divergence {σ : Type} (m : ProjectReplay.Model σ)
     (d : Option Deployment) (xs : List ServiceReplay.Request) : Option String := do
   let some a := d | return "invalid deployment"
   let some (samples,_) := play a.entry xs | return "unsupported journal"
-  let peers := models (a.creates ++ samples.map Sample.tx)
-  let mut books := []
-  for t in a.creates.dropLast do
-    match LeafReplay.inspect peers t a.entry none books with
-    | .error e => return e
-    | .ok b => books := b
-  if let some reason := LeafReplay.missing peers books then return reason
-  let args := decode (m.ctor.inputs.flatMap DSL.Fixed.Field.layout).length a.client.input
-  let .done s := m.ctor.init (ProjectReplay.context a.client) args | return "client init failed"
-  let target := a.client.target
-  if let .error e := ProjectReplay.checkStorage m s (a.entry.ledger.state.current target) then return e
-  if let .error e := audit m target s books samples then return e
-  none
+  match initializeBooks m models a samples with
+  | .error reason => return reason
+  | .ok (s,books) =>
+    if let .error e := audit m a.client.target s books samples then return e
+    none
 
 def call (sender target : Address) (data : Bytes) (gas : Nat) (now : Fin EVM.modulus)
     (keep : Bool) : Request := {

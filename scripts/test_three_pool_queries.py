@@ -103,6 +103,11 @@ def inputs(work, package, rows):
     assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
     assert not extra["lp"]["covered"] and extra["lp"]["setName"] == 3
+    dialogue = extra["lp"]["dialogues"]
+    assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
+    assert dialogue["source"] == "executed STATICCALL" and dialogue["includesDiscarded"]
+    assert dialogue["method"] == "set_name(string,string)" and dialogue["view"] == "owner()"
+    assert "JournalReplay.Dialogues journalClient journalModels deployment journalInputs lpAddress" in proof.read_text()
     assert "JournalReplay.Catalogued deployment" in proof.read_text()
     assert "JournalReplay.Classified deployment" in proof.read_text()
     assert "JournalReplay.Linked boot body" in proof.read_text()
@@ -133,6 +138,7 @@ def test(work, package):
     assert selected["source"] == "trace inputs" and selected["count"] == 10
     assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]
     assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 3
+    assert selected["lp"]["dialogues"]["count"] == 3
     inputs(work, package, rows)
     mixed = replay["activation"]["interleaved"]
     assert lp["methods"] == 14 and lp["queries"]["visits"] == 3 and lp["excluded"] == []

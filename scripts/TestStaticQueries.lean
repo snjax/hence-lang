@@ -3,7 +3,7 @@ import FormalEVM.CurveLP.Catalog
 import FormalEVM.CurveLP.Replay
 import FormalEVM.ThreePool.Code
 import FormalEVM.IR.Auto.Batch.QueryNetwork
-import FormalEVM.IR.Auto.Batch.JournalReplay
+import FormalEVM.IR.Auto.Batch.JournalDialogue
 
 /-! Exercise the real LP and pool images. Only concrete frame replay opts
 into bounded writers. The local selector profile remains unchanged. -/
@@ -55,10 +55,11 @@ private def rejected {α : Type} (x : Except String α) (reason : String) : Exce
   if msg != reason then throw msg
 
 /-- Keep the outer ABI and bytes identical. Only change the source interaction. -/
-private def replaceQuery (books : Books) (q : DSL.Interaction) : Except String Books := do
+private def replaceQuery (books : Books) (q : DSL.Interaction)
+    (body := DSL.CurveLP.rename.method.body.tail) : Except String Books := do
   let some i := books.lookup 303 | throw "missing LP"
   let a := DSL.CurveLP.rename
-  let m := {a.method with body := ⟨[],.call q⟩ :: a.method.body.tail}
+  let m := {a.method with body := ⟨[],.call q⟩ :: body}
   let p := {DSL.CurveLP.program with writers := [{a with method := m}]}
   if !p.runtime.valid || p.abi != DSL.CurveLP.program.abi then throw "invalid DSL variant"
   let model := {lp with program := .bounded p}
@@ -100,6 +101,29 @@ private def requests (start : State × Books) (correct : DSL.Fixed.Endpoint Nat)
     JournalReplay.audit {ctor := ⟨[],fun _ _ => pure 111⟩,methods := [endpoint],slots := fun _ => []}
       202 111 books qs
   let _ ← check correct start.2
+  let selector := EVM.methodID "set_name(string,string)"
+  let view := EVM.methodID "owner()"
+  let model : ProjectReplay.Model Nat :=
+    {ctor := ⟨[],fun _ _ => pure 111⟩,methods := [correct],slots := fun _ => []}
+  let record := JournalReplay.observe model 202 303 selector view
+  let (_,rows) ← JournalReplay.auditWith model 202 111 start.2 qs record []
+  if rows.length != 2 || rows.reverse.map (·.parent) != JournalReplay.selected 303 selector qs ||
+      !rows.all (JournalReplay.Dialogue.valid model 202) then throw "missing discarded dialogue"
+  let q :: _ := qs | throw "missing discarded sample"
+  -- Equal calldata, selector and encoded return word. Neither comparing bytes
+  -- alone nor invoking the two DSLs independently detects this ABI change.
+  let wrongType ← replaceQuery start.2
+    ⟨.scalar "issuer",{DSL.CurveLP.owner with output := .uint},[],.abi,.closed⟩
+    (⟨[],.require (.eq (.response 0) (.lit 111)) none⟩ :: DSL.CurveLP.labels)
+  let _ ← check correct wrongType
+  rejected (record [] 111 wrongType q) "query ABI differs"
+  let wrongView := {correct with header.outputs := [.scalar .uint]}
+  let _ ← check wrongView start.2
+  rejected (JournalReplay.observe {model with methods := [wrongView]} 202 303 selector view []
+    111 start.2 q) "query ABI differs"
+  rejected (record [] 111 start.2 {q with receipt.result.observed := []}) "view observation differs"
+  rejected (JournalReplay.observe model 202 303 selector (EVM.methodID "admin()") []
+    111 start.2 q) "unexpected static view"
   rejected (check (DSL.Fixed.query "owner" [] .address fun s _ => DSL.Fixed.Flow.done (s+1))
     start.2) "DSL output differs"
   let wrong ← replaceQuery start.2 ⟨.addr 101,DSL.CurveLP.owner,[],.abi,.closed⟩
