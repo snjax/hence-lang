@@ -1,0 +1,94 @@
+import FormalEVM.IR.Auto.ServiceNetwork
+import FormalEVM.Proof.Bundle
+import FormalEVM.Market.Delivery
+import FormalEVM.Market.StateHistory
+
+namespace FormalEVM.TestServiceNetwork
+open World World.Execution IR.Auto.ServiceReplay Proof
+
+set_option maxRecDepth 32000
+set_option maxHeartbeats 3000000
+
+private def sender : Address := 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+private def owner : Address := 0xe7f1725e7734ce288f8367e1bb143e90bb3f0512
+private def boot (bs : Bytes) : Bytes :=
+  [52,96,13,87,96,bs.length.toUInt8,128,96,17,95,57,95,243,91,95,95,253] ++ bs
+private def leaf : Bundle.Item :=
+  {target := 0x5fbdb2315678afecb367f032d93f642f64180aa3, init := boot [0],
+   image := [0], limit := 53515, paid := 53515}
+private def host : Bundle.Item :=
+  let code := [0x5f,0x5f,0x5f,0x5f,0x5f,0x73] ++ EVM.write 20 leaf.target.val ++ [0x5a,0xf1,0]
+  {target := owner, init := boot code, image := code, limit := 59565, paid := 59565}
+private def initial : Bundle.Ledger := {state := {}}
+
+private theorem direct : Bundle.Certified sender 0 [leaf,host] := by certify_bundle
+
+-- Arbitrary calldata, sender, gas, static flag, opening and outer discard.
+-- No run, child or receipt assumption, including for an empty request list.
+example {xs : List Request} (fit : ∀ i ∈ xs, i.frame.value = 0 ∧
+    i.frame.owner = owner ∧ i.frame.codeAt = owner) :
+    ∃ qs k last, driveJournal (Bundle.result initial [leaf,host]) xs = some (qs,k) ∧
+      qs.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
+      Recorded host.image owner (fun _ _ => True) host.post qs last ∧
+      k.ledger.state.current owner = last.current ∧ ServiceNetwork.Observed [leaf,host] qs k :=
+  (show ServiceNetwork host [leaf,host] (Bundle.result initial [leaf,host]) (fun _ _ => True)
+    from by link_service direct).recorded
+    (ServiceNetwork.freeCalls fun i h => ⟨(fit i h).1,(fit i h).2.1,(fit i h).2.2,fun _ => trivial⟩)
+
+-- Omitting the real child, entering a precompile or allowing an unsupported
+-- extra image must fail. A dynamic CALL cannot use the direct rule.
+example : Bundle.Closed [host] = false := by native_decide
+example : Bundle.Closed [{leaf with target := 1}] = false := by native_decide
+example : ([host.image, leaf.image, [0xf0]] : List Bytes).all Coverage.accepts = false := by
+  native_decide
+private def market : Bundle.Item :=
+  {target := owner, init := Market.init, image := Market.code, limit := 742708, paid := 742708}
+example : Bundle.Closed [leaf,market] = false := by native_decide
+
+private theorem deployed : Bundle.Certified sender 0 [leaf,market] := by
+  have receipt : market.Receipt sender :=
+    (Market.deploy sender.val owner.val [] 742708 (by decide) (fun _ _ => False)).1
+  certify_bundle
+
+-- Real dynamic code and a second linked runtime. The only descendant
+-- premise concerns native precompiles. No images or outcomes are supplied.
+example {scope : LP.Scope} {xs : List Request} (sep : LP.Separate scope)
+    (fit : Eligible owner (Market.Replay.Inputs scope) Coverage.Ordinary
+      (Bundle.result initial [leaf,market]) xs) :
+    ∃ qs k last u, driveJournal (Bundle.result initial [leaf,market]) xs = some (qs,k) ∧
+      Market.Audit scope DSL.empty (qs.map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
+      DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u ∧
+      k.ledger.state.current owner = last.current ∧ ServiceNetwork.Observed [leaf,market] qs k := by
+  have net : ServiceNetwork market [leaf,market]
+      (Bundle.result initial [leaf,market]) Coverage.Ordinary := by link_service deployed
+  obtain ⟨qs,k,last,ran,_,record,slots,history⟩ := net.recorded fit
+  have recorded : Market.Recorded scope owner market.post
+      (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last := by repack_service record
+  obtain ⟨u,audit,valid,clean,post⟩ :=
+    (Market.delivery.many sender.val market.limit [] (by decide) sep recorded).2
+  exact ⟨qs,k,last,u,ran,audit,valid,clean,post,slots,history⟩
+
+-- An independent historical certificate has a different admission shape.
+example {scope : LP.Scope} {st qs last}
+    (record : Recorded Exchange.code owner
+      (fun j f => j.ledger.balance f.owner < EVM.modulus ∧
+        ∀ m, Exchange.Decodes m (Pure.input f) →
+          Exchange.Uses scope (context j f) (Pure.input f) m) st qs last) :
+    Exchange.Recorded scope owner st (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last := by
+  repack_service record
+
+-- Neither an omitted domain proof nor a change to the outer rollback bit
+-- can be supplied by repacking a structurally similar receipt.
+example {scope : LP.Scope} {st qs last}
+    (_record : Recorded Market.code owner (fun _ _ => True) st qs last)
+    (_full : Recorded Market.code owner (Market.Replay.Inputs scope) st qs last) : True := by
+  fail_if_success
+    have : Market.Recorded scope owner st (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last :=
+      by repack_service _record
+  fail_if_success
+    have : Market.Recorded scope owner st (qs.map (RecordedCall.pack
+        (fun j f a keep => Exchange.Invocation.mk j f a (!keep)))) last :=
+      by repack_service _full
+  trivial
+
+end FormalEVM.TestServiceNetwork
