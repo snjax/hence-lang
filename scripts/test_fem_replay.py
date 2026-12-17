@@ -109,7 +109,8 @@ def check(report, folder, market, compare):
                                                  scope="sampled coin balances and allowances or checked extension",
                                                  lpAccounting=dict(
                                                      theorem="ProjectReplay.ProfileAccounting",
-                                                     methods=["totalSupply", "mint", "burnFrom"],
+                                                     methods=["totalSupply", "mint", "burnFrom",
+                                                              "balanceOf", "allowance", "transfer"],
                                                      scope="any represented boundary followed by covered "
                                                            "direct and nested LP inputs",
                                                      initialized=dict(

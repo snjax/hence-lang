@@ -88,7 +88,10 @@ def receipts(folder):
 
 
 def build_replay():
-    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap")
+    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog")
+
+
+LP_METHODS = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
 
 
 def lp_suffix(history):
@@ -119,7 +122,7 @@ def replay_report(history, trust):
     start, = (t for t in history.workload.trace if t["type"] == "CREATE" and t["role"] == "pool")
     skip, visits = lp_suffix(history)
     lp_history = dict(theorem="ProjectReplay.ProfileAccounting",
-                      methods=["totalSupply", "mint", "burnFrom"],
+                      methods=LP_METHODS,
                       scope="any represented boundary followed by covered direct and nested LP inputs",
                       initialized=dict(theorem="ProjectReplay.Initialized", starts=initializations(history),
                                        scope="all balances and allowances, covered direct and nested LP inputs"),
@@ -163,11 +166,8 @@ def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
     defs += "def books : List ProjectReplay.Book := [" + ", ".join(books) + "]\n"
     skip, visits = lp_suffix(history)
     defs += f"""def lpAddress : World.Address := {addresses["lp"]}
-def lpCatalog : Leaf.Catalog LP.Scope :=
-  ⟨CurveLP.External.profile,CurveLP.External.entries,
-   fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩,CurveLP.External.implemented⟩
+def lpCatalog := CurveLP.External.catalog
 def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
-def lpScope : LP.Scope := fun _ _ => True
 """
     bases = initializations(history)
     handoff = bases[0]["transaction"]
@@ -176,7 +176,7 @@ def lpScope : LP.Scope := fun _ _ => True
         defs += f"def setup{i} := ((trace0.drop {handoff}).take {i}).map ProjectReplay.setup\n"
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ lpTags.length = 13 ∧ {claim}) ∧
   (lpVisits.length = {visits} ∧ lpCatalog.covers lpAddress lpVisits = true ∧
-    lpCatalog.entries.map (·.name) = ["totalSupply","mint","burnFrom"]) ∧
+    lpCatalog.entries.map (·.name) = {json.dumps(LP_METHODS)}) ∧
   ProjectReplay.FromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     (Timed.Calls.AssetsAccounted CurveLP.External.profile) [(init1,image1),(init2,image2)] trace0 ∧
@@ -184,11 +184,12 @@ def lpScope : LP.Scope := fun _ _ => True
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     ThreePool.effects [(init1,image1),(init2,image2)] trace0 roots ∧
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
+  ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress CurveLP.External.core ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog ∧
 """
     for i in range(len(bases)):
         statement += f"""  ProjectReplay.Initialized boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog
-    setup{i} lpScope (DSL.CurveLP.initial issuer{i}.val lpName lpSymbol 18 0) ∧
+    setup{i} () (DSL.CurveLP.initial issuer{i}.val lpName lpSymbol 18 0) ∧
 """
     proof = """  have network : IR.Auto.FrameProof.Remote.networkChecks ThreePool.code ThreePool.roles
       [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
@@ -202,17 +203,18 @@ def lpScope : LP.Scope := fun _ _ => True
       bound active (by native_decide)
   have role := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
     (token := lpAddress) (c := lpCatalog) (by native_decide)
-  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, role, """ + "?_, " * len(bases) + """?_⟩
+  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, ?_, role, """ + "?_, " * len(bases) + """?_⟩
   · native_decide
   · native_decide
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
+  · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed (by native_decide)
 """
     for i in range(len(bases)):
         proof += f"""  · exact IR.Auto.Batch.ProjectReplay.initialized role
-      (CurveLP.Bootstrap.repr issuer{i} lpName lpSymbol 18 lpScope) (by native_decide)
+      (CurveLP.Bootstrap.repr issuer{i} lpName lpSymbol 18 CurveLP.External.allPairs) (by native_decide)
 """
     return ("import FormalEVM.CurveLP.Replay\n"
-            "import FormalEVM.CurveLP.Bootstrap\n", defs, statement, proof)
+            "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
 
 def request(files, *, peers=None, native_images=False, history=None):

@@ -1,5 +1,6 @@
 import FormalEVM.CurveLP.Replay
 import FormalEVM.CurveLP.Bootstrap
+import FormalEVM.CurveLP.Catalog
 
 /-! Exercise the actual specialized LP image against the Bounded source.
     Include two different instances and a successful child in a reverted
@@ -22,11 +23,7 @@ private def boot (j : State) (books : Books) (token : Address) : Except String (
 private def call (sender : Address) (sig : String) (xs : List Nat) : World.Frame :=
   ⟨303,303,sender,0,EVM.write 4 (EVM.methodID sig) ++ xs.flatMap (EVM.write 32),200000,false⟩
 
-private def catalog : Leaf.Catalog LP.Scope :=
-  ⟨CurveLP.External.profile,CurveLP.External.entries,
-    fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩,CurveLP.External.implemented⟩
-
-private def covers := catalog.covers 303
+private def covers := CurveLP.External.catalog.covers 303
 private def issue := call 101 "mint(address,uint256)" [101,100]
 private def setup := call 101 "set_minter(address)" [202]
 
@@ -67,6 +64,21 @@ private def initialized (issuer : Address) (frames : List Frame) : Bool := Id.ru
 #guard !covers [{issue with data := issue.data.take 67}]
 #guard !covers [call 101 "mint(address,uint256)" [2^160,1]]
 
+private def movement := call 101 "transfer(address,uint256)" [102,7]
+private def grant := call 101 "approve(address,uint256)" [202,1]
+private def limits := call 202 "allowance(address,address)" [101,202]
+
+-- The original catalog remains usable with arbitrary sparse scopes. The
+-- extension reads any allowance and cannot certify an allowance write.
+#guard !CurveLP.External.core.covers 303 [limits]
+#guard covers [issue,movement,call 101 "balanceOf(address)" [102],limits]
+#guard covers [{movement with readOnly := true},{movement with gas := 0}]
+#guard !covers [call 101 "balanceOf(address)" [2^160]]
+#guard !covers [call 101 "allowance(address,address)" [101,2^160]]
+#guard !covers [call 101 "transfer(address,uint256)" [2^160,1]]
+#guard !covers [grant]
+#guard !covers [call 202 "transferFrom(address,address,uint256)" [101,102,1]]
+
 private def nested (f : Frame) (answer : Exit) :=
   let outer := {issue with owner := 202, codeAt := 202}
   let receipt : Outcome := ⟨{ledger := {state := {}}},.reverted [],1,[⟨.call 0,f,answer,0⟩]⟩
@@ -78,6 +90,8 @@ private def nested (f : Frame) (answer : Exit) :=
 #guard covers (nested issue .exception)
 #guard !covers (nested setup (.returned []))
 #guard !covers (nested setup (.reverted []))
+#guard covers (nested movement .exception)
+#guard !covers (nested grant (.returned (EVM.write 32 1)))
 
 private def series : List World.Frame := [
   call 101 "mint(address,uint256)" [101,100],
