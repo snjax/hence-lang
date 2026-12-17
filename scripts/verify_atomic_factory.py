@@ -115,13 +115,14 @@ def main():
     parser.add_argument("history", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--trust", required=True, choices=["native"])
+    parser.add_argument("--compact", action="store_true")
     parser.add_argument("--source", type=Path, default=ROOT / "examples/historical")
     args = parser.parse_args()
     report = json.loads(market.bounded(args.history, 1_000_000), object_pairs_hook=verify.unique)
     lake_build.build(*MODULES)
     files = market.emit(args.source)
     from backend.atomic_factory import build
-    boot, code = build(next(market.images(files)))
+    boot, code = build(next(market.images(files)), compact=args.compact)
     certify(files, boot, code, report, args.out)
     print("Verified factory deployment and", len(report["calls"]), "concrete transactions")
 

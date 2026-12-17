@@ -32,14 +32,14 @@ inductive Operation where
 
 /-- The selector and the address must be complete. A zero address is a valid
     ABI argument even if the operation will subsequently reject it. -/
-def decode (cfg : Config) (data : EVM.Bytes) (value : Nat) : Option Operation := do
-  guard (value == 0 && data.length ≥ 36 && valid cfg)
+def decode (cfg : Config) (data : EVM.Bytes) (value : Nat) : Option Operation :=
   let token := EVM.read 32 (data.drop 4)
-  guard (Ty.address.fits token)
   let tag := EVM.read 4 data
-  if tag == selector cfg.lookupABI then return .lookup token
-  guard (tag == selector cfg.createABI)
-  return .create token
+  if value = 0 ∧ 36 ≤ data.length ∧ Ty.address.fits token ∧ valid cfg then
+    if tag = selector cfg.lookupABI then some (.lookup token)
+    else if tag = selector cfg.createABI then some (.create token)
+    else none
+  else none
 
 def setupData (cfg : Config) (token : Nat) : EVM.Bytes :=
   EVM.write 4 (selector cfg.setupABI) ++ EVM.write 32 token

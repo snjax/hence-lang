@@ -1,0 +1,78 @@
+import FormalEVM.DSL.AtomicFactory
+import FormalEVM.Proof.Arithmetic
+import FormalEVM.Proof.Steps
+import FormalEVM.World.LocalCreatePath
+
+/-! The public entry theorem is independent of a proposed router layout,
+    instruction sequence or gas table. Invalid inputs must execute a concrete
+    empty REVERT (or run out of gas) before any stateful instruction. -/
+namespace FormalEVM.IR.Auto.FactoryEntry
+open DSL.AtomicFactory EVM
+
+def nonzero : Option Operation → Option Operation
+  | some (.create t) => if t = 0 then none else some (.create t)
+  | op => op
+
+def route (cfg : Config) (i : Input) := nonzero (decode cfg i.data i.value)
+
+def token (i : Input) := read 32 (i.data.drop 4)
+def tag (i : Input) := read 4 i.data
+
+private theorem unpack (v n t sig get create : Nat) (ok : Bool) (good : ok = true) :
+    nonzero (if v = 0 ∧ 36 ≤ n ∧ decide (t < 2^160) ∧ ok then
+      if sig = get then some (.lookup t)
+      else if sig = create then some (.create t) else none
+    else none) =
+    if v = 0 ∧ 36 ≤ n ∧ t < 2^160 then
+      if sig = get then some (.lookup t)
+      else if sig = create ∧ t ≠ 0 then some (.create t) else none
+    else none := by
+  simp only [good, decide_eq_true_eq, and_true]
+  grind [nonzero]
+
+theorem classify {cfg : Config} (ok : valid cfg = true) (i : Input) :
+    route cfg i =
+    if i.value = 0 ∧ 36 ≤ i.data.length ∧ token i < 2^160 then
+      if tag i = DSL.AtomicFactory.selector cfg.lookupABI then some (.lookup (token i))
+      else if tag i = DSL.AtomicFactory.selector cfg.createABI ∧ token i ≠ 0 then
+        some (.create (token i))
+      else none
+    else none := by
+  exact unpack i.value i.data.length (token i) (tag i) (DSL.AtomicFactory.selector cfg.lookupABI)
+    (DSL.AtomicFactory.selector cfg.createABI) (valid cfg) ok
+
+theorem narrow (x : Nat) : (x >>> 160) = 0 ↔ x < 2^160 := by
+  rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_zero_iff_lt (by decide)]
+
+def atLoad (code : Bytes) (i : Input) (stack : List Nat) : Prop :=
+  ∃ cost pc, Path code i {} cost ⟨pc,stack,[]⟩ ∧ (code[pc]?.getD 0).toNat = 0x54
+
+def denied (code : Bytes) (i : Input) : Prop :=
+  ∃ cost a, Path code i {} cost a ∧ step code i a = .halt 0 true []
+
+def Matches (cfg : Config) (code : Bytes) (i : Input) : Prop :=
+  match route cfg i with
+  | none => denied code i
+  | some (.lookup t) => atLoad code i [t]
+  | some (.create t) => atLoad code i [t,t]
+
+def Dispatch (cfg : Config) (code : Bytes) : Prop :=
+  valid cfg = true ∧ ∀ i, Matches cfg code i
+
+open World.Execution
+
+def Rejects (cfg : Config) (code : Bytes) : Prop :=
+  ∀ (j : State) (f : World.Frame), j.ledger.code f.codeAt = code →
+    World.Calls.precompile f.codeAt = false → route cfg (World.Pure.input f) = none →
+    ∃ cost, LocalCreate.run j f = some (if f.gas < cost then ⟨j,.exception,0,[]⟩
+      else ⟨j,.reverted [],f.gas-cost,[]⟩)
+
+theorem Dispatch.rejects {cfg : Config} {code : Bytes} (h : Dispatch cfg code) :
+    Rejects cfg code := by
+  intro j f img ordinary invalid
+  have path := h.2 (World.Pure.input f)
+  rw [Matches, invalid] at path
+  obtain ⟨cost,_,p,stop⟩ := path
+  exact ⟨cost,LocalCreate.run_revert p stop img ordinary⟩
+
+end FormalEVM.IR.Auto.FactoryEntry
