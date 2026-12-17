@@ -157,6 +157,81 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project.profiles(hints)
 
+    def test_cost_profile(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "project.json"
+
+            def manifest(example, **options):
+                spec = {k: str(EXAMPLES / v) for k, v in json.loads(example.read_bytes()).items()}
+                if "history" in options:
+                    del spec["clientScope"], spec["peerScope"]
+                source.write_text(json.dumps(dict(spec, optimization="auto-cost", **options)))
+                return project.read(source)
+
+            for example in (POOL, MARKET):
+                plan = manifest(example)
+                expected = project.automatic_profiles(False, latest=True, paired_client=example == POOL)
+                self.assertTrue(expected["client"]["minimax_dispatch"])
+                expected["client"]["minimax_dispatch"] = False
+                self.assertEqual(plan.profiles, expected)
+            for invalid in ([], {}, {"token": 1}, {"client": -1}, {"providers": True}, {"client": 1.5}):
+                with self.assertRaisesRegex(ValueError, "expectedCalls"):
+                    manifest(POOL, expectedCalls=invalid)
+            spec = json.loads(source.read_text())
+            spec.update(optimization="auto-latest", expectedCalls={"client": 1})
+            source.write_text(json.dumps(spec))
+            with self.assertRaisesRegex(ValueError, "requires optimization=auto-cost"):
+                project.read(source)
+
+            pool = ROOT / "bench/results/project_pool"
+            # The held-out workload expands coverage, never the training weights.
+            history = dict(file=str(pool / "history.jsonl"), clientRole="pool", replay=[
+                dict(gas=str(pool / "compact/gas.tsv"), column="PoolLeanOps"),
+                dict(file=str(pool / "holdout/history.jsonl"), gas=str(pool / "holdout/gas.tsv"),
+                     column="PoolLeanOps")])
+            for counts in ({}, {"client": 0}, {"providers": 200}, {"client": 8000, "providers": 19}):
+                config = {"expectedCalls": counts} if counts else {}
+                plan = manifest(POOL, history=history, **config)
+                self.assertTrue(plan.guided)
+                forecasts = {}
+                for i, role in enumerate(("client", "providers")):
+                    opts = project.generation_options(plan, i, forecasts)
+                    self.assertNotIn("expected_calls", opts)
+                    data = opts["workload"]({})
+                    self.assertEqual(data["expected_calls"], counts.get(role, (57, 37)[i]))
+                    self.assertEqual(sum(data["call_weights"].values()), (57, 73)[i])
+                    self.assertEqual(data, forecasts[i])
+                    scope = plan.peer_requests if i else plan.requests
+                    union = {q for rec in plan.history.replays for q in rec.workload.requests[i]}
+                    self.assertGreater(len(union), len(set(plan.history.requests[i])))
+                    self.assertEqual(set(scope), union)
+
+    def test_cost_horizon(self):
+        from backend import fixed_dispatch
+        from test_fixed_dispatch import getters
+
+        spec = {k: str(EXAMPLES / v) for k, v in json.loads(MARKET.read_bytes()).items()}
+        budgets = (10, 10000)
+        tags = range(1, 14)
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "project.json"
+            candidates = []
+            for calls in budgets:
+                source.write_text(json.dumps(dict(spec, optimization="auto-cost", expectedCalls={"client": calls})))
+                opts = project.generation_options(project.read(source), 0, {})
+                out = getters(tags, **opts)
+                self.assertEqual(getters(tags, match_code=out.code), out)
+                candidates.append(out)
+            small, busy = candidates
+            self.assertTrue(small.encoding.startswith("linear"))
+            self.assertEqual(busy.encoding, "absolute")
+            self.assertLess(len(small.code), len(busy.code))
+            for horizon, winner, other in zip(budgets, candidates, reversed(candidates), strict=True):
+                def estimate(image):
+                    price = fixed_dispatch.hits(image.dispatch_tags, image.mode, image.encoding)
+                    return len(tags) * fixed_dispatch.deployment(image.code, None) + horizon * price
+                self.assertLess(estimate(winner), estimate(other))
+
     def test_minimax_profile(self):
         for name in ("Market", "Pool"):
             original = project.read(EXAMPLES / (name + "Auto.json"))

@@ -101,12 +101,15 @@ def profiles(spec, *, base=Path()):
     return result
 
 
-def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False, packed=False, stack=False, sized=False, latest=False, paired_client=False):
+def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False,
+                       memory=False, packed=False, stack=False, sized=False, latest=False,
+                       cost=False, paired_client=False):
     """Use the linked layout search without asking the author to pick EVM encodings.
 
     Only local, certified pair providers can omit the entry guard. A client can
     have outbound calls even if the recorded workload never reached one.
     """
+    latest = latest or cost
     sized = sized or latest
     stack = stack or sized
     packed = packed or stack
@@ -127,8 +130,10 @@ def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, gua
         client["guard_args"] = True
     if compact or entry:
         client["compact_sequences"] = True
+    # Budgeted projects retain the same checked alternatives, but rank by
+    # deployment plus weighted calls without first minimizing worst routing gas.
     if minimax or entry:
-        client["minimax_dispatch"] = True
+        client["minimax_dispatch"] = not cost
     if latest and paired_client:
         # Pair operations can share debit checks, ABI guards and log tails
         # even in a client that also calls other contracts. Keep its guard.
@@ -151,8 +156,11 @@ def read(source):
     spec = json.loads(source.read_text(), object_pairs_hook=unique)
     required = {"client", "providers", "rules"}
     if (not isinstance(spec, dict) or not required <= spec.keys() or
-            spec.keys() - required - {"clientScope", "peerScope", "optimization", "checks", "history"}):
-        raise ValueError("project needs client, providers, rules and optionally clientScope, peerScope, optimization, checks, history")
+            spec.keys() - required - {"clientScope", "peerScope", "optimization", "checks", "history", "expectedCalls"}):
+        raise ValueError("project needs client, providers, rules and optionally clientScope, peerScope, optimization, expectedCalls, checks, history")
+    cost = spec.get("optimization") == "auto-cost"
+    if not cost and "expectedCalls" in spec:
+        raise ValueError("top-level expectedCalls requires optimization=auto-cost")
 
     def path(name):
         if not isinstance(name, str) or not name.strip():
@@ -203,7 +211,7 @@ def read(source):
     minimax = spec.get("optimization") == "auto-minimax"
     compact = spec.get("optimization") == "auto-compact"
     entry = spec.get("optimization") == "auto-entry"
-    latest = spec.get("optimization") == "auto-latest"
+    latest = cost or spec.get("optimization") == "auto-latest"
     sized = latest or spec.get("optimization") == "auto-sized"
     stack = sized or spec.get("optimization") == "auto-stack"
     packed = stack or spec.get("optimization") == "auto-packed"
@@ -255,7 +263,15 @@ def read(source):
     if auto:
         hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard,
                                    memory=memory, packed=packed, stack=stack, sized=sized, latest=latest,
-                                   paired_client=latest and views.pair_layout(paths[0].read_text()))
+                                   cost=cost, paired_client=latest and views.pair_layout(paths[0].read_text()))
+        if "expectedCalls" in spec:
+            budgets = spec["expectedCalls"]
+            if not isinstance(budgets, dict) or not budgets or budgets.keys() - hints.keys():
+                raise ValueError("expectedCalls needs client and/or providers counts per deployment")
+            for role, count in budgets.items():
+                if type(count) is not int or count < 0:
+                    raise ValueError(f"expectedCalls.{role} must be a natural number")
+                hints[role]["expected_calls"] = count
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided,
                    proposal=proposal, **primary)
 
@@ -305,9 +321,15 @@ def certify(plan, items, trust, out):
 def generation_options(plan, i, forecasts):
     options = plan.profiles.get("providers" if i else "client", {}).copy()
     if plan.guided:
+        # Override only the horizon. Preserve measured frequencies (including
+        # misses), allowance histories and zero-value transfer estimates.
+        budget = options.pop("expected_calls", None)
+
         def forecast(methods):
             n = plan.indices.count(i) if i else 1
             forecasts[i] = fixed_project_history.forecast(plan.history.requests[i], n, methods)
+            if budget is not None:
+                forecasts[i]["expected_calls"] = budget
             return forecasts[i]
         options["workload"] = forecast
         if options.get("invert_max") and options.get("compact_indexed"):
