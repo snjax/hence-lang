@@ -86,6 +86,13 @@ NETWORK = "Batch.ProjectReplay.ProjectNetwork"
 SYMBOLIC = "Batch.ProjectReplay.ProjectSymbolic"
 
 
+def role_evidence(pos, i, direct):
+    member = "(.tail _ " * pos + "(.head _)" + ")" * pos
+    policy = (f"(fun _ => by rfl) (fun _ => clearImage{i})" if direct else
+              "(by intro h; contradiction) (by intro h; contradiction)")
+    return member, policy
+
+
 def _composition(roles, inputs, modes, certificate, tag, starts):
     """One proof tree for arbitrary deployments and concrete call histories."""
     others = "[" + ", ".join(f"(init{i}, image{i})" for i in modes) + "]"
@@ -94,10 +101,8 @@ def _composition(roles, inputs, modes, certificate, tag, starts):
     model = f"({NETWORK}.main {inputs[0]})"
     rule = f"({NETWORK}.clientRule {certificate})"
     for pos, (i, address) in enumerate(roles):
-        member = "(.tail _ " * pos + "(.head _)" + ")" * pos
+        member, policy = role_evidence(pos, i, modes[i])
         active = starts(pos, member)
-        policy = (f"(fun _ => by rfl) (fun _ => clearImage{i})" if modes[i] else
-                  "(by intro h; contradiction) (by intro h; contradiction)")
         args = f"{images} {tag} {i} {address} {inputs[i]}{modes[i]}"
         model = f"({NETWORK}.combine {model}\n      ({NETWORK}.provider {args}))"
         instance = (f"({NETWORK}.providerRule (i := {i}) (x := {address}) Provider{i}.certified "

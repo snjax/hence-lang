@@ -152,13 +152,13 @@ def controls(linked):
                        "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "ServiceRootInputs", "FundedInputs", "TokenPeers", "JournalTree"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity",
                         "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts", "IR.Auto.Batch.ProjectTemplate",
-                        "IR.Auto.Batch.ProjectContinuation"])
+                        "IR.Auto.Batch.ProjectProviders"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
         modules.extend(["IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults"])
         probes.extend(["RoleShares", "RoleSeed", "RoleInventory", "PairDomain", "PairInterleave",
                        "PairMixedResults", "PairNetwork", "ServiceUnlocked", "ProjectNetwork", "ProjectSymbolic",
-                       "ProjectUpgrade", "ProjectContinuation"])
+                       "ProjectUpgrade", "ProjectContinuation", "ProjectProviders"])
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenPeer",

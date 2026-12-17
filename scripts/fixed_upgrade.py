@@ -90,7 +90,8 @@ def pair_upgrade(specs, retention, witness, *, extra=None):
     for version, ns, boot, code, _ in specs:
         tag = version[0]
         binders.append(f"p{tag} router{tag} gs{tag} reads{tag} writes{tag}")
-        args = f"""{boot} {code} p{tag} _root_.{ns}.init {version}.slots {version}.pairBase
+        image = f"{version}Init {version}Image" if extra is not None else f"{boot} {code}"
+        args = f"""{image} p{tag} _root_.{ns}.init {version}.slots {version}.pairBase
       {version}.condition router{tag} {version}.events _root_.{ns}.methods gs{tag} reads{tag} writes{tag}"""
         images.append(args)
         suffix = str(views._suffix_hint(bytes(boot))).lower()
@@ -102,6 +103,8 @@ def pair_upgrade(specs, retention, witness, *, extra=None):
     layout = "Earlier.slots Later.slots Earlier.pairBase Later.pairBase"
     link = layout + " Earlier.condition Later.condition migrate"
     _, ns, _, code, _ = specs[-1]
+    if extra is not None:
+        code = "LaterImage"
     methods = f"routerL Later.events _root_.{ns}.methods gsL readsL writesL"
     args = f"""{images[0]} migrate {code}
       Later.slots Later.pairBase Later.condition {methods}"""
@@ -213,7 +216,8 @@ def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
   {extend} a to _root_.{new}.State
 {projection}def previous := {columns} _root_.{old}.State
 def current := {columns} _root_.{new}.State
-{declaration}def Delivery : Prop :=
+{declaration}set_option maxHeartbeats 16000000 in
+def Delivery : Prop :=
 {delivery}
 #eval IO.println ("ABI " ++ (Lean.toJson [{interfaces}]).compress)
 end FormalEVM.Request

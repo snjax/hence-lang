@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import fixed_project as project
+import fixed_pair_certificate
+import fixed_project_replay as network
 import fixed_roles
 import fixed_upgrade as upgrade
 import fixed_upgrade_books as books
@@ -107,14 +109,14 @@ class Mixed:
 
     modules = ("IR.Auto.InferRoles", "IR.Auto.Batch.PairMixedUpgrade", "IR.Auto.Batch.RoleNetwork",
                "IR.Auto.Batch.PairUpgradeBooks", "IR.Auto.Batch.ProjectTemplate",
-               "IR.Auto.Batch.ProjectContinuation")
+               "IR.Auto.Batch.ProjectProviders")
 
     def __init__(self, assignments, groups, plans, trust, *, scoped):
         self.plan = plans[0]
         self.trust = trust
         self.scoped = scoped
         self.peer_requests = books.combined_scope(plans) if scoped else []
-        self.providers = groups[0][1:] if self.peer_requests else []
+        self.providers = groups[0][1:]
         self.declarations = "open EVM IR.Auto.FrameProof DSL.Fixed\n" + assignments
         proof = ["open IR.Auto.FrameProof"]
         actions = fixed_roles.ACTIONS
@@ -134,15 +136,53 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
         self.proof = "\n".join(proof)
 
     def accounts(self, specs, abi, replacement):
+        self.peer_specs = specs
+        if not self.peer_requests:
+            return
         spec, proof = books.generate(self.plan, specs, abi, self.peer_requests, replacement, self.trust)
         self.declarations += spec
         self.proof += proof
         self.witness = "accounts, " + self.witness
 
+    def provider_histories(self, records, deploys, closed, model, term):
+        """Share one set of certified method partitions for each distinct provider image."""
+        binders, witnesses, conditions, claims, terms = [], [], [], [], []
+        inputs = {}
+        for i, (v, name, _, code, _) in enumerate(self.peer_specs, 1):
+            mode, _ = fixed_pair_certificate.entry_proof(bytes(code), local=True)
+            binders.append(f"plan{i} router{i} groups{i} rd{i} wr{i}")
+            witnesses.extend(f"{v}.{key}" for key in ("creationPlan", "router", "groups", "pairReadIds", "pairWriteIds"))
+            conditions.append(f"← {v}.safe_eq")
+            args = (f"EarlierPeers.creation{i} EarlierPeers.runtime{i} plan{i} _root_.{name}.init "
+                    f"{v}.slots {v}.pairBase {v}.condition router{i} {v}.events _root_.{name}.methods "
+                    f"groups{i} rd{i} wr{i}{mode}")
+            claims.append(f"PairCertificate {args}")
+            terms.append(f"{v}.certified")
+            inputs[i] = v, args, mode
+            if mode:
+                self.proof += (f"theorem clearImage{i} : ServiceReplay.Unlocked.image EarlierPeers.runtime{i} "
+                               f"= true := by {closed}\n")
+        txs = (f"(ProjectReplay.ProjectSymbolic.history ((EarlierInit, EarlierImage) :: initialPeers) "
+               f"{records} rootDeploy)")
+        ns = "ProjectReplay.ProjectNetwork"
+        for pos, (i, d) in enumerate(zip(self.plan.indices, deploys, strict=True)):
+            v, args, mode = inputs[i]
+            member, policy = network.role_evidence(pos, i, mode)
+            active = f"(ProjectReplay.ProjectSymbolic.active valid rolesMatch {member})"
+            rule = (f"({ns}.throughRule (i := {i}) (x := {d}.addr) upgradedCoverage "
+                    f"{v}.certified {policy} (by rfl) {member} {active})")
+            model = (f"({ns}.combine {model}\n          "
+                     f"({ns}.through LaterImage {txs} {d}.addr {args}))")
+            term = f"({term}).attach {rule}"
+        statement = f"(∃ {' '.join(binders)}, " + " ∧\n    ".join(claims) + " ∧\n    "
+        proof = (f"(by\n      refine ⟨{', '.join(witnesses)}, ?_⟩\n"
+                 f"      rw [{', '.join(conditions)}]\n      exact ⟨{', '.join(terms)}, ")
+        return statement, proof, model, term
+
     def claim(self, args, specs):
         """The same plans and router witnesses appear in both histories and the switch."""
         _, name, boot, runtime, _ = specs[0]
-        replacement = specs[1][3]
+        _, _, next_boot, replacement, _ = specs[1]
         indices = self.plan.indices
         others = "[" + ", ".join(f"(EarlierPeers.creation{i}, EarlierPeers.runtime{i})"
                                   for i in range(1, len(self.plan.paths))) + "]"
@@ -151,33 +191,37 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
         roles = "[" + ", ".join(f"({i}, {d}.addr)" for i, d in zip(indices, deploys, strict=True)) + "]"
         binders = " ".join(["rootDeploy", *deploys])
         self.declarations += f"""
-def initialCreation : Bytes := {boot}
-def initialRuntime : Bytes := {runtime}
-def upgradedRuntime : Bytes := {replacement}
+def EarlierInit : Bytes := {boot}
+def EarlierImage : Bytes := {runtime}
+def LaterInit : Bytes := {next_boot}
+def LaterImage : Bytes := {replacement}
 def initialPeers : ProjectReplay.Images := {others}
 """
         closed = auto_trust.Tactics(self.trust).closed
         self.proof += f"""
 theorem initialCoverage :
-    ((initialCreation, initialRuntime) :: initialPeers).all
+    ((EarlierInit, EarlierImage) :: initialPeers).all
       (fun i => World.Execution.Coverage.accepts i.2) = true := by {closed}
-theorem upgradedCoverage : World.Execution.Coverage.accepts upgradedRuntime = true := by {closed}
+theorem upgradedCoverage : World.Execution.Coverage.accepts LaterImage = true := by {closed}
 """
-        online = f"""(∀ {binders} : ProjectReplay.ProjectSymbolic.Deploy,
-      ProjectReplay.ProjectSymbolic.Family initialCreation initialRuntime initialPeers
+        head, evidence, model, result = self.provider_histories(
+            records, deploys, closed, f"(ProjectReplay.ProjectNetwork.continuation {args})",
+            "(prior.2.upgrade Earlier.certified compatible).continueWith Later.certified upgradedCoverage")
+        online = head + f"""(∀ {binders} : ProjectReplay.ProjectSymbolic.Deploy,
+      ProjectReplay.ProjectSymbolic.Family EarlierInit EarlierImage initialPeers
         _root_.{name}.init EarlierPeers.targets {records} rootDeploy {roles}
-        (ProjectReplay.ProjectNetwork.continuation {args}))"""
-        term = f"""(fun {binders} valid rolesMatch selected =>
-      let prior := ProjectReplay.ProjectSymbolic.family (ps := {records}) (c := rootDeploy)
-        (targets := EarlierPeers.targets) (declared := {roles})
-        Earlier.certified.installed initialCoverage
-        (fun _ _ => ProjectReplay.ProjectNetwork.clientRule Earlier.certified) valid rolesMatch selected
-      ⟨prior.1, (prior.2.upgrade Earlier.certified compatible).continueWith Later.certified upgradedCoverage⟩)"""
+        {model}))"""
+        term = evidence + f"""(fun {binders} valid rolesMatch selected =>
+        let prior := ProjectReplay.ProjectSymbolic.family (ps := {records}) (c := rootDeploy)
+          (targets := EarlierPeers.targets) (declared := {roles})
+          Earlier.certified.installed initialCoverage
+          (fun _ _ => ProjectReplay.ProjectNetwork.clientRule Earlier.certified) valid rolesMatch selected
+        ⟨prior.1, {result}⟩)⟩)"""
         if not self.scoped:
             self.witness = term
             return online
         self.witness = term + ", " + self.witness
-        accounts = "TokenAccounts ∧\n    " if self.providers else ""
+        accounts = "TokenAccounts ∧\n    " if self.peer_requests else ""
         return online + " ∧\n    " + accounts + f"""Remote.Supplies EarlierPeers.roles EarlierPeers.images ∧
     Remote.Services Remote.quiet EarlierPeers.roles EarlierPeers.images ∧
     Asset.MixedUpgrade {args}
@@ -258,7 +302,8 @@ def verify(old, first, new, second, *, trust=None, out=None):
     auto_trust.publish(out, proof, report)
     print("Verified both linked projects independently and preserved provider images, interfaces and addresses.")
     print("Client storage and ABI are preserved. Original methods agree on identical inputs and transcripts.")
-    print("Fresh deployments and admitted journals cross replacement under a joint key separation check.")
+    print("Fresh deployments and admitted journals cross replacement for the client and every provider.")
+    print("DSL histories require separation of each address's combined keys before and after replacement.")
     print("Direct histories require coverage, separated keys and supported child frames in both versions.")
     if requests:
         print(f"Verified pair-key separation for {len(requests)} requests decoded under both client ABIs.")
@@ -271,7 +316,7 @@ def verify(old, first, new, second, *, trust=None, out=None):
         print(f"Token accounts span replacement under the combined provider scope ({len(peers)} requests).")
         print("Provider origins must cover both segments, including direct calls and every child visit.")
     else:
-        print("Token accounting across replacement needs both client and provider scopes.")
+        print("No static allowance domains. Provider histories use the keys of all actual visits.")
     print("Proxy execution and cross-version economic rules are outside this theorem.")
 
 

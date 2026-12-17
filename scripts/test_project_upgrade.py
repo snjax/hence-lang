@@ -211,10 +211,15 @@ def linked(folder, packages):
     print("SharePool 13 -> 14 methods checked. Swapped role addresses and altered deliveries were rejected.")
 
 
-def check_network(text):
+def check_network(text, indices):
     args = text.split("PairHistory.Upgrade ", 1)[1].split("\n#eval", 1)[0]
-    assert "ProjectReplay.ProjectSymbolic.Family initialCreation initialRuntime initialPeers" in text
-    assert "ProjectReplay.ProjectNetwork.continuation " + args + ")) ∧" in text
+    assert "ProjectReplay.ProjectSymbolic.Family EarlierInit EarlierImage initialPeers" in text
+    assert "ProjectReplay.ProjectNetwork.continuation " + args + ")\n" in text
+    assert text.count("ProjectNetwork.through LaterImage ") == len(indices)
+    assert text.count("ProjectNetwork.throughRule ") == len(indices)
+    for pos, i in enumerate(indices):
+        assert f"peer{pos}.addr EarlierPeers.creation{i} EarlierPeers.runtime{i} plan{i} " in text
+        assert f"(i := {i}) (x := peer{pos}.addr) upgradedCoverage Provider{i}.certified " in text
     return args
 
 
@@ -236,7 +241,7 @@ def check_artifacts(folder, proof, first, second):
     assert f"def replacement : Bytes := {replacement}\n" in text
     assert text.count("Asset.throughUpgrade ") == 1
     # One set of existential plan, router and endpoint witnesses for all histories.
-    args = check_network(text)
+    args = check_network(text, [1, 1])
     assert ("Asset.MixedUpgrade " + args + "\n      EarlierPeers.targets LaterPeers.targets "
             "EarlierPeers.roles EarlierPeers.images scopeInputs ∧") in text
     for package, count in ((first, 13), (second, 14)):
@@ -281,7 +286,7 @@ def multiple_tokens(folder, *, scoped=True):
     groups = [result.items for result in generated]
     proof, report = up.migration(plans, groups, "native", requests)
     assert report["theorem"] == "FormalEVM.Request.delivered"
-    check_network(proof)
+    check_network(proof, [1, 2])
     if not scoped:
         assert all(tag not in proof for tag in ("PairScope.Both", "TokenAccounts", "Asset.MixedUpgrade"))
         print("Upgrade replay passed without client or token request lists.")
