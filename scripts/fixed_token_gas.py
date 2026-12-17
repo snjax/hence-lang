@@ -3,7 +3,7 @@ import hashlib
 import json
 
 from backend import fixed, fixed_remote
-from bundle import fields, nat
+import fixed_forecast_receipts
 import verify
 
 
@@ -105,28 +105,46 @@ def describe(report, data, files):
     }
 
 
-FORECAST = "IR.Auto.Batch.ForecastWorld"
+FORECAST = "IR.Auto.Batch.ForecastReceipt"
 THEOREM = "FormalEVM.FixedGas.verifiedForecast"
 
 
 def forecast_source(ns, *, address=False):
     slots = "slots, scalarSlots" if address else "slots"
     return f"""
-def forecastRows := Calls.Forecast.materialize forecast <| Calls.Forecast.certify _root_.{ns}.init forecast
+def forecastRows := Calls.Forecast.price code forecast creationPlan <|
+  Calls.Forecast.materialize forecast <| Calls.Forecast.certify _root_.{ns}.init forecast
   (Calls.Forecast.table (reads := true) tokenReads (fun h e => Calls.Forecast.ofRead tokenEffects h e))
   (Calls.Forecast.table (reads := false) tokenMoves (fun h e => Calls.Forecast.ofMove h e))
 
 def answers := (forecastRows.map Subtype.val).getD []
 
 theorem verifiedForecast :
-    Calls.Forecast.CheckedWorld boot code creationPlan _root_.{ns}.init slots forecast answers := by
+    Calls.Forecast.CheckedWorld boot code creationPlan _root_.{ns}.init slots forecast (answers.map Prod.fst) ∧
+    Calls.Forecast.Priced code forecast creationPlan answers := by
   have ok := Calls.Forecast.extract forecastRows (by native_decide)
-  exact Calls.Forecast.linked entries (Calls.Forecast.launch (safe := Safe) deployed (by intro a h; first | exact h | exact h.1)
+  exact ⟨Calls.Forecast.linked entries (Calls.Forecast.launch (safe := Safe) deployed (by intro a h; first | exact h | exact h.1)
     (by intro a; simp [{slots}, EVM.modulus]) (by decide +kernel) (by decide +kernel)
-    ok.1) ok.2
+    ok.1.1) ok.1.2,ok.2⟩
 
-def forecastJson (a : Calls.Forecast.Answer) : Json :=
+def childJson (x : World.Execution.Observation) : Json :=
   Json.mkObj [
+    ("sender", toJson x.frame.sender.val), ("target", toJson x.frame.codeAt.val),
+    ("data", toJson (x.frame.data.map UInt8.toNat)),
+    ("output", toJson ((World.Calls.data x.exit).map UInt8.toNat)),
+    ("static", toJson (x.kind == .staticCall)), ("gas", toJson x.frame.gas),
+    ("used", toJson (x.frame.gas - x.gasLeft))]
+
+def logJson (x : Storage.Log) : Json :=
+  Json.mkObj [("address", toJson x.address), ("topics", toJson x.topics),
+    ("data", toJson (x.data.map UInt8.toNat))]
+
+def forecastJson (x : Calls.Forecast.Quote) : Json :=
+  let (a,r) := x
+  Json.mkObj [
+    ("intrinsic", toJson r.intrinsic), ("gross", toJson r.gross),
+    ("refund", toJson r.refund), ("used", toJson r.used),
+    ("logs", toJson (r.logs.map logJson)), ("children", toJson (r.children.map childJson)),
     ("signature", toJson a.signature), ("frame", toJson a.frame),
     ("returns", toJson a.returns), ("requests", toJson a.requests),
     ("cells", toJson (a.cells.map fun (peer, cell) =>
@@ -148,13 +166,9 @@ def forecast_report(report, data, raw, audit):
         if (not method or type(call.get("frame")) is not int or
                 any(call.get(k) != method[k] for k in ("signature", "frame", "requests"))):
             raise ValueError("Forecast differs from certified method")
-        if not isinstance(call.get("cells"), list):
-            raise ValueError("Missing Fixed forecast token cells")
-        for cell in call["cells"]:
-            fields(cell, ("token", "slot"))
-            if nat(cell["token"], 160) not in peers:
-                raise ValueError("Unlisted Fixed forecast token")
-            nat(cell["slot"], 256)
+        fixed_forecast_receipts.validate(request, call, inputs["client"])
+        if any(child["target"] not in peers for child in call["children"]):
+            raise ValueError("Unlisted Fixed forecast token")
     report["token"]["requests"] = {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "deployment": data["deployment"],
@@ -164,7 +178,9 @@ def forecast_report(report, data, raw, audit):
                  "Each frame budget guarantees success and ABI return words for that input "
                  "in a concrete journal with the client's deployed storage and the certified "
                  "token code and slots computed from the seeds. Calls start with zero value, "
-                 "depth, transient storage and warm sets. No live state or token deployment "
+                 "depth and transient storage. Only sender, client and precompiles start warm. "
+                 "Exact costs and receipts use the specified frame budget, including calldata "
+                 "and the capped refund in used. No live state or token deployment "
                  "history is verified.",
         "trust": audit,
         "calls": calls,

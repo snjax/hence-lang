@@ -39,7 +39,8 @@ def materialize {P : List Answer → Prop} (b : Batch)
 
 def snapshot (c : Bytes) (b : Batch) (st : Storage.State) (l : Ledger) (q : Query) : State :=
   let slots := fun x => if x = b.client then st.current else storage b l x
-  {ledger := {
+  {warm := fun x => x == q.sender || x == b.client || World.Calls.precompile x
+   ledger := {
     state := {timestamp := ⟨q.timestamp % modulus, Nat.mod_lt _ (by decide)⟩,
               original := slots, current := slots}
     code := fun x => if x = b.client then c else if x.val ∈ b.peers then Token.code else []}}

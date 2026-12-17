@@ -212,6 +212,9 @@ def main():
     run(sys.executable, "-B", "scripts/test_proxy_relay.py")
     run(sys.executable, "-B", "scripts/test_guarded_providers.py", *(["--lean"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_pair_preflight.py")
+    run(sys.executable, "-B", "scripts/test_fixed_forecast_audit.py")
+    if not args.linked:
+        run(sys.executable, "-B", "scripts/test_fixed_predictions.py", "--parser-only")
     run(sys.executable, "-B", "scripts/proxy_admin.py", "--check")
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
@@ -271,6 +274,8 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")
         run(sys.executable, "-B", "scripts/test_fixed_deposits.py")
         anvil = ["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []
+        run(sys.executable, "-B", "scripts/test_fixed_forecast_plans.py")
+        run(sys.executable, "-B", "scripts/test_fixed_predictions.py", *anvil)
         run(sys.executable, "-B", "scripts/test_fixed_vault_admin.py", *anvil)
         run(sys.executable, "-B", "scripts/test_fixed_send_logs.py")
         run(sys.executable, "-B", "scripts/test_fixed_send_logs.py", "--funded", *anvil)
