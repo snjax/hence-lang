@@ -30,8 +30,8 @@ private def rename := EVM.write 4 renameID ++ EVM.write 32 64 ++ EVM.write 32 96
   EVM.write 32 0 ++ EVM.write 32 0
 private def req (data : EVM.Bytes) (keep := true) (gas := 500000) (caller : Address := 101) :=
   call caller 303 data gas 1 keep
-private def change (issuer : Nat) (keep := true) :=
-  req (EVM.write 4 (EVM.methodID "set_minter(address)") ++ EVM.write 32 issuer) keep
+private def change (issuer : Nat) (keep := true) (caller : Address := 101) :=
+  req (EVM.write 4 (EVM.methodID "set_minter(address)") ++ EVM.write 32 issuer) keep (caller := caller)
 private def short := req (EVM.write 4 renameID ++ EVM.write 32 64)
 private def getter := req (EVM.write 4 (EVM.methodID "name()"))
 
@@ -110,6 +110,23 @@ private def test : Except String Unit := do
       if truncated.receipt.result.exit != .reverted [] || poor.receipt.result.exit != .exception ||
           !truncated.receipt.children.isEmpty || !poor.receipt.children.isEmpty then
         throw "mistook early failure for native call"
+  -- A successful handoff does not freeze the issuer under the direct
+  -- envelope. The old issuer loses permission, but a root whose sender is
+  -- the pool itself can still hand off to any address. Exercise both sides
+  -- of the native range and check the first unsupported call after settlement.
+  for addr in List.range 12 do
+    let xs := [change 202,change addr,writer,change addr (caller := 202),writer]
+    let native := 1 ≤ addr && addr ≤ 10
+    let samples ← checkPrefix a xs (if native then 4 else 5) addr
+    let [handoff,denied,authorized,reassigned] := samples.take 4
+      | throw "missing handoff prefix"
+    if handoff.receipt.result.exit != .returned [] || denied.receipt.result.exit != .reverted [] ||
+        reassigned.receipt.result.exit != .returned [] then throw "unexpected reassignment"
+    checkQuery authorized 202 (.returned (EVM.write 32 111)) (.returned [])
+    if !native then
+      let some emptyIssuer := samples[4]? | throw "unexpected native obstruction"
+      checkQuery emptyIssuer (Fin.ofNat _ addr) (.returned []) (.reverted [])
+
   -- Raw machine completion alone cannot admit a malformed root envelope.
   let forged := [{writer with fee := some 0}]
   if (JournalReplay.inspect a.entry forged).1.length != 1 || direct a forged || complete a forged then
