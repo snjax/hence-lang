@@ -1,4 +1,5 @@
 """Run one Market regression against the frozen modules owned by check.py."""
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -14,6 +15,8 @@ def main():
     sys.argv = [str(path)]
     if name in {"surface", "segments"}:
         sys.argv.append("--linked")
+    if name in {"lp_limits", "trade"} and os.environ.get("FIXED_ANVIL") == "1":
+        sys.argv.append("--anvil")
     with lake_build.prebuilt_imports():
         runpy.run_path(str(path), run_name="__main__")
 
