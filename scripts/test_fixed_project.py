@@ -21,6 +21,33 @@ POOL = EXAMPLES / "Pool.json"
 
 
 class TestProject(unittest.TestCase):
+    def test_auto_profile(self):
+        for name in ("Market", "Pool"):
+            plan = project.read(EXAMPLES / (name + "Auto.json"))
+            self.assertTrue(plan.guided)
+            self.assertEqual(plan.profiles, project.automatic_profiles(True))
+            self.assertNotIn("guarded", plan.profiles["client"])
+            self.assertFalse(plan.profiles["providers"]["guarded"])
+            self.assertIsNotNone(plan.peer_requests)
+            forecasts = {}
+            for i in range(2):
+                options = project.generation_options(plan, i, forecasts)
+                options["workload"]({})
+                self.assertNotIn("expected_calls", options)
+                self.assertEqual(sum(forecasts[i]["call_weights"].values()), len(plan.history.requests[i]))
+        spec = json.loads(MARKET.read_bytes())
+        for key, value in spec.items():
+            spec[key] = str(EXAMPLES / value)
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "project.json"
+            source.write_text(json.dumps(dict(spec, optimization="auto")))
+            plan = project.read(source)
+            self.assertFalse(plan.guided)
+            self.assertEqual(project.generation_options(plan, 0, {})["expected_calls"], 0)
+            source.write_text(json.dumps(dict(spec, optimization="automatic")))
+            with self.assertRaises(ValueError):
+                project.read(source)
+
     def test_receipts(self):
         plan = project.read(REPLAY)
         history = plan.history

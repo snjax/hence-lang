@@ -23,14 +23,7 @@ def check_scope(traced, name, requests):
     return dict(observed=len(seen), declared=len(keys))
 
 
-def replay(package):
-    metadata = dict(versions=pm.toolchain.activate(), hardfork="Cancun")
-    source = pm.EXAMPLES / "Pool.json"
-    files = ["Pool.json", *json.loads(source.read_bytes()).values()]
-    metadata["sources"] = {f: pm.digest((pm.EXAMPLES / f).read_bytes()) for f in files}
-    plan = pm.fixed_project.read(source)
-    assert plan.roles == dict.fromkeys(ROLES[:-1], "provider1")
-    paths, abis, metadata["project"] = pm.checked_images(package, plan, pm.liq.SHARE)
+def exercise(paths, abis):
     with pm.chain.anvil() as rpc:
         pm.check_gas_schedule(rpc)
         history = pm.History(rpc, paths, abis, roles=ROLES)
@@ -39,11 +32,23 @@ def replay(package):
         assert tuple(history.roles.values()) == ROLES
         x, y, pool = history.roles
         pm.liq.share.transfers(traced, pool, (x, y))
-        metadata["keys"] = {name: check_scope(traced, name, requests)
-                            for name, requests in ((traced.client, plan.requests),
-                                                   (traced.provider, plan.peer_requests))}
     assert {s["method"] for s in history.steps if s["group"] == "market"} == pm.liq.share.PUBLIC.keys()
     assert any(not s["ok"] and s["children"] for s in history.steps)
+    return history, traced
+
+
+def replay(package):
+    metadata = dict(versions=pm.toolchain.activate(), hardfork="Cancun")
+    source = pm.EXAMPLES / "Pool.json"
+    files = ["Pool.json", *json.loads(source.read_bytes()).values()]
+    metadata["sources"] = {f: pm.digest((pm.EXAMPLES / f).read_bytes()) for f in files}
+    plan = pm.fixed_project.read(source)
+    assert plan.roles == dict.fromkeys(ROLES[:-1], "provider1")
+    paths, abis, metadata["project"] = pm.checked_images(package, plan, pm.liq.SHARE)
+    history, traced = exercise(paths, abis)
+    metadata["keys"] = {name: check_scope(traced, name, requests)
+                        for name, requests in ((traced.client, plan.requests),
+                                               (traced.provider, plan.peer_requests))}
     keys = ("index", "group", "role", "method", "ok")
     rows = [[*keys, "children", "logs", "Pool"]]
     for step, gas in zip(history.steps, history.gas, strict=True):

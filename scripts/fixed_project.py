@@ -86,6 +86,20 @@ def profiles(spec, *, base=Path()):
     return result
 
 
+def automatic_profiles(guided):
+    """Use the linked layout search without asking the author to pick EVM encodings.
+
+    Only local, certified pair providers can omit the entry guard. A client can
+    have outbound calls even if the recorded workload never reached one.
+    """
+    common = dict(mixed_jumps=True, place_methods=True)
+    if not guided:
+        common["expected_calls"] = 0
+    return dict(client=dict(**common, share_payments=True),
+                providers=dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
+                               compact_indexed=True, compact_pairs=True))
+
+
 def read(source):
     spec = json.loads(source.read_text(), object_pairs_hook=unique)
     required = {"client", "providers", "rules"}
@@ -132,14 +146,15 @@ def read(source):
             if any(same_obligations(option, other) for other in (primary, *checks.values())):
                 raise ValueError("duplicate set of proof obligations")
             checks[name] = option
-    hints = profiles(spec.get("optimization", {}), base=source.parent)
+    auto = spec.get("optimization") == "auto"
+    hints = {} if auto else profiles(spec.get("optimization", {}), base=source.parent)
     history, guided = None, False
     if "history" in spec:
         h = spec["history"]
         if (not isinstance(h, dict) or not {"file", "clientRole"} <= h.keys()
                 or h.keys() - {"file", "clientRole", "optimize", "replay"} or type(h.get("optimize", False)) is not bool):
             raise ValueError("history requires file, clientRole and optionally optimize, replay")
-        guided = h.get("optimize", False)
+        guided = h.get("optimize", auto)
         if guided and any(opt.keys() & {"expected_calls", "call_weights", "call_history", "zero_transfer_percent"}
                           for opt in hints.values()):
             raise ValueError("history optimization conflicts with explicit forecasts")
@@ -167,6 +182,8 @@ def read(source):
             if any(same_obligations(option, other) for other in seen):
                 raise ValueError("duplicate set of proof obligations after inferring history scope")
             seen.append(option)
+    if auto:
+        hints = automatic_profiles(guided)
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

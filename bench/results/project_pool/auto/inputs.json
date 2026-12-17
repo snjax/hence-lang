@@ -1,0 +1,82 @@
+{
+  "compilerOptions": {
+    "client": {
+      "mixed_jumps": true,
+      "place_methods": true,
+      "share_payments": true
+    },
+    "providers": {
+      "compact_debits": true,
+      "compact_indexed": true,
+      "compact_pairs": true,
+      "fuse_widths": true,
+      "guarded": false,
+      "mixed_jumps": true,
+      "place_methods": true
+    }
+  },
+  "forecasts": {
+    "client": {
+      "call_weights": {
+        "addLiquidity": 7,
+        "allowance": 3,
+        "approve": 5,
+        "balanceOf": 2,
+        "quoteX": 2,
+        "quoteY": 1,
+        "removeLiquidity": 13,
+        "seed": 6,
+        "sellX": 2,
+        "sellY": 2,
+        "totalShares": 2,
+        "transfer": 3,
+        "transferFrom": 9
+      },
+      "expected_calls": 57,
+      "zero_transfer_percent": 8
+    },
+    "provider1": {
+      "call_weights": {
+        "approve": 4,
+        "balanceOf": 41,
+        "transfer": 12,
+        "transferFrom": 16
+      },
+      "expected_calls": 37,
+      "zero_transfer_percent": 0
+    }
+  },
+  "hardfork": "Cancun",
+  "historySHA256": "576992e2a969e04f304f8f3902884ba53dc538be52eb5ee0f6e6a4a1fea274ad",
+  "images": {
+    "PoolAuto": {
+      "client": {
+        "creation": {
+          "bytes": 1435,
+          "sha256": "babde7ab456a0321410d3adae5176c3f456bc1110b0299192835f6d89fc00b94"
+        },
+        "runtime": {
+          "bytes": 1361,
+          "sha256": "7976701dac3745492013aa8b2d85c586b427404a17bc02281b86b13e2eecaf97"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 482,
+          "sha256": "cf9e07d5df5435005af5833e654809219ca283b76aa6ac9de9eabbaec9909b2d"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "184c4c9f01c2098d4e890fc05bf5f67ae41a1208e979a8a49cfb8b0e89db6b77"
+        }
+      }
+    }
+  },
+  "profileSHA256": "576992e2a969e04f304f8f3902884ba53dc538be52eb5ee0f6e6a4a1fea274ad",
+  "versions": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}
