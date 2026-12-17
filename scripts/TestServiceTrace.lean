@@ -36,30 +36,72 @@ private def p : DSL.Service.Program := {
   base := {contract := {name := "Echo", methods := []}}
   methods := [⟨"caller",[],[.address],false,.finish [] [.sender]⟩,
               ⟨"balance",[],[.uint],true,.finish [] [.scalar "$balance"]⟩] }
-private def caller : ValueReplay.Child :=
-  ⟨.staticCall,21,22,EVM.write 4 (EVM.methodID "caller()"),
-    .returned (EVM.write 32 21),700,50⟩
-private def paid : ValueReplay.Child :=
-  ⟨.call 5,21,22,EVM.write 4 (EVM.methodID "balance()"),
-    .returned (EVM.write 32 12),3000,90⟩
-private def tx : ValueReplay.Transaction :=
-  ⟨none,20,21,[],50000,27000,1,.returned [],[],[caller,paid],10,0,[]⟩
-private def world : World.Execution.State :=
-  {ledger := {state := {},balance := fun a => if a == 20 then 11 else if a == 22 then 7 else 0}}
-private def run (t : ValueReplay.Transaction) :=
-  match ServiceTrace.invoke p EVM.methodID world t [(22,[])] with
-  | .ok s => some (s.ledger.balance 21,s.ledger.balance 22)
-  | .error _ => none
 
-#guard run tx == some (5,12)
-#guard run {tx with result := .reverted []} == some (0,7)
-#guard run {tx with children := [paid,{paid with result := .returned (EVM.write 32 17)}]} == some (0,17)
-#guard run {tx with children := [paid,paid]} == none
-#guard run {tx with children := [{caller with result := .returned (EVM.write 32 20)}]} == none
-#guard run {tx with children := [{caller with sender := 30}]} == none
-#guard run {tx with children := [{caller with kind := .delegateCall}]} == none
-#guard run {tx with children := [{caller with target := 21}]} == none
-#guard run {tx with children := [{caller with target := 23},{paid with sender := 23}]} == none
-#guard run {tx with logs := [⟨22,[],[]⟩]} == none
+open World
+private def layout : ServiceTrace.Layout :=
+  {slot := fun _ => some 0, observed := [.scalar "x"]}
+private def entry (wei : Nat) : Execution.State :=
+  {ledger := {state := {},balance := fun a => if a == 22 then wei else 0}}
+private def caller : Frame := ⟨22,22,21,0,EVM.write 4 (EVM.methodID "caller()"),700,true⟩
+private def paid : Frame := ⟨22,22,21,5,EVM.write 4 (EVM.methodID "balance()"),3000,false⟩
+private def leaf (f : Frame) (n : Nat) (j := entry 12) (post := j) : FrameReplay.Node :=
+  .frame j f ⟨post,.returned (EVM.write 32 n),5,[]⟩ []
+
+private def run (cs : List (Kind × FrameReplay.Node)) (rollback := false) : Bool :=
+  let root : Frame := ⟨21,21,20,10,[],30000,false⟩
+  let result := if rollback then Exit.reverted [] else Exit.returned []
+  let n := FrameReplay.Node.frame (entry 7) root ⟨entry 7,result,0,[]⟩ cs
+  match ServiceTrace.visit p layout EVM.methodID 3 [] [(22,[])] n with
+  | .ok _ => true
+  | .error _ => false
+
+#guard run [(.staticCall,leaf caller 21),(.call 5,leaf paid 12)]
+#guard run [(.staticCall,leaf caller 21),(.call 5,leaf paid 12)] true
+#guard run [(.call 5,leaf paid 12),(.call 5,leaf paid 17 (entry 17))]
+#guard !run [(.call 5,leaf paid 12),(.call 5,leaf paid 12 (entry 17))]
+#guard !run [(.staticCall,leaf caller 20)]
+#guard !run [(.staticCall,leaf {caller with sender := 30} 21)]
+#guard !run [(.delegateCall,leaf caller 21)]
+#guard !run [(.staticCall,leaf {caller with codeAt := 21} 21)]
+
+-- Wrong return data, extra events and storage corruption cannot be hidden
+-- by an ancestor reverting. Each successful child is checked at its own exit.
+private def extra : Execution.State :=
+  {ledger := {state := {logs := [⟨22,[],[]⟩]}}}
+private def corrupt : Execution.State :=
+  {ledger := {state := {current := fun _ _ => 1}}}
+#guard !run [(.staticCall,leaf caller 20)] true
+#guard !run [(.staticCall,leaf caller 21 (entry 7) extra)] true
+#guard !run [(.staticCall,leaf caller 21 (entry 7) corrupt)] true
+#guard !run [(.staticCall,leaf caller 21 corrupt (entry 7))] true
+
+-- Execute a real STATICCALL returning to the active owner. A low stipend
+-- produces an exception. Even a matching revert without a lock is rejected.
+private def gate : Bytes := [0x5f,0x5c,0x60,6,0x57,0,0x5b,0x5f,0x5f,0xfd]
+private def reenter (code : Bytes) (busy : Bool) (gas := 200) (static := true) : Bool := Id.run do
+  let peer : Bytes := [0x5f,0x5f,0x5f,0x5f] ++ (if static then [] else [0x5f]) ++
+    [0x60,22,0x60,gas.toUInt8,if static then 0xfa else 0xf1,0]
+  let start : Execution.State := {ledger := {
+    state := {transient := fun a k => if a == 22 && k == 0 && busy then 1 else 0}
+    code := fun a => if a == 21 then peer else code }}
+  let f : Frame := ⟨21,21,22,0,[],40000,false⟩
+  let some r := FrameReplay.run start f | return false
+  if r.children.length != 1 || !r.result.exit.success then return false
+  let n := FrameReplay.Node.frame start f r.result r.children
+  match ServiceTrace.visit p layout EVM.methodID 2 [22] [(22,[])] n with
+  | .ok _ => return true
+  | .error _ => return false
+
+#guard reenter gate true
+#guard reenter gate true 119
+#guard reenter gate true 120
+#guard reenter gate true 200 false
+#guard !reenter gate false
+#guard !reenter [0x5f,0x5f,0xfd] false
+#guard !reenter [0x5f,0x5f,0xfd] true
+#guard !reenter [0] true
+#guard !reenter [0] true 200 false
 #guard (ServiceTrace.firstDivergence [] p {slot := fun _ => none} [] []).isSome
+
+#print axioms FrameReplay.run_result
 end TestServiceTrace

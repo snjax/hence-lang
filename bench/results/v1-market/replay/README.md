@@ -52,3 +52,9 @@ data and committed events. After each transaction it compares the pool fields,
 LP balances and allowances for all 64 ordered pairs of the eight participants,
 plus additional keys written by the model. This claim concerns the supplied
 history. It does not quantify over other callers or other transactions.
+
+`FrameReplay.run_result` equates the projection of the journal tree with
+`World.Execution.run`. The checker compares the depth of every entered call,
+checks successful pool frames even under a reverting parent, and requires
+the closed gate's exact refusal for a recursive entry, including STATICCALL.
+This replay mode rejects DELEGATECALL and does not admit flash callbacks.

@@ -34,8 +34,8 @@ def descendants(children, path, accounts, static=False):
         raise ValueError("expected child list")
     for c in children:
         sender, target = account(c["from"]), account(c["to"])
-        if sender != path[-1] or target in path or target not in accounts:
-            raise ValueError("expected an acyclic chain of declared accounts")
+        if sender != path[-1] or target not in accounts:
+            raise ValueError("expected a chain of declared accounts")
         amount = uint(c["value"])
         read_only = static or c["type"] == "STATICCALL"
         if c["type"] not in ("CALL", "STATICCALL") or (read_only and amount):
@@ -44,7 +44,7 @@ def descendants(children, path, accounts, static=False):
         limit, used = uint(c["gas"], 64), uint(c["gasUsed"], 64)
         if used > limit:
             raise ValueError("invalid child gas usage")
-        yield f'⟨{kind}, {sender}, {target}, {_bytes(c["input"])}, {_exit(c)}, {limit}, {used}⟩'
+        yield f'⟨{kind}, {sender}, {target}, {_bytes(c["input"])}, {_exit(c)}, {limit}, {used}, {len(path)}⟩'
         yield from descendants(c["children"], path + (target,), accounts, read_only)
 
 
@@ -132,10 +132,10 @@ class Replay:
 
 
 def _effects(t, before, used):
-    def frames(row):
+    def frames(row, depth=1):
         for c in row["children"]:
-            yield tuple(c[k] for k in ("type", "from", "to", "value", "input", "error", "output"))
-            yield from frames(c)
+            yield depth, tuple(c[k] for k in ("type", "from", "to", "value", "input", "error", "output"))
+            yield from frames(c, depth+1)
 
     delta = {k: n - before[k] for k, n in t["balances"].items()}
     delta[t["from"]] += used * t["effectiveGasPrice"]

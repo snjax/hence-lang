@@ -14,9 +14,9 @@ private def query (mode : DSL.Mutability) : Invocation :=
 
 private def child : ValueReplay.Child :=
   ⟨.staticCall,11,12,EVM.write 4 (EVM.methodID "read(address)") ++ EVM.write 32 14,
-   .returned (EVM.write 32 1),800,12⟩
+   .returned (EVM.write 32 1),800,12,1⟩
 
-private def payment : ValueReplay.Child := ⟨.call 7,11,13,[],.returned [5],2300,25⟩
+private def payment : ValueReplay.Child := ⟨.call 7,11,13,[],.returned [5],2300,25,1⟩
 
 private def event (n : Nat) : EVM.Storage.Log :=
   ⟨11,[EVM.keccak "Sample(address,uint256)".toUTF8.toList,11],EVM.write 32 n⟩
@@ -89,7 +89,7 @@ private def pay (cs : List ValueReplay.Child) (result : World.Exit) (static := f
 -- Zero sends use a zero grant, including in static mode.
 private def quiet : Plan := {
   result := .success [], trace := [.call (.send 13 0) (.send true [])] }
-private def zero : ValueReplay.Child := ⟨.call 0,11,13,[],.returned [],0,0⟩
+private def zero : ValueReplay.Child := ⟨.call 0,11,13,[],.returned [],0,0,1⟩
 #guard ok (check p 11 [zero] [] (.returned []) quiet true)
 #guard !ok (check p 11 [{zero with limit := 2300}] [] (.returned []) quiet true)
 #guard !ok (check p 11 [payment] [] (.returned [])

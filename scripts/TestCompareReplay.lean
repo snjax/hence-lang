@@ -11,14 +11,15 @@ def pay : Transaction := ⟨none, 20, 21, [], 50000, 21000, 2100000000, .returne
 def cheap := {pay with price := 1, balances := [(21,110),(20,1978890)]}
 def extra := {cheap with balances := [(20,1978880),(21,120)]}
 def costly := {pay with used := 22000, balances := [(20,1779890),(21,110)]}
-def called := {pay with children := [⟨.call 0,21,20,[],.returned [],2300,0⟩]}
-def read := {pay with children := [⟨.staticCall,21,20,[],.returned [],2300,0⟩]}
-def forwarded := {pay with children := [⟨.call 0,21,20,[],.returned [],3200,50⟩]}
+def called := {pay with children := [⟨.call 0,21,20,[],.returned [],2300,0,1⟩]}
+def read := {pay with children := [⟨.staticCall,21,20,[],.returned [],2300,0,1⟩]}
+def forwarded := {pay with children := [⟨.call 0,21,20,[],.returned [],3200,50,1⟩]}
 def missed := {pay with result := .reverted []}
 
 def differ (x y : Transaction) : Bool := (summarize budgets [x] [y]).map (·.differences) == some [1]
 def ok (x y : Transaction) : Bool := (summarize budgets [x] [y]).map (·.differences) == some []
 
+#guard differ called {called with children := called.children.map fun c => {c with depth := 2}}
 #guard summarize budgets [pay] [] == none
 #guard summarize budgets [pay] [{pay with now := 0}] == none
 #guard summarize budgets [pay] [{pay with value := 0}] == none

@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Batch.FrameReplay
 import FormalEVM.IR.Auto.Batch.ProjectReplay
 
 /-! Finite Cancun histories with ETH transfers. The input fixes initial balances,
@@ -20,11 +21,27 @@ structure Child where
   result : Exit
   limit : Nat
   used : Nat
+  depth : Nat
   deriving DecidableEq
 
-def child (o : Observation) : Child :=
+def child (o : Observation) (depth : Nat) : Child :=
   ⟨o.kind, o.frame.sender, o.frame.codeAt, o.frame.data, o.exit,
-    o.frame.gas, o.frame.gas - o.gasLeft⟩
+    o.frame.gas, o.frame.gas - o.gasLeft, depth⟩
+
+def edge (kind : Kind) (depth : Nat) : FrameReplay.Node → Child
+  | .frame _ f a _ => child ⟨kind,f,a.exit,a.gasLeft⟩ depth
+
+/-- Depth disambiguates repeated callers. The receipt length only bounds
+traversal here. It cannot truncate an actual execution. -/
+private def flatten : Nat → Nat → List (Kind × FrameReplay.Node) → Except String (List Child)
+  | 0, _, [] => pure []
+  | 0, _, _ => throw "child depth exceeds receipt"
+  | fuel+1, depth, nodes => do
+    let mut acc := []
+    for (k,n) in nodes do
+      let .frame _ _ _ nested := n
+      acc := acc ++ [edge k depth n] ++ (← flatten fuel (depth+1) nested)
+    return acc
 
 structure Transaction where
   deploy : Option Nat
@@ -60,17 +77,20 @@ private def create (images : Images) (index : Nat) (j : State) (t : Transaction)
   if post.logs != t.logs || !t.children.isEmpty then throw "creation effects differ"
   return Creation.activate t.target code post j.ledger {}
 
-private def invoke (before paid : State) (t : Transaction) : Except String State := do
+private def invoke (before paid : State) (t : Transaction) :
+    Except String (State × Option FrameReplay.Node) := do
   let intrinsic := t.input.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
   if t.limit < intrinsic then throw "intrinsic gas"
-  let some a := World.Execution.run paid
-      ⟨t.target, t.target, t.sender, t.value, t.input, t.limit - intrinsic, false⟩
-    | throw "unsupported execution"
+  let f : World.Frame := ⟨t.target, t.target, t.sender, t.value, t.input, t.limit - intrinsic, false⟩
+  let some run := FrameReplay.run paid f | throw "unsupported execution"
+  let a := run.result
   if a.exit != t.result then throw "exit differs"
   if a.observed.length != t.children.length then throw "child count differs"
-  for o in a.observed, c in t.children, i in [:t.children.length] do
-    if child o != c then
-      throw s!"child {i} differs (forwarded {o.frame.gas}, used {o.frame.gas - o.gasLeft})"
+  let actual ← flatten t.children.length 1 run.children
+  if actual.length != t.children.length then throw "frame count differs"
+  for o in a.observed, c in t.children, node in actual, i in [:t.children.length] do
+    if child o c.depth != c || node != c then
+      throw s!"child {i} differs (depth {node.depth}, forwarded {o.frame.gas}, used {o.frame.gas - o.gasLeft})"
   -- The frame checkpoint already includes msg.value. Roll it back as well
   -- on a root failure, leaving only the prepaid gas outside the checkpoint.
   let post := a.finish before
@@ -78,14 +98,14 @@ private def invoke (before paid : State) (t : Transaction) : Except String State
   let gross := t.limit - a.gasLeft
   let gas := gross - EVM.Storage.cappedRefund gross post.ledger.state.refund
   if gas != t.used then throw s!"call used {gas} gas"
-  return post
+  return (post,some (.frame paid f a run.children))
 
 /-- The supplied effective price buys the gas limit before execution. At
     settlement only used gas is charged. The fee recipient lies outside the
     trace. The nonce field marks account liveness only, including a sender
     spending its full balance, so value CALLs pay the correct account cost. -/
 def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transaction) :
-    Except String State := do
+    Except String (State × Option FrameReplay.Node) := do
   if Calls.precompile t.target || Calls.precompile t.sender || j.ledger.code t.sender != [] then
     throw "invalid account"
   if !accounts.contains t.sender || !accounts.contains t.target ||
@@ -102,8 +122,8 @@ def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transac
   let before := {opened with ledger := {opened.ledger with
     nonce := fun a => if a = t.sender then 1 else j.ledger.nonce a}}
   let paid := {before with ledger := before.ledger.transfer t.sender t.target t.value}
-  let post ← match t.deploy with
-    | some i => create images i paid t
+  let (post,root) ← match t.deploy with
+    | some i => do pure (← create images i paid t,none)
     | none => invoke before paid t
   let settled := setBalance post t.sender
     (post.ledger.balance t.sender + (t.limit - t.used) * t.price)
@@ -111,12 +131,12 @@ def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transac
   for a in accounts do
     if !t.balances.contains (a, settled.ledger.balance a) then
       throw s!"balance differs for {a.val} (expected {settled.ledger.balance a})"
-  return settled
+  return (settled,root)
 
-/-- Run a monitor on each checked transaction. It sees both journals, including
-the sender's gas settlement. It cannot supply state to the EVM. -/
+/-- Run a monitor on each checked transaction. It sees journal checkpoints for
+every frame and the state after gas settlement. It cannot supply state to the EVM. -/
 def monitor {σ : Type} (images : Images) (initial : Balances) (txs : List Transaction)
-    (start : σ) (inspect : State → Transaction → State → σ → Except String σ)
+    (start : σ) (inspect : Transaction → State → Option FrameReplay.Node → σ → Except String σ)
     (summary : σ → Option String) : Option (Nat × String) := Id.run do
   let mut model := start
   let accounts := initial.map Prod.fst
@@ -130,8 +150,8 @@ def monitor {σ : Type} (images : Images) (initial : Balances) (txs : List Trans
     index := index + 1
     match checkTx images accounts j t with
     | .error msg => return some (index, msg)
-    | .ok next =>
-      match inspect j t next model with
+    | .ok (next,root) =>
+      match inspect t next root model with
       | .error msg => return some (index,msg)
       | .ok s => model := s
       j := next

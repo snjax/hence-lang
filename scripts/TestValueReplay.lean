@@ -20,7 +20,7 @@ def cheaper := {deposit with price := 1, balances := [(20,1978890),(21,110)]}
 #guard (firstFailure [] budgets [{deposit with result := .reverted []}]).isSome
 #guard (firstFailure [] budgets [{deposit with logs := [⟨20,[],[]⟩]}]).isSome
 #guard (firstFailure [] budgets [{deposit with limit := 300000}]).isSome
-#guard (firstFailure [] budgets [{deposit with children := [⟨.call 1,21,20,[],.returned [],2300,0⟩]}]).isSome
+#guard (firstFailure [] budgets [{deposit with children := [⟨.call 1,21,20,[],.returned [],2300,0,1⟩]}]).isSome
 #guard (firstFailure [] budgets [deposit,deposit]).isSome
 #guard (firstFailure [] (budgets ++ [(21,0)]) [deposit]).isSome
 
@@ -30,12 +30,13 @@ def runtime : Bytes := [0x5f,0x5f,0x5f,0x5f,0x60,7,0x60,22,0x5f,0xf1,0x50,0x5f,0
 def boot : Bytes := [0x6d] ++ runtime ++ [0x5f,0x52,0x60,14,0x60,18,0xf3]
 def deploy : Transaction := ⟨some 0, 20, 21, [], 100000, 56171, 1, .returned runtime,
   [], [], 0, 1, [(20,1943829),(21,0),(22,1)]⟩
-def payment : Child := ⟨.call 7, 21, 22, [], .returned [], 2300, 0⟩
+def payment : Child := ⟨.call 7, 21, 22, [], .returned [], 2300, 0,1⟩
 def rollback : Transaction := ⟨none, 20, 21, [], 50000, 30322, 2, .reverted [],
   [], [payment], 7, 1, [(20,1913507),(21,0),(22,1)]⟩
 def replay (t : Transaction) :=
   firstFailure [(boot, runtime)] (budgets ++ [(22,1)]) [deploy,t]
 #guard replay rollback == none
+#guard (replay {rollback with children := [{payment with depth := 2}]}).isSome
 #guard (replay {rollback with children := []}).isSome
 #guard (replay {rollback with children := [{payment with used := 1}]}).isSome
 #guard (replay {rollback with children := [{payment with limit := 2299}]}).isSome

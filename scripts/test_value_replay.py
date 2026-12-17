@@ -5,6 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from value_replay import descendants
 from verify_market import IMAGES
 from verify_market_history import ROOT, ROLES, Replay, original, read_images
 from verify_three_pool import receipts, trace_binding
@@ -41,9 +42,21 @@ class Workloads(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bytecode"):
             Replay(MARKET, ROLES, "Market", wrong)
 
+    def test_recursive_receipt(self):
+        # The EVM checker decides whether this recursion really occurred.
+        a, b = ("0x" + x * 20 for x in ("aa", "bb"))
+        root = {"type": "STATICCALL", "from": a, "to": b, "gas": 10000,
+                "gasUsed": 3000, "input": "0x", "output": "0x", "value": 0,
+                "error": None, "children": []}
+        child = dict(root, **{"from": b, "to": a, "gas": 200, "gasUsed": 120})
+        root["children"] = [child]
+        parent, nested = descendants([root], (a,), {a, b})
+        self.assertTrue(parent.endswith(", 1⟩"))
+        self.assertTrue(nested.endswith(", 2⟩"))
+
     def test_malformed_transcript(self):
         # Recompute the file digests so every inner validation is exercised.
-        for case in ("duplicate", "order", "timestamp", "balance", "cycle", "caller",
+        for case in ("duplicate", "order", "timestamp", "balance", "undeclared", "caller",
                      "gas", "limit", "role", "kind", "nested"):
             with self.subTest(case=case):
                 meta = json.loads((MARKET / "inputs.json").read_text())
@@ -59,8 +72,8 @@ class Workloads(unittest.TestCase):
                     del t["timestamp"]
                 elif case == "balance":
                     t["balances"][t["from"]] = "0 + 1"
-                elif case == "cycle":
-                    c["to"] = t["to"]
+                elif case == "undeclared":
+                    c["to"] = "0x" + "ff" * 20
                 elif case == "caller":
                     c["from"] = t["from"]
                 elif case == "gas":

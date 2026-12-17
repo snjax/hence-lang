@@ -1,11 +1,11 @@
+import FormalEVM.World.Gate
 import FormalEVM.IR.Auto.Batch.ServiceEffects
 import FormalEVM.IR.Auto.Batch.ServiceState
 
-/-! Replay ETH transactions against the service DSL, including nested entry
-from a different contract. The EVM supplies a checked preorder of entered
-calls. Without DELEGATECALL or repeated owners on the active stack, sender
-identifies one parent. Popped frames commit or discard a private copy of the
-model, payments and logs. Unsupported shapes fail closed. -/
+/-! Check the DSL at the boundaries of actual World frames. The machine
+provides the caller, static mode, ETH balance, logs and storage at each
+checkpoint. Discard changes to the model on every failed frame, even when
+its parent continues. A closed service must refuse a recursive entry. -/
 namespace FormalEVM.IR.Auto.Batch.ServiceTrace
 open World ValueReplay ServiceState
 
@@ -23,28 +23,6 @@ def Layout.prepare (l : Layout) : Layout :=
     | none => l.slot k}
 
 abbrev Books := List (Address × Book)
-
-structure Model where
-  books : Books := []
-  ledger : Calls.Ledger Unit := {state := ()}
-
-structure Frame where
-  edge : Child
-  before : Model
-  balance : Nat
-  readOnly : Bool
-  children : List (Child × List EVM.Storage.Log) := []
-
-private def payment : Kind → Except String Nat
-  | .call n => pure n
-  | .staticCall => pure 0
-  | .delegateCall => throw "delegatecall in service replay"
-
-private def enter (s : Model) (e : Child) (static : Bool) : Except String (Frame × Model) := do
-  let wei ← payment e.kind
-  if wei > s.ledger.balance e.sender || (static && wei != 0) then throw "invalid ETH payment"
-  let ledger := s.ledger.transfer e.sender e.target wei
-  return (⟨e,s,ledger.balance e.target,static || e.kind == .staticCall,[]⟩,{s with ledger})
 
 private def ordered (plan : DSL.Service.Plan) (own : List EVM.Storage.Log)
     (nested : List (List EVM.Storage.Log)) : Except String (List EVM.Storage.Log) := do
@@ -64,65 +42,6 @@ private def ordered (plan : DSL.Service.Plan) (own : List EVM.Storage.Log)
   if !events.isEmpty || !replies.isEmpty then throw "extra service events"
   return logs
 
-private def close (p : DSL.Service.Program) (selector : String → Nat)
-    (now : Nat) (s : Model) (f : Frame) : Except String (Model × List EVM.Storage.Log) := do
-  let e := f.edge
-  let owner := e.target
-  let nested := f.children.reverse
-  let some old := f.before.books.lookup owner |
-    return if e.result.success then (s,nested.flatMap Prod.snd) else (f.before,[])
-  let children := nested.map Prod.fst
-  let (target,args) := p.route selector (e.input.map UInt8.toNat)
-  let ctx : DSL.Context := {sender := e.sender.val, read := read old, args, static := f.readOnly}
-  let a : DSL.Ambient := ⟨owner.val,f.balance,now,← payment e.kind⟩
-  if a.balance ≥ EVM.modulus || a.balance < a.value then throw "invalid ambient balance"
-  validate p.base.contract a old
-  let plan ← ServiceEffects.execute p target a ctx children
-  let own ← ServiceEffects.emitted p owner plan
-  ServiceEffects.check p owner children own e.result plan f.readOnly
-  if !e.result.success then return (f.before,[])
-  let next ← solve p.base.contract a old plan.updates
-  let logs ← ordered plan own (nested.map Prod.snd)
-  let books := (owner,next) :: s.books.filter (·.1 != owner)
-  return ({s with books},logs)
-
-private def unwind (p : DSL.Service.Program) (selector : String → Nat) (now : Nat)
-    (owner : Option Address) (s : Model) (stack : List Frame) :
-    Except String (Model × List Frame × List EVM.Storage.Log) := do
-  let mut pending := stack
-  let mut current := s
-  for _ in stack do
-    let f :: fs := pending | throw "empty service stack"
-    if some f.edge.target == owner then return (current,pending,[])
-    let (post,logs) ← close p selector now current f
-    current := post
-    match fs with
-    | [] =>
-      if owner.isSome then throw "missing call parent"
-      return (post,[],logs)
-    | parent :: tail =>
-      pending := {parent with children := (f.edge,logs) :: parent.children} :: tail
-  throw "unclosed service stack"
-
-def invoke (p : DSL.Service.Program) (selector : String → Nat) (j : World.Execution.State)
-    (t : Transaction) (books : Books) : Except String Model := do
-  let balance := fun a => j.ledger.balance a - if a == t.sender then t.limit * t.price else 0
-  let root : Child := ⟨.call t.value,t.sender,t.target,t.input,t.result,t.limit,t.used⟩
-  let (f,init) ← enter {books,ledger := {state := (),balance}} root false
-  let mut state := init
-  let mut stack := [f]
-  for c in t.children do
-    let (s,ancestors,_) ← unwind p selector t.now.val (some c.sender) state stack
-    let parent :: _ := ancestors | throw "missing call parent"
-    if ancestors.any (·.edge.target == c.target) then throw "recursive service frame"
-    let (child,entered) ← enter s c parent.readOnly
-    stack := child :: ancestors
-    state := entered
-  let (post,_,logs) ← unwind p selector t.now.val none state stack
-  if logs != t.logs.filter (fun item => books.any (·.1.val == item.address)) then
-    throw "committed service logs differ"
-  return post
-
 private def storage (l : Layout) (book : Book) (actual : Nat → Nat) : Except String Unit := do
   let mut slots := []
   for k in (l.observed ++ book.map Prod.fst).eraseDups do
@@ -133,19 +52,67 @@ private def storage (l : Layout) (book : Book) (actual : Nat → Nat) : Except S
     slots := slot :: slots
     if actual slot != read book k then throw s!"storage differs at {repr k}"
 
+private def journal : FrameReplay.Node → List EVM.Storage.Log
+  | .frame entry _ outcome _ =>
+    if outcome.exit.success then
+      outcome.pending.ledger.state.logs.drop entry.ledger.state.logs.length
+    else []
+
+/-- A recursive entry, including a static view, must stop at the closed gate.
+Do not decode the intermediate state as a committed service book. -/
+private def refusal (node : FrameReplay.Node) : Bool :=
+  let .frame entry f a cs := node
+  let denied := World.Execution.Gate.refusal entry f.gas
+  entry.ledger.state.transient f.owner 0 != 0 && cs.isEmpty &&
+    a.exit == denied.exit && a.gasLeft == denied.gasLeft
+
+def visit (p : DSL.Service.Program) (l : Layout) (selector : String → Nat) :
+    Nat → List Address → Books → FrameReplay.Node → Except String Books
+  | 0, _, _, _ => throw "service nesting exceeds receipt"
+  | fuel+1, stack, books, node => do
+    let .frame entry f a cs := node
+    let owner := f.owner
+    if f.codeAt != owner then throw "foreign code in service replay"
+    let old := books.lookup owner
+    if old.isSome && stack.contains owner then
+      unless refusal node do throw "recursive entry bypassed service gate"
+      return books
+    let mut nested := books
+    for (kind,child) in cs do
+      if kind == .delegateCall then throw "delegatecall in service replay"
+      nested ← visit p l selector fuel (owner::stack) nested child
+    let some book := old | return if a.exit.success then nested else books
+    let ledger := entry.ledger
+    let ctxBalance := ledger.balance owner
+    if ctxBalance ≥ EVM.modulus || ctxBalance < f.value then throw "invalid ambient balance"
+    let ambient : DSL.Ambient := ⟨owner.val,ctxBalance,ledger.state.timestamp.val,f.value⟩
+    let (target,args) := p.route selector (f.data.map UInt8.toNat)
+    let ctx : DSL.Context := {sender := f.sender.val, read := read book, args, static := f.readOnly}
+    storage l book (ledger.state.current owner)
+    validate p.base.contract ambient book
+    let children := cs.map fun (k,n) => edge k (stack.length+1) n
+    let plan ← ServiceEffects.execute p target ambient ctx children
+    let logs := journal node
+    let own := logs.filter (·.address == owner.val)
+    ServiceEffects.check p owner children own a.exit plan f.readOnly
+    if !a.exit.success then return books
+    let next ← solve p.base.contract ambient book plan.updates
+    if logs != (← ordered plan own (cs.map fun (_,n) => journal n)) then
+      throw "service event order differs"
+    storage l next (a.pending.ledger.state.current owner)
+    return (owner,next) :: nested.filter (·.1 != owner)
+
 def inspect (p : DSL.Service.Program) (l : Layout) (selector : String → Nat)
-    (j : World.Execution.State) (t : Transaction) (next : World.Execution.State) (books : Books) :
-    Except String Books := do
+    (t : Transaction) (next : World.Execution.State) (root : Option FrameReplay.Node)
+    (books : Books) : Except String Books := do
   let mut result := books
   if t.deploy == some 0 then
     if !t.input.isEmpty || t.value != 0 || !t.logs.isEmpty then throw "expected empty creation"
     validate p.base.contract ⟨t.target.val,next.ledger.balance t.target,t.now.val,0⟩ []
     result := (t.target,[]) :: books
   else if t.deploy.isNone then
-    let post ← invoke p selector j t books
-    for (addr,_) in books do
-      if post.ledger.balance addr != next.ledger.balance addr then throw "service ETH differs"
-    result := post.books
+    let some node := root | throw "missing invocation"
+    result ← visit p l selector (t.children.length+1) [] books node
   for (addr,book) in result do
     storage l book (next.ledger.state.current addr)
   return result

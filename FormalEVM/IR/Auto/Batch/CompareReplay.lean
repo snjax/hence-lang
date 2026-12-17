@@ -30,8 +30,8 @@ private def sameRequest (x y : Transaction) : Bool :=
 
 /-- Preserve the order of all entered calls, including those under a revert.
     Each replay checks child gas separately. Forwarded gas may differ. -/
-private def observe (c : Child) : ProjectReplay.Child :=
-  ⟨c.kind, c.sender, c.target, c.input, c.result⟩
+private def observe (c : Child) : Nat × ProjectReplay.Child :=
+  (c.depth, ⟨c.kind, c.sender, c.target, c.input, c.result⟩)
 
 private def sameOutcome (x y : Transaction) : Bool :=
   -- Successful CREATE returns each implementation's own checked runtime.
