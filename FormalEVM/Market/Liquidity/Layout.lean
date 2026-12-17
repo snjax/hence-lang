@@ -1,3 +1,4 @@
+import FormalEVM.Market.Liquidity.Seed
 import FormalEVM.Exchange.State
 import FormalEVM.DSL.Exchange.Liquidity.Ledger
 
@@ -6,11 +7,6 @@ open EVM Storage
 open DSL.LP (supply balance mint burn)
 open LP (units)
 set_option maxHeartbeats 300000
-
-def issued (st : State) (e : Env) (shares : Nat) := st.store e 1 shares
-
-def fresh (st : State) (e : Env) (amount : Nat) : State :=
-  (issued st e amount).store e (units e.caller) amount
 
 def credit (st : State) (e : Env) (shares balance : Nat) : State :=
   ((issued st e shares).touch (units e.caller)).store e (units e.caller) balance

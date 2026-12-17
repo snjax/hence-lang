@@ -11,18 +11,6 @@ open FormalEVM.Token (arg)
 set_option maxHeartbeats 450000
 set_option maxRecDepth 32000
 
-structure Bill where
-  used : Nat
-  required : Nat
-
-def simple (g : Nat) : Bill := ⟨g,g⟩
-def writing (g : Nat) : Bill := ⟨g,max 2301 g⟩
-def seq (a b : Bill) : Bill := ⟨a.used+b.used,max a.required (a.used+b.required)⟩
-
-def priced (before first between second after : Nat) :=
-  seq (seq (seq (seq (simple before) (writing first)) (simple between))
-    (writing second)) (simple after)
-
 def Writes (i : Input) (e : Env) (a : Frame) (s : State) (b : Frame) (t : State) (bill : Bill) :=
   Storage.Path code i e a s bill.used bill.required b t
 
@@ -38,9 +26,6 @@ private theorem two
     (y : Plain code i e f w after g z) :
     Writes i e a s g z (priced before first between second after) :=
   (((p.trans q).trans r).trans x).trans y
-
-def firstBill (s : State) (e : Env) (eth : Nat) : Bill :=
-  priced 6 (price s e 1 eth) 11 (price (issued s e eth) e (units e.caller) eth) (17+18)
 
 theorem initial (i : Input) (s : State) (m : Bytes) (eth : Nat)
     (rw : e.static = false) (addr : e.caller < 2^160) :

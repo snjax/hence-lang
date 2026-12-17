@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceSeed
-import FormalEVM.IR.Auto.ServiceReceipt
+import FormalEVM.IR.Auto.ServicePaymentReturn
 
 /-! Compose a checked registry lookup with a token collector. The collection
     boundary uses the amount from the original calldata and the original
