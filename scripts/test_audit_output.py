@@ -37,7 +37,7 @@ class LeanBatch(unittest.TestCase):
 
         expected = set("""
             Underflow Network LiveInputs CodeDirect CodeProbe CodeReceipts ServiceTotal ServiceJournal LocalImages InferUintAction InferRows InferReadRows InferLocalRows PoolABI
-            LocalCreate LocalCreateStorage AtomicFactory CreateBoot ReadWord WriteWord GuardSlot CopyInit CheckCreated SetupPayload
+            LocalCreate LocalCreateStorage AtomicFactory AtomicFactorySource CreateBoot ReadWord WriteWord GuardSlot CopyInit CheckCreated CreateRefusal SetupPayload EmptyReply
             ClientBudget ProjectAdmission LocalSelector UpdateFilters
             Coverage Bounds Constructor Lifetime Progress RemoteBudget SequenceBudget
             ReadEstimates LeafRead MoveGas LiquidityGas FlowGas QueryGas
@@ -85,7 +85,7 @@ class LeanBatch(unittest.TestCase):
         paths = {p.stem.removeprefix("test_market_")
                  for p in Path(__file__).parent.glob("test_market_*.py")}
         self.assertCountEqual(check.market_cases(True), paths)
-        self.assertCountEqual(check.market_cases(False), paths - {"denial", "model", "recompile"})
+        self.assertCountEqual(check.market_cases(False), paths - {"access", "denial", "model", "recompile"})
 
     def test_auto_inventory(self):
         linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select auto_grouped auto_workload " \
@@ -94,7 +94,7 @@ class LeanBatch(unittest.TestCase):
                  ("auto_arguments",), ("auto_entity",), ("auto_issuance",),
                  ("auto_bank_constructor",), ("auto_transfer",), ("auto_field_inference",),
                  ("auto_totals",), ("auto_bank_upgrade", "--linked"), ("auto_instruction",),
-                 ("auto_retention",), ("auto_gas",), ("auto_leaf",), ("auto_constructor_gas",),
+                 ("auto_retention",), ("auto_gas",), ("auto_leaf",), ("auto_constructor_gas",), ("atomic_tail",),
                  ("auto_curves", "--linked", "--history"),
                  *((case, "--linked") for case in linked.split())]
         for name, *_ in cases:
