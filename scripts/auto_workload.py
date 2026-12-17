@@ -111,6 +111,8 @@ def imported(raw, name):
         digest = table["source_sha256"][f"examples/auto/{name}.fem"]
         cases = []
         for i, (label, tx) in enumerate(table["cases"].items()):
+            if "accessList" in tx:
+                raise ValueError("scalar workload import does not support accessList")
             if type(tx["status"]) is not bool:
                 raise ValueError("invalid status")
             cases.append(dict(name=label, sender=i % 2, input=tx["input"], value=tx["value"],

@@ -37,6 +37,45 @@ class Workloads(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unaligned"):
             original(MARKET, self.images, replay)
 
+    def test_access_lists(self):
+        # Exercise both parsers on the real V1 histories with fresh digests.
+        # Lean checks the gas after the access list has been encoded.
+        def write(profile, creation_access, call_access):
+            source, target = MARKET / profile, self.folder / profile
+            target.mkdir(exist_ok=True)
+            rows = list(map(json.loads, (source / "history.jsonl").read_text().splitlines()))
+            create, call = [next(t for t in rows if t["type"] == op) for op in ("CREATE", "CALL")]
+            create["accessList"], call["accessList"] = creation_access, call_access
+            data = "\n".join(map(json.dumps, rows)).encode()
+            meta = json.loads((source / "inputs.json").read_bytes())
+            meta["sha256"] = sha256(data).hexdigest()
+            (target / "inputs.json").write_text(json.dumps(meta))
+            (target / "history.jsonl").write_bytes(data)
+            (target / "gas.tsv").write_bytes((source / "gas.tsv").read_bytes())
+            return create["index"] - 1, call["index"] - 1
+
+        address = f"0x{170:040x}"
+        entries = [dict(address=address, storageKeys=[f"0x{x:064x}" for x in (3, 3, 1)]),
+                   dict(address=address, storageKeys=[])]
+        create, call = write("", entries, entries)
+        market = Replay(self.folder, ROLES, "Market", self.images)
+        suffix = ", [(170, [3, 3, 1]), (170, [])]⟩"
+        self.assertTrue(market.steps[create].endswith(suffix))
+        self.assertTrue(market.steps[call].endswith(suffix))
+        self.assertTrue(market.steps[create + 1].endswith(", []⟩"))
+        upper = [dict(e, address=f"0x{170:040X}") for e in entries]
+        write("v1", upper, upper)
+        declarations, _ = original(self.folder, self.images, market)
+        self.assertEqual(declarations.count(suffix), 2)
+        fewer_keys = [dict(entries[0], storageKeys=entries[0]["storageKeys"][1:]), entries[1]]
+        for index, deploy, invoke in ((create, entries[::-1], entries), (call, entries, entries[:1]),
+                                      (call, entries, fewer_keys)):
+            write("v1", deploy, invoke)
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, f"unaligned transactions at {index+1}"):
+                original(self.folder, self.images, market)
+        write("v1", [], [])
+        original(self.folder, self.images, Replay(MARKET, ROLES, "Market", self.images))
+
     def test_byte_binding(self):
         wrong = [(self.images[0][0], self.images[0][1] + b"\0"), *self.images[1:]]
         with self.assertRaisesRegex(ValueError, "bytecode"):
@@ -53,11 +92,17 @@ class Workloads(unittest.TestCase):
         parent, nested = descendants([root], (a,), {a, b})
         self.assertTrue(parent.endswith(", 1⟩"))
         self.assertTrue(nested.endswith(", 2⟩"))
+        for frame in (root, child):
+            for invalid in ([], None):
+                frame["accessList"] = invalid
+                with self.assertRaisesRegex(ValueError, "accessList"):
+                    list(descendants([root], (a,), {a, b}))
+                del frame["accessList"]
 
     def test_malformed_transcript(self):
         # Recompute the file digests so every inner validation is exercised.
         for case in ("duplicate", "order", "timestamp", "balance", "undeclared", "caller",
-                     "gas", "limit", "role", "kind", "nested"):
+                     "gas", "limit", "role", "kind", "nested", "null-access", "bad-key"):
             with self.subTest(case=case):
                 meta = json.loads((MARKET / "inputs.json").read_text())
                 rows = list(map(json.loads, (MARKET / "history.jsonl").read_text().splitlines()))
@@ -86,6 +131,10 @@ class Workloads(unittest.TestCase):
                     c.update(type="STATICCALL", value=1)
                 elif case == "nested":
                     meta["nested"] += 1
+                elif case == "null-access":
+                    rows[0]["accessList"] = None
+                elif case == "bad-key":
+                    t["accessList"] = [dict(address=t["to"], storageKeys=["0x01"])]
                 data = "\n".join(map(json.dumps, rows)).encode()
                 meta.update(sha256=sha256(data).hexdigest(), gasSha256=sha256(gas).hexdigest())
                 (self.folder / "inputs.json").write_text(json.dumps(meta))

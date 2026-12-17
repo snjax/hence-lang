@@ -6,6 +6,7 @@ file names to choose code, or splice its strings into Lean declarations.
 from hashlib import sha256
 import json
 
+import gas_meter
 from fixed_project_replay import _bytes, _exit, _hex, _log, gas_column
 from verify import unique
 from verify_market import bounded
@@ -29,10 +30,17 @@ def balances(book, accounts=None):
     return "[" + ", ".join(f"({a}, {uint(book[a])})" for a in sorted(book)) + "]"
 
 
+def _access(row):
+    # Keep order and duplicates: each occurrence incurs an intrinsic charge.
+    return gas_meter.access_list(row.get("accessList", []))
+
+
 def descendants(children, path, accounts, static=False):
     if not isinstance(children, list):
         raise ValueError("expected child list")
     for c in children:
+        if "accessList" in c:
+            raise ValueError("accessList is only valid on a top-level transaction")
         sender, target = account(c["from"]), account(c["to"])
         if sender != path[-1] or target not in accounts:
             raise ValueError("expected a chain of declared accounts")
@@ -68,7 +76,8 @@ def transaction(t, deploy, accounts, used):
     logs = ", ".join(map(_log, t["logs"]))
     step = (f'⟨{item}, {sender}, {target}, {_bytes(t["input"])}, {limit}, {used}, '
             f'{uint(t["timestamp"])}, {result}, [{logs}], [{", ".join(children)}], '
-            f'{uint(t["value"])}, {uint(t["effectiveGasPrice"])}, {balances(t["balances"], accounts)}⟩')
+            f'{uint(t["value"])}, {uint(t["effectiveGasPrice"])}, {balances(t["balances"], accounts)}, '
+            f'{_access(t)}⟩')
     return step, len(children)
 
 
@@ -150,9 +159,10 @@ def comparison_report(candidate, reference):
     deploy, calls = [0, 0, 0], [0, 0, 0]
     regressions, differences = [], []
     before = [candidate.opening, reference.opening]
+    fields = ("type", "role", "from", "to", "input", "value", "gasLimit", "timestamp")
     for i, (x, y, a, b) in enumerate(zip(candidate.rows, reference.rows,
                                          candidate.used, reference.used, strict=True), 1):
-        if any(x[k] != y[k] for k in ("type", "role", "from", "to", "input", "value", "gasLimit", "timestamp")):
+        if _access(x) != _access(y) or any(x[k] != y[k] for k in fields):
             raise ValueError(f"unaligned transactions at {i}")
         if _effects(x, before[0], a) != _effects(y, before[1], b):
             differences.append(i)

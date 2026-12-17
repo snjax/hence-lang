@@ -114,6 +114,14 @@ def check_shared(report, *, inverted):
     assert shared["total"] < plain["total"]
 
 
+def reject_imported_access():
+    bench = json.loads((BENCH / "denials.json").read_bytes())
+    call = bench["Redemption"]["cases"]["initial"]
+    for access in ([], [dict(address="0x" + "ff" * 20, storageKeys=[])]):
+        call["accessList"] = access
+        rejected(lambda: auto_workload.imported(obj(bench), "Redemption"), "accessList")
+
+
 def scenarios():
     raw = SOURCE.read_bytes()
     parsed = parse(raw)
@@ -279,6 +287,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="also rebuild and replay a fresh package")
     args = parser.parse_args()
+    reject_imported_access()
     scenarios()
     shared_tails(args.linked, typed=False)
     shared_tails(args.linked, typed=True)
