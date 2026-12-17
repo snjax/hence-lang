@@ -31,13 +31,15 @@ class Send:
     # An optional final logical slot denotes the caller's cell in an
     # address-indexed field. The prefix [0, base) stays scalar.
     sender_base: int | None = None
+    errors: dict | None = None
 
     @classmethod
     def parse(cls, row):
         def word(v):
             return type(v) is int and 0 <= v < 2**256
 
-        if not isinstance(row, dict) or set(row) - {"caller", "following", "effect", "before", "reads", "senderBase"} != {
+        optional = {"caller", "following", "effect", "before", "reads", "senderBase", "errors"}
+        if not isinstance(row, dict) or set(row) - optional != {
                 "name", "target", "tag", "args", "types", "writes"}:
             raise ValueError("invalid external call plan")
         name, target, tag = row["name"], row["target"], row["tag"]
@@ -74,6 +76,12 @@ class Send:
                     push()
 
         tests(before, "invalid pre-call tests")
+        if "errors" in row:
+            fixed_updates._validate_errors(dict(row, before=[], tests=before))
+            for index, err in row["errors"].items():
+                bound = fixed_updates.results(before[:int(index)])
+                if any(k == "temp" and n >= bound for k, n in err["args"]):
+                    raise ValueError("unavailable pre-call error temporary")
         if not isinstance(args, list) or any(not isinstance(a, str) or a not in sources for a in args):
             raise ValueError("invalid external call arguments")
         effect = row.get("effect")
@@ -132,7 +140,7 @@ class Send:
             if any(kind == "slot" and (not word(k) or k > base) for kind, k in operands):
                 raise ValueError("read beyond caller column")
         return cls(name, target, tag, tuple(args), tuple(types), tuple(map(tuple, writes)), row.get("caller"),
-                   tuple(following), effect, tuple(before), tuple(reads), base)
+                   tuple(following), effect, tuple(before), tuple(reads), base, row.get("errors"))
 
 
 # The lifter checks the conjunction at the GAS site, including the exact
@@ -451,7 +459,9 @@ def _shape(call):
         after = tests(call.effect["tests"])
         writes = tuple(sorted((key(k), value(v)) for k, v in call.effect["writes"]))
         commit = after, writes
-    return (call.types, call.reads, steps, commit), tuple(slots)
+    errors = tuple((index, err["selector"], tuple(map(value, err["args"])))
+                   for index, err in sorted((call.errors or {}).items()))
+    return (call.types, call.reads, steps, commit, errors), tuple(slots)
 
 
 def _last_word(call, step, depth):
@@ -661,6 +671,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
         raise ValueError("a common release requires a shared CALL window")
     read_window = None
     reject = "@reject JUMPI"
+    faults = []
     for i, group in enumerate(_groups(calls, share_mixed=share_mixed)):
         call = group[0][0]
         # The last strict CALL of an unchanged action can return straight
@@ -699,7 +710,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             if cache_args and budget > len(cached) + len(pending):
                 room = budget - len(cached) - len(pending)
                 ordinary = retained_arguments(call, room, calls)
-                if guard_costs is not None:
+                if guard_costs is not None and not call.errors:
                     extended = retained_arguments(call, room, calls, from_checks=True)
                     if ordinary <= extended:
                         guarded_args = extended.intersection(guarded_arguments(call))
@@ -781,7 +792,24 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 emit(part)
             return depth + fixed_updates.results(tests[start:])
 
-        depth = checks(call.before, 0)
+        if call.errors:
+            # Each typed check has its own failure edge. Never fuse it with
+            # a neighbouring comparison or hoist a read across a failure.
+            depth = 0
+            for index, test in enumerate(call.before):
+                target = reject
+                if (err := call.errors.get(str(index))) is not None:
+                    label = f"entryFault{i}_{index}"
+                    faults.append(f"{label}: DEST {err['selector']} 0 STORE")
+                    for offset, src in enumerate(err["args"], 1):
+                        faults.append(f"{resolve(src, depth)} {32 * offset} STORE")
+                    faults.append(f"{4 + 32 * len(err['args'])} 28 REVERT")
+                    target = f"@{label} JUMPI"
+                for part in requirements([test], target, depth):
+                    emit(part)
+                depth += fixed_updates.results([test])
+        else:
+            depth = checks(call.before, 0)
         if compact_sequences:
             # The entry tests dominate every continuation. ABI words
             # cannot change and only an already saved slot is the same
@@ -1027,3 +1055,5 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             for part in fixed_updates.effects(call.effect, reject, depth, reuse=reuse, scale=scale, positive=positive):
                 emit(part)
         emit(finish)
+    for part in faults:
+        emit(part)

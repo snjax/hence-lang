@@ -167,7 +167,7 @@ def localActions := locals.filter fun d => !d.header.view
 #eval IO.println (Lean.toJson (headers.map DSL.Fixed.Header.name)).compress
 #eval IR.Auto.RemotePlan.exportPlans remotes
 #eval IR.Auto.SendPlan.exportPlans sends
-#eval IR.Auto.Update.exportCalls (infer_send_updates _root_.{ns}.methods using {layout})
+#eval IR.Auto.Update.exportCalls (infer_send_updates _root_.{ns}.methods using {layout}) (declared_errors {ns})
 #eval IO.println (Lean.toJson (signatures.map DSL.Fixed.Header.canonical)).compress
 #eval IR.Auto.Batch.Timed.printPlan _root_.{ns}.init {prefix}{" (some accountBase)" if address else ""}
 #eval IR.Auto.Surface.getters fields
@@ -212,6 +212,8 @@ end FormalEVM.FixedRequest
         if effect:
             if effect.get("before"):
                 row["before"] = effect["before"]
+            if effect.get("beforeErrors"):
+                row["errors"] = effect["beforeErrors"]
             row["effect"] = {k: effect[k] for k in ("tests", "writes", "logs")}
     if tails:
         raise ValueError("post-call continuation without a CALL")
@@ -371,8 +373,6 @@ def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
             entry = ("replay_sequence_errors errors" + (" withEvents events" if logs else "")
                      if failures else "replay_sequence_events events")
             replay = replay.replace(tactic, entry + (" narrow" if narrow else ""))
-            if failures and not narrow and any(".binary .sub" in trace for trace in hints):
-                local_rules = "attribute [local simp ↓ high] Remote.subValue in\n"
             if narrow:
                 # Reduce each stack step before visiting its continuation under ABI guards.
                 local_rules = ("open Remote.Sequence in\n"
@@ -380,14 +380,15 @@ def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
                 replay = replay[:-1] + ", DSL.Checked.add, modulus]"
         elif tactic == "replay_sequence":
             replay = replay.replace(tactic, "replay_sequence_math") + " model []"
+        else:
+            replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
+        if not narrow and (failures or not logs):
             if out.round_up:
                 local_rules = "attribute [local simp ↓ high] Remote.Sequence.foldRoundUp Remote.Sequence.roundUpFlow in\n"
             if any(".binary .sub" in trace for trace in hints):
                 # Normalize the lifted SUB before commutative rewriting
                 # moves the modulus across its left operand.
                 local_rules += "attribute [local simp ↓ high] Remote.subValue in\n"
-        else:
-            replay = replay[:-1] + ", arithmeticAdd, arithmeticSub, arithmeticDiv, arithmeticMul, DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound, modulus]"
     if intermediate or any(row.get("before") for row in sends):
         # Keep the same zero tests on both sides of the CALL. Unfolding
         # (x+y = 0) only on the DSL side loses the symbolic branch fact.
@@ -937,6 +938,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         import fixed_pair_certificate
         groups = fixed_pair_certificate.indices(methods, getters, updates)
     failures = tuple(r for r in updates.rows.values() if r.get("errors"))
+    failures += tuple(dict(r, logs=r.get("effect", {}).get("logs", [])) for r in sends if r.get("errors"))
     remote = bool(remotes or sends)
     if failures:
         fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay")

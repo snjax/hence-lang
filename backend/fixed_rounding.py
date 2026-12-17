@@ -78,7 +78,8 @@ def compact(call):
 
     rows = []
     for j, step in enumerate(steps):
-        before = tuple(rewrite(step.before))
+        # Typed errors refer to the original entry test and binding numbers.
+        before = tuple(rewrite(step.before, fuse=j != 0 or not call.errors))
         rows.append(replace(step, before=before, args=tuple(map(arg, step.args))))
         if j in call.reads:
             bind()
