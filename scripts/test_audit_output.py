@@ -44,7 +44,7 @@ class LeanBatch(unittest.TestCase):
             ServiceCharge ServiceTradeDecision InferKernelRows InferSeriesRows InferQueryRows
             LocatePair LocatePayout FixedMeasure FixedProperties AutoWorld AutoWorldProperty
             TokenReceipts ServiceEffects ServiceTrace ServiceEvery ServiceEquiv Activation ModelReplay
-            ValueReplay CompareReplay
+            ValueReplay CompareReplay MemoryBranch
         """.split())
         extra = set("""
             FixedDialogue FixedChecked FixedMax FixedMin FixedState TimedProperty Assumed

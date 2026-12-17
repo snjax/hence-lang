@@ -1,4 +1,4 @@
-"""Discover a straight event suffix in a linked runtime.
+"""Discover an acyclic event suffix in a linked runtime.
 
 The stack is bottom-first. Known constants guide control flow and expected
 memory offsets. The Lean Emit checker re-reads every byte and proves the
@@ -26,24 +26,35 @@ def shuffle(stack, op, pc):
 def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False, reject=None,
          calculation=None):
     """Lift a word-returning query or a Flow.emit suffix, including its exit."""
+    hints, guarded, used = _path(code, pc, stack, visited, fuel, terminal, ops, effects, query,
+                                reject, calculation, 0)
+    if guarded:
+        return f"(.memory {_memory(hints)})", used
+    trace = "[" + ", ".join(hints) + "]"
+    return (trace if query else f"(.emit {trace})"), used
+
+
+def _memory(hints):
+    steps = (h if h.startswith((".deny ", ".calc ", ".branch ")) else f".step ({h})" for h in hints)
+    return "[" + ", ".join(steps) + "]"
+
+
+def _path(code, pc, stack, visited, fuel, terminal, ops, effects, query, reject, calculation, size):
     stack = list(stack)
     visited = set(visited)
     hints = []
     guarded = False
-    size = 0
+    used = 0
     while True:
-        if len(hints) >= fuel or pc in visited or not 0 <= pc < len(code):
+        if used >= fuel or pc in visited or not 0 <= pc < len(code):
             raise ValueError(f"no finite event lift at pc {pc}")
+        used += 1
         visited.add(pc)
         if code.startswith(terminal, pc):
             # Match the stack limit in Emit.eval for both terminals.
             if len(stack) > 1022:
                 raise ValueError(f"event exit exceeds stack limit at pc {pc}")
-            if guarded:
-                steps = [h if h.startswith((".deny ", ".calc ")) else f".step ({h})" for h in hints]
-                return "(.memory [" + ", ".join(steps) + "])", len(hints) + 1
-            trace = "[" + ", ".join(hints) + "]"
-            return (trace if query else f"(.emit {trace})"), len(hints) + 1
+            return hints, guarded, used
 
         op, nxt = code[pc], pc + 1
         if calculation and not query and (match := calculation(code, pc)):
@@ -64,11 +75,22 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False,
         elif 0x80 <= op <= 0x9f:
             hint = shuffle(stack, op, pc)
         elif op == 0x57 and reject and not query:
-            if len(stack) < 2 or stack[-1] is None or not code.startswith(reject, stack[-1]):
-                raise ValueError(f"expected a direct revert branch at pc {pc}")
+            if len(stack) < 2 or stack[-1] is None:
+                raise ValueError(f"nonconstant branch or underflow at pc {pc}")
             guarded = True
-            hint = f".deny {stack[-1]}"
+            dest = stack[-1]
             del stack[-2:]
+            if not 0 <= dest < len(code) or code[dest] != 0x5b:
+                raise ValueError(f"invalid branch at pc {pc}")
+            if code.startswith(reject, dest):
+                hint = f".deny {dest}"
+            else:
+                # Each successor inherits the same memory, stack and ancestors.
+                # Charge the whole tree, including each copy of a shared tail.
+                yes, _, cost = _path(code, dest, stack, visited, fuel - used, terminal, ops,
+                                     effects, query, reject, calculation, size)
+                used += cost
+                hint = f".branch {dest} {_memory(yes)}"
         elif op == 0x56:
             if not stack or stack[-1] is None:
                 raise ValueError(f"nonconstant jump or underflow at pc {pc}")

@@ -145,7 +145,8 @@ def controls(linked):
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]
     modules.extend(["IR.Auto.WorldProperty", "IR.Auto.FrameGas", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
-    probes.extend(["AutoWorld", "AutoWorldProperty"])
+    modules.extend(["IR.Auto.FlowBound", "IR.Auto.OffsetFlow"])
+    probes.extend(["AutoWorld", "AutoWorldProperty", "MemoryBranch"])
     if linked:
         modules.extend(["CurveLP.Text", "CurveLP.Catalog", "IR.Auto.Batch.JournalProbe"])
         probes.extend(["JournalWriter", "JournalPartition", "JournalDirect", "JournalProbe"])

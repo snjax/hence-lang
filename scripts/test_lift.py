@@ -99,7 +99,31 @@ end {name}
 """
 
 
+def memory_branch():
+    # Same two log paths as TestMemoryBranch.lean, including a fake
+    # destination in PUSH data. Lean checks the jumpdest bitmap.
+    code = bytes.fromhex("5257595fa000605b5b595fa100")
+
+    def scan(body=code, budget=11):
+        return lift.lift_emit.scan(body, 0, [3, None, 8, 42, 0], visited=(), fuel=budget,
+                                   terminal=lift.STOP, ops=lift.OPS, effects=lift.EFFECTS,
+                                   reject=lift.REJECT)
+
+    hint, used = scan()
+    assert used == 11 and hint.count(".branch 8") == 1
+    assert ".log 1" in hint and ".log 0" in hint and hint.count(".msize") == 2
+    for body, budget in ((code, 10), (code[:8] + bytes.fromhex("5b600856"), 16),
+                         (code[:8] + lift.STOP, 16), (code[:4] + b"\xa4" + code[5:], 16),
+                         (code[:11] + b"\xa4" + code[12:], 16)):
+        try:
+            scan(body, budget)
+        except ValueError:
+            continue
+        raise AssertionError("invalid or over-budget memory path accepted")
+
+
 def main():
+    memory_branch()
     code, labels, _ = three_pool.runtime()
     for raw in ("005b", "600056", "61ff", "57", "3356"):
         try:
