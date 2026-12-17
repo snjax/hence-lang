@@ -91,13 +91,36 @@ private theorem accepted (free : ¬Gate.locked j f.owner)
   · exact logs
   exact ⟨change.1,by simpa [project,patch,key,Surface.message] using change.2⟩
 
+private theorem acceptedTyped (free : ¬Gate.locked j f.owner)
+    (valid : WidthGuard.accepted d.header (World.Pure.input f) = true)
+    (cert : Receipt j f (PairWrites.typedAfter events slots pairs d a (Surface.message j f)
+      (World.Pure.input f) (project j f.owner)) (WidthGuard.acknowledges d.header)
+      (PairWrites.why d a (Surface.message j f) (World.Pure.input f))) :
+    BilledWrite events slots pairs d a j f := by
+  obtain ⟨cost,need,rev,t,price,post,bill⟩ := cert
+  cases rev
+  case false => exact accepted free valid ⟨cost,need,false,t,price,post,bill⟩
+  change t = project j f.owner ∧ PairWrites.rejection (Remote.program d a j f) at post
+  rw [post.1,patch_project] at bill
+  change ∀ gas, World.Execution.run j {f with gas} = FrameProof.result j j true cost need gas
+    (WidthGuard.acknowledges d.header) (PairWrites.explanation (Remote.program d a j f)) at bill
+  cases path : Remote.program d a j f <;> rw [path] at post bill
+  all_goals try exact False.elim post.2
+  case fail => exact failure path (cost := cost) (need := need) ⟨price,bill⟩
+  case reason msg =>
+    have charge : Charge j f j (.reverted msg.encode) cost need := ⟨price,bill⟩
+    constructor
+    · rw [path]; exact .explained msg ⟨_,_,charge⟩
+    intro o exec
+    rcases charge.current exec with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> exact .abort rfl rfl
+
 theorem write (link : PairWrites.Linked events slots pairs c p d guarded)
     (image : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (hit : Hit f d) (free : ¬Gate.locked j f.owner) (allow : Region.allowed d.header.size (World.Pure.input f))
     (rep : PairState.Represents live slots pairs a (project j f.owner))
     (words : Words slots a) (bounds : ∀ x y, pairs a x y < modulus)
     (scope : Writable live d f) : BilledWrite events slots pairs d a j f := by
-  obtain ⟨_,ts,_,linked⟩ := link
+  obtain ⟨typed,_,ts,_,linked⟩ := link
   have pre : PairWrites.premise slots pairs d f a (project j f.owner) := by
     refine ⟨⟨rep.1,words⟩,fun valid spends => ⟨rep.2 _ _ ?_,bounds _ _⟩⟩
     simpa only [key,PairWrites.cell,ite_eq_left spends] using scope valid
@@ -110,7 +133,9 @@ theorem write (link : PairWrites.Linked events slots pairs c p d guarded)
       refine ⟨.staticViolation rfl ro cert,fun o actual => ?_⟩
       cases Option.some.inj (actual.symm.trans cert)
       exact .abort rfl rfl
-    exact accepted free valid cert
+    cases typed
+    · exact accepted free valid cert
+    exact acceptedTyped free valid cert
   next invalid =>
     have failed : Remote.program d a j f = .fail := ite_eq_right invalid
     let cost := FixedEntry.fee p f d.header guarded + WidthGuard.charge (World.Pure.input f) ts + 5
