@@ -1,8 +1,6 @@
-import FormalEVM.IR.Auto.ServiceLimits
+import FormalEVM.IR.Auto.ServiceHop
 import FormalEVM.IR.Auto.ServicePrefixEquiv
-import FormalEVM.IR.Auto.ServiceDecoder
 import FormalEVM.DSL.Exchange.Route.Model
-import FormalEVM.World.GateWrites
 
 /-! Bind a routed exchange to the program before and after a possible
     factory query. The guard on the returned address is evaluated with
@@ -10,33 +8,12 @@ import FormalEVM.World.GateWrites
 namespace FormalEVM.IR.Auto.ServiceRoutes
 open DSL DSL.Service DSL.Exchange DSL.Exchange.Full EVM World.Execution ServiceReplay
 
-inductive Test
-  | input (g : Guard)
-  | nonzero
-  | notSelf
-
 def Test.demand (peer : Expr) : Test → Service.Action
   | .input g => g.demand
   | .nonzero => Liquidity.Term.demand (peer.ne (.addr 0))
   | .notSelf => Liquidity.Term.demand (peer.ne Liquidity.Term.who)
 
-def passesAt (d : Snapshot) (peer : Nat) : List Test → Prop
-  | [] => True
-  | .input g :: gs => g.holds d ∧ passesAt d peer gs
-  | .nonzero :: gs => peer ≠ 0 ∧ passesAt d peer gs
-  | .notSelf :: gs => peer ≠ d.owner ∧ passesAt d peer gs
-
 open ServiceLimits (Bound)
-
-structure Hop where
-  reader : Decoder
-  lookup : Bool
-  exact : Exact
-  transfer : Bool
-  shared : List Test
-  limits : List Bound
-  resume : Nat
-  pricing : Nat
 
 def Hop.order (h : Hop) : Route.Order :=
   ⟨if h.lookup then .token else .exchange, h.exact, 0, 0, 0, 0, if h.transfer then some 0 else none, 0⟩
@@ -44,9 +21,6 @@ def Hop.order (h : Hop) : Route.Order :=
 def Hop.endpoint (r : Hop) : Endpoint :=
   let e := {DSL.Exchange.Full.Route.Build.entry r.order with name := r.reader.name}
   ⟨e.name,e.canonical,e.inputs⟩
-
-def Hop.target (h : Hop) (d : Snapshot) := arg d (if h.transfer then 5 else 4)
-def Hop.recipient (h : Hop) (d : Snapshot) := if h.transfer then arg d 4 else d.caller
 
 /-- Source steps after the optional peer quote, shared by the compiler
     shape check and the replay of the method on actual external replies. -/
@@ -110,32 +84,6 @@ def linked (raw : List Nat) (deps : Imports) (hs : List Header) (hops : List Hop
       hops.any (fun h => h.lookup == lookup && h.exact == x && h.transfer == t)) &&
     hops.all (fun h => p.methods.any h.matchesEntry && hs.any (fun g =>
       g.name == h.reader.name && g.body == h.reader.start && g.before.isNone))
-
-def Hop.checked (h : Hop) (code : Bytes) (bad : Nat) : Prop :=
-  ∀ d : Snapshot, CheckedPath code d ⟨h.reader.start,[],[]⟩
-    (fits h.reader.types d.input ∧ h.reader.extra d) h.reader.finish bad [h.target d,h.recipient d]
-
-def Hop.jump (h : Hop) (code : Bytes) (find : Nat) : Prop :=
-  ∀ d : Snapshot, ReadPath code d ⟨h.reader.finish+4,[h.target d,h.recipient d],[]⟩
-    (if h.lookup then 17 else 11)
-    (if h.lookup then ⟨find,[h.target d,h.resume,h.recipient d],[]⟩
-     else ⟨h.resume,[h.target d,h.recipient d],[]⟩)
-
-def sharedPath (code : Bytes) (resume pricing bad : Nat) (tests : List Test) : Prop :=
-  ∀ (d : Snapshot) (peer recipient : Nat) (m : Bytes),
-    CheckedPath code d ⟨resume,[peer,recipient],m⟩ (passesAt d peer tests)
-      pricing bad [peer,recipient] m
-
-structure EntryPath (h : Hop) (code : Bytes) (bad find : Nat) : Prop where
-  check : h.checked code bad
-  acquire : Gate.Acquire code h.reader.finish
-  jump : h.jump code find
-  positive : ∀ d peer, h.exact = .input → h.reader.extra d → passesAt d peer h.shared →
-    0 < arg d 0
-  resume : h.resume ∈ jumpdests code
-  guard : sharedPath code h.resume h.pricing bad h.shared
-
-abbrev Sites := Exact → Nat × Nat
 
 /-- Each return address has its own checked jump destination and guard
     path in EntryPath. Only the price calculation is shared by direction. -/
