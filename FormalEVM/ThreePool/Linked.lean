@@ -5,7 +5,7 @@ import FormalEVM.IR.Auto.Batch.RoleNetwork
 import FormalEVM.IR.Auto.Batch.RoleAssets
 import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.CurveLP.External
-import FormalEVM.CurveLP.Text
+import FormalEVM.ThreePool.Rename
 
 namespace FormalEVM.ThreePool
 open DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed IR.Auto.FrameProof
@@ -21,8 +21,8 @@ LP supply, mint and burn include the state representation and journal
 under the method-specific validity and decoding hypotheses. AssetHistory
 also carries both ledgers across invocations, from one representation
 before activation, including any discarded tentative updates. NetworkRoles
-covers every frame reached from an online pool. The LP's unrelated path
-to issuer.owner() is excluded by the proved request headers. -/
+covers every frame reached from an online pool. The separate LP entry for renaming metadata
+is linked to the pool's actual gated owner getter. -/
 def Linked (boot body lp coin : EVM.Bytes) : Prop :=
   lp = CurveLP.code ∧ coin = Token.code ∧
   Routes roles peerAddresses DSL.ThreePool.methods ∧
@@ -50,7 +50,7 @@ def Linked (boot body lp coin : EVM.Bytes) : Prop :=
     boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods
     groups Ready peerAddresses ∧
   (CurveLP.InstalledArguments lp ∧ CurveLP.InstalledGuard lp ∧ CurveLP.InstalledWrites lp ∧
-    CurveLP.InstalledText lp) ∧
+    CurveLP.InstalledText lp ∧ Rename body lp) ∧
   NetworkRoles body Ready peerAddresses [lp,coin,coin,coin]
 
 set_option maxRecDepth 32000
@@ -77,6 +77,6 @@ theorem link (checked : Remote.networkChecks code roles
     CurveLP.mint, CurveLP.burnFrom,
     certified.totalWithRoles fixedPeers routed supplied,
     ⟨CurveLP.installedArguments,CurveLP.installedGuard,CurveLP.installedWrites,
-      CurveLP.installedText⟩, certified.network routed checked⟩
+      CurveLP.installedText, rename⟩, certified.network routed checked⟩
 
 end FormalEVM.ThreePool

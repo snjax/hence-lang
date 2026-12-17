@@ -28,7 +28,12 @@ example : CurveLP.InstalledWrites CurveLP.code :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.1
 
 example : CurveLP.InstalledText CurveLP.code :=
-  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2
+  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2.1
+
+example : ThreePool.Rename ThreePool.code CurveLP.code :=
+  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2.2
+
+#print axioms ThreePool.rename
 
 example : NetworkRoles ThreePool.code ThreePool.Ready ThreePool.peerAddresses codes :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.2

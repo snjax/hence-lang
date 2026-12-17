@@ -166,7 +166,7 @@ def controls(linked):
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenPeer",
                         "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.Batch.RoleDialogue", "IR.Auto.Batch.RoleProduct", "IR.Auto.Batch.RoleLiquidity", "IR.Auto.Batch.AccountPeer", "IR.Auto.Batch.RoleAccounts", "CurveLP.External", "ThreePool.Linked", "IR.Auto.InferRoles", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.Funded", "IR.Auto.Batch.LeafRead", "ThreePool.ReadGas", "ThreePool.MoveGas", "ThreePool.LiquidityGas", "ThreePool.LocalGas", "ThreePool.QueryGas", "ThreePool.GetterGas"])
         probes.extend(["FixedDialogue", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
-                       "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
+                       "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "ExtractGetter", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
         modules.extend(["ThreePool.Code", "CurveLP.Code", "CurveLP.Replay", "CurveLP.Bootstrap", "CurveLP.Catalog", "LP.Catalog"])
         modules.extend(["IR.Auto.ProxyJournal", "IR.Auto.Batch.PairProxyTemplate", "IR.Auto.Batch.PairProxyLaunch"])
         probes.extend(["LeafReplay", "StaticQueries", "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
