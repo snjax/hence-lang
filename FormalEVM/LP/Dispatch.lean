@@ -29,23 +29,19 @@ theorem decoded_iff (m : Method) (i : Input) :
 theorem unique {m n : Method} {i : Input} (p : Decodes m i) (q : Decodes n i) : m = n :=
   Token.unique ((decoded_iff _ _).mp p).1 ((decoded_iff _ _).mp q).1
 
-def start : Method → Nat
-  | .name => 60
-  | .symbol => 90
-  | .decimals => 116
-  | .totalSupply => 134
-  | .balanceOf => 152
-  | .allowance => 186
-  | .transfer => 372
-  | .approve => 240
-  | .transferFrom => 330
+/-- Read the destination from the packed table. The checks below validate all
+    buckets, including unused slots, and the full selector at each target. -/
+def start (m : Method) := Indexed.entry code (Indexed.slot (Token.header m).selector)
 
 def body (m : Method) := Indexed.body (start m) (Token.header m).size
 def price (m : Method) := 40 + Indexed.price (Token.header m).size
 
 def dispatch (i : Input) := Token.bucket (Token.slot (Token.sig i))
 
-theorem rejectValid : Region.reject code 48 = true := by decide +kernel
+theorem rejectValid : Region.reject code reject = true := by
+  unfold Region.reject
+  rw [destinations]
+  decide +kernel
 
 private theorem checked : Indexed.check code = true := by decide +kernel
 
@@ -54,27 +50,29 @@ private theorem safe : ∀ idx : Fin 32, Indexed.entry code idx ∈ jumpdests co
   decide +kernel
 
 private theorem positions : ∀ idx : Fin 32, Indexed.entry code idx =
-    ((Token.bucket idx).map start).getD 48 := by decide +kernel
+    ((Token.bucket idx).map start).getD reject := by decide +kernel
 
 private theorem guards (m : Method) :
-    Indexed.guard code (start m) (Token.header m).selector (Token.header m).size 48 = true := by
+    Indexed.guard code (start m) (Token.header m).selector (Token.header m).size reject = true := by
+  unfold Indexed.guard
+  rw [destinations]
   cases m <;> decide +kernel
 
 theorem lookup (i : Input) :
-    Path code i {} 40 ⟨((dispatch i).map start).getD 48,[Token.sig i],[]⟩ := by
+    Path code i {} 40 ⟨((dispatch i).map start).getD reject,[Token.sig i],[]⟩ := by
   have p := Indexed.route (i := i) checked safe
   have pc : Indexed.entry code (Indexed.slot (Region.sig i)) =
-      ((dispatch i).map start).getD 48 := positions ⟨_,Indexed.bound i⟩
+      ((dispatch i).map start).getD reject := positions ⟨_,Indexed.bound i⟩
   rw [pc] at p
   exact p
 
 theorem route (i : Input) (m : Method) (sel : dispatch i = some m) :
-    Path code i {} (price m) ⟨if Token.Accepts m i then body m else 48,[],[]⟩ := by
+    Path code i {} (price m) ⟨if Token.Accepts m i then body m else reject,[],[]⟩ := by
   have p := lookup i
   rw [sel] at p
   have guard := Indexed.checkGuard (i := i) (guards m)
   change Path code i ⟨start m,[Token.sig i],[]⟩ _
-    ⟨if Token.failed m i = 0 then body m else 48,[],[]⟩ at guard
+    ⟨if Token.failed m i = 0 then body m else reject,[],[]⟩ at guard
   simp only [Token.checked] at guard
   exact p.trans guard
 

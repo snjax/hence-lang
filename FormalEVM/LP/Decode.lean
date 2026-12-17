@@ -6,13 +6,22 @@ open Token (Method arg)
 set_option maxHeartbeats 700000
 set_option maxRecDepth 12000
 
-def resume : Method → Nat
-  | .balanceOf => 179
-  | .allowance => 217
-  | .approve => 267
-  | .transfer => 400
-  | .transferFrom => 364
-  | m => body m
+/-- Propose the fallthrough of the address guard. Skip PUSH data while
+    finding JUMPI. The path certificate below checks both destinations. -/
+private def afterGuard : Bytes → Nat → Nat → Nat
+  | [], _, _ => 0
+  | _::bs, pc, n+1 => afterGuard bs (pc+1) n
+  | op::bs, pc, 0 =>
+    if op = 0x57 then pc+1 else afterGuard bs (pc+1) (EVM.width op.toNat)
+
+def addressResume (c : Bytes) (pc : Nat) (m : Method) :=
+  if (Token.inputTypes m).contains .address then afterGuard (c.drop pc) pc 0 else pc
+
+-- A byte resembling JUMPI inside a PUSH immediate is not an instruction.
+#guard addressResume [0x61, 0x57, 0x57, 0x57] 0 .transfer == 4
+#guard addressResume [0x61, 0x57, 0x57] 0 .transfer == 0
+
+def resume (m : Method) := addressResume code (body m) m
 
 def stack (m : Method) (i : Input) : List Nat :=
   match m with
@@ -34,7 +43,7 @@ variable {m : Method} {i : Input} {s : Storage.State} {e : Storage.Env}
 
 theorem addressPath (ok : Token.Accepts m i) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e {} s (fee m)
-      ⟨if Token.dirty m i = 0 then resume m else 48,stack m i,[]⟩ s := by
+      ⟨if Token.dirty m i = 0 then resume m else reject,stack m i,[]⟩ s := by
   refine Storage.join (enter ok e s) ?_
   cases m with
   | balanceOf => exact Paths.checkBalance i e s
