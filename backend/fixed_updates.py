@@ -64,6 +64,9 @@ def book_row(row, width):
     # Multiple dynamic writes still require the alias-aware move scheduler.
     if sum(isinstance(k, BookSlot) for k, _ in writes) > 1:
         raise ValueError("multiple dynamic balance writes in a local update")
+    if row.get("errors"):
+        row = dict(row, errors={i: dict(err, args=[source(v) for v in err["args"]])
+                                for i, err in row["errors"].items()})
     return dict(row,
                 tests=[[op, source(a), source(b)] for op, a, b in row["tests"]],
                 writes=writes,
@@ -473,8 +476,60 @@ def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=Fa
     emit(done)
 
 
+def _validate_errors(row):
+    errors = row["errors"]
+    if not isinstance(errors, dict):
+        raise ValueError("expected a guard error map")
+    if not errors:
+        return
+    if row.get("ack") or row.get("before") or "pairBase" in row or "senderBase" in row:
+        raise ValueError("typed guards require an ordinary void update")
+    guards = {str(i) for i, (op, _, _) in enumerate(row["tests"]) if op in ("eq", "lt", "le")}
+    if not errors.keys() <= guards:
+        raise ValueError("typed error must target a comparison")
+    for err in errors.values():
+        if (not isinstance(err, dict) or set(err) != {"selector", "args"}
+                or type(err["selector"]) is not int or not 0 <= err["selector"] < 2**32
+                or not isinstance(err["args"], list)):
+            raise ValueError("invalid guard error payload")
+        for kind, n in err["args"]:
+            if kind == "slot" and isinstance(n, BookSlot):
+                continue
+            if (type(n) is not int or not 0 <= n < 2**256
+                    or kind not in ("slot", "temp", "lit", "arg", "caller", "time")
+                    or (kind == "arg" and n >= len(row["types"]))
+                    or (kind in ("caller", "time") and n != 0)):
+                raise ValueError("invalid guard error source")
+
+
+def _typed_effects(row, emit, reject, done, prefix):
+    """Emit tests in source order. Each failure sees the stack at its own guard."""
+    faults = []
+    depth = 0
+    for i, test in enumerate(row["tests"]):
+        target = reject
+        if (err := row["errors"].get(str(i))) is not None:
+            label = f"{prefix}_{i}"
+            faults.append((label, err, depth))
+            target = f"@{label} JUMPI"
+        for part in requirements([test], target, depth):
+            emit(part)
+        depth += results([test])
+    for part in _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0)):
+        emit(part)
+    emit(done)
+    for label, err, depth in faults:
+        # The last four bytes of the selector word precede the aligned arguments.
+        emit(f"{label}: DEST {err['selector']} 0 STORE")
+        for i, src in enumerate(err["args"], 1):
+            emit(f"{source_word(src, depth)} {32*i} STORE")
+        emit(f"{4 + 32*len(err['args'])} 28 REVERT")
+
+
 def _indexed_row(row):
     """Translate only the recognised account plans, never literal pseudo-slot 2."""
+    if "errors" in row:
+        _validate_errors(row)
     if "pairBase" not in row and "senderBase" not in row:
         return row
     pair = "pairBase" in row
@@ -830,6 +885,8 @@ class Updates:
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
+        if row.get("errors"):
+            return _typed_effects(row, emit, reject, done, f"fault{self.names.index(name)}")
         if retain_indexed and indexed_log(row):
             _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys, skip_label, invert_max)
             return
