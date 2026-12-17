@@ -34,16 +34,16 @@ def quiet (owner : Address) (qs : List RecordedCall) : Bool :=
 variable {ds roots : List Bundle.Item} {j k : State} {allowed check : Domain}
   {inputs : List Request} {qs : List RecordedCall} {owner : Address}
 
-/-- A direct graph admits arbitrary interleavings of zero-value calls
+/-- A direct graph admits arbitrary interleavings of zero-value, fee-free calls
     when the domain holds independently of the credited state. -/
-theorem freeCalls (fit : ∀ i ∈ inputs, i.frame.value = 0 ∧
+theorem freeCalls (fit : ∀ i ∈ inputs, i.free ∧
     i.frame.owner ∈ Bundle.sites roots ∧ i.frame.codeAt = i.frame.owner ∧
     ∀ k, allowed k i.frame) : Admits roots allowed (fun _ _ => True) j inputs := by
   induction inputs generalizing j with
   | nil => trivial
   | cons i rest ih =>
     obtain ⟨zero,own,addr,ok⟩ := fit i (.head _)
-    exact ⟨⟨by rw [zero]; exact Nat.zero_le _,fun _ => zero⟩,own,addr,ok _,trivial,
+    exact ⟨zero.payable _,own,addr,ok _,trivial,
       fun _ _ => ih (fun _ h => fit _ (.tail _ h))⟩
 
 /-- Pure filter on the observed frames. Failed visits and entire static
@@ -211,7 +211,8 @@ private theorem prepend {i : Request} {o : Outcome} {d : Bundle.Item} {st : EVM.
     exact .cons own installed domain (by simp [RecordedCall.before, Request.record, project,
       i.slots, own, same]) ran record
   · have carry : (i.settle j o).ledger.state.current d.target = st.current := by
-      unfold Request.settle Attempt.finish
+      rw [(i.settled j o).2]
+      unfold Attempt.finish
       split
       · next keep =>
         split

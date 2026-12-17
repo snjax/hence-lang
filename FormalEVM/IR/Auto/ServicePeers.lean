@@ -81,6 +81,16 @@ def Linked (l : LeafSpec α) (s : α) (qs : List RecordedCall) (k : State) : Pro
   (∀ q ∈ qs, Watched l.inspect q.entry (start q.entry q.frame) q.receipt) ∧
     ∃ v, Sequence l s qs v ∧ l.ready k v
 
+/-- Sender fee settlement preserves the peer state carried by LeafSpec.
+    A failed or discarded caller keeps the opening peer model. -/
+theorem Request.leafReady (i : Request) (j : State) (o : Outcome)
+    {l : LeafSpec α} {s u : α} (opened : l.ready (i.enter j) s) (pending : l.ready o.pending u) :
+    l.ready (i.settle j o) (if i.keep && o.exit.success then u else s) := by
+  refine l.transport ?_ (congrFun (i.settled j o).1 _) (congrFun (i.settled j o).2 _)
+  cases i.keep <;> cases exit : o.exit.success <;>
+    simp only [Attempt.finish,exit,Bool.and_true,Bool.and_false,
+      Bool.false_eq_true,ite_false,ite_true] <;> assumption
+
 theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
     (played : driveJournal j inputs = some (qs,k))
     (away : ∀ q ∈ qs, q.frame.owner ≠ l.target)
@@ -109,10 +119,7 @@ theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
           l.transport initial (congrFun (i.opened j).1 _) (congrFun (i.opened j).2 _)
         have tree := (watchRun (protect := Executed) (fun _ h => h) rfl ran).2.1
         obtain ⟨watch,u,flow,pending⟩ := l.watch tree entry entry (away _ (.head _)) (covers _ (.head _))
-        have settled : l.ready (i.settle j o) (if i.keep && o.exit.success then u else s) := by
-          cases keep : i.keep <;> cases exit : o.exit.success <;>
-            simp only [Request.settle,Attempt.finish,keep,exit,Bool.and_true,Bool.and_false,
-              Bool.false_eq_true,ite_false,ite_true] <;> assumption
+        have settled := i.leafReady j o (l := l) opened pending
         obtain ⟨next,v,tailFlow,finish⟩ := ih settled tail (fun q h => away q (.tail _ h))
           (fun q h => covers q (.tail _ h))
         refine ⟨?_,v,.cons entry flow pending tailFlow,finish⟩

@@ -85,16 +85,16 @@ theorem ready (net : ServiceNetwork d ds j check)
       Coverage.network_children (net.cover ((i.images k).trans eq) target test),
       fun o ran => ih _ ((Request.installed ran).trans eq) (tail o ran)⟩
 
-/-- For a direct graph and a state-independent domain, arbitrary zero-value
+/-- For a direct graph and a state-independent domain, arbitrary zero-value, fee-free
     requests can be admitted from their frames alone. -/
-theorem freeCalls {owner : Address} (fit : ∀ i ∈ inputs, i.frame.value = 0 ∧
+theorem freeCalls {owner : Address} (fit : ∀ i ∈ inputs, i.free ∧
     i.frame.owner = owner ∧ i.frame.codeAt = owner ∧ ∀ k, allowed k i.frame) :
     Eligible owner allowed (fun _ _ => True) j inputs := by
   induction inputs generalizing j with
   | nil => trivial
   | cons i rest ih =>
     obtain ⟨zero,own,addr,ok⟩ := fit i (.head _)
-    exact ⟨⟨by rw [zero]; exact Nat.zero_le _,fun _ => zero⟩,own,addr,ok _,trivial,
+    exact ⟨zero.payable _,own,addr,ok _,trivial,
       fun _ _ => ih (fun _ h => fit _ (.tail _ h))⟩
 
 /-- Existing Implements theorems may be applied to every actual execution

@@ -25,7 +25,7 @@ private theorem direct : Bundle.Certified sender 0 [leaf,host] := by certify_bun
 
 -- Arbitrary calldata, sender, gas, static flag, opening and outer discard.
 -- No run, child or receipt assumption, including for an empty request list.
-example {xs : List Request} (fit : ∀ i ∈ xs, i.frame.value = 0 ∧
+example {xs : List Request} (fit : ∀ i ∈ xs, i.free ∧
     i.frame.owner = owner ∧ i.frame.codeAt = owner) :
     ∃ qs k last, driveJournal (Bundle.result initial [leaf,host]) xs = some (qs,k) ∧
       qs.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧

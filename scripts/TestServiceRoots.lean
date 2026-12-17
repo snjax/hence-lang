@@ -6,7 +6,7 @@ open World World.Execution IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRo
 -- A closed graph needs only a frame-level check on the direct inputs.
 example {ds roots : List Bundle.Item} {j : State} {xs : List Request}
     (proof : Histories roots ds j (fun _ _ => True))
-    (fit : ∀ i ∈ xs, i.frame.value = 0 ∧ i.frame.owner ∈ Bundle.sites roots ∧
+    (fit : ∀ i ∈ xs, i.free ∧ i.frame.owner ∈ Bundle.sites roots ∧
       i.frame.codeAt = i.frame.owner) :
     ∃ qs k, driveJournal j xs = some (qs,k) ∧ k.ledger.code = j.ledger.code ∧
       ∀ d ∈ roots, quiet d.target qs = true → ∃ last,
