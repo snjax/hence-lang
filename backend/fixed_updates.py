@@ -882,11 +882,13 @@ class Updates:
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
              retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=False, size_keys=False,
              skip_label=None, invert_max=False):
-        """arm inserts the ABI gate, supplied width checks, then TSTORE."""
+        """A sequence begins at ACQUIRE. Its width checks belong to the lifted trace."""
         row = self.rows[name]
-        arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
         if row.get("errors"):
+            arm(name)
+            emit(address_checks(row["types"], reject))
             return _typed_effects(row, emit, reject, done, f"fault{self.names.index(name)}")
+        arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
         if retain_indexed and indexed_log(row):
             _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys, skip_label, invert_max)
             return
