@@ -1,4 +1,4 @@
-"""Check the six Lean execution roots and both input predicates against count_evm.py.
+"""Check the Lean execution roots and both input predicates against count_evm.py.
 
 Use --details for a JSON array of the reachable source declarations. Both
 uncounted dependencies and counted declarations outside the closure fail the

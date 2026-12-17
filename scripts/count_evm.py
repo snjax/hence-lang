@@ -31,6 +31,8 @@ MODELS = {
         "Execution": ["Accounts:run"],
         "ExecutionPath": ["eval"],
         "Creation": ["Request:run"],
+        "LocalCreate": ["attempt:run"],
+        "Series": ["Opening:series"],
     },
 }
 

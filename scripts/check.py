@@ -822,6 +822,9 @@ def protocol_probes(bundle):
     # Row inference has a dedicated suite below in both modes.
     return (
         "Underflow", "Network", "LiveInputs", "CodeDirect", "CodeProbe", "CodeReceipts", "ServiceTotal", "ServiceJournal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
+        "LocalCreate", "LocalCreateStorage", "AtomicFactory", "CreateBoot",
+        "ReadWord", "WriteWord", "GuardSlot", "CopyInit", "CheckCreated", "SetupPayload",
+        "ClientBudget", "ProjectAdmission", "LocalSelector", "UpdateFilters",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal", "TokenReceipts",
         "LocalMethods", "Roles", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",

@@ -37,6 +37,8 @@ class LeanBatch(unittest.TestCase):
 
         expected = set("""
             Underflow Network LiveInputs CodeDirect CodeProbe CodeReceipts ServiceTotal ServiceJournal LocalImages InferUintAction InferRows InferReadRows InferLocalRows PoolABI
+            LocalCreate LocalCreateStorage AtomicFactory CreateBoot ReadWord WriteWord GuardSlot CopyInit CheckCreated SetupPayload
+            ClientBudget ProjectAdmission LocalSelector UpdateFilters
             Coverage Bounds Constructor Lifetime Progress RemoteBudget SequenceBudget
             ReadEstimates LeafRead MoveGas LiquidityGas FlowGas QueryGas
             ExternalTotal LocalMethods Stitch Roles RoleEffects LPExternal Projection
@@ -61,6 +63,10 @@ class LeanBatch(unittest.TestCase):
             GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion StaticChildGas JournalPaymentGas
             LedgerCatalog Allowance ProxyJournal PairProxy
         """.split())
+        # test_auto_retention and the linked compiler suite run these directly.
+        standalone = {"Retention", "StaticEffect", "PairExtension"}
+        probes = {p.stem.removeprefix("Test") for p in Path(__file__).parent.glob("Test*.lean")}
+        self.assertSetEqual(probes, expected | extra | standalone)
         for bundle in (False, True):
             names = list(check.protocol_probes(bundle))
 

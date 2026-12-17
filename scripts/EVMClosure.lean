@@ -5,6 +5,8 @@ import FormalEVM.EVM.Deployment
 import FormalEVM.EVM.CreateAddress
 import FormalEVM.World.Execution
 import FormalEVM.World.Creation
+import FormalEVM.World.LocalCreate
+import FormalEVM.World.Series
 
 /- Run via scripts/check_evm_closure.py. Track references in the elaborated
    types and bodies, including constructors and generated pattern matches.
@@ -15,7 +17,8 @@ run_meta do
   let env ← getEnv
   let mut pending := [``FormalEVM.EVM.run, ``FormalEVM.EVM.Storage.run,
     ``FormalEVM.EVM.Deployment.run, ``FormalEVM.EVM.Create.address,
-    ``FormalEVM.World.Execution.run, ``FormalEVM.World.Execution.Creation.run]
+    ``FormalEVM.World.Execution.run, ``FormalEVM.World.Execution.Creation.run,
+    ``FormalEVM.World.Execution.LocalCreate.run, ``FormalEVM.World.Execution.series]
   let mut seen : NameSet := {}
   let mut rows : Array Json := #[]
   let mut inputs := false
