@@ -36,7 +36,12 @@ def controls():
 
 def relocated(recheck):
     stock = dict(curve_lp.artifacts())
-    moved = dict(curve_lp.artifacts((curve_lp.readers, curve_lp.rename, curve_lp.issue)))
+    routes = curve_lp.DEFAULT_ROUTES[::-1]
+    moved = dict(curve_lp.artifacts((curve_lp.readers, curve_lp.rename, curve_lp.issue), routes))
+    # Include the second-stage dispatch jump (name collides with minter).
+    import json
+    before, after = [json.loads(build["backend/curve_lp.json"]) for build in (stock, moved)]
+    assert all(before[name] != after[name] for name, _ in routes)
     assert stock.keys() == moved.keys()
     for block in ("IssueBlocks", "ReadBlocks", "Arguments", "RenameBlocks"):
         path = f"FormalEVM/CurveLP/{block}.lean"
@@ -50,7 +55,7 @@ def relocated(recheck):
                 (root / file).write_text(source)
             subprocess.run(["lake", "build", "FormalEVM.CurveLP.Catalog", "FormalEVM.ThreePool.Rename"],
                            cwd=root, check=True)
-            for test in ("Issue", "Catalog", "Text"):
+            for test in ("Dispatch", "Issue", "Catalog", "Text"):
                 subprocess.run(["lake", "env", "lean", "--trust=0", f"FormalEVM/CurveLP/{test}.lean"],
                                cwd=root, check=True)
 

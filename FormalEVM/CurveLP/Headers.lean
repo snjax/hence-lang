@@ -1,4 +1,5 @@
 import FormalEVM.DSL.CurveLP
+import FormalEVM.CurveLP.Code
 import FormalEVM.IR.IndexedGuard
 import FormalEVM.Token.Guard
 
@@ -21,22 +22,6 @@ def method (m : Method) : DSL.Signature :=
 theorem complete : all.map method = DSL.CurveLP.program.abi.functions := by decide +kernel
 theorem exhaustive (m : Method) : m ∈ all := by cases m <;> decide +kernel
 
-def start : Method → Nat
-  | .name => 112
-  | .minter => 71
-  | .decimals => 88
-  | .symbol => 128
-  | .set_name => 144
-  | .set_minter => 166
-  | .mint => 188
-  | .burnFrom => 210
-  | .totalSupply => 232
-  | .balanceOf => 250
-  | .allowance => 284
-  | .approve => 338
-  | .transferFrom => 438
-  | .transfer => 480
-
 def size (m : Method) := 4 + 32 * (method m).inputs.length
 def selector : Method → Nat
   | .name => 0x06fdde03
@@ -54,20 +39,18 @@ def selector : Method → Nat
   | .transferFrom => 0x23b872dd
   | .transfer => 0xa9059cbb
 
-def bucket : Nat → Option Method
-  | 1 => some .approve
-  | 2 => some .set_minter
-  | 3 => some .totalSupply
-  | 4 => some .transferFrom
-  | 6 => some .decimals
-  | 8 => some .mint
-  | 14 => some .balanceOf
-  | 15 => some .burnFrom
-  | 18 => some .symbol
-  | 21 => some .transfer
-  | 27 => some .allowance
-  | 28 => some .set_name
-  | _ => none
+/-- The first slot is a two-way split. The branch target is the PUSH1
+    immediate and the other arm follows JUMPI. Dispatch checks both paths
+    and each guard against the deployed bytes. -/
+def start (m : Method) : Nat :=
+  let pc := Indexed.entry code (Indexed.slot (selector m))
+  match m with
+  | .name => (code[pc+9]?.getD 0).toNat
+  | .minter => pc+11
+  | _ => pc
+
+def bucket (idx : Nat) : Option Method :=
+  all.find? fun m => idx != 0 && Indexed.slot (selector m) == idx
 
 def choose (tag : Nat) : Option Method :=
   if Indexed.slot tag = 0 then some (if tag = selector .name then .name else .minter)

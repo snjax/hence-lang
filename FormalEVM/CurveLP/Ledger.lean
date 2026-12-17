@@ -54,9 +54,7 @@ theorem approve (ok : LP.Decodes .approve i) (v : Valid s) (rep : Represents liv
   let b := arg i 4
   let n := arg i 36
   let k := LP.limit a b
-  have q : Reached code i e st (512+96)
-      ⟨388,[k,k,n,n,a,b],write 32 a ++ write 32 b⟩ st :=
-    (beginCall ok e st).fixed (Paths.setLimit i e st b)
+  have q := (beginCall ok e st).fixed (Paths.setLimit i e st b)
   have p := (q.load (by decide +kernel) (by simp)).fixed (Paths.reset i e (st.touch k)
     (st.current k) k n a b)
   have guard : (flag (n = 0) ||| flag (st.current k = 0)) = 0 ↔

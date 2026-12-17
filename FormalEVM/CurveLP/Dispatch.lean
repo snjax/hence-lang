@@ -39,9 +39,9 @@ private theorem splitBucket (i : Input) (tag : Nat) :
   refine Path.first (g := 3) (b := ⟨67,[selector .name,tag,tag],[]⟩) (Proof.Steps.push4 (by decide +kernel) (by decide +kernel)) (by simp) ?_
   let x := flag (selector .name = tag)
   refine Path.first (g := 3) (b := ⟨68,[x,tag],[]⟩) (by rfl) (by simp) ?_
-  refine Path.first (g := 3) (b := ⟨70,[112,x,tag],[]⟩) (Proof.Steps.push1 (by decide +kernel) (by decide +kernel)) (by simp) ?_
+  refine Path.first (g := 3) (b := ⟨70,[start .name,x,tag],[]⟩) (Proof.Steps.push1 (by decide +kernel) (by decide +kernel)) (by simp) ?_
   have endpc : start (if tag = selector .name then .name else .minter) =
-      if x = 0 then 70 + 1 else 112 := by
+      if x = 0 then 70 + 1 else start .name := by
     by_cases h : tag = selector .name
     · subst tag; rfl
     · simp only [ite_eq_right h,x,flag,ite_eq_right (Ne.symm h)]; rfl

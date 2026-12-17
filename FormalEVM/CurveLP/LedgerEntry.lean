@@ -25,11 +25,11 @@ theorem shared_iff (m : Token.Method) (i : Input) :
     Accepts (shared m) i ↔ Token.Accepts m i := by cases m <;> rfl
 
 def resume : Token.Method → Nat
-  | .balanceOf => 277
-  | .allowance => 315
-  | .approve => 365
-  | .transfer => 508
-  | .transferFrom => 472
+  | .balanceOf => fragment.owner
+  | .allowance => fragment.pair
+  | .approve => fragment.spender
+  | .transfer => fragment.receiver
+  | .transferFrom => fragment.fromPair
   | m => body (shared m)
 
 def fee (m : Token.Method) := price (shared m) + LP.addressCost m

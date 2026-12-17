@@ -114,7 +114,12 @@ def rename(emit):
 DEFAULT_ORDER = issue, readers, rename
 
 
-def runtime(order=DEFAULT_ORDER):
+DEFAULT_ROUTES = (("name", "readName"), ("symbol", "readSymbol"),
+                  ("set_name", "rename"), ("set_minter", "reassign"),
+                  ("mint", "doMint"), ("burnFrom", "doBurn"))
+
+
+def runtime(order=DEFAULT_ORDER, routes=DEFAULT_ROUTES):
     table, rows = entries()
     img = Image()
     emit = img.emit
@@ -135,9 +140,7 @@ def runtime(order=DEFAULT_ORDER):
     emit("0 SLOAD @reply JUMP")
     method("decimals")
     emit(f"{META} SLOAD 255 AND @reply JUMP")
-    for name, target in (("name", "readName"), ("symbol", "readSymbol"),
-                         ("set_name", "rename"), ("set_minter", "reassign"),
-                         ("mint", "doMint"), ("burnFrom", "doBurn")):
+    for name, target in routes:
         method(name)
         emit(f"@{target} JUMP")
     lp.ledger(emit, method,
@@ -150,8 +153,8 @@ def runtime(order=DEFAULT_ORDER):
     return img.link(table), img.labels
 
 
-def artifacts(order=DEFAULT_ORDER):
-    rt, labels = runtime(order)
+def artifacts(order=DEFAULT_ORDER, routes=DEFAULT_ROUTES):
+    rt, labels = runtime(order, routes)
     init = creation(rt, *PROFILE)
     yield "backend/curve_lp.runtime.hex", rt.hex() + "\n"
     yield "backend/curve_lp.creation.hex", init.hex() + "\n"
