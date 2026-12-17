@@ -156,12 +156,13 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
       rw [h.ledger];unfold base;split <;> rfl
     rw [tm,h.cpu] at step
     exact step
-  case xor | bor | shl =>
+  case xor | bor | shl | inv =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
-    rw [EmitOp.eval] at proof
-    split at proof <;> try contradiction
-    refine (cont _ _ _ proof rfl).pureOp (g := 3) ?_ (by decide) (by simp; omega)
-    simp only [EVM.step,ok]
+    all_goals
+      rw [EmitOp.eval] at proof
+      split at proof <;> try contradiction
+      refine (cont _ _ _ proof rfl).pureOp (g := 3) ?_ (by decide) (by assumption)
+      simp only [EVM.step,ok]
   case dup n =>
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction

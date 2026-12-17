@@ -11,7 +11,7 @@ set_option maxRecDepth 12000
 
 inductive EmitOp where
   | next (op : Op)
-  | store | clock | xor | bor | shl | hashPair | msize
+  | store | clock | xor | bor | inv | shl | hashPair | msize
   | dup (n : Nat) | swap (n : Nat)
   | mstore | log (topics : Nat) | logFrom (topics start : Nat)
   | go (dest : Nat)
@@ -23,6 +23,7 @@ def EmitOp.check (c : Bytes) (labels : List Nat) (pc : Nat) : EmitOp → Bool
   | .next op => Region.sees c pc [op.insn]
   | .store => Region.sees c pc [.op 85]
   | .clock => Region.sees c pc [.op 66]
+  | .inv => Region.sees c pc [.op 25]
   | .xor => Region.sees c pc [.op 24]
   | .bor => Region.sees c pc [.op 23]
   | .shl => Region.sees c pc [.op 27]
@@ -54,6 +55,8 @@ def EmitOp.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if xs.length ≤ 1024 then tail xs (t.store e k v) ws else False
   | .clock, xs, t, ws =>
     if xs.length < 1024 then tail (time::xs) t ws else False
+  | .inv, x::xs, t, ws =>
+    if xs.length < 1024 then tail ((modulus-1-x)::xs) t ws else False
   | .xor, x::y::xs, t, ws =>
     if xs.length < 1024 then tail ((x ^^^ y)::xs) t ws else False
   | .bor, x::y::xs, t, ws =>
@@ -134,12 +137,13 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     rw [eval] at proof
     split at proof <;> try contradiction
     exact AtMem.clock ok (by simp; omega) (cont _ _ _ proof)
-  case xor | bor | shl =>
+  case xor | bor | shl | inv =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
-    rw [eval] at proof
-    split at proof <;> try contradiction
-    refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by simp; omega)
-    simp only [EVM.step,ok]
+    all_goals
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by assumption)
+      simp only [EVM.step,ok]
   case msize =>
     rw [eval] at proof
     split at proof <;> try contradiction

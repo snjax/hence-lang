@@ -7,7 +7,7 @@ open EVM WP
 set_option maxHeartbeats 1200000
 
 def safe : EmitOp → Bool
-  | .next _ | .go _ | .mstore | .bor | .shl | .hashPair | .msize => true
+  | .next _ | .go _ | .mstore | .bor | .inv | .shl | .hashPair | .msize => true
   | _ => false
 
 def check (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
@@ -77,14 +77,15 @@ theorem priced (scan : jumpdests c = labels) (ok : check c labels ops pc = true)
           (g := 8) (Storage.step_next ?_) ⟨by decide,lim⟩)) proof
         rw [← scan] at seen
         simp only [EVM.step,seen.1,ite_eq_left seen.2,EmitOp.after]
-    case bor | shl =>
+    case bor | shl | inv =>
       rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
-      rw [EmitOp.eval] at proof
-      split at proof <;> try contradiction
-      refine ih (t := t) (ws := ws) rest (p.fixed (Storage.one (g := 3) (Storage.step_next
-        ?_) ⟨by decide,?_⟩)) proof
-      · simp only [EVM.step,seen]; rfl
-      · simp; omega
+      all_goals
+        rw [EmitOp.eval] at proof
+        split at proof <;> try contradiction
+        refine ih (t := t) (ws := ws) rest (p.fixed (Storage.one (g := 3) (Storage.step_next
+          ?_) ⟨by decide,?_⟩)) proof
+        · simp only [EVM.step,seen]; rfl
+        · assumption
     case msize =>
       rw [EmitOp.eval] at proof
       split at proof <;> try contradiction

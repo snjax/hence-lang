@@ -136,12 +136,13 @@ private theorem EmitOp.staticFault {op : EmitOp} {tail : List Nat → Storage.St
     apply (cont _ _ _ proof).linear (g := 2)
     intro gas
     exact Gate.Linear.step (step_timestamp ok) (by decide) (by simp; omega)
-  case xor | bor | shl =>
+  case xor | bor | shl | inv =>
     rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
-    rw [eval] at proof
-    split at proof <;> try contradiction
-    refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by simp; omega)
-    simp only [EVM.step,ok]
+    all_goals
+      rw [eval] at proof
+      split at proof <;> try contradiction
+      refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by assumption)
+      simp only [EVM.step,ok]
   case msize =>
     rw [eval] at proof
     split at proof <;> try contradiction
