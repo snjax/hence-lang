@@ -27,6 +27,7 @@ class TestProject(unittest.TestCase):
             self.assertTrue(plan.guided)
             self.assertEqual(plan.profiles, project.automatic_profiles(True))
             self.assertTrue(plan.profiles["client"]["share_reads"])
+            self.assertTrue(plan.profiles["client"]["retire_formula"])
             self.assertNotIn("share_reads", plan.profiles["providers"])
             self.assertNotIn("guarded", plan.profiles["client"])
             self.assertFalse(plan.profiles["providers"]["guarded"])
@@ -52,7 +53,8 @@ class TestProject(unittest.TestCase):
 
     def test_read_sharing_profile(self):
         self.assertEqual(project.profiles({"client": {"shareReads": False}}), {"client": {"share_reads": False}})
-        for profile in ({"providers": {"shareReads": True}}, {"client": {"shareReads": 1}}):
+        for profile in ({"providers": {"shareReads": True}}, {"client": {"shareReads": 1}},
+                        {"providers": {"retireFormula": True}}, {"client": {"retireFormula": 1}}):
             with self.assertRaises(ValueError):
                 project.profiles(profile)
 

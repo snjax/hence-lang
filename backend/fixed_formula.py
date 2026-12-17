@@ -16,20 +16,21 @@ class Formula:
     source: int
     count: int
     body: str
+    retired: tuple[int, ...] = ()
 
     def view(self, n):
         # First site falls into the shared routine. Keep the return PC below
         # its results. Both callers discard all arithmetic locals on exit.
         padding = "0 " * (self.source - n - 1)
         return (f"{padding}{4+32*self.argument} LOAD @{self.label}Reply {self.label}: DEST "
-                f"{self.body} DUP{self.count+1} JUMP {self.label}Reply: DEST 0 STORE")
+                f"{self.body} DUP{self.count+1-len(self.retired)} JUMP {self.label}Reply: DEST 0 STORE")
 
     def action(self):
         # Same ordered replies, measured input, return address.
         return f"@{self.label}Pay @{self.label} JUMP {self.label}Pay: DEST"
 
 
-def _match(pair, read, call):
+def _match(pair, read, call, *, retire=False):
     # A single live output feeds the last request. Disallow outstanding
     # effects or writes, earlier arithmetic and intermediate storage reads.
     n, rows = pair.count, read.after
@@ -75,11 +76,17 @@ def _match(pair, read, call):
         return
     positive = {tuple(b) for s in (read, *read.following) for op, a, b in s.before
                 if op == "lt" and a == ["lit", 0] and b[0] == "temp"}
-    body = " ".join(fixed_updates.requirements(program(base-1, base+1-n), "@reject JUMPI", base+1, positive=positive))
-    return Formula(f"formula{pair.query}", argument, base, len(rows), body)
+    ops = program(base-1, base+1-n)
+    # Physical temporaries include a hidden return PC at base. Only
+    # intermediate values above that PC can be dropped. Both continuations
+    # use the final result alone and no other arithmetic local.
+    parts, retired = _schedule(ops, base+1, positive, keep=base+1, retire=retire)
+    body = " ".join(parts)
+    return Formula(f"formula{pair.query}", argument, base, len(rows), body,
+                   tuple(sorted(index - 1 for index in retired)))
 
 
-def discover(prefixes, reads, calls):
+def discover(prefixes, reads, calls, *, retire=False):
     """Only charge the aliases which execute the new subroutine."""
     actions = fixed_sends._groups(calls)
     queries = list(fixed_remote.groups(reads))
@@ -88,7 +95,7 @@ def discover(prefixes, reads, calls):
         views, keys = queries[pair.query]
         group = actions[pair.sequence]
         read, call = views[0], group[0][0]
-        plan = _match(pair, read, call)
+        plan = _match(pair, read, call, retire=retire)
         if plan:
             # Compare both continuations to the private schedules. All
             # external calls, guards outside the expression and cold loads
@@ -105,11 +112,9 @@ def discover(prefixes, reads, calls):
     return tuple(plans), delta
 
 
-def _action_delta(call, plan, compute):
-    # The baseline can consume a temporary on its last use. Replicate
-    # the original schedule, charging only the body between the guards.
-    tests = call.following[-1].before
-    last = {i: at for at, (_, a, b) in enumerate(tests, 1) for k, i in (a, b) if k == "temp"}
+def _schedule(ops, depth, positive, *, keep=0, retire=True, live=()):
+    """Track logical temporaries independently of their physical DUP positions."""
+    last = {i: at for at, (_, a, b) in enumerate(ops, 1) for k, i in (a, b) if k == "temp"}
     retired = set()
 
     def resolve(v, depth):
@@ -118,14 +123,29 @@ def _action_delta(call, plan, compute):
         return fixed_updates.source_word(v, depth - len(retired))
 
     def consume(index, at):
-        if last[index] != at or f"temp{index}" in call.following[-1].args:
+        if index < keep or last[index] != at or index in live:
+            return False
+        # The view's checked multiply expects its original push order.
+        # Sequence-only replay also accepts commutation of the product.
+        op, left, _ = ops[at-1]
+        if keep and op == "mul" and tuple(left) != ("temp", index):
             return False
         retired.add(index)
         return True
 
+    parts = list(fixed_updates.requirements(ops, "@reject JUMPI", depth, positive=positive,
+                                             resolve=resolve, consume=consume if retire else None))
+    return parts, retired
+
+
+def _action_delta(call, plan, compute):
+    # The baseline can consume a temporary on its last use. Replicate
+    # the original schedule, charging only the body between the guards.
+    step = call.following[-1]
+    live = {int(arg[4:]) for arg in step.args if arg.startswith("temp")}
+    live.update(i for _, a, b in step.before[1+plan.count:] for k, i in (a, b) if k == "temp")
     positive = {tuple(b) for s in (call, *call.following[:-1]) for op, a, b in s.before
                 if op == "lt" and a == ["lit", 0] and b[0] == "temp"}
-    parts = list(fixed_updates.requirements(tests[:1+plan.count], "@reject JUMPI",
-                                            len(call.reads), resolve=resolve, consume=consume, positive=positive))
+    parts, _ = _schedule(step.before[:1+plan.count], len(call.reads), positive, live=live)
     # Two PUSHes, two JUMPs, two DESTs and DUP of the return PC.
     return fixed_updates.local_cost(" ".join(parts[1:]))[0] - compute - 27

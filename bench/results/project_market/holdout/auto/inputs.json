@@ -3,6 +3,7 @@
     "client": {
       "mixed_jumps": true,
       "place_methods": true,
+      "retire_formula": true,
       "share_payments": true,
       "share_reads": true
     },
@@ -50,12 +51,12 @@
     "MarketAuto": {
       "client": {
         "creation": {
-          "bytes": 1053,
-          "sha256": "90960c92900145b7eeaa908254b7565d36db79d79b52268b41b2fbaaf8a2003b"
+          "bytes": 1051,
+          "sha256": "a357ed71004db5d3137b878502707d4a197847749c2aa21fcbe05b663efba622"
         },
         "runtime": {
-          "bytes": 938,
-          "sha256": "04eaa6089774153cf54e87bba1436f9ae5d4a043333a6d339cd4266e8a719bfe"
+          "bytes": 936,
+          "sha256": "0ff0c1067bc72085c1c7543522a92576dd2ccdc29ba10b7453adaf1d397d3f84"
         }
       },
       "provider1": {

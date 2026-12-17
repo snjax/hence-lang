@@ -324,7 +324,7 @@ macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
       intro data bound
       remote_simp [admitted, fromWords, List.range_succ, cleanWord, ne_eq, bound, bounds,
         Nat.pos_iff_ne_zero, timeBound, guardedSubtract, positiveDifference, reverseStrict,
-        nonzeroLeft, nonzeroRight, Nat.mul_ne_zero,
+        nonzeroLeft, nonzeroRight, Nat.mul_ne_zero, Nat.add_comm,
         arithmeticMul, arithmeticAdd, arithmeticDiv, arithmeticSub,
         DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound,
         scaledQuotientSucc, scaledQuotientWord,

@@ -785,6 +785,7 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                     emit(plan.action())
                     saved[("return", j)] = depth
                     saved_at.append(depth)
+                    retired.update(plan.retired)
                     depth = checks(step.before[1+plan.count:], depth+plan.count)
                 else:
                     depth = checks(step.before, depth, consume)

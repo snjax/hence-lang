@@ -2,7 +2,7 @@
 import unittest
 
 import fixed_views
-from backend import fixed_sends, fixed_update_image, fixed_updates, lift_remote
+from backend import fixed_formula, fixed_sends, fixed_update_image, fixed_updates, lift_remote
 
 
 def batch(width_sets):
@@ -39,6 +39,25 @@ def repeated_reads(count, *, guard=False):
 
 
 class TestReadRuns(unittest.TestCase):
+    def test_formula_last_use(self):
+        # The third word (temp2) serves as the continuation. Preserve it
+        # even where repeated bindings would otherwise be consumed.
+        t = lambda n: ["temp", n]
+        ops = [["add", t(0), t(1)], ["add", t(3), t(0)], ["add", t(3), t(4)],
+               ["div", t(3), t(5)]]
+        plain, old = fixed_formula._schedule(ops, 3, set(), retire=False)
+        fast, retired = fixed_formula._schedule(ops, 3, set(), keep=3)
+        self.assertFalse(old)
+        self.assertEqual(retired, {4, 5})
+        self.assertEqual(fast[:2], plain[:2])
+        self.assertTrue(fast[2].startswith("DUP2 DUP2 ADD"), fast)
+        self.assertTrue(fast[3].startswith("DUP2 "), fast)
+        self.assertEqual(fixed_updates.local_cost(" ".join(plain))[0] -
+                         fixed_updates.local_cost(" ".join(fast))[0], 6)
+        self.assertEqual(fixed_formula._schedule(ops, 3, set(), keep=3, live={5})[1], {4})
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            image(repeated_reads(2), retire_formula=1)
+
     def test_multiple_sites(self):
         for n, guard in ((2, False), (3, True)):
             rows = repeated_reads(n, guard=guard)

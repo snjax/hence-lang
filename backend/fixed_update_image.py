@@ -418,7 +418,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
-                    share_reads=False):
+                    share_reads=False, retire_formula=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -446,9 +446,13 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     with one helper for each size, taking account of call frequencies.
     share_reads compares identical runs of strict external reads, with
     direct return forwarding or a shared checked arithmetic continuation.
+    retire_formula eliminates copies on the last use of intermediate
+    values in the shared arithmetic, leaving the return PC intact.
     place_methods compares jump-delimited block placements and permits
     deeper indexed chains on skewed call mixes. Replay only needs match_code.
     """
+    if type(retire_formula) is not bool:
+        raise ValueError("expected a boolean retire formula option")
     if type(share_reads) is not bool:
         raise ValueError("expected a boolean share reads option")
     if type(place_methods) is not bool:
@@ -500,7 +504,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
-                      reuse_window, place_methods, share_reads)
+                      reuse_window, place_methods, share_reads, retire_formula)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -508,7 +512,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
-            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads):
+            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads, retire_formula):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -663,11 +667,14 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                         costs = {k: gains.get(k, 0) + delta.get(k, 0) for k in gains.keys() | delta.keys()}
                         common.append((opts | dict(prefixes=prefixes), costs))
                 if _math_replay(calls):
-                    shared, savings = fixed_formula.discover(prefixes, reads, calls)
-                    if savings:
-                        common += [(opts | dict(prefixes=shared), gains | {
-                            name: gains.get(name, 0) + amount for name, amount in savings.items()})
-                            for opts, gains in common]
+                    plain = common.copy()
+                    for retire in ((True, False) if match_code is not None else (retire_formula,)):
+                        shared, savings = fixed_formula.discover(prefixes, reads, calls, retire=retire)
+                        if savings and (match_code is None or not retire or
+                                        any(p.formula and p.formula.retired for p in shared)):
+                            common += [(opts | dict(prefixes=shared), gains | {
+                                name: gains.get(name, 0) + amount for name, amount in savings.items()})
+                                for opts, gains in plain]
                 layouts = common + layouts
             queries = list(fixed_remote.groups(reads))
             for opts, gains in layouts.copy():
