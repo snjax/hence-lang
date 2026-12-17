@@ -6,6 +6,7 @@ from generate import Image, TRANSFER, dispatch, lean_module
 import lp
 from segments import render
 import dynamic_abi
+import storage_suffix
 
 ROOT = lp.ROOT
 PROFILE = b"Curve.fi DAI/USDC/USDT", b"3Crv", 18, 0
@@ -100,7 +101,7 @@ def rename(emit):
     # Resolve owner via STATICCALL before any write, using only 32 bytes of memory.
     emit("0x8da5cb5b 224 SHL 0 STORE 32 0 4 0 0 SLOAD ownerGas: GAS STATICCALL")
     emit(f"ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD CALLER XOR OR {FAIL}")
-    emit(f"DUP1 16 SHL DUP4 8 SHL OR {META} SLOAD 255 AND OR {META} SSTORE")
+    emit(f"commitName: DUP1 16 SHL DUP4 8 SHL OR {META} SLOAD 255 AND OR {META} SSTORE")
     emit(f"8 MUL 256 SUB SWAP1 LOAD DUP2 SHR SWAP1 SHL {SYMBOL} SSTORE")
     emit("DUP1 32 LT @wide JUMPI")
     emit(f"8 MUL 256 SUB SWAP1 LOAD DUP2 SHR SWAP1 SHL {NAME} SSTORE STOP")
@@ -203,15 +204,8 @@ def artifacts():
         "FormalEVM.CurveLP", "set_name", "DSL.CurveLP.rename", rt,
         labels["set_name.body"], labels["rename"], RENAME,
         query=("issuer", "DSL.CurveLP.owner", 0), caller_reject=labels["reject"])
-    yield block("RenameBlocks", [
-        ("headerLoad", 996, 1010, "v y u x", ["a"]),
-        ("headerWrite", 1011, 1020, "d l v y u x", ["a"]),
-        ("symbolWrite", 1021, 1039, "v y u x", ["a"]),
-        ("checkWide", 1040, 1048, "u x", ["a"]),
-        ("singleWrite", 1048, 1066, "u x", ["a"]),
-        ("firstWrite", 1068, 1076, "u x", ["a"]),
-        ("lastWrite", 1077, 1098, "u x", ["a"])
-    ])
+    yield "FormalEVM/CurveLP/RenameBlocks.lean", storage_suffix.render(
+        "FormalEVM.CurveLP", rt, labels["commitName"], 2 * len(list(dynamic_abi.fields(RENAME))))
 
 
 if __name__ == "__main__":

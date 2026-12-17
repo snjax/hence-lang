@@ -213,6 +213,7 @@ def main():
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
         run(sys.executable, "-B", "scripts/test_dynamic_abi.py")
+        run(sys.executable, "-B", "scripts/test_storage_suffix.py")
         run(sys.executable, "-B", "backend/curve_lp.py", "--check")
         run(sys.executable, "-B", "scripts/test_market_model.py")
         run(sys.executable, "-B", "scripts/test_auto_debit.py")

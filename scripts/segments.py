@@ -216,7 +216,7 @@ class Region:
 
 
 def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_store=False, word_store=False,
-            native_region=False, fees=None, memories=None):
+            native_region=False, fees=None, memories=None, frames=None):
     """Emit a lemma for [start,end), optionally recording its Storage.Plain fee by name.
     Stack names are top first, memory low first."""
     if not (0 <= start < end <= len(code)) or not {start, end} <= set(boundaries(code)):
@@ -447,6 +447,10 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
         constraints.append(f"(allocated : {minimum} ≤ m.length)")
     if constraints:
         binder += " " + " ".join(constraints)
+    if frames is not None:
+        if constraints or mem != ["*"]:
+            raise ValueError(f"{name}: continuation needs additional premises")
+        frames[name] = (pc, tuple(stack))
     if fees is not None:
         fees[name] = fee
     if memories is not None:
