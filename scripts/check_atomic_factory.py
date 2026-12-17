@@ -66,8 +66,11 @@ def exercise(folder, files, compact):
 if __name__ == "__main__":
     toolchain.verify(toolchain.BIN / "anvil", toolchain.TOOLS["anvil"][1])
     os.environ["PATH"] = str(toolchain.BIN) + os.pathsep + os.environ["PATH"]
+    subprocess.run([*PYTHON, "scripts/test_atomic_costs.py"], cwd=ROOT, check=True)
     lake_build.build(*verifier.MODULES)
     files = verifier.market.emit(ROOT / "examples/historical")
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         for compact in (False, True):
             exercise(Path(tmp), files, compact)
+        subprocess.run([*PYTHON, "scripts/test_fem_factory.py", "--history", Path(tmp) / "Compact.json"],
+                       cwd=ROOT, check=True)

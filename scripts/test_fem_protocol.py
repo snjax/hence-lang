@@ -47,6 +47,7 @@ def main():
                     data = data.replace(b"require " + test, b"require " + test + b" && " + test)
             (edited / name).write_bytes(data)
         cases = {"market": (original, 34, "Market.Delivery"),
+                 "market-factory": (original, 34, "Market.Delivery+AtomicFactory.AllCreates"),
                  "three-pool-linked": (pool, 38, "ThreePool.Linked+Lifetime+TotalWithChecks"),
                  "three-pool": (pool, 38, "ThreePool.Lifetime+TotalWithChecks"),
                  "market-slices": (edited, 34, "market-linked-slices")}
@@ -139,7 +140,8 @@ def main():
                 assert {"issueUnits", "redeemUnits"} <= set(methods)
                 assert set(methods).isdisjoint({"addLiquidity", "removeLiquidity"})
             linked = engine == "three-pool-linked"
-            if source == edited or linked:
+            native = source == edited or linked or engine == "market-factory"
+            if native:
                 flags.extend(["--trust", "native"])
             if engine not in opts.round_trip:
                 continue
@@ -154,7 +156,7 @@ def main():
                 if source == pool:
                     assert report["lpRate"] == {"numerator": 3, "denominator": 8}
                     assert (folder / three.RATE).read_bytes() == (pool / three.RATE).read_bytes()
-                assert report["trust"]["policy"] == ("native" if source == edited or linked else "kernel")
+                assert report["trust"]["policy"] == ("native" if native else "kernel")
                 assert report["sha256"] == {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                             for p in folder.iterdir()}
                 if source == edited:
@@ -202,7 +204,9 @@ def main():
                     assert report["runtimeSHA256"] == {"lp": lp, "coins": [token] * 3}
                 assert checked is None or checked == report
                 checked = report
-                abi = json.loads((folder / "abi.json").read_bytes())
+                if engine == "market-factory":
+                    assert "Factory  getExchange, createExchange" in explanation
+                abi = json.loads((folder / ("exchange.abi.json" if engine == "market-factory" else "abi.json")).read_bytes())
                 assert [e["name"] for e in abi if e["type"] == "function"] == [m for m in methods if m != "receive()"]
                 assert any(e["type"] == "receive" for e in abi) == ("receive()" in methods)
                 print(command, engine, len(methods), scope, flush=True)
