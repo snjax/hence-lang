@@ -182,6 +182,10 @@ def controls(linked):
                        "ProxyAdmin", "PairGatedSeries", "GuardedUniversal", "GuardedFunding"])
         probes.extend(["LeafReplay", "StaticQueries", "StaticExhaustion", "StaticChildGas", "JournalPaymentGas",
                        "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
+        modules.extend(["IR.Auto.Batch.JournalReplay", "IR.Auto.Batch.PairProxyReturns", "IR.Auto.Remote.Sequence.Linear"])
+        modules.extend(["DSL.Fixed.AssumeBounds", "DSL.Fixed.Describe", "DSL.Fixed.Requests", "DSL.Fixed.Ordered",
+                        "IR.Auto.Batch.Invariant", "DSL.Exchange.Full"])
+        probes.extend(["FixedErrors", "ScannedTotal"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
@@ -209,6 +213,7 @@ def main():
         lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
     controls(args.linked)
+    run(sys.executable, "-B", "scripts/test_market_impact.py", *(["--stages"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_checked_relation.py")
     upgrade = (["--packages", *(p.resolve() for p in args.upgrade_projects)] if args.upgrade_projects else [])
     run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade,
