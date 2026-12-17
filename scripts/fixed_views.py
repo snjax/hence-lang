@@ -656,7 +656,7 @@ def build_modules(*extra, gas=False):
         extra = (*extra, *fixed_gas.modules("DSL.Fixed.Ramp" in extra or arithmetic, arithmetic))
     local = ("IR.Auto.Batch.AddressMoves", "IR.Auto.Batch.AddressLocal") if "IR.Auto.Batch.AddressReplay" in extra else ()
     if "IR.Auto.Batch.PairLayout" in extra:
-        local += ("IR.Auto.Batch.LocalSeries",)
+        local += ("IR.Auto.Batch.LocalSeries", "IR.Auto.Batch.Reentry")
     if local:
         local += ("IR.Auto.Remote.Replay",)
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", *local,

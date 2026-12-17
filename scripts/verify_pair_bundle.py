@@ -122,6 +122,8 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
         assumptions = json.loads((reference / "package/assumptions.json").read_bytes())
     print(f"Verified {source.stem} package and {proof}.lean by exact rebuild (trust {trust or 'kernel'}).")
     print("Finite direct calls after successful creation at a non-precompile address.")
+    print("Callback isolation covers nested calls even on rollback. Reentry is blocked during "
+          "mutations. External views under STATICCALL preserve the entry ledger.")
     if pair_scope is not None:
         print("Key separation covers only pairs inferred from the supplied requests.")
     else:

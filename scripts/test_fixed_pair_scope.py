@@ -36,6 +36,7 @@ def main():
         assert "Batch.PairScope.Covered _root_.Grants.methods" in proof
         assert "Coverage.NoPeers _root_.Grants.methods gs" in proof
         assert "p.allowSuffix = true" in proof and "Batch.PairHistory.Total" in proof
+        assert "Batch.PairHistory.Callbacks " in proof
         extra = json.loads((result/"PairScope.lean.trust.json").read_text())["additional"]
         assert any(x["name"].startswith("FormalEVM.ScopeProof.") for x in extra)
         assert all(x["provider"] == "native_decide" for x in extra)

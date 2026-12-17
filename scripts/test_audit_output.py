@@ -57,7 +57,7 @@ class LeanBatch(unittest.TestCase):
             JournalWriter JournalPartition JournalShortGas JournalDirect JournalProbe LeafBudget ServiceNetwork ServiceRoots ServiceLeaves
             ServiceSlotPolicy ServiceVisits ServiceRootAudits ServiceProjection ServiceFunds ServiceRootInputs
             FundedInputs TokenPeers JournalTree RoleShares RoleSeed RoleInventory PairDomain PairInterleave
-            PairMixedResults PairNetwork ServiceUnlocked ProjectNetwork ProjectSymbolic ProjectUpgrade
+            PairMixedResults PairNetwork FixedReentry ServiceUnlocked ProjectNetwork ProjectSymbolic ProjectUpgrade
             ProjectContinuation ProjectProviders ProjectExecution ProjectDirect ExtractGetter
             PairGate PairRelay PairRelayStep PairProxyReturns GuardedUpgrade ProxyAdmin PairGatedSeries
             GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion StaticChildGas JournalPaymentGas

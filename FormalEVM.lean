@@ -113,6 +113,7 @@ import FormalEVM.IR.Auto.Batch.Mixed
 import FormalEVM.IR.Auto.Batch.PairMoves
 import FormalEVM.IR.Auto.Batch.PairScope
 import FormalEVM.IR.Auto.Batch.PairRoles
+import FormalEVM.IR.Auto.Batch.Reentry
 import FormalEVM.IR.Auto.Batch.PeerProperty
 import FormalEVM.IR.Auto.InferRemote
 import FormalEVM.IR.Auto.InferArithmetic

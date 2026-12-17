@@ -21,7 +21,7 @@ def modules(distinct, products=(), liquidity=(), *, funded=False):
 
 
 def obligation(name, files, trust, fields, token, suffix, *, requests=None, distinct=(),
-               products=(), liquidity=(), table=None):
+               products=(), liquidity=(), table=None, callbacks=True):
     """Generate an independent role request, its bytecode proof and audit binding."""
     fixed_roles.validate(fields, distinct, token_only=True, products=products, liquidity=liquidity)
     if type(suffix) is not bool:
@@ -42,6 +42,9 @@ def obligation(name, files, trust, fields, token, suffix, *, requests=None, dist
     role_defs = "\n".join(f"def {role} := infer_role {dsl}.State.{field} from addresses with requests"
                           for role, field in zip(roles, fields, strict=True))
     effects = " ∧\n    ".join(f"TokenPeer.Effects {role} tokenBody" for role in roles)
+    isolation = f"Batch.PairHistory.RoleCallbacks {inputs} targets images ∧\n    " if callbacks else ""
+    isolated = ("IR.Auto.Batch.PairHistory.WithRoles.reentry (FixedRequest.certified.withRoles fixed routed providers),\n    "
+                if callbacks else "")
     dependencies = modules(distinct, products, liquidity, funded=table is not None)
     imports = "".join(f"import FormalEVM.{module}\n" for module in dependencies)
     claims, witnesses, lemmas = [], [], []
@@ -112,7 +115,7 @@ def images := [{images}]
     Remote.Supplies roles images ∧
     {apart_claim}{scope_claim}{"".join(claims)}(∀ d ∈ {dsl}.methods, Dialogue.Ordered d) ∧
     Batch.PairHistory.DialogueSeries {inputs} targets images ∧
-    Batch.PairHistory.WithRoles {inputs} targets images
+    {isolation}Batch.PairHistory.WithRoles {inputs} targets images
 #eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)
 end FormalEVM.Request
 """
@@ -149,7 +152,7 @@ theorem ordered : ∀ d ∈ {dsl}.methods, Dialogue.Ordered d := by
   exact ⟨FixedRequest.certified, rfl, fixed, routed, TokenPeer.installed, Token.certified,
     {evidence}, providers, {apart_witness}{scope_witness}{"".join(witnesses)}ordered,
     FixedRequest.certified.dialogueSeries fixed routed providers catalog,
-    FixedRequest.certified.withRoles fixed routed providers⟩
+    {isolated}FixedRequest.certified.withRoles fixed routed providers⟩
 end FormalEVM.RoleLink
 """
     binding = """

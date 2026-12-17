@@ -105,11 +105,13 @@ def exercise(folder, name, program, *, remote, cancun):
         expected = files["Expected.lean"]
         assert "Batch.PairCertificate " in expected and "Batch.PairHistory.Total " in expected
         assert "Batch.PairNetwork.Deployments " in expected
+        assert "Batch.PairHistory.Callbacks " in expected
         assert ("Coverage.NoPeers " in expected) == (not remote)
         assert f"p.allowSuffix = {str(remote).lower()}" in expected
         assert "FixedRequest.certified.total" in files["Request.lean"]
         meta = json.loads(files["assumptions.json"])
         assert meta["totality"] == "PairHistory.Total"
+        assert meta["callbacks"] == "PairHistory.Callbacks"
         scope = ["LP.Separate", "PairHistory.Covers"]
         assert set(meta["pairScope"]) == set(scope)
         assert meta["requires"] == scope + (["Coverage.SupportedSeries"] if remote else [])

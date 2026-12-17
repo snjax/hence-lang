@@ -71,6 +71,7 @@ def certify(folder, source, fields, *, scope=None, suffix=False, distinct=()):
                 f"{dsl}.State.{right} ∧") in statement
     assert f"(∀ d ∈ {dsl}.methods, Dialogue.Ordered d) ∧" in statement
     assert f"Batch.PairHistory.DialogueSeries {inputs} targets images ∧" in statement
+    assert f"Batch.PairHistory.RoleCallbacks {inputs} targets images ∧" in statement
     assert statement.endswith(f"Batch.PairHistory.WithRoles {inputs} targets images")
     assert "theorem delivered : RoleDelivery := RoleLink.verified" in text
     if scope is None:

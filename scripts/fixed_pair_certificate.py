@@ -71,7 +71,7 @@ def indices(methods, getters, updates):
     return reads, writes
 
 
-def assumptions(remote):
+def assumptions(remote, *, callbacks=True):
     """Publish the domain of the history theorem even on a purely local ABI."""
     requires = ["LP.Separate", "PairHistory.Covers"]
     if remote:
@@ -79,6 +79,7 @@ def assumptions(remote):
     return {
         "profile": "abi-only" if remote else "local",
         "totality": "PairHistory.Total",
+        **({"callbacks": "PairHistory.Callbacks"} if callbacks else {}),
         "requires": requires,
         "pairScope": {
             "LP.Separate": "Distinct ordered address pairs in the scope must have distinct LP.limit "
@@ -115,8 +116,8 @@ def network_proof(certificate, mode):
     return f"IR.Auto.Batch.PairNetwork.deployments {certificate} {policy}"
 
 
-def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False):
-    """Pin the same deployment, state encoding, routing and partition for both claims."""
+def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False, callbacks=True):
+    """Only the archive reader for pre-v3 releases omits the callback theorem."""
     if type(allow_constructor_suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
     mode, total = entry_proof(code, local)
@@ -124,7 +125,10 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
     inputs = f"""{list(boot)} {list(code)} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""
     imports, claim, witness = local_claim(dsl, local)
-    expected = imports + "import FormalEVM.IR.Auto.Batch.PairNetwork\n" + source + f"""
+    module = "Reentry" if callbacks else "PairNetwork"
+    isolation = f"Batch.PairHistory.Callbacks {inputs} ∧\n    " if callbacks else ""
+    evidence = f"IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), " if callbacks else ""
+    expected = imports + f"import FormalEVM.IR.Auto.Batch.{module}\n" + source + f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
@@ -132,7 +136,7 @@ def Delivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {inputs} ∧
     Batch.PairHistory.Total {inputs} ∧
-    Batch.PairNetwork.Deployments {inputs} ∧
+    {isolation}Batch.PairNetwork.Deployments {inputs} ∧
     {claim}p.allowSuffix = {str(allow_constructor_suffix).lower()}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
@@ -147,7 +151,7 @@ theorem delivered : Delivery := by
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
   exact ⟨FixedRequest.certified, FixedRequest.certified.{total},
-    {network_proof("FixedRequest.certified", mode)}, {witness}rfl⟩
+    {evidence}{network_proof("FixedRequest.certified", mode)}, {witness}rfl⟩
 #print axioms delivered
 end FormalEVM.Request
 """

@@ -118,6 +118,7 @@ def ScopeDelivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {inputs} ∧
     Batch.PairHistory.Total {inputs} ∧
+    Batch.PairHistory.Callbacks {inputs} ∧
     {claim}p.allowSuffix = {str(suffix).lower()} ∧
     Batch.PairScope.Covered {dsl}.methods reads writes requests
 #eval IO.println ("ABI " ++ abi.json.compress)
@@ -141,7 +142,8 @@ theorem delivered : ScopeDelivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
-  exact ⟨FixedRequest.certified, FixedRequest.certified.{total}, {witness}rfl, ScopeProof.covered⟩
+  exact ⟨FixedRequest.certified, FixedRequest.certified.{total},
+    IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), {witness}rfl, ScopeProof.covered⟩
 #print axioms delivered
 end FormalEVM.Request
 """
