@@ -262,6 +262,12 @@ def replay_report(history, trust, requests=None):
         methods=LP_WRITABLE + ["set_name"], covered=True,
         requires=["JournalReplay.Eligible", "JournalReplay.coversWriter"],
         writer="direct set_name without reentry into LP",
+        authorization=dict(theorem="JournalReplay.QueryWriterHistory",
+                           domain="ServiceRoots.Admits and completed driveJournal",
+                           condition="direct set_name with issuer slot equal to the deployed pool",
+                           getter="owner()", includesDiscarded=True,
+                           result="failure before query or one observed STATICCALL on the pool prefix state",
+                           success="unlocked pool and sender equal to decoded owner"),
         result=["DSL write on success", "rollback on failure or discard", "final LP representation"])
     if requests is not None and getattr(history, "execution", None) is not None:
         inputs["execution"] = history.execution
@@ -377,6 +383,9 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     DSL.CurveLP.program (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
   JournalReplay.Writable deployment lpAddress books CurveLP.External.withKeys journalInitial
     CurveLP.textSource (CurveLP.Accepts .set_name) ∧
+  JournalReplay.QueryWriterHistory deployment plan DSL.ThreePool.methods groups ThreePool.storage Ready Bounds
+    lpAddress lpImage books CurveLP.External.withKeys journalInitial
+    CurveLP.textSource (CurveLP.Accepts .set_name) DSL.ThreePool.Pool.owner ∧
   JournalReplay.SelectedWriter deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
     CurveLP.textSource (CurveLP.Accepts .set_name) ∧
   JournalReplay.divergence journalClient journalModels deployment journalInputs = none ∧
@@ -470,7 +479,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   have probe := IR.Auto.Batch.JournalReplay.probed (providers := [lpAddress]) journals origins query checked
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     probe.1, ?_, selectedJournal.probed, admissible, catalog,
-    catalog.partitioned admissible selectedJournal.localABI, combined,
+    catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
@@ -481,6 +490,9 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
     exact probe.2
+  · unfold deployment init0 image0 at combined ⊢
+    rw [bootBytes,bodyBytes] at combined ⊢
+    exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present
 """

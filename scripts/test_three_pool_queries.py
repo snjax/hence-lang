@@ -148,6 +148,11 @@ def inputs(work, package, rows):
     combined = extra["lp"]["combined"]
     assert combined["covered"] and combined["selected"] == "JournalReplay.SelectedWriter"
     assert combined["methods"] == extra["lp"]["methods"] + ["set_name"]
+    policy = combined["authorization"]
+    assert policy["theorem"] == "JournalReplay.QueryWriterHistory"
+    assert policy["getter"] == "owner()" and policy["includesDiscarded"]
+    assert policy["condition"] == "direct set_name with issuer slot equal to the deployed pool"
+    assert "JournalReplay.QueryWriterHistory deployment plan DSL.ThreePool.methods" in proof.read_text()
     dialogue = extra["lp"]["dialogues"]
     assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
     assert dialogue["rejectedBeforeQuery"] == 2

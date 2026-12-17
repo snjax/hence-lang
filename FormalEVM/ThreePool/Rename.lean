@@ -18,7 +18,7 @@ theorem poolOwner : Dynamic.GetterBinding code fields Pool.owner CurveLP.textSou
   · verify_address_width Owner.valid
 
 def Rename (body lp : EVM.Bytes) :=
-  Dynamic.Linked lp (CurveLP.Accepts .set_name) CurveLP.textSource.key body fields Pool.owner
+  Dynamic.Linked lp (CurveLP.Accepts .set_name) CurveLP.textSource.key CurveLP.textSource.owner body fields Pool.owner
 
 theorem rename : Rename code CurveLP.code := by
   have rd := CurveLP.installedArguments
@@ -27,7 +27,7 @@ theorem rename : Rename code CurveLP.code := by
   unfold CurveLP.InstalledWrites at wr
   exact Dynamic.linkProvider rd wr poolOwner
 
-def authorized := Dynamic.Policy (CurveLP.Accepts .set_name) CurveLP.textSource.key Pool.owner
+def authorized := Dynamic.Policy (CurveLP.Accepts .set_name) CurveLP.textSource.key CurveLP.textSource.owner Pool.owner
 
 theorem authorizedByPool (j : World.Execution.State) (f : World.Frame) (pool : World.Address) (s : Pool)
     (native : World.Calls.precompile f.codeAt = false) (img : j.ledger.code f.codeAt = CurveLP.code)

@@ -13,59 +13,71 @@ variable {j : State} {q : Process} {xs : List Nat} {ex : Exit}
     {effect : Writer.Effect} {meter : Writer.Meter} {out : Option Execution.Outcome}
     {target : Address} {args : Bytes} {who : Nat}
 
-def Authorized (out : Option Execution.Outcome) (permission : Prop) : Prop :=
-  ∃ a : Execution.Outcome, out = some a ∧ (a.exit.success = true → permission)
+/-- Either the writer stopped before the query or it emitted exactly one
+    STATICCALL. The getter relation covers unsuccessful writes as well. -/
+def Queried (target writer sender : Address) (args : Bytes) (locked : Prop) (who : Nat)
+    (o : Execution.Outcome) : Prop :=
+  (o.observed = [] ∧ o.exit.success = false) ∨
+  ∃ gas ex left, o.observed = [⟨.staticCall,⟨target,target,writer,0,args,gas,true⟩,ex,left⟩] ∧
+    (∀ a, agrees a ex = true ↔ ¬ locked ∧ ex.success = true ∧ a.val = who) ∧
+    (o.exit.success = true → ¬ locked ∧ sender.val = who ∧ agrees sender ex = true)
 
-private theorem denied {fee : Nat} {P : Prop} (h : out = Gate.rejected j q fee) :
-    Authorized out P := by
-  unfold Gate.rejected at h
-  split at h <;> exact ⟨_,h,by intro; contradiction⟩
+def Authorized (out : Option Execution.Outcome) (permission : Execution.Outcome → Prop) : Prop :=
+  ∃ a : Execution.Outcome, out = some a ∧ permission a
 
 theorem Receipt.total (h : Receipt j q ex xs effect meter out) :
-    Authorized out (agrees q.env.sender ex = true) := by
+    Authorized out fun o => o.observed = q.observations ∧
+      (o.exit.success = true → agrees q.env.sender ex = true) := by
   unfold Receipt at h
   split at h
   · rename_i ok
     dsimp only at h
-    split at h <;> exact ⟨_,h,fun _ => ok⟩
-  · exact denied h
+    split at h <;> exact ⟨_,h,rfl,fun _ => ok⟩
+  · unfold Gate.rejected at h
+    split at h <;> exact ⟨_,h,rfl,by intro; contradiction⟩
 
-theorem QueryReceipt.total
+theorem QueryReceipt.total (empty : q.observations = [])
     (provider : AddressGetter (StaticRead.entry q target) (StaticRead.child q target args) who)
     (h : QueryReceipt j q target args xs effect meter out) :
-    Authorized out (¬ Gate.locked (StaticRead.entry q target) target ∧ q.env.sender.val = who) := by
+    Authorized out (Queried target q.env.owner q.env.sender args
+      (Gate.locked (StaticRead.entry q target) target) who) := by
   unfold QueryReceipt at h
   split at h
-  · exact ⟨_,h,by intro; contradiction⟩
+  · exact ⟨_,h,.inl ⟨empty,rfl⟩⟩
   split at h
-  · exact denied h
-  obtain ⟨a,ran,_,auth⟩ := provider
+  · unfold Gate.rejected at h
+    split at h <;> exact ⟨_,h,.inl ⟨empty,rfl⟩⟩
+  obtain ⟨a,ran,quiet,auth⟩ := provider
   rw [ran] at h
   obtain ⟨_,_,receipt⟩ := h
-  obtain ⟨o,done,ok⟩ := Receipt.total receipt
-  refine ⟨o,done,fun success => ?_⟩
-  obtain ⟨free,_,eq⟩ := (auth q.env.sender).mp (ok success)
-  exact ⟨free,eq⟩
+  obtain ⟨o,done,seen,ok⟩ := Receipt.total receipt
+  refine ⟨o,done,.inr ⟨StaticRead.grant q target,a.exit,a.gasLeft,?_,auth,?_⟩⟩
+  · rw [seen]
+    simp only [StaticRead.finish, empty, quiet, List.nil_append]
+    rfl
+  · intro success
+    obtain ⟨free,_,eq⟩ := (auth q.env.sender).mp (ok success)
+    exact ⟨free,eq,ok success⟩
 
 variable {σ : Type} {layout : List (Surface.FieldRead σ)}
     {field : σ → Nat}
     {code peer : Bytes} {price fee : Nat} {accepts : EVM.Input → Prop}
 
 def Linked (code : Bytes) (accepts : EVM.Input → Prop)
-    (key : Nat) (peer : Bytes) (layout : List (Surface.FieldRead σ)) (field : σ → Nat) : Prop :=
+    (key : Nat) (sig : DSL.Signature) (peer : Bytes) (layout : List (Surface.FieldRead σ)) (field : σ → Nat) : Prop :=
   ∀ (j : State) (f : Frame) (target : Address) (provider : σ),
     World.Calls.precompile f.codeAt = false → j.ledger.code f.codeAt = code →
     accepts (Pure.input f) → (project j f.owner).current key = target.val →
     World.Calls.precompile target = false → j.ledger.code target = peer →
     Surface.Represents layout provider (project j target) →
-    Authorized (run j f) (¬ Gate.locked j target ∧ f.sender.val = field provider)
+    Authorized (run j f) (Queried target f.owner f.sender (payload sig) (Gate.locked j target) (field provider))
 
 theorem linkProvider {sig : DSL.Signature} {name : String} {a : DSL.Bounded.Action}
     {key startPC pc dst : Nat}
     (reader : Installed code accepts startPC price (fields a.params))
     (writes : InstalledWrites code accepts a name sig key price fee pc dst effect meter)
     (getter : GetterBinding peer layout field sig) :
-    Linked code accepts key peer layout field := by
+    Linked code accepts key sig peer layout field := by
   intro j f target provider native img accept addr external peerCode state
   cases decoded : stack (f.data.drop 4) (fields a.params) [] with
   | none =>
@@ -73,12 +85,12 @@ theorem linkProvider {sig : DSL.Signature} {name : String} {a : DSL.Bounded.Acti
     unfold FrameResult at invalid
     rw [decoded] at invalid
     obtain ⟨k,bad⟩ := invalid
-    split at bad <;> exact ⟨_,bad,by intro; contradiction⟩
+    split at bad <;> exact ⟨_,bad,.inl ⟨rfl,rfl⟩⟩
   | some ys =>
-    obtain ⟨q,_,same,env,_,_,_,_,path⟩ :=
+    obtain ⟨q,_,same,env,_,_,empty,_,path⟩ :=
       writes.2.2 j f native img accept ys decoded target addr
     split at path
-    · exact ⟨_,path,by intro; contradiction⟩
+    · exact ⟨_,path,.inl ⟨rfl,rfl⟩⟩
     have ledger : (StaticRead.entry q target).ledger = j.ledger := same
     have storage : Surface.Represents layout provider (project (StaticRead.entry q target) target) := by
       unfold Surface.Represents project
@@ -86,26 +98,26 @@ theorem linkProvider {sig : DSL.Signature} {name : String} {a : DSL.Bounded.Acti
       exact state
     have child := getter (StaticRead.entry q target) (StaticRead.child q target (payload sig))
       provider (by rw [ledger]; exact peerCode) external rfl rfl storage
-    have result := path.total child
+    have result := path.total empty child
     unfold Gate.locked at result ⊢
     rw [ledger,env] at result
     exact result
 
 /-- In a linked deployment the caller's storage selects the provider.
     Other entries in the caller's storage need no representation hypothesis. -/
-def Policy (accepts : EVM.Input → Prop) (key : Nat) (field : σ → Nat)
+def Policy (accepts : EVM.Input → Prop) (key : Nat) (sig : DSL.Signature) (field : σ → Nat)
     (j : State) (f : Frame) (target : Address) (s : σ) : Prop :=
   accepts (Pure.input f) → (project j f.owner).current key = target.val →
-  Authorized (run j f) (¬ Gate.locked j target ∧ f.sender.val = field s)
+  Authorized (run j f) (Queried target f.owner f.sender (payload sig) (Gate.locked j target) (field s))
 
-theorem Linked.policy {key : Nat} {ready : σ → EVM.Storage.State → Prop}
-    (proof : Linked code accepts key peer layout field)
+theorem Linked.policy {key : Nat} {sig : DSL.Signature} {ready : σ → EVM.Storage.State → Prop}
+    (proof : Linked code accepts key sig peer layout field)
     (readable : ∀ {s st}, ready s st → Surface.Represents layout s st)
     (j : State) (f : Frame) (target : Address) (s : σ)
     (native : World.Calls.precompile f.codeAt = false) (img : j.ledger.code f.codeAt = code)
     (normal : World.Calls.precompile target = false) (deployed : j.ledger.code target = peer)
     (state : ready s (project j target)) :
-    Policy accepts key field j f target s :=
+    Policy accepts key sig field j f target s :=
   fun accept addr => proof j f target s native img accept addr normal deployed (readable state)
 
 end FormalEVM.IR.Auto.Dynamic

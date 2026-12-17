@@ -119,7 +119,7 @@ theorem poolOwner : Dynamic.GetterBinding code fields {state}.{field} {writer}.t
   · verify_address_width {getter}.valid
 
 def Rename (body lp : EVM.Bytes) :=
-  Dynamic.Linked lp ({writer}.Accepts .{method}) {writer}.textSource.key body fields {state}.{field}
+  Dynamic.Linked lp ({writer}.Accepts .{method}) {writer}.textSource.key {writer}.textSource.owner body fields {state}.{field}
 
 theorem rename : Rename code {writer}.code := by
   have rd := {writer}.installedArguments
@@ -128,7 +128,7 @@ theorem rename : Rename code {writer}.code := by
   unfold {writer}.InstalledWrites at wr
   exact Dynamic.linkProvider rd wr poolOwner
 
-def authorized := Dynamic.Policy ({writer}.Accepts .{method}) {writer}.textSource.key {state}.{field}
+def authorized := Dynamic.Policy ({writer}.Accepts .{method}) {writer}.textSource.key {writer}.textSource.owner {state}.{field}
 
 theorem authorizedByPool (j : World.Execution.State) (f : World.Frame) (pool : World.Address) (s : {state})
     (native : World.Calls.precompile f.codeAt = false) (img : j.ledger.code f.codeAt = {writer}.code)

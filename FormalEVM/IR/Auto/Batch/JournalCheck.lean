@@ -1,6 +1,6 @@
 import FormalEVM.IR.Auto.Batch.JournalPartition
 import FormalEVM.IR.Auto.Batch.JournalDialogue
-import FormalEVM.IR.Auto.Batch.JournalProbe
+import FormalEVM.IR.Auto.Batch.JournalPolicy
 
 /-! Compute one execution tree for a batch of independent journal checks.
     No tree or intermediate state is supplied by the prover. The projections

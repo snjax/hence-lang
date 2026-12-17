@@ -123,7 +123,7 @@ variable {σ : Type} {init rt : Bytes} {plan : Timed.Plan} {ctor : DSL.Fixed.Con
     {ds : List (DSL.Fixed.Endpoint σ)} {groups : List (IR.Auto.Coverage.Group σ)}
     {pre : σ → EVM.Storage.State → Prop} {peers : Images} {txs : List Transaction}
     {roots : List Root} {providers : List Address} {books : List Book}
-    {token : Address} {code : Bytes} {accepts : EVM.Input → Prop} {key : Nat} {field : σ → Nat}
+    {token : Address} {code : Bytes} {accepts : EVM.Input → Prop} {key : Nat} {field : σ → Nat} {sig : DSL.Signature}
 
 private theorem foreign {j : State} {f : Frame}
     (known : ∀ addr, Coverage.accepts (j.ledger.code addr) = true)
@@ -146,7 +146,7 @@ theorem probed
     (network : NetworkFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots)
     (origins : BooksFromActivation init rt peers txs books)
     (query : QueriesFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots
-      token code (Dynamic.Policy accepts key field))
+      token code (Dynamic.Policy accepts key sig field))
     (checked : validated ((init,rt)::peers) txs = true) :
     Explained init rt plan ctor encode inv router ds groups pre peers txs roots providers books complete ∧
     Diagnosed (deploy ((init,rt)::peers) txs roots) token accepts key := by
