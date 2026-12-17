@@ -11,7 +11,7 @@ open World
 /-- Offsets are relative to the start of the tuple. Two strings may share
     a slice and neither alignment, padding nor a canonical tail is required.
     Check ranges in Nat before dropping any number of bytes from the input. -/
-def arguments (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List Nat) := do
+def values (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List DSL.Bounded.Value) := do
   let head := 32 * a.params.length
   if bs.length < head then throw "short writer calldata"
   let mut pos := 0
@@ -21,7 +21,6 @@ def arguments (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List Nat) :
     match p with
     | .scalar => vs := DSL.Bounded.Value.scalar word :: vs
     | .text n =>
-      if n > 64 then throw "unsupported writer capacity"
       if word ≥ 2^64 || word + 32 > bs.length then throw "invalid writer offset"
       let slice := bs.drop word
       let len := EVM.read 32 slice
@@ -29,7 +28,22 @@ def arguments (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List Nat) :
       if word + 32 + len > bs.length then throw "truncated writer string"
       vs := .text ((slice.drop 32).take len) :: vs
     pos := pos + 32
-  let some args := a.args vs.reverse | throw "invalid writer arguments"
+  return vs.reverse
+
+/-- Only wire errors reject the request. An unsupported profile or a
+    lowering failure is an error in the checker, even on a reverting trace. -/
+def decode (a : DSL.Bounded.Action) (bs : Bytes) : Except String (Option (List Nat)) := do
+  if a.params.any (fun p => match p with
+      | .text n => n > 64
+      | .scalar => false) then throw "unsupported writer capacity"
+  let .ok vs := values a bs | return none
+  let some args := a.args vs | throw "invalid writer arguments"
+  return some args
+
+def arguments (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List Nat) := do
+  let some args ← decode a bs | do
+    let .error msg := values a bs | throw "unexpected writer rejection"
+    throw msg
   return args
 
 abbrev Children := List (Kind × FrameReplay.Node)

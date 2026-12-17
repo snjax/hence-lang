@@ -210,7 +210,8 @@ def replay_report(history, trust, requests=None):
     if queries := lp_queries(history):
         lp.update(methods=14, excluded=[], queries=dict(
             method="set_name", visits=queries, scope="supplied trace only",
-            requires=["ABI-decodable bounded strings", "isolated STATICCALL to deployed pool view"],
+            requires=["malformed calldata must revert before querying",
+                      "isolated STATICCALL to deployed pool view for valid ABI"],
             check="executed query, client DSL reply and logical LP string values"))
         writable = lp_history["writable"]
         writable["sampledVisits"] -= queries
@@ -244,9 +245,23 @@ def replay_report(history, trust, requests=None):
                         setName=count, keys="actual root and nested frames")
     if requests is not None and getattr(history, "execution", None) is not None:
         inputs["execution"] = history.execution
+    # Only display executed views as dialogues. The delivery theorem classifies
+    # every visit, including failures before a child can be observed.
+    rejected = 0
+    if requests is None:
+        rejected = sum(row["role"] == "lp" and row["type"] == "CALL" and
+                       row["input"].lower().startswith("0xe1430e06") and not row["children"]
+                       for row in history.workload.trace)
+    elif count:
+        if "execution" not in inputs:
+            raise ValueError("missing executed LP requests")
+        selector = (history.workload.addresses["lp"], "0xe1430e06")
+        rejected = sum(key == selector and not call["children"] for key, call in
+                       zip(requests[2], inputs["execution"]["calls"], strict=True))
     inputs["lp"]["dialogues"] = dict(
         theorem="JournalReplay.Dialogues", scope="selected requests only",
-        method="set_name(string,string)", view="owner()", count=count,
+        method="set_name(string,string)", view="owner()", count=count-rejected,
+        rejectedBeforeQuery=rejected,
         source="executed STATICCALL", includesDiscarded=True,
         checks=["caller plan", "both ABIs", "client view", "client storage", "child observation"])
     journals["inputs"] = inputs

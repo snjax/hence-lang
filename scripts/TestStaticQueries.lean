@@ -108,8 +108,23 @@ private def requests (start : State × Books) (correct : DSL.Fixed.Endpoint Nat)
   let record := JournalReplay.observe model 202 303 selector view
   let (_,rows) ← JournalReplay.auditWith model 202 111 start.2 qs record []
   if rows.length != 2 || rows.reverse.map (·.parent) != JournalReplay.selected 303 selector qs ||
-      !rows.all (JournalReplay.Dialogue.valid model 202) then throw "missing discarded dialogue"
+      !rows.all (JournalReplay.Visit.valid model 202) then throw "missing discarded dialogue"
   let q :: _ := qs | throw "missing discarded sample"
+  let bad := call 111 "set_name(string,string)" (EVM.write 32 64)
+  let some ([failed],_) := JournalReplay.play start.1 [input bad] | throw "missing bad input"
+  let (_, [.malformed a attempt]) ← JournalReplay.auditWith model 202 111 start.2 [failed] record []
+    | throw "bad input wasn't rejected"
+  if !JournalReplay.rejects a attempt then throw "bad rejection"
+  for forged in [{failed with receipt.result.exit := .returned []},
+                 {failed with receipt.result.exit := .exception},
+                 {failed with receipt.result.exit := .reverted [1]},
+                 {failed with receipt.children := q.receipt.children},
+                 {failed with receipt.result.observed := q.receipt.result.observed},
+                 {failed with receipt.writes.persistent := [0]},
+                 {failed with receipt.writes.transient := [1]}] do
+    rejected (record [] 111 start.2 forged) "invalid pre-query rejection"
+  rejected (record [] 111 start.2 {failed with frame := q.frame}) "expected one static view"
+  rejected (StaticQueries.decode {a with params := [.text 65]} []) "unsupported writer capacity"
   -- Equal calldata, selector and encoded return word. Neither comparing bytes
   -- alone nor invoking the two DSLs independently detects this ABI change.
   let wrongType ← replaceQuery start.2

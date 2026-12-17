@@ -4,11 +4,12 @@ from hashlib import sha256
 import subprocess
 import sys
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from test_fem_replay import POOL, ROOT, THREE, fem
-from test_three_pool_limits import curve
+from test_three_pool_limits import curve, toolchain
 from anvil_history import record, serialize
 from fixed_project_history import read as read_history
 from verify_three_pool import FILES, LABEL, PROVIDERS, ROLES, receipts, read_requests
@@ -24,6 +25,14 @@ def rename(title, ticker):
 def shared(data):
     # One unaligned slice for both strings, without the right padding.
     return f"0xe1430e06{65:064x}{65:064x}ff{len(data):064x}" + data.hex()
+
+
+def invalid():
+    raw = shared(b"abc")
+    return [raw[:10], raw[:10+126], raw[:-2],
+            raw[:10] + f"{2**256-32:064x}" + raw[74:],
+            raw[:74] + f"{2**64:064x}" + raw[138:],
+            rename(b"x" * 65, b"a"), rename(b"z", b"x" * 33)]
 
 
 def history(package):
@@ -64,11 +73,18 @@ def history(package):
         node.tx(lp, "0x95d89b41")
         node.tx(lp, rename(b"abc", b"xyz")[:-58] + "ff"*30)
         node.tx(lp, "0x95d89b41")
+        for data in invalid():
+            node.tx(lp, data, success=False)
+        node.tx(lp, "0x06fdde03")
         rows, gas = record(node.rpc, tuple(codes), codes, methods)
-    assert [r["ok"] for r in rows if r["method"] == "set_name"] == [True, False, True, True, True]
-    for row, data in zip((rows[-4], rows[-3], rows[-1]), [b"a\x00\xff", b"a\x00\xff", b"xyz"]):
+    good = rows[:-len(invalid())-1]
+    assert [r["ok"] for r in good if r["method"] == "set_name"] == [True, False, True, True, True]
+    for row in rows[len(good):-1]:
+        assert not row["ok"] and not row["children"] and not row["logs"] and row["output"] == "0x"
+    assert rows[-1]["output"] == f"0x{32:064x}{3:064x}" + b"abc".hex().ljust(64, "0")
+    for row, data in zip((good[-4], good[-3], good[-1]), [b"a\x00\xff", b"a\x00\xff", b"xyz"]):
         assert row["output"] == f"0x{32:064x}{len(data):064x}" + data.hex().ljust(64, "0")
-    assert all(r["children"][0]["type"] == "STATICCALL" for r in rows if r["method"] == "set_name")
+    assert all(r["children"][0]["type"] == "STATICCALL" for r in good if r["method"] == "set_name")
     return rows, gas
 
 
@@ -97,6 +113,7 @@ def inputs(work, package, rows):
     # then a successful update and reads. None occurs in the recorded trace.
     xs = [call(5), call(9, rename(b"discarded", b"x"), False), call(11),
           call(10, rename(b"denied", b"z")), call(9, shared(b"dsl")), call(14)]
+    xs.extend([call(14, invalid()[2], False), call(14, invalid()[5]), call(14)])
     path.write_text(json.dumps(xs))
     standalone = work / "pool"
     standalone.mkdir()
@@ -114,9 +131,14 @@ def inputs(work, package, rows):
     assert extra["count"] == len(xs) and extra["audit"] == "JournalReplay.divergence"
     assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
-    assert not extra["lp"]["covered"] and extra["lp"]["setName"] == 3
+    assert not extra["lp"]["covered"] and extra["lp"]["setName"] == 5
     dialogue = extra["lp"]["dialogues"]
     assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
+    assert dialogue["rejectedBeforeQuery"] == 2
+    attempts = extra["execution"]["calls"]
+    assert attempts[-4] == attempts[-1]
+    assert all(t["status"] == "reverted" and t["output"] == "0x" and not t["logs"] and
+               not t["children"] for t in attempts[-3:-1])
     assert dialogue["source"] == "executed STATICCALL" and dialogue["includesDiscarded"]
     assert dialogue["method"] == "set_name(string,string)" and dialogue["view"] == "owner()"
     assert "JournalReplay.Dialogues journalClient journalModels deployment journalInputs lpAddress" in proof.read_text()
@@ -147,15 +169,16 @@ def test(work, package):
         scope="every direct LP call after any admitted prefix",
         result=["Gate.Intact", "readOnly subtree", "pool StrictStep"], includesReverts=True, model="pool")
     selected = replay["journals"]["inputs"]
-    assert selected["source"] == "trace inputs" and selected["count"] == 15
+    assert selected["source"] == "trace inputs" and selected["count"] == 16 + len(invalid())
     assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]
-    assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 5
+    assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 5 + len(invalid())
     assert selected["lp"]["dialogues"]["count"] == 5
+    assert selected["lp"]["dialogues"]["rejectedBeforeQuery"] == len(invalid())
     inputs(work, package, rows)
     mixed = replay["activation"]["interleaved"]
-    assert lp["methods"] == 14 and lp["queries"]["visits"] == 5 and lp["excluded"] == []
+    assert lp["methods"] == 14 and lp["queries"]["visits"] == 5 + len(invalid()) and lp["excluded"] == []
     assert mixed["lp"] == "ABI selectors except set_name"
-    assert mixed["lpAccounting"]["writable"]["sampledVisits"] == 7
+    assert mixed["lpAccounting"]["writable"]["sampledVisits"] == 8
     child, = rows[9]["children"]
     child["type"] = "CALL"
     write(work, rows, gas)
@@ -175,6 +198,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
+    # Use the same Cancun receipt rules as the gas-bound suite. The system
+    # Anvil may apply a calldata gas floor even with --hardfork cancun.
+    toolchain.verify(toolchain.BIN / "anvil", toolchain.TOOLS["anvil"][1])
+    os.environ["PATH"] = str(toolchain.BIN) + os.pathsep + os.environ["PATH"]
     with TemporaryDirectory() as tmp:
         test(Path(tmp), args.package.resolve())
     print("Verified LP queries and rejected a mutable call and a forged owner reply")

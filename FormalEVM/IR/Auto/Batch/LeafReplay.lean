@@ -188,7 +188,10 @@ def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Sto
       {sender := f.sender.val,args,static := f.readOnly} result logs queries
     return {i with book}
   | .writer a =>
-    let args ← StaticQueries.arguments a (f.data.drop 4)
+    let some args ← StaticQueries.decode a (f.data.drop 4) | do
+      if result != .reverted [] || !logs.isEmpty || !children.isEmpty then
+        throw "malformed writer did not revert cleanly"
+      return i
     let book ← applyPlan i.model.program.runtime f.owner i.book a.method
       {sender := f.sender.val,args,static := f.readOnly} result logs queries
     return {i with book}

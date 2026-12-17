@@ -20,17 +20,51 @@ structure Dialogue (σ : Type) where
 
 variable {σ : Type}
 
+def Dialogue.valid (m : ProjectReplay.Model σ) (client : Address) (r : Dialogue σ) :=
+  let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
+  r.tx.children == [ProjectReplay.child r.child] &&
+    (r.child.frame.codeAt == client &&
+    (r.child.kind == .staticCall &&
+    (r.method.execute r.context [(Wire.decode r.query.output r.child.exit).reply] == some r.plan &&
+    (ProjectReplay.checkViews routes m client r.state r.tx).toOption.isSome)))
+
+/-- Rejection before an external query is distinct from a denied writer
+    whose authorization query really ran. Preserve the executed sample. -/
+inductive Visit (σ : Type) where
+  | query (row : Dialogue σ)
+  | malformed (writer : DSL.Bounded.Action) (sample : Sample)
+
+def Visit.parent : Visit σ → Frame
+  | .query r => r.parent
+  | .malformed _ q => q.frame
+
+def rejects (a : DSL.Bounded.Action) (q : Sample) : Bool :=
+  let r := q.receipt
+  (StaticQueries.decode a (q.frame.data.drop 4)).toOption == some none &&
+    EVM.methodID a.abi.canonical == EVM.read 4 q.frame.data &&
+    r.result.exit == .reverted [] && r.children.isEmpty && r.result.observed.isEmpty &&
+    r.writes.persistent.isEmpty && r.writes.transient.isEmpty &&
+    q.entry.ledger.state.logs == r.result.pending.ledger.state.logs
+
+def Visit.valid (m : ProjectReplay.Model σ) (client : Address) : Visit σ → Bool
+  | .query r => r.valid m client
+  | .malformed a q => rejects a q
+
 /-- One successful view, even when the *caller* reverted or was discarded.
     Reject skipped or nested queries, additional children and observations
     that disagree with the call tree. Compare return types separately:
     neither calldata nor the method ID contains the type of the result. -/
 def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view : Nat)
-    (acc : List (Dialogue σ)) (state : σ) (books : LeafReplay.Books) (q : Sample) :
-    Except String (List (Dialogue σ)) := do
+    (acc : List (Visit σ)) (state : σ) (books : LeafReplay.Books) (q : Sample) :
+    Except String (List (Visit σ)) := do
   let f := q.frame
   if f.owner != token || EVM.read 4 f.data != selector then return acc
   let some i := books.lookup token | throw "missing query caller"
   let some route := i.dispatch.lookup selector | throw "missing caller method"
+  if let .writer a := route then
+    if (← StaticQueries.decode a (f.data.drop 4)).isNone then
+      if !rejects a q then throw "invalid pre-query rejection"
+      return .malformed a q :: acc
   let (method,args) ← match route with
     | .method d => pure (d,decode d.inputs.length (f.data.drop 4))
     | .writer a => do pure (a.method,← StaticQueries.arguments a (f.data.drop 4))
@@ -60,21 +94,13 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
   let .returned n := reply | throw "expected successful query"
   if r.exit != .returned (if sig.output == .unit then [] else EVM.write 32 n) then
     throw "query response differs"
-  return ⟨f,child,method,ctx,plan,sig,state,q.tx⟩ :: acc
-
-def Dialogue.valid (m : ProjectReplay.Model σ) (client : Address) (r : Dialogue σ) :=
-  let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
-  r.tx.children == [ProjectReplay.child r.child] &&
-    (r.child.frame.codeAt == client &&
-    (r.child.kind == .staticCall &&
-    (r.method.execute r.context [(Wire.decode r.query.output r.child.exit).reply] == some r.plan &&
-    (ProjectReplay.checkViews routes m client r.state r.tx).toOption.isSome)))
+  return .query ⟨f,child,method,ctx,plan,sig,state,q.tx⟩ :: acc
 
 abbrev Models := List ProjectReplay.Transaction → List LeafReplay.Model
 
 def collect (m : ProjectReplay.Model σ) (models : Models) (a : Deployment)
     (samples : List Sample) (token : Address) (selector view : Nat) :
-    Except String (List (Dialogue σ)) := do
+    Except String (List (Visit σ)) := do
   let (s,books) ← initializeBooks m models a samples
   let (_,rows) ← auditWith m a.client.target s books samples
     (observe m a.client.target token selector view) []
@@ -90,7 +116,7 @@ def checkDialogues (m : ProjectReplay.Model σ) (models : Models)
   d.any fun a => (play a.entry xs).any fun p =>
     (collect m models a p.1 token selector view).toOption.any fun rows =>
       rows.length == count && rows.map (·.parent) == selected token selector p.1 &&
-        rows.all (Dialogue.valid m a.client.target)
+        rows.all (Visit.valid m a.client.target)
 
 /-- Every visit to the selected method, including nested observations, must
     be accounted for in order. A nested visit outside this profile prevents
@@ -102,12 +128,7 @@ def Dialogues (m : ProjectReplay.Model σ) (models : Models)
     driveJournal a.entry xs = some (samples.map Sample.record,k) ∧
     (collect m models a samples token selector view).toOption = some rows ∧
     rows.length = count ∧ rows.map (·.parent) = selected token selector samples ∧
-    ∀ r ∈ rows, r.tx.children = [ProjectReplay.child r.child] ∧
-      r.child.frame.codeAt = a.client.target ∧ r.child.kind = .staticCall ∧
-      r.method.execute r.context [(Wire.decode r.query.output r.child.exit).reply] =
-      some r.plan ∧ (ProjectReplay.checkViews
-        (m.methods.map fun d => (EVM.methodID d.header.canonical,d)) m a.client.target
-        r.state r.tx).toOption.isSome = true
+    ∀ r ∈ rows, r.valid m a.client.target = true
 
 theorem dialogues {m : ProjectReplay.Model σ} {models d xs token selector view count}
     (ok : checkDialogues m models d xs token selector view count = true) :
@@ -124,8 +145,7 @@ theorem dialogues {m : ProjectReplay.Model σ} {models d xs token selector view 
     cases c : (collect m models a samples token selector view).toOption with
     | none => rw [c] at ok; contradiction
     | some rows =>
-      simp only [c,Option.any_some,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,
-        Dialogue.valid] at ok
+      simp only [c,Option.any_some,Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at ok
       have played := (play_erase a.entry xs).symm
       rw [h] at played
       exact ⟨a,samples,k,rows,rfl,h,played,c,ok.1.1,ok.1.2,ok.2⟩
