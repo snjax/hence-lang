@@ -137,6 +137,20 @@ theorem finiteQuotient {x n : Nat} (fits : x < EVM.modulus) :
   · rw [Nat.mod_eq_of_lt (show 1 + x < EVM.modulus by unfold EVM.modulus at *; omega)]
     rw [EVM.flag, ite_eq_left (by omega), Nat.div_one]
 
+/-- The complement and wrapping increment agree under a zero test.
+    Reuse the same conditional debit and division rules for both layouts. -/
+theorem complementGuard {x : Nat} (fits : x < EVM.modulus) :
+    (0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff - x = 0) ↔
+      ((1+x) % EVM.modulus = 0) := by
+  -- simp reduces the constant subtraction before matching the guard.
+  change (EVM.modulus - 1 - x = 0) ↔ _
+  by_cases h : x = EVM.modulus - 1
+  · subst x
+    decide
+  · rw [Nat.mod_eq_of_lt (show 1+x < EVM.modulus by unfold EVM.modulus at *; omega)]
+    unfold EVM.modulus at *
+    omega
+
 /-- Specialize a conditional debit using the actual word guard in the path.
     Neither rule applies to a branch with an unrelated stack operand. -/
 theorem waived {x n : Nat} (fits : x < 2^256) (h : (1+x) % 2^256 = 0) :
@@ -202,6 +216,7 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
           obtain ⟨allowed,limitFits⟩ := atPair (by rfl)
           simp only [$[$rules:ident],*,Surface.message] at allowed limitFits
           have masked := Accounts.finiteWord limitFits (bound 68)
+          have sameGuard := complementGuard limitFits
           have quotient := finiteQuotient (n:=w 68) limitFits
           have amount68 : w 68 < EVM.modulus := bound 68
           have first := bounds.2 _ src

@@ -47,13 +47,13 @@ def regression(ns, program, grant, spend, unlimited):
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
     def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, pairs=False,
-                      size_keys=False, expected=100, skip=False):
+                      size_keys=False, expected=100, skip=False, invert=False):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
             expected_calls=expected, creation_plan=plan, compact_debits=compact,
             fuse_widths=fuse, compact_indexed=indexed, compact_pairs=pairs, size_keys=size_keys,
-            skip_unlimited=skip)
+            skip_unlimited=skip, invert_max=invert)
 
     def trace(image, name):
         i = pair_ids[name]
@@ -143,6 +143,20 @@ theorem waived : {prop} (pick {methods_ref} [{pair_ids[spend]}]) branching := by
         pc = branched.code.index(bytes.fromhex("805480600101"), branched.body_pc[pair_ids[spend]]) + 4
         wrong = replace(branched, code=branched.code[:pc] + b"\x02" + branched.code[pc+1:])
         request += reject("wrongWaiver", spend, wrong)
+        for skip, label in ((False, "inverseMask"), (True, "inverseBranch")):
+            inverse = compile_image(compact=True, fuse=True, indexed=True, pairs=True,
+                                    size_keys=True, skip=skip, invert=True)
+            path = trace(inverse, spend)
+            assert ".inv" in path and (".branch " in path) == skip
+            request += f"""
+def {label} : List WidthGuard.Trace := [{path}]
+theorem {label}Ok : {prop} (pick {methods_ref} [{pair_ids[spend]}]) {label} := by
+  {TACTIC}
+#print axioms {label}Ok
+"""
+            pc = inverse.code.index(bytes.fromhex("80548019"), inverse.body_pc[pair_ids[spend]]) + 3
+            wrong = replace(inverse, code=inverse.code[:pc] + b"\x15" + inverse.code[pc+1:])
+            request += reject("wrong" + label, spend, wrong)
         compact = compile_image(compact=True)
         short = trace(compact, spend)
         assert short.count(".deny ") == short.count(".binary .sub") == 2
