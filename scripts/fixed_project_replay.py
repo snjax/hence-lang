@@ -251,7 +251,7 @@ class InputReplay(Replay):
         deploy = CreationReplay([r for r in rows if "role" in r], client, fields, indices,
                                 sha256(data).hexdigest())
         self.workload = deploy.workload
-        self.execution = None
+        self.execution = self.domains = None
         deployments = iter(deploy.steps)
         self.steps = []
         live = set()
@@ -286,14 +286,49 @@ class InputReplay(Replay):
 
     def collect(self, text):
         import json
-        marker = "FEM_PROJECT "
-        results = [json.loads(line.removeprefix(marker)) for line in text.splitlines()
-                   if line.startswith(marker)]
-        if len(results) != 1 or not isinstance(results[0], list) or len(results[0]) != len(self.steps):
-            raise ValueError("missing or incomplete project execution report")
-        if self.execution is not None and self.execution != results[0]:
+
+        def output(marker, length):
+            rows = [json.loads(line.removeprefix(marker)) for line in text.splitlines()
+                    if line.startswith(marker)]
+            if len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != length:
+                raise ValueError(f"missing or incomplete project execution report {marker}")
+            return rows[0]
+
+        result = output("FEM_PROJECT ", len(self.steps))
+        scopes = output("FEM_DOMAINS ", 1 + max(self.workload.roles.values()))
+        domains = {}
+        for i, entries in enumerate(scopes):
+            name = f"provider{i}" if i else "client"
+            roles = {self.workload.addresses[k]: k for k, j in self.workload.roles.items() if i == j}
+            keys, by_role = set(), {}
+            for entry in entries:
+                role = roles.pop(f"0x{entry['target']:040x}", None)
+                if role is None:
+                    raise ValueError("unexpected address in project scope report")
+                pairs = [(f"0x{x:040x}", f"0x{y:040x}") for x, y in entry["allowances"]]
+                keys.update(pairs)
+                by_role[role] = dict(requests=entry["requests"], allowances=sorted(pairs))
+            if roles:
+                raise ValueError("missing address in project scope report")
+            domains[name] = dict(requests=sum(r["requests"] for r in by_role.values()),
+                                 allowances=sorted(keys), roles=by_role)
+        if (sum(d["requests"] for d in domains.values()) !=
+                len(result) - self.workload.rows + sum(t["children"] for t in result)):
+            raise ValueError("incomplete call coverage in project scope report")
+        if self.execution is not None and (self.execution != result or self.domains != domains):
             raise ValueError("conflicting project execution reports")
-        self.execution = results[0]
+        self.execution, self.domains = result, domains
+
+    def describe_scopes(self, info, *, scalar, requests, peer_requests):
+        for tag, manual in (("client", requests), ("peer", peer_requests)):
+            if tag == "client" and scalar:
+                info[tag + "ScopeSource"] = "scalar"
+            elif manual is not None:
+                info[tag + "ScopeSource"] = "explicit"
+            else:
+                info[tag + "ScopeSource"] = "execution"
+                info[tag + "ScopeRequests"] = sum(d["requests"] for image, d in self.domains.items()
+                                                  if (image == "client") == (tag == "client"))
 
     def report(self):
         info = dict(source="project inputs", sha256=self.workload.digest,
@@ -301,6 +336,6 @@ class InputReplay(Replay):
                     transactions=len(self.steps), addressesSupplied=True,
                     check="ProjectReplay.execute", receipts="computed")
         if self.execution is not None:
-            info.update(execution=self.execution, gasUsed=sum(r["gasUsed"] for r in self.execution),
+            info.update(execution=self.execution, scopes=self.domains, gasUsed=sum(r["gasUsed"] for r in self.execution),
                         nested=sum(r["children"] for r in self.execution))
         return info

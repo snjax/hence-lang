@@ -38,4 +38,14 @@ def execute (images : Images) (xs : List Action) : Option (List Transaction) := 
 def executionReport (ts : List Transaction) : Lean.Json :=
   Lean.toJson (ts.map fun t => summaryTx t true)
 
+/-- The same request projection and certified readers/writers as in the scope
+    theorem. Keep roles sharing one runtime distinguishable in the report. -/
+def scopeReport {σ : Type} (ds : List (DSL.Fixed.Endpoint σ)) (r w : List Nat)
+    (ts : List Transaction) (index : Nat) : Lean.Json :=
+  Lean.toJson ((deployments ts index).map fun x =>
+    let qs := requestsFor ts [x]
+    let keys := PairScope.collect ds r w (qs.map PairScope.probe)
+    Lean.Json.mkObj [("target", Lean.toJson x.val), ("requests", Lean.toJson qs.length),
+      ("allowances", Lean.toJson keys.eraseDups)])
+
 end FormalEVM.IR.Auto.Batch.ProjectReplay

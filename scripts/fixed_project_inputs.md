@@ -19,9 +19,33 @@ calls, are rejected.
 Deploy each provider exactly once before deploying the client. The provider
 roles can use identical code at distinct addresses. Calls to installed
 providers may precede the client deployment, as in the Market inventory setup.
-Explicit scopes constrain observed keys, including keys touched by reverted
-calls. Leave them out for automatic key separation on this execution. A
-request journal does not supply optimization weights.
+The checker verifies the provider addresses against the client constructor,
+including role order. A request journal does not supply optimization weights.
+
+## Allowance keys
+
+Omit `clientScope` and `peerScope` to derive allowance keys directly in Lean.
+Each unspecified domain comes from the same execution used by the network
+proof. It includes direct calls before and after client deployment, children
+entered during client calls and calls whose state changes were rolled back.
+A scalar client has no allowance table. An explicit scope must include every
+key of the corresponding execution. The build rejects a narrower scope.
+
+The compiler retains the original general asset theorems and adds a scoped
+version for the inferred domain. `PairScope.Minimal` proves that every domain
+covering those requests contains all inferred keys. The criterion uses the
+declared methods and ABI checks. A decoded call can contribute a key even if
+it reverts before accessing storage. Reordering and repetition do not affect
+which keys are needed.
+
+In `project.json`, `history.scopes` lists observed requests and distinct
+`[owner, spender]` pairs for each deployed role. Provider roles sharing one
+compiled image use the union of their keys in that image's scoped theorem.
+The concrete network proof still checks the addresses separately. The
+`clientScopeSource` and `peerScopeSource` fields distinguish inferred
+(`execution`), user-supplied (`explicit`) and scalar (`scalar`) cases.
+
+## Running the examples
 
 Run these commands from the project root to create examples for both networks.
 The generator strips the answers from the recorded Anvil scenarios. The build
@@ -65,4 +89,6 @@ python3 -B scripts/test_fixed_project_inputs.py --linked
 ```
 
 The linked test compares both independent execution reports with the original
-Anvil observations and gas, then checks that swapping provider roles fails.
+Anvil observations, allowance keys and gas. It also isolates a reverted child
+call, rejects an explicit scope missing its only key and checks that swapping
+provider roles fails.

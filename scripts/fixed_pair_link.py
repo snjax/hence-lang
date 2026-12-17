@@ -61,11 +61,12 @@ def domains(inputs, distinct, *, scalar, scoped):
     return " ".join(policies), hints, " ".join(arguments)
 
 
-def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar, scoped, mixed):
+def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar, scoped, mixed, inferred=False):
     ids = [indices[fields.index(f)] for f in row.inputs]
-    source = " ".join(f"(mixedProvider{i} rd{i} wr{i} Provider{i}.condition)" if mixed
-                      else f"(provider{i} rd{i} wr{i})" for i in ids)
-    audits = " ".join(f"mixed{i}" if mixed else f"audit{i}" for i in ids)
+    tag = "Observed" if inferred else ""
+    source = " ".join(f"(mixedProvider{i}{tag} rd{i} wr{i} Provider{i}.condition)" if mixed
+                      else f"(provider{i}{tag} rd{i} wr{i})" for i in ids)
+    audits = " ".join(f"mixed{i}{tag}" if mixed else f"audit{i}{tag}" for i in ids)
     assets = " ".join(f"{client}.State.{f}" for f in row.inputs)
     law = f"Timed.{row.rule.title()}Flow {row.params}"
     policy, hints, arguments = domains(row.inputs, distinct, scalar=scalar, scoped=scoped)
@@ -343,6 +344,12 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
     for rows, label in ((requests, "clientInputs"), (peer_requests, "peerInputs")):
         if rows is not None:
             parts.append(f"def {label} : List PairScope.Request := [\n  {fixed_pair_scope.literals(rows)}]")
+    # Preserve the unrestricted proofs alongside the specialization for
+    # the exact transaction projection. Never widen an explicit scope.
+    executing = isinstance(observed, fixed_project_replay.InputReplay)
+    infer_client = executing and requests is None and not scalar
+    infer_peers = executing and peer_requests is None
+    extra_parts = []
     for i in laws:
         branch = local_branch(i, {k: specs[k][3] for k in laws}, closed)
         mode = modes[i]
@@ -366,57 +373,64 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             base = f"({v}.scalarSlots ({{}} : _root_.{names[i]}.State)).length"
             guarded = "false" if mode else "true"
             history = evidence[-1]
-            scoped = peer_requests is not None
-            provider, audit = ("scopedProvider", "scopedAudit") if scoped else ("provider", "audit")
-            parts.append(f"def provider{i} (r w : List Nat) := Asset.{provider} init{i} image{i} "
-                         f"_root_.{names[i]}.methods r w {base}" + (" peerInputs" if scoped else ""))
-            clauses += [f"Batch.Asset.Physical {v}.accountBase {v}.slots {base}",
-                        f"Batch.Asset.Matches {v}.accountBase {guarded} image{i} {v}.slots "
-                        f"{v}.pairBase r{i} {v}.events _root_.{names[i]}.methods gs{i} rd{i} wr{i} "
-                        f"({combined(laws)})",
-                        f"Batch.Asset.Complete (provider{i} rd{i} wr{i}) ({combined(laws)})"]
             physical = f"Asset.physical (fields := {v}.scalarSlots) (fun _ => rfl)"
             net = (f"Asset.net (safe := {v}.Safe) {branch} "
                    f"(asset{i}.settles {v}.certified.routed)")
-            evidence += [physical, net, f"audit{i}"]
-            params = (f"(book := {v}.accountBase) (slots := {v}.slots) "
-                      f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
-                      f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
-                      f"(plan := {v}.creationPlan) (ctor := _root_.{names[i]}.init) ")
-            source = f"(provider{i} {v}.pairReadIds {v}.pairWriteIds)"
-            audits.append(f"theorem audit{i} : Asset.Complete {source} ({combined(proved)}) :=\n  "
-                          f"Asset.{audit} {params}({physical}) ({net}) ({history})"
-                          + (f" scope{i}" if scoped else ""))
-            mixed = "mixedScoped" if scoped else "mixed"
-            parts.append(f"def mixedProvider{i} (r w : List Nat) (safe : _root_.{names[i]}.State → Prop) := "
-                         f"Asset.{mixed}Provider init{i} image{i} _root_.{names[i]}.methods r w "
-                         f"{base} {v}.accountBase safe" + (" peerInputs" if scoped else ""))
-            clauses.append(f"Batch.Asset.MixedComplete (mixedProvider{i} rd{i} wr{i} {v}.condition) "
-                           f"({combined(laws)})")
-            evidence.append(f"mixed{i}")
-            policy = "(fun _ => by rfl)" if mode else "(by simp)"
-            msrc = f"(mixedProvider{i} {v}.pairReadIds {v}.pairWriteIds {v}.Safe)"
-            margs = (f"({{}} : _root_.{names[i]}.State) {v}.certified "
-                     f"(IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) {policy} "
-                     f"{branch} asset{i} ({physical})" + (f" scope{i}" if scoped else ""))
-            audits.append(f"theorem mixed{i} : Asset.MixedComplete {msrc} ({combined(proved)}) :=\n  "
-                          f"Asset.{mixed}Audit {margs}")
-            if i in issuers:
-                clauses.append(f"Batch.Asset.MixedCheckedStock (mixedProvider{i} rd{i} wr{i} {v}.condition) "
+            clauses += [f"Batch.Asset.Physical {v}.accountBase {v}.slots {base}",
+                        f"Batch.Asset.Matches {v}.accountBase {guarded} image{i} {v}.slots "
+                        f"{v}.pairBase r{i} {v}.events _root_.{names[i]}.methods gs{i} rd{i} wr{i} "
+                        f"({combined(laws)})"]
+            evidence += [physical, net]
+
+            def provider_proofs(defs, label, tag=""):
+                scoped = label is not None
+                provider, audit = ("scopedProvider", "scopedAudit") if scoped else ("provider", "audit")
+                defs.append(f"def provider{i}{tag} (r w : List Nat) := Asset.{provider} init{i} image{i} "
+                             f"_root_.{names[i]}.methods r w {base}" + (f" {label}" if scoped else ""))
+                clauses.append(f"Batch.Asset.Complete (provider{i}{tag} rd{i} wr{i}) ({combined(laws)})")
+                evidence.append(f"audit{i}{tag}")
+                params = (f"(book := {v}.accountBase) (slots := {v}.slots) "
+                          f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
+                          f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
+                          f"(plan := {v}.creationPlan) (ctor := _root_.{names[i]}.init) ")
+                source = f"(provider{i}{tag} {v}.pairReadIds {v}.pairWriteIds)"
+                audits.append(f"theorem audit{i}{tag} : Asset.Complete {source} ({combined(proved)}) :=\n  "
+                              f"Asset.{audit} {params}({physical}) ({net}) ({history})"
+                              + (f" scope{i}" if scoped else ""))
+                mixed = "mixedScoped" if scoped else "mixed"
+                defs.append(f"def mixedProvider{i}{tag} (r w : List Nat) (safe : _root_.{names[i]}.State → Prop) := "
+                             f"Asset.{mixed}Provider init{i} image{i} _root_.{names[i]}.methods r w "
+                             f"{base} {v}.accountBase safe" + (f" {label}" if scoped else ""))
+                clauses.append(f"Batch.Asset.MixedComplete (mixedProvider{i}{tag} rd{i} wr{i} {v}.condition) "
                                f"({combined(laws)})")
-                evidence.append(f"mixedStock{i}")
-                audits.append(f"theorem mixedStock{i} : Asset.MixedCheckedStock {msrc} "
-                              f"({combined(proved)}) :=\n  Asset.{mixed}CheckStock {margs} "
-                              f"(supply{i}.settles {v}.certified.routed)")
-                clauses.append(f"Batch.Asset.CheckedStock (provider{i} rd{i} wr{i}) ({combined(laws)})")
-                evidence.append(f"stock{i}")
-                keys, check = ("(some peerInputs)", f"scope{i}") if scoped else ("none", "True.intro")
-                audits.append(f"theorem stock{i} : Asset.CheckedStock {source} ({combined(proved)}) :=\n  "
-                              f"Asset.checkStock {params}(boot := init{i}) (code := image{i}) "
-                              f"(ds := _root_.{names[i]}.methods) (r := {v}.pairReadIds) "
-                              f"(w := {v}.pairWriteIds) (base := {base}) {keys} ({physical}) {branch} "
-                              f"(asset{i}.settles {v}.certified.routed) "
-                              f"(supply{i}.settles {v}.certified.routed) ({history}) {check}")
+                evidence.append(f"mixed{i}{tag}")
+                policy = "(fun _ => by rfl)" if mode else "(by simp)"
+                msrc = f"(mixedProvider{i}{tag} {v}.pairReadIds {v}.pairWriteIds {v}.Safe)"
+                margs = (f"({{}} : _root_.{names[i]}.State) {v}.certified "
+                         f"(IR.Auto.Coverage.NoPeers.ofLocalRows (by rfl)) {policy} "
+                         f"{branch} asset{i} ({physical})" + (f" scope{i}" if scoped else ""))
+                audits.append(f"theorem mixed{i}{tag} : Asset.MixedComplete {msrc} ({combined(proved)}) :=\n  "
+                              f"Asset.{mixed}Audit {margs}")
+                if i in issuers:
+                    clauses.append(f"Batch.Asset.MixedCheckedStock (mixedProvider{i}{tag} rd{i} wr{i} {v}.condition) "
+                                   f"({combined(laws)})")
+                    evidence.append(f"mixedStock{i}{tag}")
+                    audits.append(f"theorem mixedStock{i}{tag} : Asset.MixedCheckedStock {msrc} "
+                                  f"({combined(proved)}) :=\n  Asset.{mixed}CheckStock {margs} "
+                                  f"(supply{i}.settles {v}.certified.routed)")
+                    clauses.append(f"Batch.Asset.CheckedStock (provider{i}{tag} rd{i} wr{i}) ({combined(laws)})")
+                    evidence.append(f"stock{i}{tag}")
+                    keys, check = (f"(some {label})", f"scope{i}") if scoped else ("none", "True.intro")
+                    audits.append(f"theorem stock{i}{tag} : Asset.CheckedStock {source} ({combined(proved)}) :=\n  "
+                                  f"Asset.checkStock {params}(boot := init{i}) (code := image{i}) "
+                                  f"(ds := _root_.{names[i]}.methods) (r := {v}.pairReadIds) "
+                                  f"(w := {v}.pairWriteIds) (base := {base}) {keys} ({physical}) {branch} "
+                                  f"(asset{i}.settles {v}.certified.routed) "
+                                  f"(supply{i}.settles {v}.certified.routed) ({history}) {check}")
+
+            provider_proofs(parts, "peerInputs" if peer_requests is not None else None)
+            if infer_peers:
+                provider_proofs(extra_parts, f"peerInputs{i}", "Observed")
     for i, mode in modes.items():
         if mode:
             proofs.append(f"theorem clearImage{i} : ServiceReplay.Unlocked.image image{i} = true "
@@ -443,9 +457,13 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
         (requests, "clientInputs", [0], "Covered", "requests"),
         (peer_requests, "peerInputs", laws, "VisitScope", "visits"),
     ):
-        if rows is None:
+        inferred = infer_client if label == "clientInputs" else infer_peers
+        if rows is None and not inferred:
             continue
         for i in ids:
+            if inferred:
+                label = f"peerInputs{i}" if i else "clientInputs"
+                parts.append(f"def {label} := ProjectReplay.requests trace0 {i}")
             v = versions[i]
             cond = f"PairScope.{predicate} _root_.{names[i]}.methods"
             clauses.append(f"Batch.{cond} rd{i} wr{i} {label}")
@@ -453,6 +471,14 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
   apply PairScope.{lemma}
   {closed}""")
             evidence.append(f"scope{i}")
+            if inferred:
+                minimal = f"PairScope.Minimal _root_.{names[i]}.methods"
+                journal = f"(ProjectReplay.requests trace0 {i})"
+                clauses.append(f"Batch.{minimal} rd{i} wr{i} {label} {journal}")
+                evidence.append(f"observedScope{i}")
+                proofs.append(f"""theorem observedScope{i} :
+    {minimal} {v}.pairReadIds {v}.pairWriteIds {label} {journal} := PairScope.minimal""")
+                continue
             if observed is not None:
                 obs = f"observed{i}"
                 if observed.replays:
@@ -474,6 +500,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 clauses.extend(claims)
                 evidence.extend(terms)
                 proofs.append(proof)
+    parts.extend(extra_parts)
     if rules:
         for i in laws:
             claims, terms, proof = asset(i, names[i], abi[i])
@@ -499,6 +526,12 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                                                  mixed=interleaved)
                     clauses.append(statement)
                     evidence.append(term)
+                    if infer_client or infer_peers:
+                        statement, term = settlement(row, fields, indices, client, combined(laws), cert,
+                                                     distinct, scalar=scalar, scoped=True,
+                                                     mixed=interleaved, inferred=infer_peers)
+                        clauses.append(statement)
+                        evidence.append(term)
     statement, verification, binding = finish("Delivery", "verified")
     parts.append(statement)
     chain = service_chain(indices, laws)
@@ -516,10 +549,15 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
         if observed.replays:
             modules["import FormalEVM.IR.Auto.Batch.ModelReplay"] = None
             modules["import FormalEVM.IR.Auto.Batch.ProjectReceipts"] = None
-        if isinstance(observed, fixed_project_replay.InputReplay):
+        if executing:
             modules["import FormalEVM.IR.Auto.Batch.ProjectExecution"] = None
             binding += ('#eval IO.println ("FEM_PROJECT " ++ '
                         '(FormalEVM.IR.Auto.Batch.ProjectReplay.executionReport FormalEVM.Request.trace0).compress)\n')
+            images = ",\n  ".join(
+                f"FormalEVM.IR.Auto.Batch.ProjectReplay.scopeReport _root_.{names[i]}.methods "
+                f"FormalEVM.{v}.pairReadIds FormalEVM.{v}.pairWriteIds FormalEVM.Request.trace0 {i}"
+                for i, v in enumerate(versions))
+            binding += f'#eval IO.println ("FEM_DOMAINS " ++ (Lean.toJson [{images}]).compress)\n'
     modules.update(imports)
     expected = "\n".join([*modules, spec_head, spec_tail])
     proof = proof_head + "\n" + proof_tail

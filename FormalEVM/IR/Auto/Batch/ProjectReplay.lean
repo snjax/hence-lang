@@ -46,10 +46,12 @@ def binds {σ : Type} (ctor : DSL.Fixed.Constructor σ) (targets : σ → List N
       deployed := (i,t.target) :: deployed
   return false
 
+def deployments (txs : List Transaction) (index : Nat) : List Address :=
+  (txs.filter (·.deploy == some index)).map (·.target)
+
 /-- Project requests from the same trace used to check the receipts.
     Include entered calls even when their parent rolled back. -/
-def requests (txs : List Transaction) (index : Nat) : List PairScope.Request :=
-  let addresses := (txs.filter (·.deploy == some index)).map (·.target)
+def requestsFor (txs : List Transaction) (addresses : List Address) : List PairScope.Request :=
   txs.flatMap fun t =>
     (if t.deploy.isNone && addresses.contains t.target then
       [⟨t.sender, 0, t.input⟩] else []) ++
@@ -57,6 +59,9 @@ def requests (txs : List Transaction) (index : Nat) : List PairScope.Request :=
       if addresses.contains c.target then
         some ⟨c.sender, match c.kind with | .call n => n | _ => 0, c.input⟩
       else none
+
+def requests (txs : List Transaction) (index : Nat) : List PairScope.Request :=
+  requestsFor txs (deployments txs index)
 
 /-- An annotating executor must erase to the unmodified World machine,
     including when execution is unsupported. -/

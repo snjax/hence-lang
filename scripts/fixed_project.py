@@ -341,6 +341,12 @@ def deliver(plan, generated, trust, out):
             **obligations(plan.rules, plan.requests, plan.peer_requests)}
     if plan.checks:
         info["checks"] = {name: obligations(**opt) for name, opt in plan.checks.items()}
+    if isinstance(plan.history, fixed_project_replay.InputReplay):
+        scalar = not views.address_modules(items[0][0])
+        plan.history.describe_scopes(info, scalar=scalar, requests=plan.requests, peer_requests=plan.peer_requests)
+        for name, option in plan.checks.items():
+            plan.history.describe_scopes(info["checks"][name], scalar=scalar,
+                                         requests=option["requests"], peer_requests=option["peer_requests"])
     if plan.profiles:
         info["compilerOptions"] = plan.profiles
     if plan.history:
@@ -363,7 +369,12 @@ def run(action, source, directory, trust):
         print("Client", plan.paths[0].name)
         for field, i in zip(plan.rules.tokens, plan.indices, strict=True):
             print(f"{field} -> provider{i} ({plan.paths[i].name})")
-        print("Pair scope requests, client and providers", len(plan.requests or []), len(plan.peer_requests or []))
+        if isinstance(plan.history, fixed_project_replay.InputReplay):
+            client = "execution" if views.address_modules(programs[0]) else "scalar"
+            print("Pair scopes, client and providers", len(plan.requests or []) or client,
+                  len(plan.peer_requests or []) or "execution")
+        else:
+            print("Pair scope requests, client and providers", len(plan.requests or []), len(plan.peer_requests or []))
         if plan.profiles:
             print("Compiler options", json.dumps(plan.profiles, sort_keys=True))
         if plan.history:
@@ -401,6 +412,9 @@ def run(action, source, directory, trust):
                 info = r.report()
                 print(f"Trace {i}: computed and checked {len(r.steps)} receipts, {info['nested']} children, "
                       f"{info['gasUsed']} gas, including deployments.")
+                for image, domain in info["scopes"].items():
+                    print(f"{image} observed {len(domain['allowances'])} allowance keys "
+                          f"across {domain['requests']} requests.")
                 continue
             print(f"Trace {i}: checked {len(r.steps)} receipts, {r.workload.nested} children, "
                   f"{sum(r.used)} gas, including deployments.")

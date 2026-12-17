@@ -78,6 +78,115 @@ def fast(source, journal, oracle):
     reject(json.dumps([rows[i], *rows]).encode())
     reject(raw.replace(b'"input":', b'"input":"0x", "input":', 1))
     journal.write_bytes(raw)
+    report_checks(replay, oracle, expected_scopes(oracle, manifest["history"]["clientRole"]))
+
+
+def expected_scopes(oracle, client):
+    """Independent ERC-20 decoding of the well-formed Anvil fixture calls."""
+    roles = {r["to"]: r["role"] for r in oracle if r["type"] == "CREATE"}
+    by_role = {name: dict(requests=0, allowances=set()) for name in roles.values()}
+    for row in oracle:
+        if row["type"] == "CREATE":
+            continue
+        for call in [row, *row["children"]]:
+            stats = by_role[roles[call["to"]]]
+            stats["requests"] += 1
+            data, sender = call["input"], call["from"]
+            first = "0x" + data[34:74]
+            if data.startswith("0x23b872dd") and len(data) >= 202:  # transferFrom
+                stats["allowances"].add((first, sender))
+            elif data.startswith("0x095ea7b3") and len(data) >= 138:  # approve
+                stats["allowances"].add((sender, first))
+            elif data.startswith("0xdd62ed3e") and len(data) >= 138:  # allowance
+                stats["allowances"].add((first, "0x" + data[98:138]))
+
+    def sorted_keys(pairs):
+        return [list(key) for key in sorted(pairs)]
+
+    def image(selected):
+        keys = set().union(*(s["allowances"] for s in selected.values()))
+        return dict(requests=sum(s["requests"] for s in selected.values()), allowances=sorted_keys(keys),
+                    roles={name: s | dict(allowances=sorted_keys(s["allowances"])) for name, s in selected.items()})
+
+    return dict(client=image({client: by_role.pop(client)}), provider1=image(by_role))
+
+
+def report_checks(replay, oracle, expected):
+    """Misattributed keys or calls must not reach published metadata."""
+    records = [dict(children=len(r["children"])) for r in oracle]
+    domains = [[dict(target=int(replay.workload.addresses[role], 16),
+                     allowances=[[int(x, 16), int(y, 16)] for x, y in entry["allowances"]],
+                     requests=entry["requests"]) for role, entry in scope["roles"].items()]
+               for scope in expected.values()]
+
+    def collect(rows):
+        replay.collect("FEM_PROJECT " + json.dumps(records) + "\nFEM_DOMAINS " + json.dumps(rows))
+
+    collect(domains)
+    assert json.loads(json.dumps(replay.domains)) == expected
+    for malformed in (domains[::-1], [domains[0], domains[1][1:]],
+                      [domains[0] * 2, domains[1]],
+                      [[domains[0][0] | dict(requests=0)], domains[1]],
+                      [[domains[0][0] | dict(allowances=[[1, 2]])], domains[1]]):
+        try:
+            collect(malformed)
+        except ValueError:
+            continue
+        raise AssertionError(malformed)
+
+
+def distinct_images(source, journal):
+    """Keep independent providers apart even if their DSL contract names agree."""
+    from fixed_project_replay import InputReplay
+    from test_fixed_pair_variants import inputs as fixtures
+    plan = project.read(source)
+    fields, ids = plan.rules.tokens, [1, 2, 1]
+    history = InputReplay(journal, "market", fields, ids)
+    items = fixtures()
+    program, name, files = items[1]
+    items.append((program, name, files | {"runtime.hex": files["runtime.hex"] + "00"}))
+    _, claim, proof, binding, _ = project.link.assemble(items, fields, ids, "native", [],
+                                                        rules=plan.rules, observed=history)
+    assert claim.count("Batch.PairScope.Minimal ") == 2
+    assert "def clientInputs" not in claim and binding.count("ProjectReplay.scopeReport ") == 3
+    for i in (1, 2):
+        assert f"def peerInputs{i} := ProjectReplay.requests trace0 {i}" in claim
+        assert f"rd{i} wr{i} peerInputs{i} (ProjectReplay.requests trace0 {i})" in claim
+        assert f"theorem mixed{i}Observed : Asset.MixedComplete" in proof
+    try:
+        project.link.assemble([*items[:2], items[1]], fields, ids, "native", [],
+                              rules=plan.rules, observed=history)
+    except ValueError as error:
+        assert "ambiguous provider models" in str(error)
+    else:
+        raise AssertionError("two distinct provider models for the same runtime")
+
+
+def child_only(folder, oracle):
+    """A failed seed touches coinX by transferFrom, with no top-level token call."""
+    spec = json.loads((folder / "Pool.json").read_bytes())
+    records = json.loads((folder / "PoolRequests.json").read_bytes())
+    source, journal = folder / "Child.json", folder / "ChildRequests.json"
+    spec["history"]["file"] = journal.name
+    source.write_text(json.dumps(spec))
+    creators = [r for r in records if "role" in r]
+    pool = creators[-1]["to"]
+    seed = next(r for r, t in zip(records, oracle, strict=True) if t["ok"] and t["children"])
+    assert seed["to"] == pool
+    journal.write_text(json.dumps([*creators, seed]))
+    out = folder / "Child"
+    command("build", source, out)
+    history = json.loads((out / "project.json").read_bytes())["history"]
+    assert history["nested"] == 1 and history["execution"][-1]["status"] == "reverted"
+    scope = history["scopes"]
+    assert scope["client"]["allowances"] == []
+    assert scope["provider1"]["allowances"] == [[seed["from"], pool]]
+    assert scope["provider1"]["roles"]["coinX"]["requests"] == 1
+    assert scope["provider1"]["roles"]["coinY"] == dict(requests=0, allowances=[])
+    narrow = folder / "other.json"
+    narrow.write_text(json.dumps(dict(allowances=[[seed["from"], creators[0]["to"]]])))
+    source.write_text(json.dumps(spec | dict(peerScope=narrow.name)))
+    command("build", source, folder / "narrow", failure="history exceeds allowance scope")
 
 
 def command(action, source, out, failure=None):
@@ -94,7 +203,17 @@ def compare(out, journal, oracle, name):
     # The independent Anvil receipt and gas files are an oracle for the test only.
     gas = ROOT / ("bench/results/project_" + name.lower()) / "gas.tsv"
     used = gas_column(gas.read_bytes(), name, len(oracle))
-    info = json.loads((out / "project.json").read_bytes())["history"]
+    delivery = json.loads((out / "project.json").read_bytes())
+    info = delivery["history"]
+    assert info["scopes"] == expected_scopes(oracle, name.lower())
+    assert delivery["peerScopeSource"] == "execution"
+    assert delivery["peerScopeRequests"] == info["scopes"]["provider1"]["requests"]
+    if name == "Market":
+        assert delivery["clientScopeSource"] == "scalar"
+        assert delivery["checks"]["scoped"]["peerScopeSource"] == "explicit"
+    else:
+        assert delivery["clientScopeSource"] == "execution"
+        assert delivery["clientScopeRequests"] == info["scopes"]["client"]["requests"]
     assert info["sha256"] == sha256(journal.read_bytes()).hexdigest()
     assert info["nested"] == sum(len(t["children"]) for t in oracle) > 0
     assert info["gasUsed"] == sum(used)
@@ -111,6 +230,12 @@ def compare(out, journal, oracle, name):
         assert audit["sourceProofSHA256"] == sha256(cert.read_bytes()).hexdigest()
         assert {entry["provider"] for entry in audit["additional"]} == {"native_decide"}
         text = cert.read_text()
+        if cert.stem == "Linked":
+            assert "def peerInputs1 := ProjectReplay.requests trace0 1" in text
+            assert text.count("Batch.PairScope.Minimal ") == (2 if name == "Pool" else 1)
+            assert "Asset.mixedProvider " in text and "Asset.mixedScopedProvider " in text
+        else:
+            assert "Batch.PairScope.Contains " in text and "Batch.PairScope.Minimal " not in text
         assert all(token in text for token in ("ProjectNetwork.Replayed", "trace0Result.isSome = true",
                                                 "ProjectReplay.execute", "ProjectReplay.firstDivergence"))
     print(f"{name}: {len(oracle)} transactions, {info['nested']} children, {sum(used)} gas")
@@ -132,11 +257,15 @@ def main():
         for name in ("Pool", "Market"):
             source, journal, oracle = inputs(folder, name)
             fast(source, journal, oracle)
+            if name == "Market":
+                distinct_images(source, journal)
             if args.linked:
                 out = folder / name
                 command("build", source, out)
                 compare(out, journal, oracle, name)
                 command("verify", source, out)
+                if name == "Pool":
+                    child_only(folder, oracle)
         if args.linked:
             # Same Token image, two different roles. Swapping labels preserves all bytes
             # but violates the link to the client constructor.
