@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_placement, fixed_prefix, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -417,7 +417,8 @@ def _math_replay(calls):
 def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=None, sends=None,
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-                    fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False):
+                    fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
+                    share_reads=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -443,9 +444,13 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     at the end of a paired read, shared with ordinary getters.
     share_payments compares a common acknowledgement across argument sizes
     with one helper for each size, taking account of call frequencies.
+    share_reads compares identical runs of strict external reads, with
+    direct return forwarding or a shared checked arithmetic continuation.
     place_methods compares jump-delimited block placements and permits
     deeper indexed chains on skewed call mixes. Replay only needs match_code.
     """
+    if type(share_reads) is not bool:
+        raise ValueError("expected a boolean share reads option")
     if type(place_methods) is not bool:
         raise ValueError("expected a boolean method placement option")
     if type(share_payments) is not bool:
@@ -494,7 +499,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     for batch, fuse, reuse_window in product(batches, modes, windows):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
-                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments, reuse_window, place_methods)
+                      guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
+                      reuse_window, place_methods, share_reads)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -502,7 +508,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
-            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods):
+            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -561,23 +567,37 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         # Compare total gas, including method-specific adapter jumps.
         if costs is None or inline_calls or len(calls) < 2:
             return link(image)
-        merged = fixed_continuations.merge(image, fixed_sends._groups(calls, share_mixed=share_mixed and compact))
-        if merged is None:
+        groups = fixed_sends._groups(calls, share_mixed=share_mixed and compact)
+        merged = fixed_continuations.merge(image, groups)
+        try_reads = read_helpers and (share_reads or match_code is not None)
+        if not try_reads and merged is None:
             return link(image)
-        body, penalty = merged
-        shared = link(body)
-        if match_code is not None:
-            return shared if shared is not None and shared[0] == match_code else link(image)
-        try:
-            plain = link(image)
-        except fixed_dispatch.RuntimeTooLarge:
-            plain = None
-        if plain is None or fixed_dispatch.prefer_direct(
-                plain, shared, methods, creation_plan, expected_calls, call_weights, penalty):
-            for name, delta in penalty.items():
-                costs[name] = costs.get(name, 0) + delta
-            return shared
-        return plain
+        variants = [(image, {})]
+        if merged is not None:
+            variants.append(merged)
+        best, best_costs = None, {}
+        for base, baseline in variants:
+            options = [(base, {})]
+            if try_reads:
+                options.extend(fixed_read_runs.alternatives(
+                    base, groups, names, call_weights, replay=match_code is not None))
+            for body, extra in options:
+                try:
+                    linked = link(body)
+                except fixed_dispatch.RuntimeTooLarge:
+                    continue
+                if match_code is not None:
+                    if linked is not None and linked[0] == match_code:
+                        return linked
+                    continue
+                delta = {k: baseline.get(k, 0) + extra.get(k, 0) for k in baseline.keys() | extra.keys()}
+                gains = {k: delta.get(k, 0) - best_costs.get(k, 0) for k in best_costs.keys() | delta.keys()}
+                if best is None or fixed_dispatch.prefer_direct(
+                        best, linked, methods, creation_plan, expected_calls, call_weights, gains):
+                    best, best_costs = linked, delta
+        for name, delta in best_costs.items():
+            costs[name] = costs.get(name, 0) + delta
+        return best
 
     # Compare only pure query groups. Stateful requests have continuations
     # with SSTORE and lock release, whose costs differ from a word return.

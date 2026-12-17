@@ -696,7 +696,8 @@ def call_counts(path):
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False, workload=None,
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None):
+                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False,
+                     place_methods=False, call_history=None, share_reads=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -707,6 +708,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
     paired = pair_layout(program)
+    if share_reads and (action != "build" or shared_modules(program)):
+        raise ValueError("shareReads applies to Fixed builds without shared arithmetic")
     if share_payments and (action != "build" or shared_modules(program)):
         raise ValueError("--share-payments applies to Fixed builds without shared arithmetic")
     if call_history is not None:
@@ -819,7 +822,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                                              mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                                              share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
-                                             compact_pairs=compact_pairs, place_methods=place_methods)
+                                             compact_pairs=compact_pairs, place_methods=place_methods, share_reads=share_reads)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "

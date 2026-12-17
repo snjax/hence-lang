@@ -43,7 +43,7 @@ def profiles(spec, *, base=Path()):
     for key, hints in spec.items():
         fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods"}
         if key == "client":
-            fields.add("sharePayments")
+            fields.update(("sharePayments", "shareReads"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
                            "compactPairs"))
@@ -53,6 +53,7 @@ def profiles(spec, *, base=Path()):
         for flag, arg in (("placeMethods", "place_methods"), ("mixedJumps", "mixed_jumps"),
                           ("compactDebits", "compact_debits"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
+                          ("shareReads", "share_reads"),
                           ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
             if flag in hints:
                 if type(hints[flag]) is not bool:
@@ -95,7 +96,7 @@ def automatic_profiles(guided):
     common = dict(mixed_jumps=True, place_methods=True)
     if not guided:
         common["expected_calls"] = 0
-    return dict(client=dict(**common, share_payments=True),
+    return dict(client=dict(**common, share_payments=True, share_reads=True),
                 providers=dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
                                compact_indexed=True, compact_pairs=True))
 

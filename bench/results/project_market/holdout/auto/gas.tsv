@@ -12,11 +12,11 @@ index	group	role	method	ok	children	logs	MarketAuto
 11	direct	shares	approve	True	0	1	46097
 12	direct	shares	approve	True	0	1	45749
 13	direct	shares	approve	True	0	1	45725
-14	deployMarket	market	constructor	True	0	0	329821
+14	deployMarket	market	constructor	True	0	0	325283
 15	direct	shares	allowance	True	0	0	24205
 16	direct	shares	allowance	True	0	0	24205
 17	market	market	seed	True	5	3	159296
-18	market	market	addLiquidity	True	5	3	106271
+18	market	market	addLiquidity	True	5	3	106298
 19	market	market	quoteY	True	2	0	35820
 20	market	market	quoteX	True	2	0	35808
 21	market	market	sellX	True	5	2	62412
@@ -42,7 +42,7 @@ index	group	role	method	ok	children	logs	MarketAuto
 41	market	market	quoteY	True	2	0	35820
 42	market	market	sellY	False	4	0	52008
 43	market	market	sellY	True	5	2	62445
-44	market	market	removeLiquidity	True	5	3	84046
+44	market	market	removeLiquidity	True	5	3	84062
 45	market	market	quoteX	True	2	0	35808
 46	market	market	quoteY	True	2	0	35820
 47	market	market	sellY	True	5	2	62445
@@ -58,7 +58,7 @@ index	group	role	method	ok	children	logs	MarketAuto
 57	market	market	quoteX	True	2	0	35808
 58	market	market	quoteY	True	2	0	35820
 59	market	market	sellY	True	5	2	62445
-60	market	market	addLiquidity	True	5	3	89171
+60	market	market	addLiquidity	True	5	3	89198
 61	market	market	quoteX	True	2	0	35808
 62	market	market	quoteY	True	2	0	35820
 63	market	market	sellY	True	5	2	62445
@@ -76,7 +76,7 @@ index	group	role	method	ok	children	logs	MarketAuto
 75	market	market	quoteX	True	2	0	35808
 76	market	market	quoteY	True	2	0	35820
 77	market	market	sellY	True	5	2	62445
-78	market	market	removeLiquidity	True	5	3	81246
+78	market	market	removeLiquidity	True	5	3	81262
 79	market	market	quoteX	True	2	0	35808
 80	market	market	quoteY	True	2	0	35820
 81	market	market	sellY	True	5	2	62445
@@ -114,5 +114,5 @@ index	group	role	method	ok	children	logs	MarketAuto
 113	market	market	quoteX	True	2	0	35808
 114	market	market	quoteY	True	2	0	35820
 115	market	market	sellY	True	5	2	62445
-116	market	market	removeLiquidity	True	5	3	79246
-117	market	market	removeLiquidity	True	5	3	65026
+116	market	market	removeLiquidity	True	5	3	79262
+117	market	market	removeLiquidity	True	5	3	65039

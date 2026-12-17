@@ -26,6 +26,8 @@ class TestProject(unittest.TestCase):
             plan = project.read(EXAMPLES / (name + "Auto.json"))
             self.assertTrue(plan.guided)
             self.assertEqual(plan.profiles, project.automatic_profiles(True))
+            self.assertTrue(plan.profiles["client"]["share_reads"])
+            self.assertNotIn("share_reads", plan.profiles["providers"])
             self.assertNotIn("guarded", plan.profiles["client"])
             self.assertFalse(plan.profiles["providers"]["guarded"])
             self.assertIsNotNone(plan.peer_requests)
@@ -47,6 +49,12 @@ class TestProject(unittest.TestCase):
             source.write_text(json.dumps(dict(spec, optimization="automatic")))
             with self.assertRaises(ValueError):
                 project.read(source)
+
+    def test_read_sharing_profile(self):
+        self.assertEqual(project.profiles({"client": {"shareReads": False}}), {"client": {"share_reads": False}})
+        for profile in ({"providers": {"shareReads": True}}, {"client": {"shareReads": 1}}):
+            with self.assertRaises(ValueError):
+                project.profiles(profile)
 
     def test_receipts(self):
         plan = project.read(REPLAY)

@@ -1,4 +1,4 @@
-"""Independent price and replay checks for strict payments of different widths."""
+"""Independent pricing and replay checks for shared external calls."""
 import unittest
 
 import fixed_views
@@ -17,6 +17,59 @@ def batch(width_sets):
 def image(rows, **kw):
     methods = {r["name"]: (0xb3d55660+i, 0, False) for i, r in enumerate(rows)}
     return fixed_update_image.compile_runtime(fixed_updates.Updates([]), methods=methods, sends=rows, **kw)
+
+
+def repeated_reads(count, *, guard=False):
+    def read(n):
+        return dict(target=n, tag=0x12345678, args=["self"])
+
+    def payment(n):
+        return dict(target=n, tag=0xabc12340+n, args=["sender"])
+
+    rows = []
+    for i in range(3):
+        steps = [read(k) for k in range(1, count)]
+        steps.extend(payment(k) for k in range(count))
+        # Different external selectors keep these methods independent.
+        steps.append(payment(i+4))
+        if guard:
+            steps[count-1]["before"] = [["lt", ["lit", j], ["temp", j]] for j in range(count)]
+        rows.append(dict(read(0), name=f"take{i}", types=[], writes=[], reads=list(range(count)), following=steps))
+    return rows
+
+
+class TestReadRuns(unittest.TestCase):
+    def test_multiple_sites(self):
+        for n, guard in ((2, False), (3, True)):
+            rows = repeated_reads(n, guard=guard)
+            plain = image(rows, expected_calls=10)
+            options = dict(share_reads=True, expected_calls=10)
+            shared = image(rows, **options)
+            shifted = image(rows, call_weights={"take2": 10}, **options)
+            self.assertLess(len(shared.code), len(plain.code))
+            self.assertLess(len(shifted.code), len(plain.code))
+            self.assertEqual(image(rows, expected_calls=100000, share_reads=True), image(rows, expected_calls=100000))
+            for out in (plain, shared, shifted):
+                self.assertEqual(image(rows, match_code=out.code), out)
+                for pc in out.body_pc:
+                    trace = lift_remote.trace(out.code, pc, effects=True, mixed=True, arithmetic=True)
+                    self.assertEqual(trace.count("(.direct "), n)
+                    self.assertEqual(trace.count(".move "), n+1)
+            # Corrupt a literal return destination after the acquire.
+            code = bytearray(shared.code)
+            pc = shared.body_pc[1] + 4
+            self.assertIn(code[pc], (0x60, 0x61))
+            code[pc+1] ^= 1
+            with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                image(rows, match_code=bytes(code))
+
+    def test_different_slots(self):
+        rows = repeated_reads(2)
+        rows[2]["target"] = 9
+        rows[2]["following"][1]["target"] = 9
+        self.assertEqual(image(rows, expected_calls=0, share_reads=True), image(rows, expected_calls=0))
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            image(rows, share_reads=1)
 
 
 class TestSharePayments(unittest.TestCase):

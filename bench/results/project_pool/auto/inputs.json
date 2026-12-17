@@ -3,7 +3,8 @@
     "client": {
       "mixed_jumps": true,
       "place_methods": true,
-      "share_payments": true
+      "share_payments": true,
+      "share_reads": true
     },
     "providers": {
       "compact_debits": true,
@@ -52,12 +53,12 @@
     "PoolAuto": {
       "client": {
         "creation": {
-          "bytes": 1435,
-          "sha256": "babde7ab456a0321410d3adae5176c3f456bc1110b0299192835f6d89fc00b94"
+          "bytes": 1424,
+          "sha256": "989af73d55ccf64b083858ad4c9db626ba2af662c06880ae97f5aca73f6aaf96"
         },
         "runtime": {
-          "bytes": 1361,
-          "sha256": "7976701dac3745492013aa8b2d85c586b427404a17bc02281b86b13e2eecaf97"
+          "bytes": 1350,
+          "sha256": "545029c507c1c1e631097f15de7a95477acb70bc3ed7c96771b174e3ecdf49a2"
         }
       },
       "provider1": {
