@@ -6,15 +6,15 @@ import FormalEVM.IR.GatedBucket
 namespace FormalEVM.IR.Checked.Cursor
 open EVM Bucket
 
-def dispatch (targets : List Nat) (endPC : Nat) : Bytes → Nat → List Method → Bool
+def dispatch (p : Plan) (targets : List Nat) (endPC : Nat) : Bytes → Nat → List Method → Bool
   | _, pc, [] => decide (pc = endPC)
   | c, pc, m::ms =>
-    sees c [.op 0x80,.lit 4 m.tag,.op 0x14,.lit 2 (GatedLinear.landing m),.op 0x57] &&
-    decide ((GatedLinear.landing m) ∈ targets) && dispatch targets endPC (c.drop 11) (pc+11) ms
+    sees c [.op 0x80,.lit 4 m.tag,.op 0x14,.lit 2 (GatedBucket.landing p m),.op 0x57] &&
+    decide ((GatedBucket.landing p m) ∈ targets) && dispatch p targets endPC (c.drop 11) (pc+11) ms
 
-theorem dispatch_eq (c : Bytes) (endPC pc : Nat) (ms : List Method) :
-    Region.dispatch Method.tag GatedLinear.landing c endPC pc ms =
-      dispatch (jumpdests c) endPC (c.drop pc) pc ms := by
+theorem dispatch_eq (p : Plan) (c : Bytes) (endPC pc : Nat) (ms : List Method) :
+    Region.dispatch Method.tag (GatedBucket.landing p) c endPC pc ms =
+      dispatch p (jumpdests c) endPC (c.drop pc) pc ms := by
   induction ms generalizing pc with
   | nil => rfl
   | cons m ms ih =>
@@ -27,7 +27,7 @@ theorem groups_eq (c : Bytes) (p : Plan) (guarded : Bool := true) :
       let last := a+1+11*ms.length
       decide (a ∈ jumpdests c) &&
         if ms.isEmpty then decide (a = GatedBucket.miss p guarded)
-        else dispatch (jumpdests c) last (c.drop (a+1)) (a+1) ms &&
+        else dispatch p (jumpdests c) last (c.drop (a+1)) (a+1) ms &&
           sees (c.drop last) [.lit 1 (GatedBucket.miss p guarded),.op 0x56] := by
   funext k
   simp only [GatedBucket.validGroup, dispatch_eq, sees_eq]

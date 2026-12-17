@@ -709,7 +709,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      place_methods=False, call_history=None, share_reads=False, retire_formula=False,
                      place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False,
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
-                     stack_windows=False):
+                     stack_windows=False, sized_entry=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -722,6 +722,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     paired = pair_layout(program)
     if size_keys and (action != "build" or not paired):
         raise ValueError("sizeKeys applies to Fixed builds with pair storage")
+    if sized_entry and (action != "build" or shared_modules(program)):
+        raise ValueError("sizedEntry applies to Fixed builds without shared arithmetic")
     if guard_args and (action != "build" or shared_modules(program)):
         raise ValueError("guardArgs applies to Fixed builds without shared arithmetic")
     if price_headers and (action != "build" or shared_modules(program)):
@@ -851,7 +853,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              borrow_targets=borrow_targets, minimax_dispatch=minimax_dispatch,
                                              compact_sequences=compact_sequences, early_topic=early_topic,
                                              price_headers=price_headers, guard_args=guard_args, size_keys=size_keys,
-                                             packed_entry=packed_entry, stack_windows=stack_windows)
+                                             packed_entry=packed_entry, stack_windows=stack_windows, sized_entry=sized_entry)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "

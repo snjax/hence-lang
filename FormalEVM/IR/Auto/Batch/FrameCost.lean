@@ -19,7 +19,7 @@ def routing (p : Bucket.Plan) (tag : Nat) :=
     length checks, and, for a mutable endpoint, lock acquisition. The body
     estimate already includes the terminal lock release where applicable. -/
 def frameCost (p : Bucket.Plan) (tag size : Nat) (isView : Bool) (body : Nat) :=
-  115 + (routing p tag + (if tag % 256 = 0 then 22 else 0) + Bucket.gateCost size) +
+  115 + (routing p tag + FixedEntry.extra p tag + Bucket.gateCost size) +
     (if isView then 0 else 105) + body
 
 def frameEstimate (p : Bucket.Plan) (h : Header) (body : Nat) :=
@@ -31,7 +31,7 @@ theorem frameEstimate_eq {p : Bucket.Plan} {f : World.Frame} {h : Header} {budge
     frameEstimate p h budget = FixedEntry.fee p f h + (if h.view then 0 else 105) + budget := by
   have long : 4 ≤ (World.Pure.input f).data.length :=
     Nat.le_trans (Nat.le_add_right 4 _) allow.2
-  simp only [frameEstimate,frameCost,FixedEntry.fee,GatedBucket.gateFee,FixedEntry.charge_eq,long,
+  simp only [frameEstimate,frameCost,FixedEntry.fee,GatedBucket.gateFee,FixedEntry.charge_eq,long,true_or,
     ↓reduceIte,GatedBucket.cost,Bucket.groupCost,GatedLinear.cost,hit,routing]
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls

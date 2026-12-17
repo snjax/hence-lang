@@ -75,9 +75,13 @@ theorem Checked.unknown (ok : Checked c plan hs rows guarded)
       else some ⟨j,.reverted [],f.gas - (GatedBucket.fee plan f guarded + 5),[]⟩ :=
   GatedBucket.denied ok.router code native free (ok.absent.mpr miss) (.inr ok.closed)
 
-/-- A short calldata hit is rejected while the selector is still on the
-    stack. Its normal method gate and all argument checks remain unexecuted. -/
-def remaining (i : Input) : List Nat := if 4 ≤ i.data.length then [] else [Region.sig i]
+/-- A standalone short-input prologue rejects with the selector still on
+    the stack. A merged ABI gate pops it even for a truncated request. -/
+def remaining (p : Bucket.Plan) (i : Input) : List Nat :=
+  if 4 ≤ i.data.length ∨ GatedBucket.merged p (Region.sig i) then [] else [Region.sig i]
+
+def extra (p : Bucket.Plan) (t : Nat) :=
+  if GatedBucket.merged p t then 0 else if t % 256 = 0 then 22 else 0
 
 /-- Keep selector arithmetic on open calldata out of definitional equality
     while composing gas-parametric paths. The checked projection below
@@ -85,12 +89,12 @@ def remaining (i : Input) : List Nat := if 4 ≤ i.data.length then [] else [Reg
 private opaque amount (k : Nat) : {v : Nat // v = k} := ⟨k, rfl⟩
 
 def charge (p : Bucket.Plan) (n : Nat) (i : Input) :=
-  (amount (GatedBucket.cost p i + (if Region.sig i % 256 = 0 then 22 else 0) +
-    if 4 ≤ i.data.length then Bucket.gateCost n else 0)).val
+  (amount (GatedBucket.cost p i + extra p (Region.sig i) +
+    if 4 ≤ i.data.length ∨ GatedBucket.merged p (Region.sig i) then Bucket.gateCost n else 0)).val
 
 theorem charge_eq (p : Bucket.Plan) (n : Nat) (i : Input) :
-    charge p n i = GatedBucket.cost p i + (if Region.sig i % 256 = 0 then 22 else 0) +
-    if 4 ≤ i.data.length then Bucket.gateCost n else 0 :=
+    charge p n i = GatedBucket.cost p i + extra p (Region.sig i) +
+    if 4 ≤ i.data.length ∨ GatedBucket.merged p (Region.sig i) then Bucket.gateCost n else 0 :=
   (amount _).property
 
 def fee (p : Bucket.Plan) (f : World.Frame) (h : Header) (guarded : Bool := true) :=
@@ -98,14 +102,14 @@ def fee (p : Bucket.Plan) (f : World.Frame) (h : Header) (guarded : Bool := true
 
 /-- Replay the optional prefix from its actual jump destination. -/
 private theorem prologue {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
-    (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag) :
+    (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag) (plain : GatedBucket.merged plan m.tag = false) :
     Path c i ⟨GatedLinear.landing m,[m.tag],[]⟩ (if Region.sig i % 256 = 0 then 22 else 0)
       ⟨if 4 ≤ i.data.length then m.pc else GatedBucket.rejectPC plan guarded,[m.tag],[]⟩ := by
   by_cases last : m.tag % 256 = 0
   · have raw := List.all_eq_true.mp (Bool.and_eq_true_iff.mp
       (Bool.and_eq_true_iff.mp ok.router).1).2 m mem
-    simp only [last,↓reduceIte,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at raw
-    obtain ⟨⟨_,width⟩,a,⟨b,v⟩,d,e,⟨f,w⟩,g,_⟩ := raw
+    simp only [last,↓reduceIte,plain,Bool.false_eq_true,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at raw
+    obtain ⟨_,width,a,⟨b,v⟩,d,e,⟨f,w⟩,g,_⟩ := raw
     have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp (GatedBucket.deny ok.router)).2
     have offset : GatedLinear.landing m + 8 = m.pc := by
       simp only [GatedLinear.landing,last,↓reduceIte]; omega
@@ -139,27 +143,37 @@ theorem Checked.path {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
     (gate : FixedEntry.gate guarded c plan m h.size = true) :
     Path c i ⟨GatedBucket.startPC guarded,[],[]⟩ (charge plan h.size i)
       ⟨if Region.allowed h.size i then Bucket.body m.pc h.size else GatedBucket.rejectPC plan guarded,
-        remaining i,[]⟩ := by
+        remaining plan i,[]⟩ := by
   have selected := (GatedBucket.selected ok.router).mpr ⟨mem,hit⟩
   cases pk : Packed.active plan
   case true =>
     obtain ⟨_,rfl,verified,enc⟩ := GatedBucket.packed ok.router pk
     simp only [FixedEntry.gate,pk,Bool.false_eq_true,↓reduceIte,decide_eq_true_eq] at gate
     obtain ⟨full,got⟩ := Packed.known verified selected hit gate
-    simpa only [charge_eq,remaining,full,GatedBucket.startPC,GatedBucket.rejectPC,
+    simpa only [charge_eq,remaining,extra,GatedBucket.ordinary enc,full,true_or,GatedBucket.startPC,GatedBucket.rejectPC,
       GatedBucket.cost,pk,enc,Bool.false_eq_true,↓reduceIte] using got
   have old : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true := by
     cases guarded <;> simpa [FixedEntry.gate,pk] using gate
   have head := GatedBucket.toLanding i ok.router pk
   simp only [GatedBucket.landingPC,selected,Option.map_some,Option.getD_some,hit] at head
-  have pre := head.trans (prologue ok mem hit)
+  cases folded : GatedBucket.merged plan m.tag
+  case true =>
+    have sized : h.size ≠ 4 := by
+      intro four
+      have len := GatedBucket.sizedLanding ok.router mem folded
+      simp [Bucket.gate,four,Region.sees,len] at old
+    simp only [GatedBucket.landing,folded,↓reduceIte] at head
+    simp only [charge_eq,extra,remaining,hit,folded,or_true,↓reduceIte,Nat.add_zero]
+    exact head.trans (Bucket.checkedLength old (GatedBucket.deny ok.router) (fun eq => (sized eq).elim))
+  simp only [GatedBucket.landing,folded,Bool.false_eq_true,↓reduceIte] at head
+  have pre := head.trans (prologue ok mem hit folded)
+  simp only [charge_eq,extra,remaining,hit,folded,Bool.false_eq_true,or_false,↓reduceIte] at pre ⊢
   by_cases full : 4 ≤ i.data.length
-  · simp only [full,↓reduceIte] at pre
-    simp only [charge_eq,remaining,full,↓reduceIte]
+  · simp only [full,↓reduceIte] at pre ⊢
     exact pre.trans (Bucket.guarded old (GatedBucket.deny ok.router) full)
   · have bad : ¬Region.allowed h.size i :=
       fun a => full (Nat.le_trans (Nat.le_add_right _ _) a.2)
-    simpa only [charge_eq,remaining,full,bad,↓reduceIte,Nat.add_zero,hit] using pre
+    simpa only [full,bad,↓reduceIte,Nat.add_zero] using pre
 
 theorem Checked.allowedPath {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
     (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag)
@@ -167,7 +181,7 @@ theorem Checked.allowedPath {m : Bucket.Method} (ok : Checked c plan hs rows gua
     (allow : Region.allowed h.size i) :
     Path c i ⟨GatedBucket.startPC guarded,[],[]⟩ (charge plan h.size i) ⟨Bucket.body m.pc h.size,[],[]⟩ := by
   have full : 4 ≤ i.data.length := Nat.le_trans (Nat.le_add_right _ _) allow.2
-  simpa only [allow,remaining,full,↓reduceIte] using ok.path (h := h) mem hit gate
+  simpa only [allow,remaining,full,true_or,↓reduceIte] using ok.path (h := h) mem hit gate
 
 theorem Checked.enter (ok : Checked c plan hs rows guarded)
     (code : j.ledger.code f.codeAt = c) (free : j.ledger.state.transient f.owner 0 = 0)
@@ -176,7 +190,7 @@ theorem Checked.enter (ok : Checked c plan hs rows guarded)
       Gate.Linear (start j f) (fee plan f h guarded)
         (next (start j f) (fee plan f h guarded)
           ⟨if Region.allowed h.size (World.Pure.input f) then Bucket.body m.pc h.size
-            else GatedBucket.rejectPC plan guarded,remaining (World.Pure.input f),[]⟩ j) := by
+            else GatedBucket.rejectPC plan guarded,remaining plan (World.Pure.input f),[]⟩ j) := by
   obtain ⟨m,member,eq,guard⟩ := ok.binding mem
   have sig := hit.trans eq
   exact ⟨m,member,eq,GatedBucket.prependAt ok.router code free (ok.path (h := h) member sig guard)⟩
@@ -195,10 +209,10 @@ theorem Checked.malformed (ok : Checked c plan hs rows guarded)
   rw [World.Execution.run,native]
   simp only [Bool.false_eq_true,↓reduceIte]
   let i := World.Pure.input f
-  let q := next (start j f) (fee plan f h guarded) ⟨GatedBucket.rejectPC plan guarded,remaining i,[]⟩ j
+  let q := next (start j f) (fee plan f h guarded) ⟨GatedBucket.rejectPC plan guarded,remaining plan i,[]⟩ j
   have visible : Gate.Deny (image q) (GatedBucket.rejectPC plan guarded) := by
     simp only [image,q,next,start]; exact deny
-  exact Gate.Deny.linear (q := q) (s := remaining i) (m := []) visible path rfl
+  exact Gate.Deny.linear (q := q) (s := remaining plan i) (m := []) visible path rfl
     (by unfold remaining; split <;> simp) j
 
 end FormalEVM.IR.FixedEntry

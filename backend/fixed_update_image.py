@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_stack, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_sized, fixed_stack, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -43,10 +43,13 @@ class Runtime:
             for tag, _, _, width in self.arms:
                 sizes[tag % self.mode] = width
             return f"mode := .divisor {self.mode}, encoding := .packed {sizes}"
-        if encoding not in ("indexed", "absolute", "linear8", "linear16"):
+        if encoding not in ("indexed", "absolute", "sizedAbsolute", "linear8", "linear16"):
             raise ValueError("invalid routing encoding")
         mode = f".divisor {self.mode}" if isinstance(self.mode, int) else "." + self.mode
         extra = "" if encoding == "indexed" else f", encoding := .{encoding}"
+        if encoding == "sizedAbsolute":
+            merged = [tag for tag, _, _, width in self.arms if tag % 256 == 0 and width > 4]
+            extra += f" {merged}"
         return f"mode := {mode}{extra}"
 
     @property
@@ -440,7 +443,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
-                    size_keys=False, packed_entry=False, stack_windows=False):
+                    size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -465,6 +468,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     price_headers includes the method prologue when optimizing peak dispatch gas.
     early_topic additionally lets grants bypass a SWAP2 before a shared LOG3.
     stack_windows shortens local address checks and event paths without increasing deployment.
+    sized_entry folds redundant short-input guards into checked nonempty tuple headers.
     packed_entry compares relative tables of unique selector residues on local entry.
     size_keys uses MSIZE to form offsets, lengths and tags for pair hashes.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
@@ -497,6 +501,10 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         raise ValueError("guard_args must be boolean")
     if guard_args and match_code is not None:
         raise ValueError("guard_args is a build hint")
+    if type(sized_entry) is not bool:
+        raise ValueError("sized_entry must be boolean")
+    if sized_entry and match_code is not None:
+        raise ValueError("sized_entry is a build hint")
     if type(price_headers) is not bool:
         raise ValueError("price_headers must be boolean")
     if price_headers and match_code is not None:
@@ -580,7 +588,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
-                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry, stack_windows)
+                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry, stack_windows, sized_entry)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -589,8 +597,10 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry, stack_windows):
+            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry, stack_windows, sized_entry):
 
+    fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
+    sources = {}
     replay_stack = not guarded and match_code is not None and fixed_stack.hint(match_code)
 
     def candidate(lock_local, *, costs=None, windows=False, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
@@ -649,8 +659,15 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
 
         def ordinary(body):
             def route(source):
-                return _link(source, methods, names, expected_calls, match_code, creation_plan,
-                             call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch, price_headers)
+                if fold and match_code is not None:
+                    recovered = fixed_sized.recover(match_code, source, methods, names, guarded, _assemble)
+                    if recovered is not None:
+                        return recovered
+                result = _link(source, methods, names, expected_calls, match_code, creation_plan,
+                               call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch, price_headers)
+                if sized_entry and fold and result[3] == "absolute":
+                    sources[result[0]] = source, names
+                return result
 
             if not place_methods and match_code is None:
                 return route(body)
@@ -1074,6 +1091,9 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         linked = candidate(True, reuse=False, compact=False)
     if linked is None or (match_code is not None and linked[0] != match_code):
         return None
+    if sized_entry and linked[0] in sources:
+        body, names = sources[linked[0]]
+        linked = fixed_sized.improve(linked, body, methods, names, guarded, _assemble, creation_plan, call_weights)
     code, mode, arms, encoding, dispatch_tags = linked
     indices = tuple(i for i, name in enumerate(methods) if name in updates.rows)
     remote_names = {r.name for r in reads}

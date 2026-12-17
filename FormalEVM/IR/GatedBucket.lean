@@ -11,10 +11,28 @@ open Bucket (Mode Plan Method select group missCost groupCost)
 set_option maxHeartbeats 900000
 
 def indexed (p : Plan) := match p.encoding with
-  | .indexed | .absolute => true
+  | .indexed | .absolute | .sizedAbsolute _ => true
   | _ => false
 
-def absolute (p : Plan) := p.encoding == .absolute
+def absolute (p : Plan) := match p.encoding with
+  | .absolute | .sizedAbsolute _ => true
+  | _ => false
+
+/-- Only the sized router can fold a short-input check into a non-nullary
+    method's CALLDATASIZE gate. FixedEntry also checks the exact width. -/
+def merged (p : Plan) (tag : Nat) := match p.encoding with
+  | .sizedAbsolute ts => decide (tag % 256 = 0) && ts.contains tag
+  | _ => false
+
+def landing (p : Plan) (m : Method) :=
+  if merged p m.tag then m.pc else GatedLinear.landing m
+
+theorem ordinary {p : Plan} (enc : indexed p = false) (tag : Nat) : merged p tag = false := by
+  cases e : p.encoding <;> simp [indexed,merged,e] at enc ⊢
+
+theorem ordinaryLanding {p : Plan} (enc : indexed p ≠ true) : landing p = GatedLinear.landing := by
+  funext m
+  simp [landing,ordinary (by simpa using enc : indexed p = false)]
 
 /-- PC and tariff of the selector prefix. Local routers start directly with
     CALLDATALOAD and cannot provide a proof of Gate.Installed. -/
@@ -43,7 +61,7 @@ def absent (p : Plan) (i : Input) (guarded : Bool := true) :=
 def target (p : Plan) (i : Input) (guarded : Bool := true) := ((select p i).map Method.pc).getD (absent p i guarded)
 
 def landingPC (p : Plan) (i : Input) (guarded : Bool := true) :=
-  ((select p i).map GatedLinear.landing).getD (absent p i guarded)
+  ((select p i).map (landing p)).getD (absent p i guarded)
 
 def validMiss (c : Bytes) (p : Plan) (guarded : Bool := true) :=
   decide (miss p guarded ∈ jumpdests c) && reject c (rejectPC p guarded) &&
@@ -57,7 +75,7 @@ def validGroup (c : Bytes) (p : Plan) (guarded : Bool := true) := fun k =>
   let last := a + 1 + 11 * ms.length
   decide (a ∈ jumpdests c) &&
   if ms.isEmpty then decide (a = miss p guarded)
-  else dispatch Method.tag GatedLinear.landing c last (a+1) ms && sees c last [.lit 1 (miss p guarded),.op 0x56]
+  else dispatch Method.tag (landing p) c last (a+1) ms && sees c last [.lit 1 (miss p guarded),.op 0x56]
 
 def outputs (p : Plan) (guarded : Bool := true) := rejectPC p guarded :: (p.fallback.toList ++ p.methods.map Method.pc)
 
@@ -75,12 +93,25 @@ def check (c : Bytes) (p : Plan) (sized : Bool := false) (guarded : Bool := true
   (if guarded then sees c 0 [.op 0x5f,.op 0x5c,.lit 1 (rejectPC p guarded),.op 0x57] else true) &&
   reject c (rejectPC p guarded) && admission c p sized guarded &&
   p.methods.all (fun m => if m.tag % 256 = 0 then
-    sized && decide (8 ≤ m.pc) &&
-      sees c (GatedLinear.landing m) [.op 0x5b,.lit 1 4,.op 0x36,.op 0x10,.lit 1 (rejectPC p guarded),.op 0x57]
+    sized && (if merged p m.tag then sees c (m.pc+5) [.op 0x36]
+      else decide (8 ≤ m.pc) &&
+      sees c (GatedLinear.landing m) [.op 0x5b,.lit 1 4,.op 0x36,.op 0x10,.lit 1 (rejectPC p guarded),.op 0x57])
     else true) &&
   decide ((p.methods.map Method.tag).Nodup ∧ (outputs p guarded).Nodup)
 
 variable {guarded sized : Bool} {c : Bytes} {p : Plan} {i : Input} {m : Method} {n : Nat}
+
+/-- A folded landing must include CALLDATASIZE exactly where the short
+    value-only ABI gate would execute JUMPI. -/
+theorem sizedLanding (ok : check c p true guarded = true) (mem : m ∈ p.methods)
+    (hit : merged p m.tag = true) : (c[m.pc+5]?.getD 0).toNat = 0x36 := by
+  have suffix : m.tag % 256 = 0 := by
+    unfold merged at hit
+    split at hit
+    · exact of_decide_eq_true (Bool.and_eq_true_iff.mp hit).1
+    · contradiction
+  have a := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2 m mem
+  simpa [suffix,hit,sees] using a
 
 theorem packed (ok : check c p sized guarded = true) (pk : Packed.active p = true) :
     sized = true ∧ guarded = false ∧ Packed.check c p = true ∧ indexed p = false := by
@@ -130,7 +161,7 @@ private theorem skip {pc : Nat} (enc : indexed p = true) (op : sees c pc [.lit 1
 
 private theorem follow {k : Nat} (enc : indexed p = true) (valid : validMiss c p guarded = true) (op : validGroup c p guarded k = true) :
     Path c i ⟨entry c k (absolute p) (startPC guarded),[sig i],[]⟩ (groupCost p i (group p k))
-      ⟨((lookup Method.tag (sig i) (group p k)).map GatedLinear.landing).getD (absent p i guarded),[sig i],[]⟩ := by
+      ⟨((lookup Method.tag (sig i) (group p k)).map (landing p)).getD (absent p i guarded),[sig i],[]⟩ := by
   obtain ⟨good,code⟩ := Bool.and_eq_true_iff.mp op
   by_cases empty : (group p k).isEmpty = true
   · rw [ite_eq_left empty,decide_eq_true_eq] at code
@@ -139,7 +170,7 @@ private theorem follow {k : Nat} (enc : indexed p = true) (valid : validMiss c p
   · rw [ite_eq_right empty] at code
     obtain ⟨arms,last⟩ := Bool.and_eq_true_iff.mp code
     have here := Compact.atJumpdest (x := sig i) (i := i) (of_decide_eq_true good)
-    have path := here.trans (Region.route Method.tag GatedLinear.landing (group p k) arms)
+    have path := here.trans (Region.route Method.tag (landing p) (group p k) arms)
     cases found : lookup Method.tag (sig i) (group p k) with
     | none =>
       simp only [groupCost,empty,found,Option.isSome_none,Bool.false_eq_true,↓reduceIte]
@@ -175,9 +206,9 @@ theorem toLanding (i : Input) (ok : check c p sized guarded = true) (plain : Pac
   · simp only [selector,enc,Bool.false_eq_true,↓reduceIte,Bool.and_eq_true,Option.isNone_iff_eq_none] at valid
     by_cases h : (p.encoding == .linear8) = true
     · rw [ite_eq_left h] at valid
-      simpa [cost,plain,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route1 i valid.2
+      simpa [cost,plain,landingPC,ordinaryLanding enc,absent,rejectPC,enc,h,valid.1] using GatedLinear.route1 i valid.2
     · rw [ite_eq_right h] at valid
-      simpa [cost,plain,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route i valid.2
+      simpa [cost,plain,landingPC,ordinaryLanding enc,absent,rejectPC,enc,h,valid.1] using GatedLinear.route i valid.2
 
 theorem distinct (ok : check c p sized guarded = true) :
     (p.methods.map Method.tag).Nodup ∧ (outputs p guarded).Nodup :=
@@ -240,7 +271,7 @@ theorem route (i : Input) (ok : check c p false guarded = true) :
     have a := List.all_eq_true.mp (Bool.and_eq_true_iff.mp
       (Bool.and_eq_true_iff.mp ok).1).2 m ((selected ok).mp h).1
     have nz : m.tag % 256 ≠ 0 := by intro z; simp [z] at a
-    simpa only [landingPC,target,h,Option.map_some,GatedLinear.landing,nz,↓reduceIte] using r
+    simpa [landingPC,target,h,landing,GatedLinear.landing,nz] using r
 
 theorem enter (ok : check c p false guarded = true) (member : m ∈ p.methods) (eq : sig i = m.tag) :
     Path c i ⟨startPC guarded,[],[]⟩ (cost p i) ⟨m.pc,[m.tag],[]⟩ := by

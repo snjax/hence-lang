@@ -73,7 +73,7 @@ def hits(tags, mode, encoding, weights=None):
                    for i, tag in enumerate(tags, 1))
     total = bucket.score(tags, False, mode, weights, sized_arms=True)["sum"]
     n = len(tags) if weights is None else sum(weights[tag] for tag in tags)
-    return total - 6 * n if encoding == "absolute" else total
+    return total - 6 * n if encoding in ("absolute", "sizedAbsolute") else total
 
 
 def routing(tags, mode, encoding, weights, *, arms=None):
@@ -95,7 +95,7 @@ def routing(tags, mode, encoding, weights, *, arms=None):
         return total + (11 + 22 * len(tags)) * sum(weights[tag] for tag in misses)
     chains = bucket.groups(tags, mode, sized_arms=True)
     # Indexed entry through JUMP. Absolute addresses save PUSH1 + SHL.
-    entry = (42 if type(mode) is int else 40) - (6 if encoding == "absolute" else 0)
+    entry = (42 if type(mode) is int else 40) - (6 if encoding in ("absolute", "sizedAbsolute") else 0)
     for tag in misses:
         length = len(chains[bucket.index(mode, tag)])
         # Empty cells point at reject directly. Occupied chains pay DEST,
@@ -118,17 +118,20 @@ def worst(tags, mode, encoding, *, arms=None):
     if encoding.startswith("linear"):
         return 11 + 22 * len(tags)
     _, misses, _ = bucket.costs(tags, False, mode, sized_arms=True)
-    return max(misses) - (6 if encoding == "absolute" else 0)
+    return max(misses) - (6 if encoding in ("absolute", "sizedAbsolute") else 0)
 
 
-def header_prices(arms):
+def header_prices(arms, encoding=None):
     """Gas from a hit landing through the size/value checks, excluding body.
 
     A selector ending in zero can also match short, right-padded calldata.
-    Such landings have an extra size check before the normal prologue.
+    Only a merged nonempty header subsumes the separate size check.
     """
-    return {tag: (29 if width > 4 else 18) + (22 if tag % 256 == 0 else 0)
-            for tag, _, _, width in arms}
+    result = {}
+    for tag, _, _, width in arms:
+        merged = encoding == "sizedAbsolute" and width > 4
+        result[tag] = (29 if width > 4 else 18) + (22 if tag % 256 == 0 and not merged else 0)
+    return result
 
 
 def _lines(tags, mode, encoding):
@@ -143,7 +146,7 @@ def header_peak(tags, mode, encoding, arms, *, reorder=False):
     peak = worst(tags, mode, encoding, arms=arms)
     if encoding == "packed":
         return peak
-    prices = header_prices(arms)
+    prices = header_prices(arms, encoding)
     base, lines = _lines(tags, mode, encoding)
     for line in lines:
         # Putting more expensive landings first minimizes the maximum by
@@ -158,7 +161,7 @@ def header_peak(tags, mode, encoding, arms, *, reorder=False):
 
 def rank_headers(tags, mode, encoding, arms, weights, minimax):
     """Minimize weighted routing, optionally under the optimal peak bound."""
-    prices = header_prices(arms)
+    prices = header_prices(arms, encoding)
     base, lines = _lines(tags, mode, encoding)
     bound = header_peak(tags, mode, encoding, arms, reorder=True) if minimax else None
     ordered = list(tags)

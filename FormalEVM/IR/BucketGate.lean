@@ -58,13 +58,14 @@ private theorem start (ok : sees c pc [.op 0x5b,.op 0x50,.op 0x34] = true) :
   refine Path.cons (g := 2) ?_ (by simp) (.refl _)
   simp only [step,d]
 
-theorem guarded (h : gate c pc n dst = true) (bad : reject c dst = true)
-    (full : 4 ≤ i.data.length) :
+theorem checkedLength (h : gate c pc n dst = true) (bad : reject c dst = true)
+    (enough : n = 4 → 4 ≤ i.data.length) :
     Path c i ⟨pc,[tag],[]⟩ (gateCost n) ⟨if allowed n i then body pc n else dst,[],[]⟩ := by
   obtain ⟨pre,h⟩ := Bool.and_eq_true_iff.mp h
   have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp bad).2
   by_cases sz : n = 4
-  · simp only [sz,gateCost,body,allowed,full,and_true,↓reduceIte] at h ⊢
+  · have full := enough sz
+    simp only [sz,gateCost,body,allowed,full,and_true,↓reduceIte] at h ⊢
     simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at h
     obtain ⟨⟨a,v⟩,b,_⟩ := h
     refine Path.trans (extra := 13) (start pre) ?_
@@ -87,6 +88,11 @@ theorem guarded (h : gate c pc n dst = true) (bad : reject c dst = true)
       simp [allowed,Nat.or_eq_zero_iff,flag,and_comm]
     simp only [clean]
     exact .refl _
+
+theorem guarded (h : gate c pc n dst = true) (bad : reject c dst = true)
+    (full : 4 ≤ i.data.length) :
+    Path c i ⟨pc,[tag],[]⟩ (gateCost n) ⟨if allowed n i then body pc n else dst,[],[]⟩ :=
+  checkedLength h bad (fun _ => full)
 
 theorem gated (ok : check c p = true) (member : m ∈ p.methods)
     (op : gate c m.pc n dst = true) (bad : reject c dst = true)

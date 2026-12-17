@@ -15,6 +15,8 @@ router continues to use indexed dispatch only. -/
 inductive Encoding
   | indexed | linear8 | linear16 | absolute
   | packed (plain : List Nat)
+  /-- Absolute table routing selected padded tags straight to a sized ABI gate. -/
+  | sizedAbsolute (merged : List Nat)
   deriving Repr, DecidableEq
 
 structure Plan where
