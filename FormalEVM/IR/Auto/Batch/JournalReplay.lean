@@ -1,0 +1,186 @@
+import FormalEVM.IR.Auto.Batch.FixedBooks
+import FormalEVM.IR.Auto.Batch.LedgerDomain
+import FormalEVM.IR.Auto.Batch.LeafReplay
+import FormalEVM.IR.Auto.ServiceVisits
+
+/-! Replay requests independently of claimed replies or child lists. The machine
+    and key-domain check has no source semantics. A separate executable audit
+    consumes its actual trees, also checking discarded attempts. -/
+namespace FormalEVM.IR.Auto.Batch.JournalReplay
+open World World.Execution ServiceReplay Proof
+attribute [local irreducible] World.Execution.run FrameReplay.run
+
+structure Sample where
+  entry : State
+  frame : Frame
+  receipt : FrameReplay.Run
+  keep : Bool
+
+def Sample.record (q : Sample) : RecordedCall :=
+  ⟨q.entry,q.frame,q.receipt.result,q.keep⟩
+
+def play (j : State) : List Request → Option (List Sample × State)
+  | [] => some ([],j)
+  | i :: tail => do
+    if ¬ i.payable j then none else
+      let r ← FrameReplay.run (i.credit j) i.frame
+      let (qs,k) ← play (i.settle j r.result) tail
+      return (⟨i.credit j,i.frame,r,i.keep⟩ :: qs,k)
+
+theorem play_erase (j : State) (xs : List Request) :
+    (play j xs).map (fun p => (p.1.map Sample.record,p.2)) = driveJournal j xs := by
+  induction xs generalizing j with
+  | nil => rfl
+  | cons i xs ih =>
+    rw [play, driveJournal, ← FrameReplay.run_result]
+    split
+    · rfl
+    cases FrameReplay.run (i.credit j) i.frame with
+    | none => rfl
+    | some r =>
+      simp only [Option.map,bind,Option.bind,pure,Pure.pure]
+      rw [← ih]
+      cases play (i.settle j r.result) xs <;> rfl
+
+abbrev Keys := List RecordedCall → Bool
+
+/-- Domain of the journal. No endpoint, transition or expected observation
+    is passed to this check. The key predicate sees actual child frames. -/
+def accepts (network : List Bundle.Item) (keys : Keys) (qs : List RecordedCall) :=
+  ServiceRoots.checkRoots network (fun _ _ => true) qs && keys qs
+
+def ready (network : List Bundle.Item) (keys : Keys) (j : State) (xs : List Request) :=
+  (play j xs).any fun p => accepts network keys (p.1.map Sample.record)
+
+def Admitted (network : List Bundle.Item) (keys : Keys) (j : State) (xs : List Request) : Prop :=
+    ServiceRoots.Admits network (fun _ _ => True) Coverage.Ordinary j xs ∧
+    ∃ qs k, driveJournal j xs = some (qs,k) ∧ keys qs = true ∧
+      ∀ q ∈ qs, q.frame.codeAt = q.frame.owner
+
+theorem ready.sound {network keys j xs} (ok : ready network keys j xs = true) :
+    Admitted network keys j xs := by
+  unfold ready at ok
+  cases h : play j xs with
+  | none => rw [h] at ok; contradiction
+  | some pair =>
+    obtain ⟨samples,k⟩ := pair
+    simp only [h,Option.any_some,accepts,Bool.and_eq_true] at ok
+    have played := (play_erase j xs).symm
+    rw [h] at played
+    change driveJournal j xs = some (samples.map Sample.record,k) at played
+    refine ⟨ServiceRoots.checkRoots.sound (fun _ => trivial) played ok.1,
+      _,_,played,ok.2,?_⟩
+    intro q mem
+    exact eq_of_beq (Bool.and_eq_true_iff.mp
+      (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1 q mem)).1).2
+
+/-- Convert only machine data. In particular no expected result or calldata
+    for an external call comes from the input. -/
+def Sample.tx (q : Sample) : ProjectReplay.Transaction :=
+  let f := q.frame
+  let o := q.receipt.result
+  let limit := f.gas + Request.intrinsic f.data
+  let gross := limit - o.gasLeft
+  let logs := o.pending.ledger.state.logs.drop q.entry.ledger.state.logs.length
+  ⟨none,f.sender,f.owner,f.data,limit,gross - EVM.Storage.cappedRefund gross o.pending.ledger.state.refund,
+    q.entry.ledger.state.timestamp,o.exit,logs,o.observed.map ProjectReplay.child⟩
+
+/-- Audit an arbitrary sequence of fresh or discarded frames. A leaf may
+    query the client through an isolated STATICCALL. Verify that interaction
+    twice, once against the leaf DSL and again as a client view. -/
+def audit {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
+    (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample) :
+    Except String (σ × LeafReplay.Books) := do
+  let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
+  let mut state := initial
+  let mut books := leaves
+  for q in samples do
+    let f := q.frame
+    let o := q.receipt.result
+    if f.value != 0 || f.readOnly || f.owner != f.codeAt then throw "unsupported journal frame"
+    if f.owner != client then
+      if (books.lookup f.owner).isSome then
+        for (_, .frame _ g _ _ _) in q.receipt.children do
+          if g.owner != client || g.codeAt != client then throw "query outside client"
+      else if !o.observed.isEmpty then throw "call from untracked peer"
+    let before := q.entry.ledger.state.logs
+    if o.pending.ledger.state.logs.take before.length != before then throw "prior journal changed"
+    let next ← LeafReplay.visit 1025 books
+      (.frame q.entry f o q.receipt.children q.receipt.writes)
+    ProjectReplay.checkStorage m state (q.entry.ledger.state.current client)
+    let after ← if f.owner == client then ProjectReplay.stepModel routes state q.tx else do
+      ProjectReplay.checkViews routes m client state q.tx
+      pure state
+    ProjectReplay.checkStorage m after (o.pending.ledger.state.current client)
+    if q.keep then
+      state := after
+      books := next
+  return (state,books)
+
+/-- Separation from actual visits, including suppressed receipts. -/
+def ledgerKeys (providers : List Address) (coins : List ProjectReplay.Book) : Keys := fun qs =>
+  let visits := qs.flatMap fun q => q.frame :: q.receipt.observed.map (·.frame)
+  (providers.all fun a => Leaf.Ledger.separated (Leaf.Ledger.collect a visits)) &&
+    coins.all fun b => TokenPeers.separate (TokenPeers.cells b.token b.creator [] qs)
+
+structure Deployment where
+  entry : State
+  network : List Bundle.Item
+  creates : List ProjectReplay.Transaction
+  client : ProjectReplay.Transaction
+
+/-- Only constructor receipts are consumed. The client is deployed last. -/
+def deploy (images : ProjectReplay.Images) (creates : List ProjectReplay.Transaction)
+    (roots : List ProjectReplay.Root) : Option Deployment := do
+  let (init,rt) :: _ := images | none
+  if !ProjectReplay.creationPrefix creates ||
+      (creates.dropLast.any fun t => t.deploy == some 0) then none else
+    let d ← ProjectReplay.locate images creates
+    let .created code post fee := Creation.run (init ++ d.tx.input) d.request | none
+    let j := Creation.activate d.request.addr code post d.peers {}
+    if rt != code || roots.any (fun r => j.ledger.code r.addr != r.code) then none else
+      let item := ProjectReplay.client d init code post fee
+      return ⟨j,item :: roots.map (ProjectReplay.peer j),creates,d.tx⟩
+
+def admits (d : Option Deployment) (keys : Keys) (xs : List Request) :=
+  d.any fun a => ready a.network keys a.entry xs
+
+def Eligible (d : Option Deployment) (keys : Keys) (xs : List Request) : Prop :=
+  ∃ a, d = some a ∧ Admitted a.network keys a.entry xs
+
+theorem admits.sound {d keys xs} (ok : admits d keys xs = true) : Eligible d keys xs := by
+  cases d with
+  | none => contradiction
+  | some a => exact ⟨a,rfl,ready.sound ok⟩
+
+/-- Constructor and call semantics are checked separately from admission.
+    Model builders discover their slots from the actual entered frames. -/
+def divergence {σ : Type} (m : ProjectReplay.Model σ)
+    (models : List ProjectReplay.Transaction → List LeafReplay.Model)
+    (d : Option Deployment) (xs : List Request) : Option String := do
+  let some a := d | return "invalid deployment"
+  let some (samples,_) := play a.entry xs | return "unsupported journal"
+  let peers := models (a.creates ++ samples.map Sample.tx)
+  let mut books := []
+  for t in a.creates.dropLast do
+    match LeafReplay.inspect peers t a.entry none books with
+    | .error e => return e
+    | .ok b => books := b
+  if let some reason := LeafReplay.missing peers books then return reason
+  let args := decode (m.ctor.inputs.flatMap DSL.Fixed.Field.layout).length a.client.input
+  let .done s := m.ctor.init (ProjectReplay.context a.client) args | return "client init failed"
+  let target := a.client.target
+  if let .error e := ProjectReplay.checkStorage m s (a.entry.ledger.state.current target) then return e
+  if let .error e := audit m target s books samples then return e
+  none
+
+def call (sender target : Address) (data : Bytes) (gas : Nat) (now : Fin EVM.modulus)
+    (keep : Bool) : Request := {
+  frame := ⟨target,target,sender,0,data,gas,false⟩
+  opening := some {timestamp := now,warm := fun a => a == sender || a == target || Calls.precompile a}
+  keep }
+
+def inputs (txs : List ProjectReplay.Transaction) : List Request :=
+  txs.map fun t => {toInvocation := ProjectReplay.setup t}
+
+end FormalEVM.IR.Auto.Batch.JournalReplay

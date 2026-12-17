@@ -2,6 +2,7 @@ import FormalEVM.CurveLP.Code
 import FormalEVM.CurveLP.Replay
 import FormalEVM.ThreePool.Code
 import FormalEVM.IR.Auto.Batch.QueryNetwork
+import FormalEVM.IR.Auto.Batch.JournalReplay
 
 /-! Exercise the real LP and pool images. Only concrete frame replay opts
 into bounded writers. The local selector profile remains unchanged. -/
@@ -73,6 +74,28 @@ private def checkOwner (node : FrameReplay.Node) (d : DSL.Fixed.Endpoint Nat) :
     ⟨none,f.sender,f.owner,f.data,f.gas,0,0,out.exit,[],[⟨.staticCall,g.sender,g.owner,g.data,r.exit⟩]⟩
   ProjectReplay.checkViews [(EVM.methodID d.header.canonical,d)] model 202 111 t
 
+private def requests (start : State × Books) (correct : DSL.Fixed.Endpoint Nat) :
+    Except String Unit := do
+  let network : List Proof.Bundle.Item := [⟨303,[],CurveLP.code,0,0,{},[]⟩]
+  let input (f : Frame) (keep := true) : IR.Auto.ServiceReplay.Request :=
+    {frame := f,opening := some {},keep}
+  let xs := [input (rename [1] [2]) false, input (call 111 "name()" []),
+    input (rename [3] [4]), input (call 111 "symbol()" [])]
+  let ready := JournalReplay.ready network (JournalReplay.ledgerKeys [303] []) start.1
+  if !ready xs then throw "request domain unexpectedly rejected"
+  if ready [input {rename [] [] with codeAt := 202}] ||
+      ready [input {rename [] [] with owner := 202, codeAt := 202}] ||
+      JournalReplay.ready network (fun _ => false) start.1 xs then throw "bad domain admitted"
+  let some (qs,_) := JournalReplay.play start.1 xs | throw "unsupported journal"
+  let check (endpoint : DSL.Fixed.Endpoint Nat) (books : Books) :=
+    JournalReplay.audit {ctor := ⟨[],fun _ _ => pure 111⟩,methods := [endpoint],slots := fun _ => []}
+      202 111 books qs
+  let _ ← check correct start.2
+  rejected (check (DSL.Fixed.query "owner" [] .address fun s _ => DSL.Fixed.Flow.done (s+1))
+    start.2) "DSL output differs"
+  let wrong ← replaceQuery start.2 ⟨.addr 101,DSL.CurveLP.owner,[],.abi,.closed⟩
+  rejected (check correct wrong) "query frame differs"
+
 private def exercise : Except String Unit := do
   let start ← boot
   let x := List.replicate 64 (0x80 : UInt8)
@@ -87,6 +110,7 @@ private def exercise : Except String Unit := do
   let owner : DSL.Fixed.Endpoint Nat :=
     DSL.Fixed.query "owner" [] .address fun s _ => DSL.Fixed.Flow.done s
   checkOwner node owner
+  requests state owner
   rejected (checkOwner node (DSL.Fixed.query "owner" [] .address fun s _ => DSL.Fixed.Flow.done (s+1)))
     "DSL output differs"
   rejected (checkOwner node {owner with header.view := false}) "invalid nested view"

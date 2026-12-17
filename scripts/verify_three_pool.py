@@ -89,7 +89,7 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
-                     "FormalEVM.IR.Auto.Batch.FixedBooks", "FormalEVM.IR.Auto.Batch.QueryNetwork")
+                     "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalReplay")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -133,7 +133,27 @@ def initializations(history):
     return bases
 
 
-def replay_report(history, trust):
+def read_requests(path):
+    """Fresh frame inputs only. Never accept a claimed exit or a child transcript."""
+    from fixed_project_replay import _bytes, _hex
+    raw = bounded(path, 4 * 1024 * 1024)
+    rows = json.loads(raw, object_pairs_hook=verify.unique)
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("--requests requires a nonempty JSON array")
+    terms = []
+    for row in rows:
+        if not isinstance(row, dict) or row.keys() != {"from", "to", "input", "frameGas", "timestamp", "keep"}:
+            raise ValueError("--requests expects only from, to, input, frameGas, timestamp and keep")
+        sender, target = _hex(row["from"], 20), _hex(row["to"], 20)
+        data, gas, now, keep = _bytes(row["input"]), row["frameGas"], row["timestamp"], row["keep"]
+        if (type(gas) is not int or not 0 <= gas < 2**64 or type(now) is not int or
+                not 0 <= now < 2**256 or type(keep) is not bool):
+            raise ValueError("expected uint64 frameGas, uint256 timestamp and boolean keep")
+        terms.append(f"JournalReplay.call {sender} {target} {data} {gas} {now} {str(keep).lower()}")
+    return terms, hashlib.sha256(raw).hexdigest()
+
+
+def replay_report(history, trust, requests=None):
     start, = (t for t in history.workload.trace if t["type"] == "CREATE" and t["role"] == "pool")
     skip, visits = lp_suffix(history)
     lp_history = dict(theorem="ProjectReplay.ProfileAccounting",
@@ -180,11 +200,20 @@ def replay_report(history, trust):
                                  includesReverts=True, model="pool"),
                     books=dict(theorem="ProjectReplay.BooksFromActivation", tokens=list(ROLES[1:]),
                                keys="direct and nested frames of each journal", requires="Token.separated"))
+    inputs = dict(afterCreate=start["index"], domain="JournalReplay.Eligible",
+                  audit="JournalReplay.divergence", models=["ThreePool", "CurveLP"],
+                  scope="selected request sequence", answers="executed",
+                  keys=["Leaf.Ledger.separated", "TokenPeers.separate"])
+    if requests is None:
+        inputs.update(source="trace inputs", count=history.workload.rows - start["index"])
+    else:
+        inputs.update(source="requests", count=len(requests[0]), sha256=requests[1])
+    journals["inputs"] = inputs
     return dict(**history.report(), activation=activation, lpModel=lp, journals=journals,
                 certificateSHA256=trust["sourceProofSHA256"])
 
 
-def trace_binding(history):
+def trace_binding(history, requests=None):
     # Keep the literal images in the statement. Execution must use these
     # exact bytes even when the caller supplied different peer image files.
     queries = lp_queries(history)
@@ -214,6 +243,17 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
 """
     bases = initializations(history)
     handoff = bases[0]["transaction"]
+    workload = (f"JournalReplay.inputs (trace0.drop {handoff})" if requests is None else
+                "[\n  " + ",\n  ".join(requests[0]) + "]")
+    defs += f"""def deployment := JournalReplay.deploy [(init0,image0),(init1,image1),(init2,image2)]
+  (trace0.take {handoff}) roots
+def journalKeys := JournalReplay.ledgerKeys [lpAddress] books
+def journalInputs := {workload}
+def journalModels (ts : List ProjectReplay.Transaction) :=
+  [CurveLP.Replay.withQueries (CurveLP.Replay.model 2 ts lpName lpSymbol 18 0)]
+def journalClient : ProjectReplay.Model DSL.ThreePool.Pool :=
+  {{ctor := DSL.ThreePool.init, methods := DSL.ThreePool.methods, slots := ThreePool.storage}}
+"""
     for i, base in enumerate(bases):
         defs += f"def issuer{i} : World.Address := {base['issuer']}\n"
         defs += f"def setup{i} := ((trace0.drop {handoff}).take {i}).map ProjectReplay.setup\n"
@@ -249,6 +289,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots ∧
   ProjectReplay.QueriesFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress lpImage ∧
+  JournalReplay.Eligible deployment journalKeys journalInputs ∧
+  JournalReplay.divergence journalClient journalModels deployment journalInputs = none ∧
   ProjectReplay.BooksFromActivation boot body [(init1,image1),(init2,image2)] trace0 books ∧
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress CurveLP.External.core ∧
@@ -293,13 +335,15 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
         (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
-    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, ?_, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
     native_decide
   · exact IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals
       (by native_decide) (by native_decide)
+  · exact IR.Auto.Batch.JournalReplay.admits.sound (by native_decide)
+  · native_decide
   · exact IR.Auto.Batch.ProjectReplay.booksFromActivation (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present
@@ -318,12 +362,14 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     refine ⟨rfl, writable, """ + ", ".join(["?_"] * len(bases)) + """⟩
 """
     proof += initialized("writable", "d.live", "    ")
-    return ("import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.FixedBooks\n"
+    return ("import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.JournalReplay\n"
             "import FormalEVM.IR.Auto.Batch.QueryNetwork\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
 
-def request(files, *, peers=None, native_images=False, history=None):
+def request(files, *, peers=None, native_images=False, history=None, requests=None):
+    if requests is not None and history is None:
+        raise ValueError("--requests requires --replay")
     if history is not None and peers is None:
         raise ValueError("--replay requires --link-peers")
     if native_images and peers is None:
@@ -351,7 +397,7 @@ def request(files, *, peers=None, native_images=False, history=None):
         if history is None:
             proof += "  refine ⟨ThreePool.link (by native_decide), ?_⟩\n"
     if history is not None:
-        mod, extra, prop, step = trace_binding(history)
+        mod, extra, prop, step = trace_binding(history, requests)
         imports += mod
         defs += extra
         claim += prop
@@ -449,16 +495,17 @@ def decode_peer(data, path):
     return bytes.fromhex(data.decode("ascii"))
 
 
-def certify(files, *, peers=None, out=None, native_images=False, history=None):
-    abi, _ = replay(files, peers=peers, out=out, native_images=native_images, publish=True, history=history)
+def certify(files, *, peers=None, out=None, native_images=False, history=None, requests=None):
+    abi, _ = replay(files, peers=peers, out=out, native_images=native_images, publish=True,
+                    history=history, requests=requests)
     return abi
 
 
-def replay(files, *, peers=None, out=None, native_images=False, publish=False, history=None):
+def replay(files, *, peers=None, out=None, native_images=False, publish=False, history=None, requests=None):
     if {k: files[k] for k in SOURCES} != read(APPROVED, SOURCES):
         raise ValueError("Packaged DSL differs from the local certified modules")
     package = {"Certificate.lean": "import Expected\n"}
-    expected, binding = request(files, peers=peers, native_images=native_images, history=history)
+    expected, binding = request(files, peers=peers, native_images=native_images, history=history, requests=requests)
     audit = None
     if peers is not None:
         import auto_trust
@@ -480,7 +527,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
               "coin effects require valid represented token states and key premises.")
         if history is not None:
             print("Verified arbitrary direct invocations and allowed interleavings from activation, exact gas for the trace",
-                  json.dumps(replay_report(history, audit.report), sort_keys=True))
+                  json.dumps(replay_report(history, audit.report, requests), sort_keys=True))
     return abi, audit.report if audit else None
 
 
@@ -520,7 +567,11 @@ def prepare(source, folder, *, export, linked, rebuild=False, extra=()):
 
 
 def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin=None, native_images=False,
-        trace=None):
+        trace=None, requests=None):
+    if requests is not None:
+        if trace is None:
+            raise ValueError("--requests requires --replay")
+        requests = read_requests(requests)
     if trace is not None and link is None:
         raise ValueError("--replay requires --link-peers")
     if native_images and link is None:
@@ -546,7 +597,8 @@ def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin
     history = receipts(trace) if trace is not None else None
     if history is not None:
         build_replay()
-    files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images, history=history)
+    files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images,
+                                history=history, requests=requests)
     if export:
         folder.mkdir(parents=True)
         for name, data in files.items():
@@ -575,11 +627,13 @@ def main():
     parser.add_argument("--coin", type=Path, help="coin runtime in hex, default backend/token.runtime.hex")
     parser.add_argument("--replay", type=Path, metavar="DIR",
                         help="with --link-peers, certify history.jsonl, gas.tsv and mixed calls from activation")
+    parser.add_argument("--requests", type=Path, metavar="JSON",
+                        help="also run an independent request sequence from the --replay CREATE prefix")
     args = parser.parse_args()
     try:
         run(args.source, args.package, export=args.export, rebuild=args.rebuild,
             link=args.link_peers, lp=args.lp, coin=args.coin, native_images=args.native_images,
-            trace=args.replay)
+            trace=args.replay, requests=args.requests)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Verification failed: {exc}\n")
 

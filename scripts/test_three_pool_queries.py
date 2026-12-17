@@ -1,5 +1,8 @@
 """Regenerate a short ThreePool history on Cancun Anvil and verify the LP's static queries."""
 import argparse
+from hashlib import sha256
+import subprocess
+import sys
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,7 +11,7 @@ from test_fem_replay import POOL, ROOT, THREE, fem
 from test_three_pool_limits import curve
 from anvil_history import record, serialize
 from fixed_project_history import read as read_history
-from verify_three_pool import LABEL, PROVIDERS, ROLES, receipts
+from verify_three_pool import FILES, LABEL, PROVIDERS, ROLES, receipts, read_requests
 
 
 def rename(title, ticker):
@@ -62,6 +65,45 @@ def write(work, rows, gas):
         (work / name).write_text(value)
 
 
+def inputs(work, package, rows):
+    """No receipts after activation. Discard one successful write and read again."""
+    def call(i, data=None, keep=True):
+        row = rows[i]
+        return {"from": row["from"], "to": row["to"], "timestamp": row["timestamp"],
+                "input": data or row["input"], "frameGas": 400000, "keep": keep}
+
+    path = work / "requests.json"
+    for change in ({"output": "0x"}, {"children": []}, {"frameGas": True}, {"keep": 1}):
+        path.write_text(json.dumps([call(5) | change]))
+        try:
+            read_requests(path)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted {change}")
+    # Change direct requests and caller. Include a discarded success, a denial,
+    # then a successful update and reads. None occurs in the recorded trace.
+    xs = [call(5), call(9, rename(b"discarded", b"x"), False), call(11),
+          call(10, rename(b"denied", b"z")), call(9, rename(b"another", b"dsl")), call(14)]
+    path.write_text(json.dumps(xs))
+    standalone = work / "pool"
+    standalone.mkdir()
+    for name in FILES:
+        (standalone / name).write_bytes((package / name).read_bytes())
+    proof = work / "Inputs.lean"
+    p = subprocess.run([sys.executable, "-B", ROOT / "scripts/verify_three_pool.py", THREE,
+                        standalone, "--link-peers", proof, "--native-images", "--replay", work,
+                        "--requests", path], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert p.returncode == 0, p.stdout
+    marker = "exact gas for the trace "
+    report = json.loads(next(line.split(marker)[1] for line in p.stdout.splitlines() if marker in line))
+    extra = report["journals"]["inputs"]
+    assert extra["source"] == "requests" and extra["sha256"] == sha256(path.read_bytes()).hexdigest()
+    assert extra["count"] == len(xs) and extra["audit"] == "JournalReplay.divergence"
+    assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
+    assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
+
+
 def test(work, package):
     rows, gas = history(package)
     write(work, rows, gas)
@@ -78,6 +120,10 @@ def test(work, package):
         theorem="ProjectReplay.QueriesFromActivation", provider="lp", selectors="all", scan="Query.only",
         scope="every direct LP call after any admitted prefix",
         result=["Gate.Intact", "readOnly subtree", "pool StrictStep"], includesReverts=True, model="pool")
+    selected = replay["journals"]["inputs"]
+    assert selected["source"] == "trace inputs" and selected["count"] == 10
+    assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]
+    inputs(work, package, rows)
     mixed = replay["activation"]["interleaved"]
     assert lp["methods"] == 14 and lp["queries"]["visits"] == 3 and lp["excluded"] == []
     assert mixed["lp"] == "ABI selectors except set_name"
