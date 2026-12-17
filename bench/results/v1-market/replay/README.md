@@ -45,3 +45,10 @@ python3 -B scripts/verify_market_history.py examples/historical .work/Market \
 ```
 
 The certificate checks the linked deployment, both executions and the comparison up to the first observable difference. Each execution continues through transaction 173. The trust report records native computation. The historical code is supplied independently of the paths in the receipt manifests.
+
+For the candidate, `ServiceTrace.firstDivergence` checks the entered calls to
+both pools against `DSL.Exchange.Full.program`, including nested calls, exit
+data and committed events. After each transaction it compares the pool fields,
+LP balances and allowances for all 64 ordered pairs of the eight participants,
+plus additional keys written by the model. This claim concerns the supplied
+history. It does not quantify over other callers or other transactions.

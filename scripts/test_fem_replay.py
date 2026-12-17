@@ -74,6 +74,8 @@ def check(report, folder, market, compare):
     assert len(bytes.fromhex(replay["certificateSHA256"])) == 32
     assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (
         (173, 190, 8162608) if market else (64, 47, 6117185))
+    if market:
+        assert replay["serviceModel"] == "DSL.Exchange.Full.program"
     if compare:
         assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),
                                             calls=dict(count=167, marketGas=6103077, v1Gas=6492775),

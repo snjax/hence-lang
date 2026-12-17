@@ -130,10 +130,6 @@ class Replay:
                 f"def trace : List ValueReplay.Transaction := [\n  {steps}]\n"
                 f"def images : ValueReplay.Images := [{self.images}]\n")
 
-    @property
-    def claim(self):
-        return "ValueReplay.firstFailure images initial trace = none"
-
 
 def _effects(t, before, used):
     def frames(row):

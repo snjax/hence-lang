@@ -113,11 +113,12 @@ def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transac
       throw s!"balance differs for {a.val} (expected {settled.ledger.balance a})"
   return settled
 
-/-- Replay the supplied history from fresh storage, carrying actual state
-    forward. Expected balances are comparisons only. Index zero reports an
-    invalid initial allocation, transaction indices start at one. -/
-def firstFailure (images : Images) (initial : Balances) (txs : List Transaction) :
-    Option (Nat × String) := Id.run do
+/-- Run a monitor on each checked transaction. It sees both journals, including
+the sender's gas settlement. It cannot supply state to the EVM. -/
+def monitor {σ : Type} (images : Images) (initial : Balances) (txs : List Transaction)
+    (start : σ) (inspect : State → Transaction → State → σ → Except String σ)
+    (summary : σ → Option String) : Option (Nat × String) := Id.run do
+  let mut model := start
   let accounts := initial.map Prod.fst
   if accounts.eraseDups.length != accounts.length ||
       initial.foldl (fun total row => total + row.2) 0 ≥ EVM.modulus then
@@ -129,7 +130,18 @@ def firstFailure (images : Images) (initial : Balances) (txs : List Transaction)
     index := index + 1
     match checkTx images accounts j t with
     | .error msg => return some (index, msg)
-    | .ok next => j := next
-  return none
+    | .ok next =>
+      match inspect j t next model with
+      | .error msg => return some (index,msg)
+      | .ok s => model := s
+      j := next
+  return (summary model).map (0, ·)
+
+/-- Replay the supplied history from fresh storage, carrying actual state
+    forward. Expected balances are comparisons only. Index zero reports an
+    invalid initial allocation, transaction indices start at one. -/
+def firstFailure (images : Images) (initial : Balances) (txs : List Transaction) :
+    Option (Nat × String) :=
+  monitor images initial txs () (fun _ _ _ _ => .ok ()) (fun _ => none)
 
 end FormalEVM.IR.Auto.Batch.ValueReplay

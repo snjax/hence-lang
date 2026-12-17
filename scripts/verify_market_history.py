@@ -14,7 +14,7 @@ ROOT = verify.ROOT
 ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 MODULES = ("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json",
            "FormalEVM.Registry.Certified", "FormalEVM.IR.Auto.Batch.TokenPeer",
-           "FormalEVM.IR.Auto.Batch.CompareReplay")
+           "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceTrace")
 OPTIONS = """namespace FormalEVM.Request
 open IR.Auto.Batch
 set_option maxRecDepth 160000
@@ -73,6 +73,18 @@ def image0 := body
 def registry : Registry.Config := ⟨{roles}⟩
 {replay.definition()}
 {declarations}
+def layout : ServiceTrace.Layout where
+  slot
+    | .scalar "token" => some 0
+    | .scalar "shares" => some 1
+    | .scalar "factory" => some Exchange.factorySlot
+    | .field "units" a => some (LP.units a)
+    | .relation "limit" a b => some (LP.limit a b)
+    | _ => none
+  derived := [.scalar "tokenName",.scalar "tokenSymbol",.scalar "tokenDecimals"]
+  observed := [.scalar "factory",.scalar "token",.scalar "shares"] ++
+    initial.flatMap fun row => .field "units" row.1.val ::
+      initial.map fun col => .relation "limit" row.1.val col.1.val
 def installations : List (World.Address × Nat) := [{addresses}]
 def installed (txs : List ValueReplay.Transaction) : Prop :=
   (txs.filterMap fun t => t.deploy.map (t.target, ·)) = installations
@@ -83,7 +95,7 @@ def Required : Prop :=
   TokenPeer.Effects (TokenPeer.entries.map TokenPeer.interface) image1 ∧
   Registry.Certified registry init2 image2 ∧
   installed trace ∧
-  {replay.claim}{extra}
+  ServiceTrace.firstDivergence images DSL.Exchange.Full.program layout initial trace = none{extra}
 
 #eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
 end FormalEVM.Request
@@ -137,7 +149,8 @@ def certify(files, directory, out, *, compare=False):
     print(f"Market, Token and Registry certified. Finite replay verified {len(replay.steps)} receipts, "
           f"{replay.nested} nested calls and {replay.gas} gas with ETH settlement.")
     summary = dict(column="Market", transactions=len(replay.steps), nested=replay.nested,
-                   gasUsed=replay.gas, addresses=replay.addresses)
+                   gasUsed=replay.gas, addresses=replay.addresses,
+                   serviceModel="DSL.Exchange.Full.program")
     if baseline:
         print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
         summary["comparison"] = comparison
