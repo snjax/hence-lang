@@ -47,7 +47,7 @@ def replay(code):
         if op in SHAPES:
             rule = f"IR.Region.op{op:02x} rfl"
         elif op == 0x73:
-            rule = "IR.Region.push20 rfl"
+            rule = "Storage.step_next (IR.Checked.pushWide (n := 20) (by decide) rfl rfl)"
         elif op == 0x60:
             rule = "Storage.step_next (Steps.push1 rfl rfl)"
         elif op == 0x57:

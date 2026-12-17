@@ -20,7 +20,7 @@ private theorem adminGuard (d : Config) (i : Input) (e : Storage.Env) (s : Stora
   refine Storage.first (g := 2) (b := ⟨90,[e.caller],[]⟩) (t := s)
     (IR.Region.op33 rfl) (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨111,[(read 20 (d.gatedRuntime.drop 91)),e.caller],[]⟩) (t := s)
-    (IR.Region.push20 rfl) (by simp) ?_
+    (Storage.step_next (IR.Checked.pushWide (n := 20) (by decide) rfl rfl)) (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨112,[flag ((read 20 (d.gatedRuntime.drop 91)) = e.caller)],[]⟩) (t := s)
     (IR.Region.op14 rfl) (by simp) ?_
   refine Storage.first (g := 3) (b := ⟨113,[flag (flag ((read 20 (d.gatedRuntime.drop 91)) = e.caller) = 0)],[]⟩) (t := s)

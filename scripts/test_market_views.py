@@ -60,6 +60,9 @@ def instruction_rules():
         # value below them checks that the unused stack tail is preserved.
         entry = " ".join(f"item{chr(97+j)}" for j in range(size+1))
         proof = segments.segment("stepTest", 1, len(code), entry, ["*"], code=code, native_region=True)
+        if width:
+            expected = int.from_bytes(code[2:], "big")
+            assert f"⟨{len(code)},[{expected},itema],m⟩" in proof, proof
         assert "unfold Storage.step" not in proof
         text.extend([f"namespace Op{op}", f"def code : Bytes := {list(code)}", proof, f"end Op{op}"])
     text.append("end FormalEVM")
@@ -72,12 +75,12 @@ def instruction_rules():
 def stale_regions():
     # Replay one unchanged proof on a fresh image and two substitutions.
     # Both failures must be in the byte binding, not the symbolic replay.
-    body = bytes.fromhex("600480")
+    body = bytes([0x7f]) + bytes(range(32)) + bytes([0x80])
     proof = segments.segment("copy", 0, len(body), "", code=body, native_region=True)
     text = ("import FormalEVM.IR.Region.Steps\nimport FormalEVM.IR.Dispatch\n"
             "import FormalEVM.Proof.Blocks\nnamespace FormalEVM\nopen EVM\n")
     failures = []
-    for key, image in [("Good", body), ("Literal", bytes.fromhex("600580")), ("Opcode", bytes.fromhex("600450"))]:
+    for key, image in [("Good", body), ("Literal", body[:-2] + b"\x20\x80"), ("Opcode", body[:-1] + b"\x50")]:
         text += f"namespace {key}\ndef code : Bytes := {list(image)}\n{proof}end {key}\n"
         if image != body:
             failures.append(text[:text.rindex("have facts : IR.Region.sees")].count("\n") + 1)

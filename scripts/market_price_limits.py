@@ -22,22 +22,16 @@ def fragments(code, labels):
     return segments.resolve(code, labels, specs)
 
 
-def rule(plan, entries, path, code, start, end):
-    """The source selects the strict cases. Recover the selector immediate
-    from the linked bytes and prove its value before using it symbolically.
-    """
+def rule(plan, entries, path):
+    """The source selects strict cases. The checked segment supplies actual selector words."""
     import market
     named, tag, empty = market.price_rule(plan, entries, path)
     if not (named or tag is not None or empty):
-        return "false", 0, None
+        return "false", 0
     extra = 8 if path == "ethOutput" else 12  # price == limit
-    literal = None
     if tag is not None:
         pred = f"{tag} = tag"
         extra += (16 if tag == 0 else 17) + 6  # selector, AND, OR
-        if tag >= 65536:
-            at, = [p for p in segments.boundaries(code) if start <= p < end and 0x62 <= code[p] <= 0x63]
-            literal = f"read {code[at] - 0x5f} (code.drop {at + 1}) = {tag}"
         if empty is not None:
             pred = f"empty = true ∨ {pred}" if empty else f"¬ empty = true ∧ {pred}"
             extra += 8 if empty else 11
@@ -45,19 +39,16 @@ def rule(plan, entries, path, code, start, end):
         pred = "empty = true" if empty else "¬ empty = true"
         extra += (5 if empty else 8) + 6
     else:
-        return "true", extra + 3, None
-    return f"decide ({pred})", extra, literal
+        return "true", extra + 3
+    return f"decide ({pred})", extra
 
 
-def branch(label, extra, literal):
+def branch(label, extra):
     args = "x l t" if label == "eiPrice" else "x t"
     normalize = ""
     if extra:
-        if literal:
-            normalize += f"\n      have tagValue : {literal} := by native_decide"
-        refs = "tagValue, " if literal else ""
-        normalize += f"""
-      simp only [{refs}List.drop_zero, EVM.selector, flagAnd, flagOr, flagZero, ite_not] at guard"""
+        normalize = """
+      simp only [List.drop_zero, EVM.selector, flagAnd, flagOr, flagZero, ite_not] at guard"""
     proof = f"""    · have guard := {label}0 i e s {args} m{normalize}
       split at guard
       next denied =>
@@ -91,14 +82,13 @@ def generate(plan, code, labels):
     import market
     parts = ["section\nopen IR.Auto.ServicePriceLimits\nset_option linter.unusedSimpArgs false"]
     entries = market.entries(plan)
-    spans = {name: (start, end) for name, start, end, *_ in fragments(code, labels)}
     rules = ["def directRules : DSL.Exchange.Direction → DSL.Exchange.Exact → Rule"]
     branches = []
     for label, (path, (direction, exact, _)) in zip(("eiPrice", "eoPrice", "tiPrice", "toPrice"), PATHS.items(), strict=True):
-        pred, extra, literal = rule(plan, entries, path, code, *spans[label + "0"])
+        pred, extra = rule(plan, entries, path)
         args = " ".join(arg if arg in pred else "_" for arg in ("tag", "empty"))
         rules.append(f"  | .{direction}, .{exact} => ⟨fun {args} => {pred}, {extra}⟩")
-        branches.append(branch(label, extra, literal))
+        branches.append(branch(label, extra))
     parts.append("\n".join(rules))
     parts.extend(segments.segment(*row, code=code, native_region=True) for row in fragments(code, labels))
     proof = "\n".join(branches)

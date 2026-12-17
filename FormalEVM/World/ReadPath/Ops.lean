@@ -1,5 +1,5 @@
 import FormalEVM.World.ReadPath
-import FormalEVM.IR.Dispatch
+import FormalEVM.IR.Checked.Plain
 
 /-! Stack transformers for straight-line spans. These rules are proved
     for any opcode location. Concrete programs supply each opcode and
@@ -93,12 +93,8 @@ theorem dup9 (op : (c[pc]?.getD 0).toNat = 0x88) (room : (r::x::y::z::a::b::e::f
 theorem pushWord (w v : Nat) (size : 0 < w ∧ w ≤ 32)
     (op : (c[pc]?.getD 0).toNat = 95+w)
     (arg : EVM.read w (c.drop (pc+1)) = v) (room : xs.length < 1024) :
-    ReadPath c d ⟨pc,xs,m⟩ 3 ⟨pc+1+w,v::xs,m⟩ := by
-  refine one ?_ ⟨by decide,room⟩
-  have wd : width (95+w) = w := by unfold width; split <;> omega
-  unfold EVM.step; dsimp only; rw [op]
-  split
-  all_goals first | omega | simp only [wd,size.1,arg,↓reduceIte]
+    ReadPath c d ⟨pc,xs,m⟩ 3 ⟨pc+1+w,v::xs,m⟩ :=
+  one (IR.Checked.pushWide size op arg) ⟨by decide,room⟩
 
 theorem push1 (v : Nat) (op : (c[pc]?.getD 0).toNat = 0x60)
     (arg : EVM.read 1 (c.drop (pc+1)) = v) (room : xs.length < 1024) :
