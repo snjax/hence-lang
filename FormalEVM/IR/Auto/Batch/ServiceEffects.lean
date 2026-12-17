@@ -30,6 +30,15 @@ private def aligned : List Child → List DSL.Service.Effect → Bool
   | c :: cs, .call i a :: tail => a == decode c i && aligned cs tail
   | _, _ => false
 
+/-- A failing probe exposes the next invocation with its declared ABI. The
+    source must consume all earlier (real) replies and the probe itself. -/
+private def nextInvocation (run : List Answer → Option Plan) (known : List Answer)
+    (c : Child) : Except String Invocation := do
+  let probe : Answer := if c.input.isEmpty then .send false [] else .abi .reverted
+  let some plan := run (known ++ [probe]) | throw s!"unexpected child at index {known.length}"
+  let some (.call i _) := plan.trace.getLast? | throw "missing invocation in service trace"
+  return i
+
 /-- Recover typed replies without guessing a combination of ABI types. Usually the
     word hints already match the signatures. Otherwise probe one child at a time:
     a reverting reply terminates the DSL immediately after recording the request,
@@ -43,9 +52,7 @@ def execute (p : Program) (target : DSL.Service.Target) (a : DSL.Ambient) (ctx :
   if let some plan := complete (answers children) then return plan
   let mut known := []
   for c in children do
-    let probe : Answer := if c.input.isEmpty then .send false [] else .abi .reverted
-    let some plan := run (known ++ [probe]) | throw s!"unexpected child at index {known.length}"
-    let some (.call i _) := plan.trace.getLast? | throw "missing invocation in service trace"
+    let i ← nextInvocation run known c
     known := known ++ [decode c i]
   let some plan := complete known | throw "typed child replies do not complete service execution"
   return plan
@@ -67,6 +74,19 @@ private def call (owner : World.Address) (c : Child) (i : Invocation) (a : Answe
     let kind := if sig.mutability == .nonpayable then World.Kind.call wei else .staticCall
     if c.kind != kind || (kind == .staticCall && wei != 0) then throw "child mode or value differs"
     if a != decode c i then throw "typed child reply differs"
+
+/-- Only a machine-certified interruption may use a prefix. Match each
+    entered request against the continuation selected by earlier typed replies.
+    A probe never supplies an answer to that continuation. No result, update or
+    receipt event is taken from the interrupted source invocation. -/
+def checkPrefix (p : Program) (target : DSL.Service.Target) (a : DSL.Ambient) (ctx : DSL.Context)
+    (owner : World.Address) (children : List Child) : Except String Unit := do
+  let mut known := []
+  for c in children do
+    let i ← nextInvocation (p.execute target a ctx) known c
+    let actual := decode c i
+    call owner c i actual
+    known := known ++ [actual]
 
 private def exit (p : Program) : DSL.Service.Return → Except String World.Exit
   | .success xs => do

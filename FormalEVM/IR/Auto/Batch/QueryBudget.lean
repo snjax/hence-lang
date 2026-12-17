@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.Batch.LeafBudget
 
 /-! Reproduce a parent's exceptional halt after an arbitrary number of
-    zero-value calls to leaves. No child answer or gas charge is supplied
+    calls selected by a receipt policy. No child answer or gas charge is supplied
     to the machine. Only retry the instruction that actually stopped. -/
 namespace FormalEVM.IR.Auto.Batch.QueryBudget
 open World World.Execution
@@ -42,30 +42,33 @@ private def allowed (kind : Kind) := kind == .staticCall || kind == .call 0
 
 /-- Reconstruct every child using the original fuel. Also pin its
     calldata, return data, gas and ordering against the outer receipt. -/
-private def scan (target : FrameReplay.Writes) :
+private def scan (supported : Kind → Bool)
+    (accept : Call → FrameReplay.Run → Kind × FrameReplay.Node → Bool) (target : FrameReplay.Writes) :
     Nat → Process → FrameReplay.Writes → List (Kind × FrameReplay.Node) → Bool
   | 0, _, _, _ => false
   | fuel+1, p, w, rest =>
     let a := FrameReplay.advanceFrame p w
     match a.1 with
-    | .next q => scan target fuel q a.2 rest
+    | .next q => scan supported accept target fuel q a.2 rest
     | .enter t => Id.run do
-      if Calls.precompile t.child.codeAt || !allowed t.msg.kind then return false
+      if Calls.precompile t.child.codeAt || !supported t.msg.kind then return false
       let some r := FrameReplay.drive t.entry fuel (start t.entry t.child) [] {} | return false
       let h :: tail := rest | return false
-      if !sameLeaf t r h then return false
-      return scan target fuel (resume t r.result) w tail
+      if !accept t r h then return false
+      return scan supported accept target fuel (resume t r.result) w tail
     | .halt .exception 0 =>
       rest.isEmpty && w.persistent == target.persistent && w.transient == target.transient &&
         LeafBudget.progress (step (LeafBudget.topUp p 65536))
     | _ => false
 
-def check (j : State) (f : Frame) (w : FrameReplay.Writes) (os : List (Kind × FrameReplay.Node)) :=
-  !Calls.precompile f.codeAt && !os.isEmpty && scan w (f.gas+1) (start j f) {} os
+def checkWith (supported : Kind → Bool)
+    (accept : Call → FrameReplay.Run → Kind × FrameReplay.Node → Bool) (j : State) (f : Frame) (w : FrameReplay.Writes) (os : List (Kind × FrameReplay.Node)) :=
+  !Calls.precompile f.codeAt && !os.isEmpty && scan supported accept w (f.gas+1) (start j f) {} os
 
-private theorem sound (w : FrameReplay.Writes) (n : Nat) (p : Process)
+private theorem sound (supported : Kind → Bool)
+    (accept : Call → FrameReplay.Run → Kind × FrameReplay.Node → Bool) (w : FrameReplay.Writes) (n : Nat) (p : Process)
     (done : FrameReplay.Writes) (os : List (Kind × FrameReplay.Node))
-    (h : scan w n p done os = true) : Exhausted n p := by
+    (h : scan supported accept w n p done os = true) : Exhausted n p := by
   induction n generalizing p done os with
   | zero => contradiction
   | succ fuel ih =>
@@ -91,11 +94,19 @@ private theorem sound (w : FrameReplay.Writes) (n : Nat) (p : Process)
           obtain ⟨last,pre,why⟩ := ih (resume t r.result) done _ h
           exact ⟨last,.query a (by simpa using safe.1) ran pre,why⟩
 
+theorem checkWith_sound {supported : Kind → Bool}
+    {accept : Call → FrameReplay.Run → Kind × FrameReplay.Node → Bool}
+    {j : State} {f : Frame} {w : FrameReplay.Writes} {os : List (Kind × FrameReplay.Node)}
+    (h : checkWith supported accept j f w os = true) : Exhausted (f.gas+1) (start j f) :=
+  sound supported accept w _ _ _ _ (Bool.and_eq_true_iff.mp h).2
+
+def check := checkWith allowed sameLeaf
+
 theorem check_sound {j : State} {f : Frame} {w : FrameReplay.Writes} {os : List (Kind × FrameReplay.Node)}
     (h : check j f w os = true) : Exhausted (f.gas+1) (start j f) :=
-  sound w _ _ _ _ (Bool.and_eq_true_iff.mp h).2
+  checkWith_sound h
 
-private def restored (j k : State) (addr : Address) (w : FrameReplay.Writes) : Bool :=
+def restored (j k : State) (addr : Address) (w : FrameReplay.Writes) : Bool :=
   let pre := j.ledger.state
   let post := k.ledger.state
   j.ledger.balance addr == k.ledger.balance addr &&
