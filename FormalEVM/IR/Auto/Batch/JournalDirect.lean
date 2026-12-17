@@ -77,11 +77,15 @@ theorem Eligible.installed {d : Option Deployment} {keys : Keys} {xs : List Requ
   obtain ⟨_,rfl,_⟩ := eligible
   rfl
 
+abbrev Admission := Deployment → List Request → Bool
+
+def tagged (roots : List Root) (a : Deployment) := requests roots a.client.target
+
 /-- The input predicate guarantees actual execution. Even if a collision is
     found the machine journal and root admission remain valid. -/
 def Automatic (d : Option Deployment) (roots : List Root)
-    (providers : List Address) (books : List Book) : Prop :=
-  ∃ a, d = some a ∧ ∀ xs, requests roots a.client.target xs = true →
+    (providers : List Address) (books : List Book) (allow : Admission := tagged roots) : Prop :=
+  ∃ a, d = some a ∧ ∀ xs, allow a xs = true →
     ∃ qs k, driveJournal a.entry xs = some (qs,k) ∧
       ServiceRoots.Admits a.network (fun _ _ => True) Coverage.Ordinary a.entry xs ∧
       (∀ q ∈ qs, q.frame.codeAt = q.frame.owner) ∧
@@ -113,6 +117,28 @@ theorem installedOfNetwork
   simp only [deploy,createdFirst,bind,Option.bind,pure,Pure.pure,found,created,Bool.not_true,
     Bool.false_eq_true,↓reduceIte,bne_self_eq_false,Bool.false_or,valid,Option.isSome_some]
 
+theorem automaticOfRun {d : Option Deployment} {a : Deployment}
+    {xs : List Request} {qs : List RecordedCall} {k : State}
+    (image : d = some a) (ran : driveJournal a.entry xs = some (qs,k))
+    (sites : ∀ i ∈ xs, i.frame.codeAt = i.frame.owner ∧ i.frame.owner ∈ Bundle.sites a.network) :
+    ∃ qs k, driveJournal a.entry xs = some (qs,k) ∧
+      ServiceRoots.Admits a.network (fun _ _ => True) Coverage.Ordinary a.entry xs ∧
+      (∀ q ∈ qs, q.frame.codeAt = q.frame.owner) ∧
+      if ledgerKeys providers books qs then Eligible d (ledgerKeys providers books) xs
+      else Collision providers books qs := by
+  have admit := ServiceRoots.Admits.of_run ran sites
+  have direct (q : RecordedCall) (mem : q ∈ qs) : q.frame.codeAt = q.frame.owner := by
+    have inside :
+      (q.frame,q.keep) ∈ qs.map (fun v => (v.frame,v.keep)) := List.mem_map.mpr ⟨q,mem,rfl⟩
+    rw [ServiceRoots.journalOrder ran] at inside
+    obtain ⟨i,m,eq⟩ := List.mem_map.mp inside
+    rw [← show i.frame = q.frame from congrArg Prod.fst eq]
+    exact (sites i m).1
+  refine ⟨qs,k,ran,admit,direct,?_⟩
+  split
+  next good => exact ⟨_,image,admit,qs,k,ran,good,direct⟩
+  next bad => exact collision (Bool.eq_false_iff.mpr bad)
+
 theorem automatic
     (mixed : MixedFromActivation init rt plan ctor encode inv router ds groups pre targets codes P peers txs roots)
     (installed : (deploy ((init,rt)::peers) txs roots).isSome = true) :
@@ -141,18 +167,7 @@ theorem automatic
     · rw [owner]; exact .head _
     · rw [← same,address]
       exact .tail _ (List.mem_map.mpr ⟨peer entry r,List.mem_map.mpr ⟨r,inside,rfl⟩,rfl⟩)
-  have admit := ServiceRoots.Admits.of_run ran sites
-  have direct (q : RecordedCall) (mem : q ∈ qs) : q.frame.codeAt = q.frame.owner := by
-    have inside :
-      (q.frame,q.keep) ∈ qs.map (fun v => (v.frame,v.keep)) := List.mem_map.mpr ⟨q,mem,rfl⟩
-    rw [ServiceRoots.journalOrder ran] at inside
-    obtain ⟨i,m,eq⟩ := List.mem_map.mp inside
-    rw [← show i.frame = q.frame from congrArg Prod.fst eq]
-    exact (sites i m).1
-  refine ⟨qs,k,ran,admit,direct,?_⟩
-  split
-  next good => exact ⟨_,image,admit,qs,k,ran,good,direct⟩
-  next bad => exact collision (Bool.eq_false_iff.mpr bad)
+  exact automaticOfRun image ran sites
 
 /-- A collision cannot invalidate the client's DSL execution theorem or
     another token's accounting. Link all checks to the same actual journal. -/
@@ -160,12 +175,12 @@ def Explained (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constructo
     (encode : σ → List Nat) (inv : σ → Prop) (router : Bucket.Plan) (ds : List (DSL.Fixed.Endpoint σ))
     (groups : List (IR.Auto.Coverage.Group σ)) (pre : σ → EVM.Storage.State → Prop)
     (peers : Images) (txs : List Transaction) (roots : List Root)
-    (providers : List Address) (books : List Book) : Prop :=
+    (providers : List Address) (books : List Book) (allow : Admission := tagged roots) : Prop :=
   let c := Timed.FixedNetwork.checks (Timed.FixedNetwork.spec init plan ctor encode inv router ds groups pre)
     trivial (fun _ _ => trivial)
   let d := deploy ((init,rt)::peers) txs roots
   ∃ a item, d = some a ∧ a.network = item :: roots.map (peer a.entry) ∧
-    ∀ xs, requests roots a.client.target xs = true →
+    ∀ xs, allow a xs = true →
     ∃ qs k, driveJournal a.entry xs = some (qs,k) ∧
       c.Projected [item] a.network a.entry xs qs k ∧
       (∀ b ∈ books, if TokenPeers.separate (TokenPeers.cells b.token b.creator [] qs)
@@ -173,11 +188,11 @@ def Explained (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constructo
       if ledgerKeys providers books qs then Eligible d (ledgerKeys providers books) xs
       else Collision providers books qs
 
-theorem Automatic.explain
-    (h : Automatic (deploy ((init,rt)::peers) txs roots) roots providers books)
+theorem Automatic.explain {allow : Admission}
+    (h : Automatic (deploy ((init,rt)::peers) txs roots) roots providers books allow)
     (network : NetworkFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots)
     (origins : BooksFromActivation init rt peers txs books) :
-    Explained init rt plan ctor encode inv router ds groups pre peers txs roots providers books := by
+    Explained init rt plan ctor encode inv router ds groups pre peers txs roots providers books allow := by
   obtain ⟨a,deployed,admitted⟩ := h
   obtain ⟨d,s,fee,found,created,all⟩ := network
   refine ⟨a,client d init rt s fee,deployed,?_⟩
