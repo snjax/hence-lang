@@ -182,7 +182,7 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
     def claim(self, args, specs):
         """The same plans and router witnesses appear in both histories and the switch."""
         _, name, boot, runtime, _ = specs[0]
-        _, _, next_boot, replacement, _ = specs[1]
+        _, later, next_boot, replacement, _ = specs[1]
         indices = self.plan.indices
         others = "[" + ", ".join(f"(EarlierPeers.creation{i}, EarlierPeers.runtime{i})"
                                   for i in range(1, len(self.plan.paths))) + "]"
@@ -196,6 +196,14 @@ def EarlierImage : Bytes := {runtime}
 def LaterInit : Bytes := {next_boot}
 def LaterImage : Bytes := {replacement}
 def initialPeers : ProjectReplay.Images := {others}
+
+/-- Fields taking over reserved slots initially read zero. Projecting
+    back preserves every role even after those fields have changed. -/
+def ReservedTransition : Prop :=
+  (∀ a, (pair_fields _root_.{later}.State) (migrate a) =
+    (pair_fields _root_.{name}.State) a ++
+      List.replicate (pair_reserved _root_.{name}.State - pair_reserved _root_.{later}.State) 0) ∧
+  (∀ b, EarlierPeers.assigned (projectState b) = LaterPeers.assigned b)
 """
         closed = auto_trust.Tactics(self.trust).closed
         self.proof += f"""
@@ -207,11 +215,11 @@ theorem upgradedCoverage : World.Execution.Coverage.accepts LaterImage = true :=
         head, evidence, model, result = self.provider_histories(
             records, deploys, closed, f"(ProjectReplay.ProjectNetwork.continuation {args})",
             "(prior.2.upgrade Earlier.certified compatible).continueWith Later.certified upgradedCoverage")
-        online = head + f"""(∀ {binders} : ProjectReplay.ProjectSymbolic.Deploy,
+        online = "ReservedTransition ∧\n    " + head + f"""(∀ {binders} : ProjectReplay.ProjectSymbolic.Deploy,
       ProjectReplay.ProjectSymbolic.Family EarlierInit EarlierImage initialPeers
         _root_.{name}.init EarlierPeers.targets {records} rootDeploy {roles}
         {model}))"""
-        term = evidence + f"""(fun {binders} valid rolesMatch selected =>
+        term = "⟨fun _ => rfl, fun _ => rfl⟩, " + evidence + f"""(fun {binders} valid rolesMatch selected =>
         let prior := ProjectReplay.ProjectSymbolic.family (ps := {records}) (c := rootDeploy)
           (targets := EarlierPeers.targets) (declared := {roles})
           Earlier.certified.installed initialCoverage
@@ -302,6 +310,7 @@ def verify(old, first, new, second, *, trust=None, out=None):
     auto_trust.publish(out, proof, report)
     print("Verified both linked projects independently and preserved provider images, interfaces and addresses.")
     print("Client storage and ABI are preserved. Original methods agree on identical inputs and transcripts.")
+    print("Any added scalar fields consume verified zero slots. The two tables keep their locations.")
     print("Fresh deployments and admitted journals cross replacement for the client and every provider.")
     print("DSL histories require separation of each address's combined keys before and after replacement.")
     print("Direct histories require coverage, separated keys and supported child frames in both versions.")

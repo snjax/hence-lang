@@ -24,6 +24,28 @@ def alternate(directory):
     return path
 
 
+def reserved_inputs(folder):
+    """Use two distinct provider layouts and consume one reserved scalar."""
+    spec = {key: str(POOL.parent / value) for key, value in json.loads(POOL.read_bytes()).items()}
+    source = Path(spec["client"]).read_text()
+    spec["client"] = "SharePool.lean"
+    spec["providers"] = dict(coinX=str(POOL.parent / "Token.lean"),
+                             coinY=str(ROOT / "tests/FixedCredits.lean"))
+    assert source.count("  invariant ") == source.count("  view totalShares") == 1
+    old = source.replace("  invariant ", "  reserve 2\n  invariant ")
+    new = old.replace("  reserve 2", "  state fee : Nat\n  reserve 1").replace(
+        "  view totalShares", "  view currentFee() : uint256 => s.fee\n  view totalShares")
+    result = []
+    for version, program in zip(up.upgrade.VERSIONS, (old, new), strict=True):
+        directory = folder / version
+        directory.mkdir()
+        (directory / spec["client"]).write_text(program)
+        manifest = directory / POOL.name
+        manifest.write_text(json.dumps(spec))
+        result.append(manifest)
+    return result
+
+
 class TestTransition(unittest.TestCase):
     def test_example(self):
         old = up.project.read(POOL)
@@ -36,6 +58,16 @@ class TestTransition(unittest.TestCase):
         self.assertEqual(old.rules, new.rules)
         self.assertEqual(old.requests, new.requests)
         self.assertEqual(old.peer_requests, new.peer_requests)
+
+    def test_reserved(self):
+        with TemporaryDirectory() as directory:
+            manifests = reserved_inputs(Path(directory))
+            old, new = (up.read(path, (), "native") for path in manifests)
+            self.assertEqual(old[0].indices, [1, 2])
+            self.assertIn("  reserve 2\n", old[1][0])
+            self.assertIn("  state fee : Nat\n  reserve 1\n", new[1][0])
+            self.assertEqual(up.compatible(old, new), old[0].requests)
+            self.assertEqual(up.books.combined_scope([old[0], new[0]]), old[0].peer_requests)
 
     def test_generate_once(self):
         first, second = (up.read(path, (), "native") for path in (POOL, NEXT))
@@ -196,18 +228,94 @@ end FormalEVM.Request
     assert errors.count("error:") == errors.count("error: type mismatch") == 2, errors
 
 
-def linked(folder, packages):
+def check_missing_reserve(proof):
+    # Re-elaborate the genuine DSL and both generated conversions. With no
+    # original reservation, adding a scalar would silently shift balances.
+    prefix = proof.split("def previous := pair_names ", 1)[0]
+    assert prefix.count("  reserve 2\n") == 1
+    mutated = prefix.replace("  reserve 2\n", "") + "end FormalEVM.Request\n"
+    reason = "the pair layout must retain the same scalar prefix length"
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, reason) as raised:
+        up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=mutated)
+    errors = str(raised.exception)
+    assert errors.count("error:") == errors.count("error: " + reason) == 2, errors
+
+
+def check_journals(proof):
+    # Execute the same images used by the universal certificate. Populate
+    # both token books and the client's pair table before replacing code.
+    head, marker, _ = proof.partition("set_option maxHeartbeats 16000000 in\ndef Delivery : Prop :=")
+    assert marker
+    source = head + """
+open EVM World World.Execution ServiceReplay
+private def author : World.Address := 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+private def trader : World.Address := 0x70997970c51812dc3a010c7d01b50e0d17dc79c8
+private def pool : World.Address := 0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0
+private def deploy (j : World.Execution.State) (addr : World.Address) (init rt data : EVM.Bytes) :
+    Option World.Execution.State := do
+  let .created code s _ := Creation.run (init ++ data) ⟨0,author,addr,0,3000000,[]⟩ | none
+  guard (code == rt)
+  return Creation.activate addr code s j.ledger {}
+private def tx (addr : World.Address) (name : String) (xs : List Nat) (sender := author) :
+    ServiceReplay.Request :=
+  let data := write 4 (EVM.methodID name) ++ xs.flatMap (write 32)
+  {frame := ⟨addr,addr,sender,0,data,1000000,false⟩, opening := some {}}
+private def sampled {α : Type} (ds : List (DSL.Fixed.Endpoint α)) (inputs : List PairScope.Request) :=
+  let ids := fun names : List String =>
+    ds.zipIdx.filterMap fun (d,i) => if names.contains d.header.name then some i else none
+  PairScope.collect ds (ids ["allowance"]) (ids ["approve","transferFrom"]) (inputs.map PairScope.probe)
+private def journals : Option Bool := do
+  let clientKeys := sampled EarlierDSL.SharePool.methods scopeInputs ++ sampled LaterDSL.SharePool.methods scopeInputs
+  guard (clientKeys.contains (author.val,trader.val))
+  guard ((sampled Provider1DSL.Token.methods peerInputs).contains (author.val,pool.val))
+  guard ((sampled Provider2DSL.FixedCredits.methods peerInputs).contains (author.val,pool.val))
+  let a ← deploy {ledger := {«state» := {}}} 303 EarlierPeers.creation1 EarlierPeers.runtime1 (write 32 5000)
+  let b ← deploy a 404 EarlierPeers.creation2 EarlierPeers.runtime2 (write 32 5000)
+  let j ← deploy b pool EarlierInit EarlierImage (write 32 303 ++ write 32 404)
+  let net := [pool,303,404].map (fun x => ProjectReplay.peer j ⟨x,j.ledger.code x,none⟩)
+  let xs := [tx 303 "approve(address,uint256)" [pool.val,300],
+             tx 404 "approve(address,uint256)" [pool.val,500],
+             tx pool "seed(uint256,uint256)" [100,200],
+             tx pool "approve(address,uint256)" [trader.val,7]]
+  guard (ServiceRoots.admission net j xs)
+  let (qs,k) ← driveJournal j xs
+  guard (qs.all (fun q => q.receipt.exit.success))
+  guard (k.ledger.state.current pool 3 == 0 && k.ledger.state.current pool 4 == 0)
+  let start := PairHistory.replaceImage pool LaterImage k {}
+  let ys := [tx pool "currentFee()" [],
+             tx pool "balanceOf(address)" [author.val],
+             tx pool "transferFrom(address,address,uint256)" [author.val,trader.val,6] trader,
+             tx pool "allowance(address,address)" [author.val,trader.val],
+             tx pool "balanceOf(address)" [trader.val],
+             tx 303 "allowance(address,address)" [author.val,pool.val],
+             tx 404 "allowance(address,address)" [author.val,pool.val]]
+  guard (ServiceRoots.admission (net.map (ProjectReplay.ProjectNetwork.snapshot start)) start ys)
+  let (rs,z) ← driveJournal start ys
+  guard (rs.map (fun q => q.receipt.exit) == [0,100,1,1,6,200,300].map (fun n => .returned (write 32 n)))
+  return z.ledger.state.current pool 4 == 0
+#guard journals == some true
+end FormalEVM.Request
+"""
+    up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
+
+
+def linked(folder, packages, *, reserve=False):
+    old, new = reserved_inputs(folder) if reserve else (POOL, NEXT)
     if packages:
         first, second = [p.resolve() for p in packages]
     else:
         first, second = folder / "old", folder / "new"
-        for path, package in [(POOL, first), (NEXT, second)]:
+        for path, package in [(old, first), (new, second)]:
             up.project.run("build", path, package, "native")
     proof = folder / "Upgrade.lean"
-    subprocess.run([sys.executable, "-B", "scripts/verify_project_upgrade.py", POOL, first,
-                    NEXT, second, "--trust", "native", "--out", proof], check=True, cwd=ROOT)
-    check_artifacts(folder, proof, first, second)
+    subprocess.run([sys.executable, "-B", "scripts/verify_project_upgrade.py", old, first,
+                    new, second, "--trust", "native", "--out", proof], check=True, cwd=ROOT)
+    check_artifacts(folder, proof, first, second, reserve=reserve)
     check_roles(proof.read_text())
+    if reserve:
+        check_missing_reserve(proof.read_text())
+        check_journals(proof.read_text())
+        print("Checked both journals, the new scalar and two provider layouts. Missing reservation was rejected.")
     print("SharePool 13 -> 14 methods checked. Swapped role addresses and altered deliveries were rejected.")
 
 
@@ -223,13 +331,17 @@ def check_network(text, indices):
     return args
 
 
-def check_artifacts(folder, proof, first, second):
+def check_artifacts(folder, proof, first, second, *, reserve):
     text = proof.read_text()
     audit = json.loads(proof.with_suffix(".lean.trust.json").read_bytes())
     assert audit["policy"] == "native" and audit["theorem"] == "FormalEVM.Request.delivered"
     assert audit["sourceProofSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
     for name in ("PairHistory.Migration", "PairHistory.Upgrade", "PairScope.Both", "Timed.KeepsBehavior",
+                 "ReservedTransition ∧", "EarlierPeers.assigned (projectState b) = LaterPeers.assigned b",
+                 "PairHistory.Reserved Earlier.slots", "PairHistory.Reserved Later.slots",
+                 "Later.scalarSlots (migrate a) = Earlier.scalarSlots a",
+                 "Later.accountBase (migrate a) = Earlier.accountBase a",
                  "Asset.MixedUpgrade", "Remote.Services Remote.quiet", "Timed.KeepsABI",
                  "TokenAccounts ∧", "Asset.ThroughUpgrade true EarlierPeers.creation1 EarlierPeers.runtime1",
                  "PairScope.VisitScope _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs",
@@ -239,25 +351,31 @@ def check_artifacts(folder, proof, first, second):
         assert name in text, name
     replacement = list(bytes.fromhex((second / "client/runtime.hex").read_text()))
     assert f"def replacement : Bytes := {replacement}\n" in text
-    assert text.count("Asset.throughUpgrade ") == 1
+    if reserve:
+        assert "Asset.ThroughUpgrade true EarlierPeers.creation2 EarlierPeers.runtime2" in text
+        assert "PairScope.VisitScope _root_.Provider2DSL.FixedCredits.methods rd2 wr2 peerInputs" in text
+    indices = [1, 2] if reserve else [1, 1]
+    providers = [f"provider{i}" for i in sorted(set(indices))]
+    assert text.count("Asset.throughUpgrade ") == len(providers)
     # One set of existential plan, router and endpoint witnesses for all histories.
-    args = check_network(text, [1, 1])
+    args = check_network(text, indices)
     assert ("Asset.MixedUpgrade " + args + "\n      EarlierPeers.targets LaterPeers.targets "
             "EarlierPeers.roles EarlierPeers.images scopeInputs ∧") in text
     for package, count in ((first, 13), (second, 14)):
         abi = json.loads((package / "client/abi.json").read_bytes())
         names = [e["name"] for e in abi if e["type"] == "function"]
-        assert len(names) == count and ("totalSupply" in names) == (count == 14)
+        getter = "currentFee" if reserve else "totalSupply"
+        assert len(names) == count and (getter in names) == (count == 14)
         linked_text = (package / "Linked.lean").read_text()
-        for key in ("client", "provider1"):
+        for key in ("client", *providers):
             for part in ("creation", "runtime"):
                 raw = (package / key / (part + ".hex")).read_text()
                 literal = str(list(bytes.fromhex(raw)))
                 assert literal in text and literal in linked_text
     clone = folder / "mutated"
     shutil.copytree(second, clone)
-    for path in ("client/runtime.hex", "provider1/creation.hex", "provider1/runtime.hex",
-                 "Linked.lean", "Linked.lean.trust.json", "project.json"):
+    images = [f"{provider}/{image}.hex" for provider in providers for image in ("creation", "runtime")]
+    for path in ("client/runtime.hex", *images, "Linked.lean", "Linked.lean.trust.json", "project.json"):
         target = clone / path
         target.write_bytes(target.read_bytes() + b"00")
         with unittest.TestCase().assertRaisesRegex(ValueError, "differs from independent"):
@@ -300,6 +418,7 @@ def multiple_tokens(folder, *, scoped=True):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true")
+    parser.add_argument("--reserve", action="store_true", help="test a reserved scalar and two provider images")
     parser.add_argument("--multiple-tokens", action="store_true", help="additional direct-entry migration replay")
     parser.add_argument("--unscoped", action="store_true", help="check migration without request lists")
     parser.add_argument("--packages", nargs=2, type=Path, metavar=("OLD", "NEW"))
@@ -307,9 +426,9 @@ if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestTransition)
     if not unittest.TextTestRunner().run(suite).wasSuccessful():
         raise SystemExit(1)
-    if args.linked or args.packages:
+    if args.linked or args.packages or args.reserve:
         with TemporaryDirectory() as tmp:
-            linked(Path(tmp), args.packages)
+            linked(Path(tmp), args.packages, reserve=args.reserve)
     if args.multiple_tokens:
         with TemporaryDirectory() as tmp:
             multiple_tokens(Path(tmp))
