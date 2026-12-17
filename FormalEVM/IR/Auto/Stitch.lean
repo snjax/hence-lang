@@ -60,7 +60,7 @@ private def allGoals (t : TacticM Unit) : TacticM Unit := do
     out := out ++ (← getUnsolvedGoals).toArray
   setGoals out.toList
 
-private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) :
+private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (terminal := false) :
     TacticM Unit := withMainContext do
   let id ← getFVarId h
   let raw := (← instantiateMVars (← id.getType)).consumeMData
@@ -71,7 +71,7 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) :
   let pc := fr.getAppArgs[0]!
   if pc.isAppOf ``ite then
     evalTactic (← `(tactic| split at $h:ident))
-    allGoals (go paths h cuts visited)
+    allGoals (go paths h cuts visited terminal)
     return
   let some n ← getNatValue? (← whnf pc)
     | throwError "not a resolved block position: {pc}"
@@ -92,6 +92,8 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) :
   else
     let op ← whnf (mkApp2 (mkConst ``opcode) tp.getAppArgs[1]! (mkNatLit n))
     match ← getNatValue? op with
+    | some 0xf3 | some 0x00 =>
+      if terminal then return else throwError "missing verified block at pc {n}"
     | some 0x54 =>
       evalTactic (← `(tactic| have $h := ReachedFrom.load $h (by decide +kernel) (by simp)))
       replaceMainGoal [← (← getMainGoal).clear id]
@@ -108,10 +110,10 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) :
       allGoals do
         replaceMainGoal [← (← getMainGoal).clear id]
         let next ← withMainContext do instantiateMVars (← (← getFVarId h).getType)
-        if next.consumeMData.isAppOf ``ReachedFrom then go paths h cuts (n :: visited)
+        if next.consumeMData.isAppOf ``ReachedFrom then go paths h cuts (n :: visited) terminal
       return
     | _ => throwError "missing verified block at pc {n}"
-  go paths h cuts (n :: visited)
+  go paths h cuts (n :: visited) terminal
 
 /-- Follow verified `Storage.Plain` blocks from imports until a cut.
     Branches split the goal, SLOAD/SSTORE are discharged against the actual
@@ -122,16 +124,25 @@ elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " to " "[" cuts:nu
   let paths ← index mods.getElems
   withoutRecover <| focus do go paths h (cuts.getElems.toList.map (·.getNat)) []
 
-/-- Resolve cut points from verified fragment fields, with no duplicated offsets. -/
-elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " until " "[" cuts:term,* "]" :
-    tactic => withMainContext do
-  let paths ← index mods.getElems
+private def stitchUntil (h : Ident) (mods : Array Ident) (cuts : Array Term) (terminals : Bool) :
+    TacticM Unit := withMainContext do
+  let paths ← index mods
   let mut positions := #[]
-  for cut in cuts.getElems do
+  for cut in cuts do
     let pos ← instantiateMVars (← Term.elabTerm cut (some (mkConst ``Nat)))
     let some n ← getNatValue? (← whnf pos)
       | throwErrorAt cut "cannot resolve cut position {pos}"
     positions := positions.push n
-  withoutRecover <| focus do go paths h positions.toList []
+  withoutRecover <| focus do go paths h positions.toList [] terminals
+
+/-- Resolve cut points from verified fragment fields, with no duplicated offsets. -/
+elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " until " "[" cuts:term,* "]" :
+    tactic => stitchUntil h mods.getElems cuts.getElems false
+
+/-- A local return may be a STOP or a RETURN at different locations on
+different branches. Finishing the receipt still requires proving the
+instruction, returned memory and gas budget. -/
+elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " returning " "[" cuts:term,* "]" :
+    tactic => stitchUntil h mods.getElems cuts.getElems true
 
 end FormalEVM.IR.Auto.Stitch

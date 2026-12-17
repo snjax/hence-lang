@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Batch.MixedTokens
 import FormalEVM.IR.Auto.Batch.RoleAssets
+import FormalEVM.IR.Auto.Batch.TypedResult
 
 /-! Apply an existing catalog of proved single-frame implementations to all
     direct and nested visits after any transaction boundary. Only the inputs
@@ -26,12 +27,20 @@ def Profile.Checked {Scope} (p : Profile Scope) (permit : Filter) (h : Header) :
 
 structure Catalog (Scope : Type) where
   profile : Profile Scope
-  entries : List Header
+  fixed : List Header
   stable : profile.Persistent
   permit : Filter
-  implemented : ∀ h ∈ entries, profile.Checked permit h
+  implemented : ∀ h ∈ fixed, profile.Checked permit h
+  special : List (Special profile)
 
 variable {Scope : Type}
+
+def Catalog.entries (c : Catalog Scope) := c.fixed ++ c.special.map (·.entry)
+
+def Catalog.response (c : Catalog Scope) (h : Header) (ctx : DSL.Context)
+    (ans : Result) (out : Nat → Bytes) :=
+  (h ∈ c.fixed ∧ out = c.profile.output ∧ c.profile.spec.admits h.name ctx [] ans.1 ans.2) ∨
+  ∃ r ∈ c.special, r.entry = h ∧ r.abi.admits c.profile.spec h ctx ans out
 
 def Catalog.admits (c : Catalog Scope) (f : Frame) :=
   c.entries.any fun h => matchesHeader h f && c.permit h f
@@ -42,10 +51,10 @@ def Catalog.covers (c : Catalog Scope) (token : Address) (fs : List Frame) :=
 def Catalog.applied (c : Catalog Scope) (live : Scope) (j : State) (f : Frame)
     (o : Outcome) (s t : DSL.State) :=
   let p := c.profile
-  ∃ h ∈ c.entries, matchesHeader h f = true ∧ c.permit h f = true ∧ ∃ ans : Result,
-    p.spec.admits h.name {sender := f.sender.val, args := params h (Pure.input f), read := s, static := f.readOnly} [] ans.1 ans.2 ∧
+  ∃ h ∈ c.entries, matchesHeader h f = true ∧ c.permit h f = true ∧ ∃ ans out,
+    c.response h {sender := f.sender.val, args := params h (Pure.input f), read := s, static := f.readOnly} ans out ∧
     Summary (p.repr live) (p.events (context j f) (project j f.owner))
-      p.output p.cap j f s ans o ∧ t = if o.exit.success then ans.2 else s
+      out p.cap j f s ans o ∧ t = if o.exit.success then ans.2 else s
 
 def Catalog.peer (c : Catalog Scope) (token : Address) (live : Scope) : LeafSpec DSL.State where
   target := token
@@ -64,11 +73,22 @@ def Catalog.peer (c : Catalog Scope) (token : Address) (live : Scope) : LeafSpec
     simp only [matchesHeader,decide_eq_true_eq] at ok
     obtain ⟨zero,size,tag,clean⟩ := ok
     have pre : c.profile.repr live s (project j f.owner) := by rw [own]; exact rep
-    obtain ⟨ans,adm,bill⟩ := c.implemented h m j f permitted (atCode ▸ n) (atCode ▸ image)
-      zero size tag clean live s pre
+    have realized : ∃ ans out, c.response h
+        {sender := f.sender.val, args := params h (Pure.input f), read := s, static := f.readOnly} ans out ∧
+        Receipt (c.profile.repr live) (c.profile.events (context j f) (project j f.owner))
+          out c.profile.cap j f s ans := by
+      rcases List.mem_append.mp m with mem | mem
+      · obtain ⟨ans,adm,bill⟩ := c.implemented h mem j f permitted (atCode ▸ n) (atCode ▸ image)
+          zero size tag clean live s pre
+        exact ⟨_,_,.inl ⟨mem,rfl,adm⟩,bill⟩
+      · obtain ⟨r,row,rfl⟩ := List.mem_map.mp mem
+        obtain ⟨ans,out,adm,bill⟩ := r.checked j f (atCode ▸ n) (atCode ▸ image)
+          zero size tag clean live s pre
+        exact ⟨_,_,.inr ⟨r,row,rfl,adm⟩,bill⟩
+    obtain ⟨ans,out,adm,bill⟩ := realized
     obtain ⟨o,ran,summary⟩ := bill.exec pre
     cases actual.eq_of_run ran
-    refine ⟨summary.leaf,(if a.exit.success then ans.2 else s),⟨h,m,hit,permitted,ans,adm,summary,rfl⟩,n,?_,?_⟩
+    refine ⟨summary.leaf,(if a.exit.success then ans.2 else s),⟨h,m,hit,permitted,ans,out,adm,summary,rfl⟩,n,?_,?_⟩
     · rw [summary.isolated]; exact image
     · rw [← own]; exact summary.post
 

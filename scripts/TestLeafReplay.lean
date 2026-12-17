@@ -59,7 +59,9 @@ private def initialized (issuer : Address) (frames : List Frame) : Bool := Id.ru
 #guard covers [issue,call 202 "totalSupply()" [],call 202 "burnFrom(address,uint256)" [101,4]]
 #guard covers [{issue with gas := 2,readOnly := true},{setup with owner := 404,codeAt := 404}]
 #guard covers [{issue with data := issue.data ++ [0xff]}]
-#guard !covers [issue,setup]
+#guard covers [issue,setup]
+#guard !covers [issue,call 101 "set_minter(address)" [2^160]]
+#guard !covers [{setup with data := setup.data.take 35}]
 #guard !covers [{issue with value := 1}]
 #guard !covers [{issue with data := issue.data.take 67}]
 #guard !covers [call 101 "mint(address,uint256)" [2^160,1]]
@@ -88,8 +90,9 @@ private def nested (f : Frame) (answer : Exit) :=
 -- answer bytes cannot grant or revoke eligibility for the proof.
 #guard covers (nested issue (.returned [0xff]))
 #guard covers (nested issue .exception)
-#guard !covers (nested setup (.returned []))
-#guard !covers (nested setup (.reverted []))
+#guard covers (nested setup (.returned []))
+#guard covers (nested setup (.reverted []))
+#guard !covers (nested {setup with value := 1} (.returned []))
 #guard covers (nested movement .exception)
 #guard !covers (nested grant (.returned (EVM.write 32 1)))
 

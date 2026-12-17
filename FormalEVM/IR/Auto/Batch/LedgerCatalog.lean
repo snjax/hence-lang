@@ -76,6 +76,18 @@ def bind {α : Type} [Published α] (src : α) (p : Profile Unit) (m : Token.Met
     (_wire : Published.lookup src (simple m).name = some (simple m)) : Binding p permit :=
   ⟨simple m,checked,declared⟩
 
+private def bindBytes32 (src : DSL.Source.Program) (p : Profile Unit) (m : Token.Method)
+    (checked : p.Checked unrestricted (simple m))
+    (declared : (ResultABI.bytes32 src).declared p.spec (request (simple m)))
+    (codec : p.output = write 32) : Special p where
+  entry := request (simple m)
+  abi := .bytes32 src
+  declared := declared
+  checked := by
+    intro j f native image i zero size tag clean live s pre
+    obtain ⟨ans,adm,bill⟩ := checked j f rfl native image zero size tag clean live s pre
+    exact ⟨ans,p.output,⟨codec,adm⟩,bill⟩
+
 def pairs : LP.Scope := fun _ _ => True
 
 -- Match the types of the existing implementation proof, not its binder names.
@@ -83,7 +95,7 @@ def pairs : LP.Scope := fun _ _ => True
 -- implementations instead accept Decodes directly.
 open Lean Elab Meta in
 private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident)
-    (blocks : Option (Array Ident)) (expected : Option Expr) :
+    (blocks : Option (Array Ident)) (expected : Option Expr) (byteWords := false) :
     Term.TermElabM Expr := do
   let proj (id : Ident) (n : Name) := mkIdentFrom id (id.getId ++ n)
   let src := proj dsl `program
@@ -219,13 +231,16 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident
             throwErrorAt m "unhandled ledger premise {t.bindingName!} for {id}"
         call ← `($call $arg)
       t := t.bindingBody!
-    rs := rs.push (← `(bind $src _ $tag $permit (by
+    let start ← if byteWords then `(bindBytes32 $src _ $tag)
+                 else `(bind $src _ $tag $permit)
+    let declaration ← if byteWords then `(by exact ⟨rfl,rfl⟩) else `(by rfl)
+    rs := rs.push (← `($start (by
       intro j f permitted native image i zero size tag clean _ s pre
       change $valid s ∧ $rep $live (project j f.owner) s at pre
       have ok := decoded (m := $tag) zero size tag clean
       have impl := $call
       refine ⟨_,?_, $receipt native image impl⟩
-      exact $specified) (by rfl) (by rfl)))
+      exact $specified) $declaration (by rfl)))
   Term.elabTerm (← `([$rs,*])) expected
 
 /-- Supply the namespace of the compiled provider, its DSL and a list of
@@ -241,6 +256,12 @@ issuers and unlimited approvals when the DSL authorizes those branches. -/
 elab "ledger_rows " ns:ident dsl:ident "[" ms:ident,* "]" " within " d:ident
     " using " "[" mods:ident,* "]" : term <= expected =>
   rows ns dsl ms.getElems (some d) (some mods.getElems) expected
+
+elab "bytes32_rows " ns:ident dsl:ident "[" ms:ident,* "]" : term <= expected =>
+  rows ns dsl ms.getElems none none expected true
+
+elab "bytes32_rows " ns:ident dsl:ident "[" ms:ident,* "]" " within " d:ident : term <= expected =>
+  rows ns dsl ms.getElems (some d) none expected true
 
 end Ledger
 end FormalEVM.IR.Auto.Batch.Leaf

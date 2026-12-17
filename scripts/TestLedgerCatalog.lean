@@ -30,7 +30,20 @@ private def standalone := curve.profile.catalog curve.stable
 #guard Leaf.Ledger.Published.lookup DSL.LP.program "name" == none
 #guard Leaf.Ledger.Published.lookup DSL.CurveLP.program "name" == none
 
+-- Dynamic ABI encoding includes an offset and the length and pads only
+-- the final word. Zero, 32 and 64 bytes must not grow an extra word.
+private def wireOK (bs : EVM.Bytes) :=
+  Leaf.stringBytes bs == EVM.write 32 32 ++ EVM.write 32 bs.length ++
+    bs ++ List.replicate ((32 - bs.length%32)%32) 0
+#guard [0,1,31,32,33,63,64].all fun n =>
+  wireOK ((List.range n).map fun i => (255-i).toUInt8) && wireOK (List.replicate n 0)
+
 example : True := by
+  fail_if_success have a : List (Leaf.Special lp) := bytes32_rows LP DSL.LP [decimals]
+  fail_if_success have a : Leaf.Special curve.profile :=
+    bounded_view CurveLP DSL.CurveLP name packed [symbol,name] using [FormalEVM.CurveLP.ReadBlocks]
+  fail_if_success have a : Leaf.Special curve.profile :=
+    bounded_view CurveLP DSL.CurveLP name packed [name,name] using [FormalEVM.CurveLP.ReadBlocks]
   fail_if_success have a : List (Leaf.Binding lp) := ledger_rows LP DSL.LP [name]
   fail_if_success have a : List (Leaf.Binding lp) := ledger_rows LP DSL.LP [approve]
   fail_if_success have a : List (Leaf.Binding curve.profile) :=
@@ -58,7 +71,14 @@ private def keys := collect 303 [grant,readPair,delegated,{outside with owner :=
 private def d : Domain := ⟨keys,by native_decide⟩
 private def plain := LP.External.withKeys d
 private def wrapper := CurveLP.External.withKeys d
-#guard plain.entries.length == 7 && wrapper.entries.length == 8
+#guard LP.External.catalog.entries.length == 7 && CurveLP.External.catalog.entries.length == 11
+#guard plain.entries.length == 9 && wrapper.entries.length == 13
+#guard Token.all.all fun m => plain.entries.any (·.canonical == (LP.method m).toSignature.canonical)
+#guard (CurveLP.all.filter (· != .set_name)).all fun m =>
+  wrapper.entries.any (·.canonical == (CurveLP.method m).canonical)
+#guard !wrapper.covers 303 [call 101 "set_name(string,string)" [64,96,0,0]]
+#guard wrapper.covers 303 [call 101 "set_minter(address)" [202],call 101 "minter()" [],
+  call 101 "name()" [],call 101 "symbol()" [],call 101 "decimals()" []]
 #guard plain.covers 303 [grant,readPair,delegated]
 #guard plain.covers 303 [call 202 "transferFrom(address,address,uint256)" [101,404,913]]
 #guard !plain.covers 303 [{delegated with sender := 103}]

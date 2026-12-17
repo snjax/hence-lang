@@ -20,11 +20,13 @@ theorem receipt {j : State} {f : World.Frame} {live : LP.Scope} {s : DSL.State} 
   lift_realized real using native,installed
 
 def plain := profile.atScope Leaf.Ledger.pairs
-def catalog : Leaf.Catalog Unit := plain.catalog (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩)
-  (ledger_rows LP DSL.LP [totalSupply,balanceOf,allowance,transfer,decimals])
+def catalog : Leaf.Catalog Unit := (plain.catalog (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩)
+  (ledger_rows LP DSL.LP [totalSupply,balanceOf,allowance,transfer,decimals])).includeSpecial
+    (bytes32_rows LP DSL.LP [name,symbol])
 
 def withKeys (d : Leaf.Ledger.Domain) : Leaf.Catalog Unit :=
-  (profile.atScope d.live).catalog (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩)
-    (ledger_rows LP DSL.LP [totalSupply,balanceOf,allowance,transfer,decimals,approve,transferFrom] within d using [FormalEVM.LP.Segments])
+  ((profile.atScope d.live).catalog (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩)
+    (ledger_rows LP DSL.LP [totalSupply,balanceOf,allowance,transfer,decimals,approve,transferFrom] within d using [FormalEVM.LP.Segments])).includeSpecial
+      (bytes32_rows LP DSL.LP [name,symbol] within d)
 
 end FormalEVM.LP.External
