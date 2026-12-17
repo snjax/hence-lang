@@ -1,0 +1,168 @@
+import FormalEVM.IR.Auto.Batch.ExtendCatalog
+import FormalEVM.DSL.Source
+import FormalEVM.DSL.Bounded
+import FormalEVM.LP.Views
+import FormalEVM.LP.Write
+
+/-! Turn existing storage-level realizations into rows of a history catalog.
+Only local operations with a single word output and no approval writes are
+supported. Each application connects its own dispatch, scope and DSL theorem
+to an actual World receipt. The elaborator contributes no axioms. -/
+namespace FormalEVM.IR.Auto.Batch.Leaf
+open EVM DSL.Fixed Surface World.Execution
+
+namespace Ledger
+set_option maxRecDepth 16000
+set_option maxHeartbeats 250000
+
+private def atom? : DSL.Ty → Option Atom
+  | .address => some .address
+  | .bool => some .bool
+  | .uint => some .uint
+  | _ => none
+
+private theorem typed (ts : List DSL.Ty) (ks : List Atom) (xs : List Nat)
+    (shape : ts.mapM atom? = some ks)
+    (clean : DSL.Fixed.accepts ks xs = true) :
+    ts.length == xs.length && (ts.zip xs).all (fun (ty,n) => ty.fits n) := by
+  induction ts generalizing ks xs with
+  | nil =>
+    simp at shape
+    subst ks
+    cases xs <;> simp_all [DSL.Fixed.accepts]
+  | cons t ts ih =>
+    cases ks <;> cases xs <;> simp only [DSL.Fixed.accepts,Bool.and_eq_true] at clean
+    all_goals first | contradiction | skip
+    all_goals
+      simp [List.mapM_cons,Option.bind_eq_some_iff] at shape
+    obtain ⟨ht,hk⟩ := shape
+    have tail := ih _ _ hk clean.2
+    cases t <;> simp [atom?] at ht <;> subst_vars <;> simp_all [Atom.accepts,DSL.Ty.fits]
+
+def simple (m : Token.Method) := header (LP.method m).toSignature (by cases m <;> decide +kernel)
+
+theorem decoded {m : Token.Method} {i : Input}
+    (zero : i.value = 0) (size : 4 + 32*(simple m).layout.length ≤ i.data.length)
+    (tag : Region.sig i = methodID (simple m).canonical)
+    (clean : (simple m).accepts (params (simple m) i) = true) : LP.Decodes m i := by
+  have c : (simple m).canonical = (LP.method m).toSignature.canonical := by cases m <;> rfl
+  have len : (simple m).layout.length = (LP.method m).inputs.length := by cases m <;> rfl
+  have same : params (simple m) i = Token.arguments m i := by cases m <;> rfl
+  rw [c] at tag
+  rw [len] at size
+  rw [same] at clean
+  refine ⟨zero,size,tag,?_⟩
+  exact typed _ _ _ (by cases m <;> rfl) clean
+
+/-- The DSL's Nat representation alone cannot distinguish a fixed bytes32
+result from uint256. Only publish matching external and internal headers. -/
+class Published (α : Type) where
+  lookup : α → String → Option Header
+
+instance : Published DSL.Source.Program where
+  lookup p name := do
+    let m ← p.contract.method name
+    guard (p.output m.toSignature == m.output.abi)
+    header? m.toSignature
+
+instance : Published DSL.Bounded.Program where
+  lookup p name := do
+    let m ← p.abi.functions.find? (fun x => x.name == name)
+    header? m
+
+def bind {α : Type} [Published α] (src : α) (p : Profile Unit) (m : Token.Method)
+    (checked : p.Method (simple m))
+    (declared : (p.spec.method (simple m).name).bind (fun x => header? x.toSignature) =
+      some (simple m))
+    (_wire : Published.lookup src (simple m).name = some (simple m)) : Binding p :=
+  ⟨simple m,checked,declared⟩
+
+def pairs : LP.Scope := fun _ _ => True
+
+-- Match the types of the existing implementation proof, not its binder names.
+-- A shared fragment starts at a certified dispatch handoff. Standalone
+-- implementations instead accept Decodes directly.
+open Lean Elab Meta in
+private def rows (ns dsl : Ident) (methods : Array Ident) (expected : Option Expr) :
+    Term.TermElabM Expr := do
+  let proj (id : Ident) (n : Name) := mkIdentFrom id (id.getId ++ n)
+  let src := proj dsl `program
+  let valid := proj dsl `Valid
+  let rep := proj ns `Represents
+  let receipt := proj ns `External.receipt
+  let eq := proj dsl `view_iff
+  let accepts := proj dsl `View.Valid
+  let args := proj dsl `View.args
+  let validId ← resolveGlobalConstNoOverload valid
+  let repId ← resolveGlobalConstNoOverload rep
+  let mut rs := #[]
+  let mut seen := #[]
+  for m in methods do
+    let name := m.getId
+    unless name.isAtomic do throwErrorAt m "expected one method name"
+    if seen.contains name then throwErrorAt m "duplicate method {name}"
+    seen := seen.push name
+    let tag := mkIdentFrom m (``Token.Method ++ name)
+    let impl := proj ns name
+    let id ← resolveGlobalConstNoOverload impl
+    let info ← getConstInfo id
+    if info.type.find? (·.isConstOf ``LP.Separate) |>.isSome then
+      throwErrorAt m "allowance updates require a separated key scope"
+    let mut call : Term ← `($impl (e := context j f))
+    let mut t := info.type
+    while t.isForall do
+      if t.bindingInfo!.isExplicit then
+        let ty := t.bindingDomain!.getAppFn
+        let arg ←
+          if ty.isConstOf ``LP.Shared then
+            let base := proj ns `fragment.toShared
+            `($base:ident)
+          else if ty.isConstOf ``IR.ReachedFrom then
+            `(((LP.beginCall ok (context j f) (project j f.owner)).relax (by decide)))
+          else if ty.isConstOf ``LP.Decodes then `(ok)
+          else if ty.isConstOf validId then `(pre.1)
+          else if ty.isConstOf repId then `(pre.2)
+          else if ty.isConstOf ``LT.lt then `(f.sender.isLt)
+          else if ty.isBVar then `(trivial)
+          else
+            throwErrorAt m "unhandled ledger premise {t.bindingName!} for {id}"
+        call ← `($call $arg)
+      t := t.bindingBody!
+    -- View constructors determine arity. For an action, use the DSL's
+    -- equality for the address/amount form and the exact implementation pair.
+    let getter := validId.getPrefix ++ `View ++ name
+    let specified ← match (← getEnv).find? getter with
+      | some ctor =>
+        let method := mkIdentFrom m getter
+        let mut v : Term := method
+        let mut facts := #[]
+        for i in [:ctor.type.getNumHeadForalls] do
+          let offset := Syntax.mkNumLit (toString (4+32*i))
+          v ← `($v (Token.arg i $offset))
+          let bound ← match i with
+            | 0 => `(ok.first (by simp))
+            | 1 => `(ok.second (by simp))
+            | _ => throwErrorAt m "unsupported getter arity"
+          facts := facts.push bound
+        `(($eq (v := $v) pre.1 f.sender.isLt
+            (by simp [$accepts:ident,$args:ident, $[$facts:term],*])).mpr ⟨rfl,rfl⟩)
+      | none =>
+        let iff := proj dsl (.str .anonymous (name.getString! ++ "_iff"))
+        `(($iff pre.1 f.sender.isLt (ok.first (by simp))
+            (show Token.arg i 36 < 2^256 from EVM.read_lt 32 _)).mpr (Prod.eta _))
+    rs := rs.push (← `(bind $src _ $tag (by
+      intro j f native image i zero size tag clean _ s pre
+      change $valid s ∧ $rep pairs (project j f.owner) s at pre
+      have ok := decoded (m := $tag) zero size tag clean
+      have impl := $call
+      refine ⟨_,?_, $receipt native image impl⟩
+      exact $specified) (by rfl) (by rfl)))
+  Term.elabTerm (← `([$rs,*])) expected
+
+/-- Supply the namespace of the compiled provider, its DSL and a list of
+operations. The expected profile fixes the image, representation and cap. -/
+elab "ledger_rows " ns:ident dsl:ident "[" ms:ident,* "]" : term <= expected =>
+  rows ns dsl ms.getElems expected
+
+end Ledger
+end FormalEVM.IR.Auto.Batch.Leaf
