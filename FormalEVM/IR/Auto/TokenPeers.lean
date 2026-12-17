@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.SlotIndex
 import FormalEVM.IR.Auto.ServicePeers
 import FormalEVM.IR.Auto.TokenReceipts
 import FormalEVM.Token.Scope
@@ -51,14 +52,16 @@ def peer (target : Address) (keys : Token.Scope) : LeafSpec DSL.State where
       exact image
     · rw [← own]; exact after
 
-/-- Hash each cell once before pairwise comparison. -/
+/-- Index physical slots once, then check every logical key against the index. -/
 def separate (ks : List Token.Cell) : Bool :=
-  let pairs := ks.map fun k => (k.key,k.slot)
-  pairs.all fun a => pairs.all fun b => decide (a.1 = b.1 ∨ a.2 ≠ b.2)
+  SlotIndex.check Token.Cell.slot Token.Cell.key ks
 
 theorem separate.sound {ks} (h : separate ks = true) : Token.separated ks = true := by
-  simp only [separate,Token.separated,List.all_map,Function.comp_def] at *
-  exact h
+  simp only [Token.separated,List.all_eq_true,decide_eq_true_eq]
+  intro a ha b hb
+  by_cases eq : a.slot = b.slot
+  · exact .inl (SlotIndex.sound h ha hb eq)
+  · exact .inr eq
 
 variable {target creator : Address} {extra : List Token.Cell} {s : DSL.State}
   {qs : List RecordedCall} {j k : State} {inputs : List Request}

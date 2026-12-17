@@ -3,6 +3,14 @@ import FormalEVM.IR.Auto.TokenOrigins
 namespace FormalEVM.TestTokenPeers
 open World World.Execution IR.Auto IR.Auto.ServiceReplay
 
+-- The index checks every row, including overwritten and repeated ones.
+#guard TokenPeers.separate []
+#guard TokenPeers.separate [.balance 7,.allowance 7 8,.balance 7]
+#guard !TokenPeers.separate [.balance 7,.balance (7+2^256),.balance 7]
+#guard !TokenPeers.separate [.allowance 7 8,.allowance 7 (8+2^256)]
+#guard SlotIndex.check (fun p : Nat × Nat => (p.1,0)) Prod.snd [(3,10),(4,11)]
+#guard !(SlotIndex.check (fun p : Nat × Nat => (p.1,0)) Prod.snd [(3,10),(3,11)])
+
 private def caller : Address := 60
 private def token : Address := 100
 private def accessToken : Bytes :=

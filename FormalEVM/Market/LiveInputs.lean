@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.SlotIndex
 import FormalEVM.Market.StateHistory
 
 /-! Extract the finite LP approval footprint of a history. The keys are
@@ -31,22 +32,14 @@ instance (frames : List Frame) (a b : Nat) : Decidable (scopeOf frames a b) :=
 /-- Deduplicate pairs before computing storage keys. Equal keys for two
     different pairs invalidate the entire scope. -/
 def uniqueKeys (ps : List (Nat × Nat)) : Bool :=
-  decide ((ps.eraseDups.map (fun p => LP.limit p.1 p.2)).Nodup)
+  Auto.SlotIndex.check (fun p => LP.limit p.1 p.2) id ps.eraseDups
 
 def keysOk (frames : List Frame) : Bool := uniqueKeys (frames.flatMap pairs)
 
 theorem keysOk.sound {frames} (h : keysOk frames = true) : LP.Separate (scopeOf frames) := by
   intro a b c d left right eq
-  let ps := (frames.flatMap pairs).eraseDups
-  let key := fun p : Nat × Nat => LP.limit p.1 p.2
-  have nd : (ps.map key).Nodup := of_decide_eq_true h
-  obtain ⟨i,hi,pi⟩ := List.mem_iff_getElem.mp (show (a,b) ∈ ps from List.mem_eraseDups.mpr left)
-  obtain ⟨k,hk,pk⟩ := List.mem_iff_getElem.mp (show (c,d) ∈ ps from List.mem_eraseDups.mpr right)
-  have same := nd.eq_of_getElem_eq (i := i) (j := k)
-    (by rwa [List.length_map]) (by rwa [List.length_map])
-    (by rw [List.getElem_map,List.getElem_map,pi,pk]; exact eq)
-  subst k
-  exact Prod.mk.inj (pi.symm.trans pk)
+  exact Prod.mk.inj (Auto.SlotIndex.sound h (a := (a,b)) (b := (c,d))
+    (List.mem_eraseDups.mpr left) (List.mem_eraseDups.mpr right) eq)
 
 private theorem covered {live : LP.Scope} {f : Frame}
     (h : ∀ p ∈ pairs f, live p.1 p.2) (j : State) (m : Exchange.Method)

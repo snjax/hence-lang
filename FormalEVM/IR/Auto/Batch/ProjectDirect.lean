@@ -1,46 +1,10 @@
 import FormalEVM.IR.Auto.Batch.ProjectAdmission
 import FormalEVM.IR.Auto.Batch.ProjectReceipts
-import Std.Data.HashMap.Lemmas
 
 /-! Resolve the allowance checks for arbitrary future Fixed calls, with no
     externally supplied scope. Either all projections satisfy the DSL or
     two distinct pairs at the same address have equal storage slots. -/
 namespace FormalEVM.IR.Auto.Batch
-namespace PairScope
-
-private theorem lookup (rows : List (Nat × Key)) (m : Std.HashMap Nat Key) (slot : Nat)
-    (present : (∃ key, (slot,key) ∈ rows) ∨ (∃ key, m[slot]? = some key)) :
-    ∃ key, (rows.foldl (fun (m : Std.HashMap Nat Key) row => m.insert row.1 row.2) m)[slot]? =
-      some key ∧ ((slot,key) ∈ rows ∨ m[slot]? = some key) := by
-  induction rows generalizing m with
-  | nil =>
-    simp at present
-    simpa using present
-  | cons row rest ih =>
-    obtain ⟨i,k⟩ := row
-    have step := ih (m.insert i k)
-    simp only [List.foldl_cons,List.mem_cons,Prod.mk.injEq,Std.HashMap.getElem?_insert,beq_iff_eq]
-      at present step ⊢
-    by_cases eq : i = slot
-    · subst i
-      simp at step ⊢
-      obtain ⟨v,hit,h⟩ := step
-      exact ⟨v,hit,by grind⟩
-    · simp [eq,Ne.symm eq] at present step ⊢
-      exact step present
-
-theorem conflict {digest : Key → Nat} {entries : List Key}
-    (bad : check digest entries = false) :
-    ∃ a ∈ entries, ∃ b ∈ entries, digest a = digest b ∧ a ≠ b := by
-  unfold check at bad
-  dsimp only at bad
-  obtain ⟨⟨slot,a⟩,mem,wrong⟩ := List.all_eq_false.mp bad
-  obtain ⟨b,hit,inside⟩ := lookup _ {} slot (.inl ⟨a,mem⟩)
-  simp only [hit,beq_iff_eq,Option.some.injEq] at wrong
-  simp at inside mem
-  exact ⟨a,mem.1,b,inside.1,mem.2.trans inside.2.symm,Ne.symm wrong⟩
-
-end PairScope
 
 namespace ProjectReplay.ProjectSymbolic
 open World World.Execution Proof ServiceReplay DSL.Fixed ProjectNetwork

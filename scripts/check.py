@@ -334,6 +334,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Replay.Witness.verifyBatch", "Market.Replay.Checked.verified", "Market.Replay.Certified.verified",
     "Market.Replay.Checked.replay", "Market.Replay.Checked.replayTokens",
     "IR.Auto.ServiceReplay.collect.sound", "IR.Auto.ServiceReplay.link", "World.Execution.LeafSpec.watch",
+    "IR.Auto.SlotIndex.sound", "IR.Auto.SlotIndex.conflict",
     "IR.Auto.TokenSeed.Seed.reachable", "IR.Auto.TokenPeers.check.sound", "IR.Auto.TokenPeers.separate.sound",
     "IR.Auto.TokenReceipts.executed", "IR.Auto.TokenReceipts.descendant", "IR.Auto.TokenReceipts.rejected",
     "IR.Auto.TokenReceipts.decode_eq_some", "IR.Auto.TokenReceipts.decode_eq_none",

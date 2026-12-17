@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.PairHistory
-import Std.Data.HashMap.Basic
+import FormalEVM.IR.Auto.SlotIndex
 
 /-! Infer the storage keys that a sequence of direct invocations may need.
 The index is only a witness. We check every entry against its reverse lookup
@@ -51,20 +51,17 @@ theorem covers : ∀ i ∈ calls, PairHistory.Covers ds r w (scope (collect ds r
   exact includes fun _ h => List.mem_flatMap.mpr ⟨i,mem,h⟩
 
 def check (digest : Key → Nat) (entries : List Key) : Bool :=
-  let rows := entries.map fun k => (digest k,k)
-  let inv := rows.foldl (fun (m : Std.HashMap Nat Key) row => m.insert row.1 row.2) {}
-  rows.all fun row => inv[row.1]? == some row.2
+  SlotIndex.check digest id entries
 
 theorem separate {entries : List Key}
     (h : check (fun k => LP.limit k.1 k.2) entries = true) : LP.Separate (scope entries) := by
   intro a b c d ha hc eq
-  unfold check at h
-  dsimp only at h
-  have one := List.all_eq_true.mp h _ (List.mem_map_of_mem (a := (a,b)) ha)
-  have two := List.all_eq_true.mp h _ (List.mem_map_of_mem (a := (c,d)) hc)
-  simp only [beq_iff_eq] at one two
-  rw [eq] at one
-  exact Prod.mk.inj (Option.some.inj (one.symm.trans two))
+  exact Prod.mk.inj (SlotIndex.sound h (a := (a,b)) (b := (c,d)) ha hc eq)
+
+theorem conflict {digest : Key → Nat} {entries : List Key}
+    (bad : check digest entries = false) :
+    ∃ a ∈ entries, ∃ b ∈ entries, digest a = digest b ∧ a ≠ b :=
+  SlotIndex.conflict bad
 
 theorem checked (h : check (fun k => LP.limit k.1 k.2) (collect ds r w calls) = true) :
     LP.Separate (scope (collect ds r w calls)) ∧
