@@ -303,7 +303,7 @@ attribute [irreducible] InstalledGuard
 
 def InstalledWrites (image : EVM.Bytes) : Prop :=
   Dynamic.InstalledWrites image (Accepts .set_name) DSL.CurveLP.rename "issuer" DSL.CurveLP.owner
-    0 (price .set_name + 214) 29 980 996 storageEffect
+    0 (price .set_name + 214) 29 980 996 storageEffect storageBudget
 
 theorem installedWrites : InstalledWrites code := by
   have guardProof := installedGuard

@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from backend.generate import Image, jumpdests
 
 
-def fixture(name, asm, width, shift, corrupt=False):
+def fixture(name, asm, width, shift, corrupt=None):
     image = Image()
     image.emit("STOP " * shift + "entry: " + asm)
     code = image.link()
@@ -21,9 +21,9 @@ def fixture(name, asm, width, shift, corrupt=False):
     if corrupt:
         # Independently change one slot in the proposed effect. The local
         # opcode proofs must still pass, and composition must fail.
-        old = ".store e 12 "
-        assert old in text
-        text = text.replace(old, ".store e 13 ", 1)
+        before, after = corrupt
+        assert before in text
+        text = text.replace(before, after, 1)
         head, check = text.split("theorem writes : ")
         prop, body = check.split(" := by\n")
         body = body.split("\nend ")[0]
@@ -45,7 +45,9 @@ def main():
     source += fixture("WriteAlias", "DUP2 SLOAD ADD DUP2 SSTORE DUP1 SLOAD 31 SSTORE STOP", 2, 10)
     branch = "DUP1 @wide JUMPI 12 SSTORE STOP wide: DEST 4 SSTORE 7 8 SSTORE STOP"
     source += fixture("BeforeWrite", branch, 1, 258)
-    source += fixture("WrongStore", branch, 1, 3, True)
+    source += fixture("WrongStore", branch, 1, 3, (".store e 12 ", ".store e 13 "))
+    source += fixture("WrongGuard", branch, 1, 3, ("max 2301 ", "max 2300 "))
+    source += fixture("WrongCharge", branch, 1, 3, ("⟨IR.Region.price ", "⟨1 + IR.Region.price "))
     for asm, width, reason in [
         ("STOP", 0, "before first SSTORE"),
         ("SSTORE STOP", 1, "underflow"),
@@ -64,7 +66,7 @@ def main():
         probe = Path(directory) / "Writer.lean"
         probe.write_text(source)
         lake_build.run(ROOT, "env", "lean", "--trust=0", str(probe), check=True)
-    print("Checked single, aliased and branched writers and rejected six invalid proposals")
+    print("Checked single, aliased and branched writers and rejected eight invalid proposals")
 
 
 if __name__ == "__main__":

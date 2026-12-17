@@ -19,7 +19,7 @@ def lift(code, start, width, *, limit=128):
     if pcs[-1] != len(code):
         raise ValueError("truncated PUSH")
     following = dict(zip(pcs, pcs[1:]))
-    frames, blocks = {}, []
+    frames, fees, blocks = {}, {}, []
     budget = limit
 
     def walk(pc, args, state, seen, written, indent):
@@ -36,21 +36,26 @@ def lift(code, start, width, *, limit=128):
         def line(text):
             proof.append(indent + text)
 
-        def tail(at, values, st, changed):
-            result, steps = walk(at, values, st, seen, changed, indent)
-            return result, proof + steps
+        def add(price, after):
+            return f"(Writer.Budget.add {price} {after})"
+
+        def tail(at, values, st, changed, price):
+            result, bill, steps = walk(at, values, st, seen, changed, indent)
+            return result, add(price, bill), proof + steps
 
         if op == 0:
             if not written:
                 raise ValueError("writer path ends before first SSTORE")
             line("exact Writer.Reaches.stop (by decide +kernel)")
-            return state, proof
+            return state, "⟨0,0⟩", proof
         if op == 0x54:
             if not args:
                 raise ValueError("SLOAD underflow")
             key, *rest = args
             line("refine Writer.Reaches.prepend (IR.Region.load (by decide +kernel) (by simp)) ?_")
-            return tail(pc+1, [f"({state}.current {key})", *rest], f"({state}.touch {key})", written)
+            gas = f"Storage.sloadCost ({state}.warm {key})"
+            return tail(pc+1, [f"({state}.current {key})", *rest], f"({state}.touch {key})",
+                        written, f"⟨{gas},{gas}⟩")
         if op == 0x55:
             if len(args) < 2:
                 raise ValueError("SSTORE underflow")
@@ -62,7 +67,9 @@ def lift(code, start, width, *, limit=128):
                 line("rw [ite_eq_right ro]")
                 line("have writable := Bool.eq_false_iff.mpr ro")
             line("refine Writer.Reaches.prepend (IR.Region.store (by decide +kernel) writable (by simp)) ?_")
-            return tail(pc+1, rest, f"({state}.store e {key} {value})", True)
+            gas = f"IR.Region.price {state} e {key} {value}"
+            return tail(pc+1, rest, f"({state}.store e {key} {value})",
+                        True, f"⟨{gas},max 2301 ({gas})⟩")
         if op in BREAKS:
             raise ValueError(f"unsupported effect {op:#x} at {pc}")
         end = pc
@@ -73,7 +80,8 @@ def lift(code, start, width, *, limit=128):
                 break
         block = f"part{len(blocks)}"
         blocks.append(segment(block, pc, end, " ".join(names(len(args))), ["*"],
-                              code=code, frames=frames))
+                              code=code, frames=frames, fees=fees))
+        price = f"⟨{fees[block]},{fees[block]}⟩"
         dest, stack = frames[block]
 
         def instantiate(text):
@@ -83,7 +91,7 @@ def lift(code, start, width, *, limit=128):
         holes = " _" * len(args)
         line(f"refine Writer.Reaches.prepend (Writes.{block} i e _{holes} m) ?_")
         if str(dest).isdecimal():
-            return tail(int(dest), values, state, written)
+            return tail(int(dest), values, state, written, price)
         match = re.fullmatch(r"if (.+) then (\d+) else (\d+)", dest)
         if not match:
             raise ValueError("indirect branch")
@@ -92,20 +100,22 @@ def lift(code, start, width, *, limit=128):
         # The condition can be input-dependent. Prove both sides with
         # the same storage and frame, even for a branch before the first store.
         line(f"by_cases branch{pc} : {pred}")
-        effects = []
+        effects, bills = [], []
         for target, test in ((left, "left"), (right, "right")):
             line(f"· simp only [ite_eq_{test} branch{pc}]")
-            result, steps = walk(int(target), values, state, seen, written, indent + "  ")
+            result, bill, steps = walk(int(target), values, state, seen, written, indent + "  ")
             effects.append(result)
+            bills.append(bill)
             proof.extend(steps)
-        return f"(if {pred} then {effects[0]} else {effects[1]})", proof
+        bill = add(price, f"(if {pred} then {bills[0]} else {bills[1]})")
+        return f"(if {pred} then {effects[0]} else {effects[1]})", bill, proof
 
-    expr, steps = walk(start, names(width), "s", set(), False, "  ")
-    return "\n".join(blocks), expr, "\n".join(steps)
+    expr, bill, steps = walk(start, names(width), "s", set(), False, "  ")
+    return "\n".join(blocks), expr, bill, "\n".join(steps)
 
 
 def render(namespace, code, start, width, *, code_import=None):
-    blocks, effect, proof = lift(code, start, width)
+    blocks, effect, meter, proof = lift(code, start, width)
     args = names(width)
     cases = "\n".join(f"  rcases xs with _|⟨{x},xs⟩ <;> simp at len" for x in args)
     if not args:
@@ -129,13 +139,18 @@ def storageEffect (i : Input) (e : Storage.Env) (s : Storage.State) : List Nat �
   | [{','.join(args)}] => {effect}
   | _ => s
 
+set_option linter.unusedVariables false in
+def storageBudget (i : Input) (e : Storage.Env) (s : Storage.State) : List Nat → Writer.Budget
+  | [{','.join(args)}] => {meter}
+  | _ => ⟨0,0⟩
+
 attribute [local irreducible] EVM.read EVM.Storage.State.store EVM.Storage.State.touch
 
-theorem writes : Writer.Checked code {start} {width} storageEffect := by
+theorem writes : Writer.Checked code {start} {width} storageEffect storageBudget := by
   intro i e s xs m len
 {cases}
   subst xs
-  simp only [storageEffect]
+  simp only [storageEffect,storageBudget]
 {proof}
 
 end {namespace}

@@ -48,14 +48,16 @@ def TextSource.Success {scope : Type} (p : TextSource scope) (code : Bytes)
         ⟨.success 0,[.call (p.target s) p.owner [] .abi .closed (.returned f.sender.val)]⟩ post
 
 theorem Receipt.success {j : State} {q : Process} {ex : Exit} {xs : List Nat}
-    {effect : Writer.Effect} {o : Execution.Outcome}
-    (receipt : Receipt j q ex xs effect (some o)) (ok : o.exit.success = true) :
+    {effect : Writer.Effect} {meter : Writer.Meter} {o : Execution.Outcome}
+    (receipt : Receipt j q ex xs effect meter (some o)) (ok : o.exit.success = true) :
     q.env.readOnly = false ∧ o.exit = .returned [] ∧
       project o.pending q.env.owner = effect (Pure.input q.env) (context q.journal q.env)
         (project q.journal q.env.owner) xs ∧ agrees q.env.sender ex = true := by
   unfold Receipt at receipt
   split at receipt
-  · obtain ⟨_,_,_,eq⟩ := receipt
+  · dsimp only at receipt
+    rename_i matched
+    have eq := receipt
     split at eq
     · cases eq; contradiction
     next okGas =>
@@ -66,8 +68,8 @@ theorem Receipt.success {j : State} {q : Process} {ex : Exit} {xs : List Nat}
     split at receipt <;> cases receipt <;> contradiction
 
 theorem QueryReceipt.success {j : State} {q : Process} {target : Address} {args : Bytes}
-    {xs : List Nat} {effect : Writer.Effect} {o : Execution.Outcome}
-    (h : QueryReceipt j q target args xs effect (some o)) (ok : o.exit.success = true) :
+    {xs : List Nat} {effect : Writer.Effect} {meter : Writer.Meter} {o : Execution.Outcome}
+    (h : QueryReceipt j q target args xs effect meter (some o)) (ok : o.exit.success = true) :
     ∃ (child : Execution.Outcome), run (StaticRead.entry q target)
       (StaticRead.child q target args) = some child ∧
       agrees q.env.sender child.exit = true ∧ q.env.readOnly = false ∧ o.exit = .returned [] ∧
@@ -88,7 +90,7 @@ theorem QueryReceipt.success {j : State} {q : Process} {target : Address} {args 
     obtain ⟨ro,exit,done,valid⟩ := receipt.success ok
     exact ⟨child,ran,valid,ro,exit,kept,done⟩
 
-variable {scope : Type} {p : TextSource scope} {l : TextLayout} {effect : Writer.Effect}
+variable {scope : Type} {p : TextSource scope} {l : TextLayout} {effect : Writer.Effect} {meter : Writer.Meter}
   {code : Bytes} {accepts : EVM.Input → Prop} {start price fee pc dst : Nat} {name : String}
 
 structure TextSource.Bound (p : TextSource scope) (l : TextLayout) : Prop where
@@ -101,7 +103,7 @@ structure TextSource.Bound (p : TextSource scope) (l : TextLayout) : Prop where
 
 theorem TextSource.prove (binding : p.Bound l)
     (reader : Installed code accepts start price (fields p.action.params))
-    (w : InstalledWrites code accepts p.action name p.owner p.key price fee pc dst effect)
+    (w : InstalledWrites code accepts p.action name p.owner p.key price fee pc dst effect meter)
     (layout : l.Matches effect p.left p.right) : p.Success code accepts := by
   intro live s j f o valid rep native img accept ran ok
   have parsed := reader j f native img accept

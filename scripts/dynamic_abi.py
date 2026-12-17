@@ -73,7 +73,7 @@ def _guard(code, pc, reject, names, cases, spec, writer):
     tail = segment("guardCaller", size+1, branch+1, "n z f " + args, ["*"], code=code)
     link = "" if not writer else f"""
 def InstalledWrites (image : EVM.Bytes) : Prop :=
-  Dynamic.InstalledWrites {spec} {branch+1} storageEffect
+  Dynamic.InstalledWrites {spec} {branch+1} storageEffect storageBudget
 
 theorem installedWrites : InstalledWrites code := by
   have guardProof := installedGuard
