@@ -11,8 +11,10 @@ import re
 import subprocess
 
 from scripts import lake_build
+from scripts.gas_meter import intrinsic
 from scripts.inventory_boot import creation
-from .generate import Image, jumpdests
+from scripts.segments import mem_cost
+from .generate import Image, jumpdests, push
 
 
 @lru_cache(maxsize=32)
@@ -45,6 +47,72 @@ def build(child_init: bytes, *, lookup: str = "getExchange", create: str = "crea
     if get_id == create_id:
         raise ValueError(f"factory selector collision at {get_id:#010x}")
 
+    ids = get_id, create_id, setup_id
+    if not compact:
+        runtime, _ = _link(child_init, ids, None, None)
+        return creation({"slots": [], "initial": []}, {}, runtime), runtime
+
+    # A PUSH2 reject in the runtime widens six jumps to save four bytes.
+    # Include every possible PUSH1 site, even if boot itself needs PUSH2.
+    arms = [None] + [pc for pc in reversed(jumpdests(child_init[:256]))
+                     if child_init.startswith(b"\x5b\x5f\x5f\xfd", pc)]
+    best = None
+    for offset, fee in _payloads(child_init, setup_id):
+        for shared in arms:
+            runtime, reject = _link(child_init, ids, offset, shared)
+            if len(runtime) > 24576:
+                continue
+            boot = creation({"slots": [], "initial": []}, {}, runtime, reject=reject)
+            rank = _deploy_gas(boot, runtime), fee
+            if best is None or rank < best[0]:
+                best = rank, boot, runtime
+    if best is None:
+        raise ValueError("invalid Cancun runtime")
+    return best[1], best[2]
+
+
+def _deploy_gas(boot, runtime):
+    # Nonpayable constructor, empty access list, Cancun. The standalone
+    # header executes ISZERO and jumps to a JUMPDEST on the success path.
+    head = 19 if boot[1] == 0x15 else 15
+    words = (len(runtime) + 31) // 32
+    return (intrinsic(boot) + 32000 + 2 * ((len(boot) + 31) // 32)
+            + head + 16 + 3 * words + mem_cost(words) + 200 * len(runtime))
+
+
+def _setup_fee(size, sig, offset):
+    # SetupPayload.fee up to GAS. Only the final MSTORE can grow memory
+    # past CODECOPY's rounded size for a four-byte match at the end.
+    start = 28 if offset is None else offset
+    extra = mem_cost((start + 36 + 31) // 32) - mem_cost((size + 31) // 32)
+    literal = 8 - (sig == 0) if offset is None else 0
+    return 24 - (start == 0) + literal + max(0, extra)
+
+
+def _payloads(child, sig):
+    tag = sig.to_bytes(4, "big")
+    pos = child.find(tag)
+    # The previous compact image reused the first match only when all
+    # 36 bytes fit. Never spend more before GAS or switch a fast lookup
+    # back to a shared return (extra JUMP and JUMPDEST).
+    prior = pos if 0 <= pos <= len(child) - 36 else None
+    limit = _setup_fee(len(child), sig, prior)
+    if prior is None:
+        yield None, limit
+    seen = set()
+    while pos >= 0:
+        fee = _setup_fee(len(child), sig, pos)
+        # Equivalent PUSH pairs leave all labels and both gas prices equal.
+        operands = push(pos + 4) + push(pos)
+        shape = len(operands), operands.count(0), fee
+        if fee <= limit and shape not in seen:
+            seen.add(shape)
+            yield pos, fee
+        pos = child.find(tag, pos + 1)
+
+
+def _link(child_init, ids, offset, shared):
+    get_id, create_id, setup_id = ids
     code = Image()
     emit = code.emit
     # Both entry points take one canonical address. Ignore trailing calldata.
@@ -60,10 +128,8 @@ def build(child_init: bytes, *, lookup: str = "getExchange", create: str = "crea
     code.source.append(b"\x3b")  # EXTCODESIZE
     emit("ISZERO @reject JUMPI")
 
-    # CREATE reads its input without changing the parent's memory. Reuse an
-    # existing selector when the whole ABI word also fits in the copied region.
-    offset = child_init.find(setup_id.to_bytes(4, "big")) if compact else -1
-    reused = 0 <= offset <= len(child_init) - 36
+    # CREATE reads its input without changing the parent's memory.
+    reused = offset is not None
     if not reused:
         emit(f"{setup_id} 0 STORE")
         offset = 28
@@ -77,12 +143,6 @@ def build(child_init: bytes, *, lookup: str = "getExchange", create: str = "crea
     else:
         emit("reply: DEST 0 STORE 32 0 RETURN")
         emit("lookup: DEST POP SLOAD @reply JUMP")
-    # Both the parent and its constructor can jump to an existing empty
-    # revert in the template. Only use real instruction boundaries. Limit
-    # the search so the <128-byte parent still uses PUSH1 for every jump.
-    arm = bytes.fromhex("5b5f5ffd")
-    starts = reversed(jumpdests(child_init[:128])) if compact else ()
-    shared = next((pc for pc in starts if child_init.startswith(arm, pc)), None)
     if shared is None:
         emit("reject: DEST 0 0 REVERT template:")
         code.source.append(child_init)
@@ -92,5 +152,4 @@ def build(child_init: bytes, *, lookup: str = "getExchange", create: str = "crea
         emit("reject:")
         code.source.append(child_init[shared:])
     runtime = code.link()
-    reject = code.labels["reject"] if compact else None
-    return creation({"slots": [], "initial": []}, {}, runtime, reject=reject), runtime
+    return runtime, code.labels["reject"]

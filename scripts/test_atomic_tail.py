@@ -7,7 +7,7 @@ import lake_build
 from verify_market import ROOT
 
 sys.path.insert(0, str(ROOT))
-from backend.atomic_factory import build
+from backend.atomic_factory import _deploy_gas, _setup_fee, build
 
 
 MODULES = tuple("FormalEVM.IR.Auto." + name for name in (
@@ -26,8 +26,17 @@ def images():
     yield "push0", selector + bytes(32), True, 0, False
     # MSTORE offset 256 needs PUSH2, CALL offset 252 still fits PUSH1.
     yield "mixed", arm + bytes(248) + selector + bytes(32), True, 252, True
-    # The arm is PUSH data and the selector has space for only 31 more bytes.
-    yield "short", b"\x63" + arm + selector + bytes(31), True, None, False
+    # PUSH data cannot be a target. Both selectors below lack a full word
+    # after them, but only the second actually expands CODECOPY's memory.
+    yield "short", b"\x63" + arm + selector + bytes(31), True, 5, False
+    yield "last", bytes(86) + selector, True, 86, False
+    # A zero byte in PUSH2 0x0200 wins unless the store grows memory.
+    repeated = bytes(300) + selector + bytes(208) + selector
+    yield "zeroByte", repeated + bytes(32), True, 512, False
+    yield "expensive", repeated, True, 300, False
+    # The constructor can pay for PUSH2 when the six runtime jumps stay short.
+    yield "bootWide", bytes(130) + arm, True, None, True
+    yield "runtimeWide", bytes(200) + arm, True, None, False
 
 
 CHECKS = """
@@ -36,7 +45,8 @@ open IR.Auto
 def bytesOf (s : String) : EVM.Bytes := (s.splitOn " ").map fun v => v.toNat!.toUInt8
 def flip (code : EVM.Bytes) (pc : Nat) := code.set pc ((code[pc]?.getD 0) ^^^ 1)
 
-def probe (name : String) (code boot : EVM.Bytes) (make : FactoryEntry.Site)
+def probe (name : String) (init code boot : EVM.Bytes) (make : FactoryEntry.Site)
+    (deploy setupCost : Nat)
     (sig : Nat) (expected : Option Nat) (shared : Bool) : IO Unit := do
   let check : String → Bool → IO Unit := fun label ok => do
     unless ok do throw (IO.userError (name ++ " failed " ++ label))
@@ -49,6 +59,9 @@ def probe (name : String) (code boot : EVM.Bytes) (make : FactoryEntry.Site)
   let store := EmptyReply.after code reply
   let reject := GuardSlot.target code (created+2)
   let src := CopyInit.source code copyPC
+  check "constructor" (CreateBoot.checked init code)
+  check "deployment cost" (CreateBoot.price init code [] == deploy)
+  check "payload cost" (SetupPayload.fee code setup boot sig == setupCost)
   check "guard" (GuardSlot.check code make.pc)
   check "init" (CopyInit.checked code copyPC boot)
   check "created" (CheckCreated.check code created)
@@ -87,13 +100,15 @@ def probe (name : String) (code boot : EVM.Bytes) (make : FactoryEntry.Site)
 
 
 def source(name, boot, compact, offset, shared):
-    code = build(boot, compact=compact)[1]
+    init, code = build(boot, compact=compact)
+    deploy = _deploy_gas(init, code)
+    setup = _setup_fee(len(boot), SETUP, offset)
     sites, _ = auto_entry.factory(code, 0x06f2bf62, 0x1648f38e)
     pc, cost = sites["create"]
     expected = "none" if offset is None else f"(some {offset})"
     return f"""
-#eval probe "{name}" (bytesOf "{' '.join(map(str, code))}")
-  (bytesOf "{' '.join(map(str, boot))}") ⟨{pc},{cost}⟩ {SETUP} {expected} {str(shared).lower()}
+#eval probe "{name}" (bytesOf "{' '.join(map(str, init))}") (bytesOf "{' '.join(map(str, code))}")
+  (bytesOf "{' '.join(map(str, boot))}") ⟨{pc},{cost}⟩ {deploy} {setup} {SETUP} {expected} {str(shared).lower()}
 """
 
 
