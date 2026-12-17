@@ -1,5 +1,6 @@
 """Check an actual approval, admin switch and delegated spend on distinct Token images."""
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import subprocess
@@ -13,8 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "examples/fixed/Token.lean"
 
 
-def history(first, second):
-    cfg = account_proxy.Config(101, 0, 102, 103, 104, 100)
+def history(first, second, rpc=None):
+    if rpc is None:
+        cfg = account_proxy.Config(101, 0, 102, 103, 104, 100)
+        spender, recipient = 105, 106
+    else:
+        owner, admin, spender, recipient = [int(a, 16) for a in rpc.call("eth_accounts")[:4]]
+        cfg = account_proxy.Config.derive(owner, admin=admin)
     addr = account_proxy.text_address
 
     def image(site, package):
@@ -32,14 +38,69 @@ def history(first, second):
     doc = dict(proxy=dict(address=addr(cfg.proxy), runtime="0x" + cfg.runtime(wide=True).hex()),
                admin=addr(cfg.admin), first=image(cfg.first, first), second=image(cfg.second, second),
                creation={"from": addr(cfg.sender), "gas": 3000000, "data": "0x" + word(1000)},
-               calls=[call(101, "095ea7b3", 105, 37, value=1),
-                      call(105, "d55ec697", fail=True),
-                      call(102, "d55ec697"),
-                      call(105, "dd62ed3e", 101, 105, value=37),
-                      call(105, "23b872dd", 101, 106, 10, value=1),
-                      call(105, "dd62ed3e", 101, 105, value=27)])
+               calls=[call(cfg.sender, "095ea7b3", spender, 37, value=1),
+                      call(spender, "d55ec697", fail=True),
+                      call(cfg.admin, "d55ec697"),
+                      call(spender, "dd62ed3e", cfg.sender, spender, value=37),
+                      call(spender, "23b872dd", cfg.sender, recipient, 10, value=1),
+                      call(spender, "dd62ed3e", cfg.sender, spender, value=27)])
     assert doc["first"]["runtime"] != doc["second"]["runtime"]
+    if rpc is not None:
+        start = 4_000_000_000  # Keep the Lean request deterministic across fresh nodes.
+        for i, row in enumerate([doc["creation"], *doc["calls"]]):
+            row["timestamp"] = start + i
     return doc
+
+
+def on_chain(rpc, doc, first, second, init):
+    """Run all three CREATEs with consecutive nonces and check delegated storage ownership."""
+    from run import intrinsic
+    creator = doc["creation"]
+    owner = creator["from"]
+    proxy = doc["proxy"]["address"]
+    base = int(owner, 16) + 1
+
+    def cell(address, key):
+        return int(rpc.call("eth_getStorageAt", address, hex(key), "latest"), 16)
+
+    for role, package in (("first", first), ("second", second), ("proxy", None)):
+        if package is None:
+            code = init.hex()
+            rpc.call("evm_setNextBlockTimestamp", creator["timestamp"])
+        else:
+            code = (package / "creation.hex").read_text().strip() + creator["data"][2:]
+        receipt = rpc.send({"from": owner, "data": "0x" + code, "gas": hex(creator["gas"])})
+        addr = doc[role]["address"]
+        assert receipt["status"] == "0x1" and receipt["contractAddress"] == addr
+        assert rpc.call("eth_getCode", addr, "latest") == doc[role]["runtime"]
+        assert cell(addr, base) == 1000
+        if package is None:
+            block = rpc.call("eth_getBlockByHash", receipt["blockHash"], False)
+            assert int(block["timestamp"], 16) == creator["timestamp"]
+
+    tag = 2**256 - 1
+    assert cell(proxy, tag) == 0
+    for i, row in enumerate(doc["calls"]):
+        rpc.call("evm_setNextBlockTimestamp", row["timestamp"])
+        budget = row["gas"] + intrinsic(bytes.fromhex(row["data"][2:]))
+        receipt = rpc.send({"from": row["from"], "data": row["data"], "gas": hex(budget), "to": proxy})
+        assert receipt["status"] == ("0x1" if row["exit"] == "returned" else "0x0")
+        block = rpc.call("eth_getBlockByHash", receipt["blockHash"], False)
+        assert int(block["timestamp"], 16) == row["timestamp"]
+        assert [log["address"] for log in receipt["logs"]] == ([proxy] if i in (0, 4) else [])
+        assert cell(proxy, tag) == int(i >= 2)
+        trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+        assert trace.get("output", "0x") == row["output"]
+        if row["data"] == "0xd55ec697":
+            assert not trace.get("calls")
+        else:
+            child, = trace["calls"]
+            target = doc["first" if i == 0 else "second"]["address"]
+            assert (child["type"], child["from"], child["to"]) == ("DELEGATECALL", proxy, target)
+            assert child["input"] == row["data"]
+    assert cell(proxy, base) == 990
+    assert all(cell(doc[key]["address"], base) == 1000 for key in ("first", "second"))
+    print("Anvil verified three CREATEs, admin rejection, transition, outputs and delegated balances.")
 
 
 def mutations(program):
@@ -87,7 +148,7 @@ end FormalEVM.Request
         raise AssertionError(result.stdout)
 
 
-def run(folder, packages=None):
+def run(folder, packages=None, rpc=None):
     if packages:
         first, second = (path.resolve(strict=True) for path in packages)
     else:
@@ -95,7 +156,7 @@ def run(folder, packages=None):
         for dest, options in ((first, []), (second, ["--zero-transfer-percent", "20", "--expected-calls", "100"])):
             subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", SOURCE, dest, "--engine", "fixed",
                             "--trust", "native", *options], cwd=ROOT, check=True)
-    doc = history(first, second)
+    doc = history(first, second, rpc)
     request = folder / "history.json"
     for bad in ({**doc, "admin": doc["proxy"]["address"]}, {**doc, "calls": []},
                 {**doc, "calls": [{**doc["calls"][0], "value": 1}]}):
@@ -122,6 +183,8 @@ def run(folder, packages=None):
     assert wrapper.endswith(bytes.fromhex(doc["proxy"]["runtime"][2:]))
     assert wrapper[34:39] == bytes.fromhex("6001330155")
     assert "PairHistory.Upgrade " in program and "Timed.KeepsBehavior projectState" in program
+    if rpc is not None:
+        on_chain(rpc, doc, first, second, init)
     mutations(program)
     print("Rejected wrong constructor, credit base, both swapped images, altered proxy, "
           "missing constructor data, wrong output and no upgrade.")
@@ -133,6 +196,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packages", type=Path, nargs=2, metavar=("FIRST", "SECOND"),
                         help="reuse and reverify two distinct native Fixed Token packages")
+    parser.add_argument("--anvil", action="store_true", help="run the same history on a fresh Cancun node")
     args = parser.parse_args()
-    with TemporaryDirectory() as tmp:
-        run(Path(tmp), args.packages)
+    if args.anvil:
+        from allowance_fixture import chain
+    with TemporaryDirectory() as tmp, (chain.anvil() if args.anvil else nullcontext()) as node:
+        run(Path(tmp), args.packages, node)
