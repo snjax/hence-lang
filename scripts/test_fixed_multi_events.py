@@ -23,7 +23,7 @@ def reject_topic(src, folder):
     except SystemExit as exc:
         errors = re.findall(r"(\w+\.lean):(\d+):\d+: error:", str(exc))
         lines = wrong["Certificate.lean"].splitlines()
-        if "Eventful.WithReply" not in str(exc) or not errors or any(
+        if 'replay failed for method "reserve" (row 1)' not in str(exc) or not errors or any(
                 module != "Certificate.lean" or "replay_header_updates" not in lines[int(n) - 1]
                 for module, n in errors):
             raise

@@ -57,6 +57,26 @@ def Total (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
         Online r.addr rt ready final b ∧ DSL.Fixed.History ds a b ∧
         Exact (encode b) (project final r.addr) ∧ final.ledger.state.transient r.addr 0 = 0
 
+/-- Lift receipt existence from any established state, including a migrated
+    state that did not come from the replacement constructor. -/
+theorem Certified.historyOfReceipts (v : Certified init rt plan ctor encode inv p events ds gs ready)
+    {addr : World.Address} {calls : List Invocation}
+    (online : Online addr rt ready j a) (native : World.Calls.precompile addr = false)
+    (direct : ∀ i ∈ calls, Direct addr i.frame)
+    (produces : ∀ {j : State} {f : World.Frame} {a : σ}, j.ledger.code f.codeAt = rt →
+      World.Calls.precompile f.codeAt = false → f.codeAt = f.owner →
+      ready a (project j f.owner) → ∃ o, World.Execution.run j f = some o) :
+    ∃ receipts final b, series calls j = some (receipts,final) ∧
+      Explains (Online addr rt ready) (StrictStep p ds gs encode) calls j a receipts final b ∧
+      Online addr rt ready final b :=
+  explainSeries (step := StrictStep p ds gs encode)
+    (fun h _ => ⟨h.1,v.closed.openTxn h.2 rfl⟩) (by
+      intro j z f h own
+      obtain ⟨o,actual⟩ := produces (j := j) (f := f)
+        (own.1.symm ▸ h.1) (own.1.symm ▸ native) (own.1.trans own.2.symm) (own.2.symm ▸ h.2)
+      obtain ⟨b,step,post⟩ := v.runtime.strictNext v.supplied v.closed h own actual
+      exact ⟨o,b,actual,step,post⟩) online direct
+
 private theorem Certified.totalOfReceipts (v : Certified init rt plan ctor encode inv p events ds gs ready)
     (produces : ∀ {j : State} {f : World.Frame} {a : σ}, j.ledger.code f.codeAt = rt →
       World.Calls.precompile f.codeAt = false → f.codeAt = f.owner →
@@ -68,13 +88,7 @@ private theorem Certified.totalOfReceipts (v : Certified init rt plan ctor encod
     (peers := peers) (opening := op)
   have online : Online r.addr rt ready (Creation.activate r.addr code s peers op) a :=
     ⟨image.trans img,v.closed.openTxn (v.establish good slots.fits valid) current⟩
-  obtain ⟨_,_,_,ran,_⟩ := explainSeries (step := StrictStep p ds gs encode)
-    (fun h _ => ⟨h.1,v.closed.openTxn h.2 rfl⟩) (by
-      intro j z f h own
-      obtain ⟨o,actual⟩ := produces (j := j) (f := f)
-        (own.1.symm ▸ h.1) (own.1.symm ▸ native) (own.1.trans own.2.symm) (own.2.symm ▸ h.2)
-      obtain ⟨b,step,post⟩ := v.runtime.strictNext v.supplied v.closed h own actual
-      exact ⟨o,b,actual,step,post⟩) online direct
+  obtain ⟨_,_,_,ran,_⟩ := v.historyOfReceipts online native direct produces
   exact ⟨_,_,ran,v.lifetime deployed direct ran⟩
 
 theorem Certified.total (v : Certified init rt plan ctor encode inv p events ds gs ready)

@@ -105,4 +105,22 @@ theorem Extension.resume (v : Extension fromNames toNames left right P Q extend)
       simp [active] at h)
   exact ⟨start,slots,rs,final,b,ran,rest⟩
 
+/-- Local typed reverts can use sequence certificates. Prove receipt
+    existence from the actual runtime when group modes overapproximate calls. -/
+theorem Extension.resumeScanned (v : Extension fromNames toNames left right P Q extend)
+    (next : Certified init rt plan ctor right Q router events ds gs (Views.ready right Q))
+    (quiet : World.Execution.Coverage.localOnly rt = true) :
+    Continue left right P Q extend rt router ds gs := by
+  intro a s addr peers op calls ready exactSlots native direct
+  obtain ⟨start,slots⟩ := v.switch ready exactSlots
+  obtain ⟨image,current⟩ := Creation.activated (addr := addr) (code := rt) (s := s)
+    (peers := peers) (opening := op)
+  have online : Online addr rt (Views.ready right Q) (Creation.activate addr rt s peers op) (extend a) :=
+    ⟨image,next.closed.openTxn start current⟩
+  obtain ⟨rs,final,b,ran,steps,post⟩ := next.historyOfReceipts online native direct
+    (fun installed ordinary _ _ => World.Execution.Coverage.local_total quiet installed ordinary)
+  have changes := projectStrict steps
+  exact ⟨start,slots,rs,final,b,ran,steps,post,sourceHistory changes,
+    Exact.preserved next.width (current.trans slots) rfl direct changes⟩
+
 end FormalEVM.IR.Auto.Batch.Timed

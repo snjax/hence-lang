@@ -74,6 +74,11 @@ def _prelude(ns, program):
     return imports + program + declarations(ns, address=bool(address_modules(program)), pairs=pair_layout(program))
 
 
+def abi_expression(ns, scope=""):
+    """Reconstruct the complete interface from the local Lean namespace."""
+    return f"({scope}abi.jsonWithErrors (declared_errors {ns.removeprefix('_root_.')}))"
+
+
 def interface(ns):
     return f"""def condition : _root_.{ns}.State → Prop := declared_invariant {ns}
 def events : List Event := declared_events {ns}
@@ -164,7 +169,7 @@ def localActions := locals.filter fun d => !d.header.view
 #eval IR.Auto.Surface.getters fields
 #eval IR.Auto.Update.exportActions plans (declared_errors {ns})
 #eval abi.catalogue
-#eval IO.println (abi.jsonWithErrors (declared_errors {ns})).compress
+#eval IO.println {abi_expression(ns)}.compress
 #eval IO.println (Lean.toJson (abi.methods.map DSL.Fixed.Header.name)).compress
 end FormalEVM.FixedRequest
 """
@@ -619,8 +624,7 @@ def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffi
     imports = ("".join(f"import FormalEVM.{m}\n" for m in MIXED)
                if remote or re.search(r"\berror\b", source) else "")
     declarations, images = image_literals(boot, code, inline_images)
-    abi_json = (f"(abi.jsonWithErrors (declared_errors {ns}))" if re.search(r"\berror\b", source)
-                else "abi.json")
+    abi_json = abi_expression(ns) if re.search(r"\berror\b", source) else "abi.json"
     expected = imports + source + f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest

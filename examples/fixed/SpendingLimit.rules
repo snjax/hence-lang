@@ -1,0 +1,2 @@
+constant available + spent
+post spend 0 < args.n && args.n <= 10 && result.available + args.n == available && result.spent == spent + args.n

@@ -41,7 +41,7 @@ class Rules:
         spec = "".join(specs) + f"""
 namespace FormalEVM.Request
 def Delivery : Prop := {" ∧ ".join(tags)}
-#eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)
+{prop.abi_report(source, "FixedRequest.")}
 end FormalEVM.Request
 """
         terms = ["delivered" + tag for tag in tags]

@@ -22,7 +22,7 @@ def scope(items, versions, modules):
     parts, proofs, specs, names, abi = [], [], [], [], []
     for version, (source, name, files) in zip(versions, items, strict=True):
         remote = "assumptions.json" in files
-        if remote:
+        if remote or re.search(r"\berror\b", source):
             imports.update(dict.fromkeys("import FormalEVM." + m for m in views.MIXED))
         total = "TotalWithPeers" if remote else "Total"
         program = []
@@ -59,6 +59,20 @@ theorem abiPreserved : Timed.KeepsABI Earlier.abi Later.abi := by
   · first | decide +kernel | fail "published method removed or changed (signature, outputs or view)"
   · first | decide +kernel | fail "published event removed or changed (signature or indexed fields)"
 """
+
+
+def error_abi(earlier, later):
+    # Derive both catalogues from the named source modules, not the reachable
+    # REVERTs in the proposed code. Even unused declarations are published.
+    relation = f"Timed.KeepsErrors (declared_errors {earlier}) (declared_errors {later})"
+    proof = f"""
+theorem errorsPreserved : {relation} := by
+  refine Timed.KeepsErrors.checked ?_ ?_ ?_
+  · first | decide +kernel | fail "invalid earlier error ABI or conflicting selector"
+  · first | decide +kernel | fail "invalid later error ABI or conflicting selector"
+  · first | decide +kernel | fail "published error removed or changed (name or argument types)"
+"""
+    return relation + " ∧\n    ", proof
 
 
 def behavior(old, new, *, address=False, pairs=False):
@@ -232,16 +246,18 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None
     providers = extra.providers if extra is not None else []
     namespaces = [*VERSIONS, *(f"Provider{i}" for i in range(1, len(providers) + 1))]
     imports, parts, proofs, specs, names, abi = scope([*items, *providers], namespaces, modules)
+    interfaces = ", ".join(views.abi_expression(n, v + ".") for v, n in zip(namespaces, names, strict=True))
     if providers:
         extra.accounts(specs[2:], abi[2:], specs[1][3])
         specs, names = specs[:2], names[:2]
-    interfaces = ", ".join(f"{v}.abi.json" for v in namespaces)
     keep_abi = keep_abi or keep_behavior
     projection, claim, behavior_proof, witness = (
         behavior(*names, address=address, pairs=pairs) if keep_behavior else ("", "", "", ""))
     if keep_abi:
-        claim = ABI_CLAIM + claim
-        witness = "abiPreserved, " + witness
+        error_claim, error_proof = error_abi(*names)
+        claim = ABI_CLAIM + error_claim + claim
+        behavior_proof = ABI_PROOF + error_proof + behavior_proof
+        witness = "abiPreserved, errorsPreserved, " + witness
     declaration = ""
     if requests is not None:
         declaration, scope_claim, lemma = shared_scope(names, requests, trust)
@@ -256,7 +272,9 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None
             declaration += extra.declarations
             behavior_proof += extra.proof
     else:
-        extend, columns, delivery, preservation, verified = linear_upgrade(specs, address, trust, claim, witness)
+        errors = any(row["type"] == "error" for row in abi[1])
+        extend, columns, delivery, preservation, verified = linear_upgrade(
+            specs, address, trust, claim, witness, errors=errors)
     inputs = f"""
 namespace FormalEVM.Request
 open IR.Auto IR.Auto.Batch
@@ -279,7 +297,7 @@ set_option maxHeartbeats 16000000
 set_option linter.unusedSimpArgs false
 
 {preservation}
-{ABI_PROOF if keep_abi else ""}{behavior_proof}{verified}
+{behavior_proof}{verified}
 end FormalEVM.FixedUpgrade
 """
     expected = "\n".join([*imports, *parts, inputs])
@@ -294,7 +312,7 @@ end FormalEVM.Request
     return json.dumps(abi), expected, proof, binding
 
 
-def linear_upgrade(specs, address, trust, claim, witness):
+def linear_upgrade(specs, address, trust, claim, witness, *, errors=False):
     specifications = []
     for version, ns, boot, code, total in specs:
         suffix = version[0]
@@ -306,8 +324,13 @@ def linear_upgrade(specs, address, trust, claim, witness):
     (∀ a, inv{suffix} a → {version}.condition a) ∧""")
     new = specs[-1][1]
     remote = specs[-1][-1] == "TotalWithPeers"
-    continuation, resume = (("ContinueWithPeers", "resumeWithPeers Later.certified") if remote else
-                            ("Continue", "resume Later.certified (by decide +kernel)"))
+    if remote:
+        continuation, resume = "ContinueWithPeers", "resumeWithPeers Later.certified"
+    else:
+        # Typed reverts use Sequence, whose group mode can also model CALL.
+        # The scan discharges locality on the replacement runtime itself.
+        rule = "resumeScanned" if errors else "resume"
+        continuation, resume = "Continue", f"{rule} Later.certified (by decide +kernel)"
     if address:
         guarantees, proofs = table_layout(specs, pairs=False)
         claim += guarantees
@@ -421,7 +444,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
             else:
                 print(f"Verified proxy creation bytes at {proxy_init}. Append the original constructor arguments.")
     if keep_abi or keep_behavior:
-        print("Preserved all published methods, return types, view flags and indexed event fields.")
+        print("Preserved all published methods, return types, view flags, indexed event fields and declared errors.")
     if keep_behavior:
         print("Verified the original DSL methods on the projected state for each identical request and transcript.")
         print("The comparison covers outputs, logs and failures. Gas and peer availability may change.")

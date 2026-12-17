@@ -7,6 +7,7 @@ namespace FormalEVM.DSL.Exchange.Full
 set_option maxRecDepth 120000
 set_option maxHeartbeats 256000000
 
-theorem translated : Service.Translation raw imports program := ⟨by decide +kernel⟩
+theorem translated : Service.Translation raw imports program :=
+  Service.Translation.staged Exchange.expanded lexed size (by decide +kernel)
 
 end FormalEVM.DSL.Exchange.Full

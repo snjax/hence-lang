@@ -365,8 +365,11 @@ class TestProject(unittest.TestCase):
             self.assertNotEqual(changed.workload.digest, old.workload.digest)
             for tx in (create, call):
                 i = tx["index"] - 1
-                self.assertTrue(old.steps[i].endswith(", []⟩"))
-                self.assertEqual(changed.steps[i], old.steps[i][:-3] + "[(27, [8, 0, 8]), (27, [])]⟩")
+                # The last two transaction fields are access and initialFunds.
+                suffix = ", [], []⟩"
+                self.assertTrue(old.steps[i].endswith(suffix))
+                self.assertEqual(changed.steps[i], old.steps[i].removesuffix(suffix) +
+                                 ", [(27, [8, 0, 8]), (27, [])], []⟩")
                 for bad in (None, {}, [dict(entry, storageKeys=[True])], [dict(entry, address="0xaa")],
                             [dict(entry, storageKeys=["0x00"])], [dict(entry, extra=0)]):
                     tx["accessList"] = bad

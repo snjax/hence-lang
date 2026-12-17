@@ -91,7 +91,10 @@ macro "verify_fixed_post " "with " "[" defs:ident,* "]" " finish " close:tacticS
     refine ⟨_, rfl, ?_⟩
     first | apply queryCheck | apply actionCheck
     intro s c pre ctx
-    simp only [Words, List.flatMap_cons, List.flatMap_nil, Field.layout, List.cons_append,
+    -- Decode words inside Decidable arguments as well. Otherwise the
+    -- reducible guard rules can miss a bind and lose its success premise.
+    simp (config := {implicitDefEqProofs := false, instances := true}) only
+      [Words, List.flatMap_cons, List.flatMap_nil, Field.layout, List.cons_append,
       List.nil_append, List.replicate_succ, List.replicate_zero, Atom.accepts, decide_eq_true_eq, applyArgs, Field.decode, Atom.decode,
       List.headD_cons, List.drop_succ_cons, List.drop_zero, List.length_cons, List.length_nil,
       Field.Denote, Atom.Denote]

@@ -73,7 +73,7 @@ text = false
 
 [[lean_lib]]
 name = "ExchangeActionsProof"
-roots = ["FormalEVM.DSL.Exchange.Actions"]
+roots = ["FormalEVM.DSL.Exchange.ActionTokens"]
 needs = ["exchangeActions"]
 
 [[input_file]]
