@@ -148,6 +148,7 @@ def inputs(work, package, rows):
     assert extra["prefixHistory"]["stop"] == "JournalReplay.Diagnosed"
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
+    assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}
     assert joint["domain"] == "JournalReplay.direct" and joint["value"] == 0 and joint["fee"] is None
     assert joint["keep"] == [True, False]
     assert joint["shared"] == ["requests", "machine journal", "final ledger"]

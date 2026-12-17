@@ -16,6 +16,7 @@ def main(package):
     assert replay["journals"]["selectors"] == "all"
     joint = replay["journals"]["inputs"]["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
+    assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}
     assert joint["coins"] == "Accounted or TokenConflict"
     assert joint["lp"] == "AuthoredHistory or allowance collision"
     assert report["trust"]["sourceProofSHA256"] == replay["certificateSHA256"]

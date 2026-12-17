@@ -105,12 +105,15 @@ def JointHistory (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constru
        else Collision [token] books qs) ∧
       (∀ i, xs[qs.length]? = some i →
         World.Execution.run (i.credit k) i.frame = none ∧
+        i.frame.owner = token ∧ accepts (World.Pure.input i.frame) ∧
+        (project (i.credit k) token).current p.key ≠ a.client.target.val ∧
         ∃ z g, Coverage.Descendant (i.credit k) i.frame z g ∧ Calls.precompile g.codeAt = true)
 
 theorem jointHistory {rejection : Rejects catalog accepts}
     (network : Explained init rt plan ctor encode inv router ds groups pre peers txs roots [token] books complete)
     (probe : Diagnosed (deploy ((init,rt)::peers) txs roots) token accepts p.key)
-    (ledger : PrefixHistory (deploy ((init,rt)::peers) txs roots) token catalog initial p accepts rejection) :
+    (ledger : PrefixHistory (deploy ((init,rt)::peers) txs roots) token catalog initial p accepts rejection)
+    (total : ExceptTotal (deploy ((init,rt)::peers) txs roots) token accepts) :
     JointHistory init rt plan ctor encode inv router ds groups pre peers txs roots token books
       catalog initial p accepts rejection := by
   obtain ⟨a,item,image,links,account⟩ := network
@@ -125,6 +128,14 @@ theorem jointHistory {rejection : Rejects catalog accepts}
   rw [observed] at lp ⊢
   obtain ⟨_,_,played,projected,tokens,keys⟩ := account _ good
   cases Option.some.inj (ran.symm.trans played)
-  exact ⟨ran,projected,tokens,lp.2.2,keys,fun i h => ⟨(stop i h).2.1,(stop i h).2.2.1⟩⟩
+  refine ⟨ran,projected,tokens,lp.2.2,keys,?_⟩
+  intro i h
+  have single : direct a [i] = true := direct.iff.mpr (by
+    intro j m
+    cases List.mem_singleton.mp m
+    exact direct.iff.mp directInputs i (List.mem_of_getElem? h))
+  obtain ⟨_,stuck,native,other⟩ := stop i h
+  obtain ⟨own,hit⟩ := total a image _ qs k (Bool.and_eq_true_iff.mp good).1 ran i single stuck
+  exact ⟨stuck,own,hit,other own hit,native⟩
 
 end FormalEVM.IR.Auto.Batch.JournalReplay

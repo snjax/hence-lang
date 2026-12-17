@@ -147,7 +147,7 @@ def Root.permits (r : Root) (f : World.Frame) :=
 def Allowed (roots : List Root) (client : World.Address) (f : World.Frame) :=
   f.codeAt = f.owner ∧ (f.owner = client ∨ ∃ r ∈ roots, r.permits f)
 
-private theorem leaf {roots : List Root} {j : State} {f : World.Frame}
+theorem receiptOfPermitted {roots : List Root} {j : State} {f : World.Frame}
     (checked : publicRoles roots j.ledger.code = true)
     (selected : ∃ r ∈ roots, r.permits f) :
     ∃ o, World.Execution.run j f = some o ∧ o.observed = [] := by
@@ -272,7 +272,7 @@ theorem mixedFromActivation {init rt : Bytes} {plan : Timed.Plan} {ctor : Constr
     · cases step.step with
       | abort _ back => rw [back]; exact free
       | commit _ _ _ _ _ _ _ _ _ release => rwa [owner] at release
-  obtain ⟨o,actual,quiet⟩ := leaf (j:=k) (roots:=roots) (by rw [same];exact selected)
+  obtain ⟨o,actual,quiet⟩ := receiptOfPermitted (j:=k) (roots:=roots) (by rw [same];exact selected)
     (choices.resolve_left owner)
   have diff := Remote.Between.unobserved actual quiet
   have image := Remote.keepImages same actual

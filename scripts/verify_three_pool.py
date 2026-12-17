@@ -265,7 +265,8 @@ def replay_report(history, trust, requests=None):
         scope="every maximal executed prefix from activation", value=0, fee=None, keep=[True, False],
         calldata="any on pool, coins and LP", shared=["requests", "machine journal", "final ledger"],
         pool="Projected", coins="Accounted or TokenConflict", lp="AuthoredHistory or allowance collision",
-        stop="first unsupported request reaches a precompile")
+        stop="first unsupported request reaches a precompile",
+        onlyAt=dict(target="lp", method="set_name", issuer="different from pool"))
     inputs["probed"] = dict(
         inputs["automatic"], domain="JournalReplay.complete", calldata="any on pool, coins and LP",
         selected=True, diagnostic=dict(
@@ -536,15 +537,20 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
       [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 lpAddress CurveLP.code = true)
     ThreePool.authorizedByPool
   have probe := IR.Auto.Batch.JournalReplay.probed (providers := [lpAddress]) journals origins query checked
-  have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog) ThreePool.certified
+  have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog)
+    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
     ThreePool.fixedPeers services active journals present (by native_decide)
+    (ThreePool.certified.network routes network) access
+    (IR.Auto.Batch.JournalReplay.requestsExcept.sound registered
+      (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
+        (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
   have cert := CurveLP.installedText
   unfold CurveLP.InstalledText at cert
   have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory (fun _ => CurveLP.External.rejection)
-    probe.2 foreign startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
+    probe.2 foreign.1 startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
     IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
-    localProof, probe.1, ?_, ?_, IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix,
+    localProof, probe.1, ?_, ?_, IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix foreign.2,
     selectedJournal.probed, admissible, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
