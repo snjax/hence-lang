@@ -56,6 +56,17 @@ private def replaceQuery (books : Books) (q : DSL.Interaction) : Except String B
   let model := {lp with program := .bounded p}
   return [(303,{i with model, dispatch := routes model.program true})]
 
+/-- The same executed child must also satisfy the queried contract's own DSL.
+A caller that accepts several owner values cannot conceal a changed view. -/
+private def checkOwner (node : FrameReplay.Node) (d : DSL.Fixed.Endpoint Nat) :
+    Except String Unit := do
+  let .frame _ f out [(.staticCall,.frame _ g r [] _)] _ := node | throw "expected owner frame"
+  let model : ProjectReplay.Model Nat :=
+    {ctor := ⟨[],fun _ _ => pure 111⟩, methods := [d], slots := fun n => [n]}
+  let t : ProjectReplay.Transaction :=
+    ⟨none,f.sender,f.owner,f.data,f.gas,0,0,out.exit,[],[⟨.staticCall,g.sender,g.owner,g.data,r.exit⟩]⟩
+  ProjectReplay.checkViews [(EVM.methodID d.header.canonical,d)] model 202 111 t
+
 private def exercise : Except String Unit := do
   let start ← boot
   let x := List.replicate 64 (0x80 : UInt8)
@@ -67,6 +78,14 @@ private def exercise : Except String Unit := do
   let .frame j g r [] z := child | throw "missing owner"
   if g.codeAt != 202 || g.sender != 303 || r.exit != .returned (EVM.write 32 111) then
     throw "owner result differs"
+  let owner : DSL.Fixed.Endpoint Nat :=
+    DSL.Fixed.query "owner" [] .address fun s _ => DSL.Fixed.Flow.done s
+  checkOwner node owner
+  rejected (checkOwner node (DSL.Fixed.query "owner" [] .address fun s _ => DSL.Fixed.Flow.done (s+1)))
+    "DSL output differs"
+  rejected (checkOwner node {owner with header.view := false}) "invalid nested view"
+  rejected (checkOwner node {owner with
+    body := fun s _ _ => pure {state := s+1, values := [s]}}) "nested view changes client state"
   let q : DSL.Interaction := ⟨.scalar "issuer",DSL.CurveLP.owner,[],.abi,.closed⟩
   let wrongTarget ← replaceQuery state.2 {q with target := .addr 101}
   rejected (visit 16 wrongTarget node) "query frame differs"

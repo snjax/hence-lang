@@ -268,5 +268,6 @@ def firstDivergence {σ : Type} (models : List Model) (images : ProjectReplay.Im
     Option (Nat × String) :=
   if models.isEmpty || !(models.map Model.image).Nodup then some (0,"invalid leaf models")
   else ProjectReplay.monitor annotated [] (inspect models) (missing models) images client txs
+    (models.any (·.staticQueries))
 
 end FormalEVM.IR.Auto.Batch.LeafReplay

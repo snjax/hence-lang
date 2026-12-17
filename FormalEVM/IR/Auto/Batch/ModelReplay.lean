@@ -78,13 +78,29 @@ def checkStorage (m : Model σ) (s : σ) (read : Nat → Nat) : Except String Un
   for (k, v) in m.cells s do
     if read k != v then throw s!"DSL indexed slot {k} differs"
 
+/-- A provider may query deployed client views from a direct call. The machine
+has already matched these children against the receipt. Only isolated views,
+with no changes to the observed client state, are admitted here. -/
+def checkViews (routes : List (Nat × Endpoint σ)) (m : Model σ) (a : Address) (s : σ)
+    (t : Transaction) : Except String Unit := do
+  for c in t.children do
+    if c.target == a then
+      if c.sender != t.target || c.kind != .staticCall then throw "expected static view"
+      let [(_,d)] := routes.filter (·.1 == EVM.read 4 c.input) | throw "unknown nested selector"
+      if !d.header.view || c.input.length < d.header.size then throw "invalid nested view"
+      let next ← stepModel routes s {t with
+        target := a, sender := c.sender, input := c.input
+        result := c.result, children := [], logs := []}
+      if m.slots next != m.slots s || m.cells next != m.cells s then
+        throw "nested view changes client state"
+
 /-- Rejection is explicit for any transaction on which the DSL cannot be
 replayed. In particular an underfunded EVM call cannot satisfy a successful
 source transition. Peers use their ordinary bytecode certificates. -/
 def monitor {α β : Type} (runner : Runner α)
     (initial : β) (visit : Transaction → State → Option α → β → Except String β)
-    (checkFinal : β → Option String) (images : Images) (m : Model σ) (txs : List Transaction) :
-    Option (Nat × String) := Id.run do
+    (checkFinal : β → Option String) (images : Images) (m : Model σ) (txs : List Transaction)
+    (views : Bool := false) : Option (Nat × String) := Id.run do
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical, d)
   let mut j : State := {ledger := {state := {}}}
   let mut books := initial
@@ -107,6 +123,8 @@ def monitor {α β : Type} (runner : Runner α)
         match stepModel routes s t with
         | .error msg => return some (i,msg)
         | .ok r => client := some (a,r)
+      else if views then
+        if let .error msg := checkViews routes m a s t then return some (i,msg)
     if let some (a,s) := client then
       if let .error msg := checkStorage m s (j.ledger.state.current a) then
         return some (i,msg)

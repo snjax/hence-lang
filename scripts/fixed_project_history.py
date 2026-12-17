@@ -39,10 +39,12 @@ class Workload:
                                   for q in requests))
 
 
-def read(path, client, fields, indices):
+def read(path, client, fields, indices, *, static_from=()):
     if not isinstance(client, str) or not client or client in fields:
         raise ValueError("history.clientRole must be distinct from provider roles")
     roles = dict(zip(fields, indices, strict=True))
+    if not set(static_from) <= roles.keys():
+        raise ValueError("static query must originate from a provider")
     roles[client] = 0
     dest, addresses, counts = {}, {}, Counter()
     requests = [[] for _ in range(1 + max(indices))]
@@ -72,8 +74,13 @@ def read(path, client, fields, indices):
             raise ValueError("history destination has no preceding deployment")
         role = dest[target]
         if parent is None:
-            if row.get("role") != role or row["type"] != "CALL" or (role != client and row["children"]):
+            if (row.get("role") != role or row["type"] != "CALL" or
+                    (role != client and role not in static_from and row["children"])):
                 raise ValueError("expected a direct call to its declared role")
+        elif dest[parent.lower()] in static_from:
+            if (role != client or request[0] != int(parent, 16) or
+                    row["type"] != "STATICCALL" or request[1]):
+                raise ValueError("expected isolated static query from provider to client")
         elif (role == client or request[0] != int(parent, 16) or
               row["type"] not in ("CALL", "STATICCALL") or (row["type"] == "STATICCALL" and request[1])):
             raise ValueError("expected a child call from the client to a provider")

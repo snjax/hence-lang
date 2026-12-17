@@ -81,7 +81,7 @@ PROVIDERS = (2, 1, 1, 1)
 def receipts(folder):
     from fixed_project_history import read as read_history
     from fixed_project_replay import Replay
-    trace = read_history(folder / "history.jsonl", "pool", ROLES, PROVIDERS)
+    trace = read_history(folder / "history.jsonl", "pool", ROLES, PROVIDERS, static_from=("lp",))
     if any("timestamp" not in row for row in trace.trace):
         raise ValueError("ThreePool history requires each block timestamp")
     return Replay(trace, folder / "gas.tsv", LABEL)
@@ -96,6 +96,12 @@ LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfe
 LP_METADATA = ["minter", "decimals", "set_minter", "name", "symbol"]
 LP_METHODS = LP_CORE + LP_METADATA
 LP_WRITABLE = LP_CORE + ["approve", "transferFrom"] + LP_METADATA
+
+
+def lp_queries(history):
+    # The selector set and both visit counts are independently checked in Lean.
+    return sum(row["role"] == "lp" and row["type"] == "CALL" and
+               row["input"].lower().startswith("0xe1430e06") for row in history.workload.trace)
 
 
 def lp_frames(history, cut):
@@ -154,6 +160,15 @@ def replay_report(history, trust):
     lp = dict(check="LeafReplay.firstDivergence", model="DSL.CurveLP.program", methods=13,
               scope="supplied trace only, direct and nested, sampled and written slots",
               excluded=["set_name"])
+    if queries := lp_queries(history):
+        lp.update(methods=14, excluded=[], queries=dict(
+            method="set_name", visits=queries, scope="supplied trace only",
+            requires=["canonical bounded strings", "isolated STATICCALL to deployed pool view"],
+            check="executed query, client DSL reply and logical LP string values"))
+        writable = lp_history["writable"]
+        writable["sampledVisits"] -= queries
+        writable.update(excluded=["set_name"], selectors="exactly local LeafReplay.tags",
+                        scope="local covered histories only, checked LP keys")
     journals = dict(theorem="ProjectReplay.NetworkFromActivation", calls="arbitrary", selectors="all",
                     contracts=["pool", *ROLES], requires=["Request.payable", "directEntry", "Coverage.Ordinary"],
                     result=["driveJournal", "order", "codePreserved", "FixedNetwork.Path", "Exact", "DSL.Fixed.History"],
@@ -167,9 +182,11 @@ def replay_report(history, trust):
 def trace_binding(history):
     # Keep the literal images in the statement. Execution must use these
     # exact bytes even when the caller supplied different peer image files.
+    queries = lp_queries(history)
+    model = "lpProbe" if queries else "lpModel"
     definition, claim, _, _ = history.render(
         0, ROLES, PROVIDERS, "DSL.ThreePool", "native_decide", targets="ThreePool.peerAddresses",
-        slots="ThreePool.storage", replay="Batch.LeafReplay.firstDivergence [lpModel]")
+        slots="ThreePool.storage", replay=f"Batch.LeafReplay.firstDivergence [{model}]")
     coins = literal("init1", peer_image(ROOT / "backend/token.creation.hex"))
     lp = literal("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
     defs = ("open IR.Auto IR.Auto.Batch\ndef init0 := boot\ndef image0 := body\n"
@@ -195,15 +212,25 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
     for i, base in enumerate(bases):
         defs += f"def issuer{i} : World.Address := {base['issuer']}\n"
         defs += f"def setup{i} := ((trace0.drop {handoff}).take {i}).map ProjectReplay.setup\n"
-    defs += f"""def lpFrames := ProjectReplay.sampledVisits trace0 {handoff} lpAddress
-def lpKeys := Leaf.Ledger.collect lpAddress lpFrames
+    total = lp_frames(history, handoff)
+    extra = ""
+    if queries:
+        defs += f"""def lpProbe := CurveLP.Replay.withQueries lpModel
+def lpInputs := ProjectReplay.sampledVisits trace0 {handoff} lpAddress
+def lpFrames := lpInputs.filter fun f => EVM.read 4 f.data != EVM.methodID "set_name(string,string)"
+"""
+        extra = f"""LeafReplay.tags lpProbe = lpTags ++ [EVM.methodID "set_name(string,string)"] ∧
+    lpInputs.length = {total} ∧ """
+    else:
+        defs += f"def lpFrames := ProjectReplay.sampledVisits trace0 {handoff} lpAddress\n"
+    defs += """def lpKeys := Leaf.Ledger.collect lpAddress lpFrames
 def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h.canonical
 """
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ lpTags.length = 13 ∧ {claim}) ∧
   (lpVisits.length = {visits} ∧ lpCatalog.covers lpAddress lpVisits = true ∧
     lpCatalog.entries.map (·.name) = {json.dumps(LP_METHODS)}) ∧
   (∃ h : Leaf.Ledger.separated lpKeys = true,
-    lpFrames.length = {lp_frames(history, handoff)} ∧
+    {extra}lpFrames.length = {total - queries} ∧
     (CurveLP.External.withKeys ⟨lpKeys, h⟩).covers lpAddress lpFrames = true ∧
     lpTags.eraseDups.length = 13 ∧
     (lpSelectors (CurveLP.External.withKeys ⟨lpKeys, h⟩)).mergeSort = lpTags.mergeSort) ∧
