@@ -11,7 +11,7 @@ private def image (rt : EVM.Bytes) : EVM.Bytes × EVM.Bytes :=
   ([0x60,rt.length.toUInt8,0x60,0x0a,0x5f,0x39,0x60,rt.length.toUInt8,0x5f,0xf3] ++ rt,rt)
 private def images : Images := [image code, image code]
 private def deploy (index : Nat) (sender addr : Address) (now : Fin EVM.modulus) : Deploy :=
-  let d : Deploy := ⟨index,sender,addr,[],100000,0,now,{}⟩
+  let d : Deploy := {index, sender, addr, data := [], gas := 100000, paid := 0, now, post := {}}
   match Creation.run (image code).1 d.request with
   | .created _ state paid => {d with post := state, paid}
   | _ => d
