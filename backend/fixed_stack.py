@@ -1,6 +1,6 @@
 """Reinvest shorter address and pair-key paths in a fallthrough event return.
 
-Only rewrite complete instruction windows of a local image. The caller links
+Only rewrite complete instruction windows inside local methods. The caller links
 both schedules and prices the actual constructor. Byte replay rediscovers the
 windows without an optimization profile and lifts each selected instruction.
 """
@@ -13,7 +13,7 @@ def hint(code):
         "6004358060", "59525960243580595f20", "5952596020604435595f20"))
 
 
-def schedule(image, names, getters, joins):
+def schedule(image, names, getters, joins, *, private_return=True):
     """Propose a faster schedule for the same method graph, or no change."""
     source = image.source.copy()
     starts = {token: i+1 for i, token in enumerate(source) if token.endswith(".body:")}
@@ -62,7 +62,10 @@ def schedule(image, names, getters, joins):
             label = move.reply[0]
             inline.append((start, len(before), after.split()))
 
-    if inline:
+    if inline and not private_return:
+        # Keep the shared logging epilogue when optimizing a guarded client.
+        edits.extend(inline)
+    elif inline:
         # Inline only a shared LOG3 followed by a complete boolean return.
         # Preserve sharing whenever any other edge still uses this label.
         reply = "LOG3 1 0 STORE 32 0 RETURN".split()

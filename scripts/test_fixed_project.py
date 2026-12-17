@@ -173,6 +173,8 @@ class TestProject(unittest.TestCase):
                 expected = project.automatic_profiles(False, latest=True, paired_client=example == POOL)
                 self.assertTrue(expected["client"]["minimax_dispatch"])
                 expected["client"]["minimax_dispatch"] = False
+                if example == POOL:
+                    expected["client"]["stack_windows"] = True
                 self.assertEqual(plan.profiles, expected)
             for invalid in ([], {}, {"token": 1}, {"client": -1}, {"providers": True}, {"client": 1.5}):
                 with self.assertRaisesRegex(ValueError, "expectedCalls"):

@@ -526,8 +526,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     minimax_dispatch minimizes the worst selector path first, then the
     usual forecast cost among eligible layouts with that same maximum.
     """
-    if type(stack_windows) is not bool or (stack_windows and (guarded or match_code is not None)):
-        raise ValueError("stack_windows is a direct-entry build hint")
+    if type(stack_windows) is not bool or (stack_windows and (
+            (guarded and not isinstance(getters, fixed.PairGetters)) or match_code is not None)):
+        raise ValueError("stack_windows requires direct-entry or a guarded pair client build")
     if type(packed_entry) is not bool or (packed_entry and (guarded or match_code is not None)):
         raise ValueError("packed_entry is a direct-entry build hint")
     if allowance_mix is not None and (match_code is not None or skip_unlimited or
@@ -645,7 +646,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     sources = {}
-    replay_stack = not guarded and match_code is not None and fixed_stack.hint(match_code)
+    replay_stack = (match_code is not None and (not guarded or isinstance(getters, fixed.PairGetters))
+                    and fixed_stack.hint(match_code))
     hint = None if packed_entry else _body_hint(match_code, methods, guarded)
     prices = fixed_dispatch.Pricing(methods, creation_plan, call_weights)
     moduli = ()
@@ -684,7 +686,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             _fold_pair_keys(image, names, literals, compact_pairs, size_keys=size_keys)
 
         if windows:
-            image = fixed_stack.schedule(image, names, getters, joins)
+            image = fixed_stack.schedule(image, names, getters, joins, private_return=not guarded)
             if image is None:
                 return None
 
@@ -1130,7 +1132,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         variants = [dict(v, windows=True) for v in variants] + variants
     selected = None
     for options, (layout, gains) in product(variants, layouts):
-        if layout.get("prefixes") and options != full and not options.get("compact_sequences"):
+        if layout.get("prefixes") and options != full and not options.get("compact_sequences") and not (
+                guarded and options == dict(full, windows=True)):
             continue
         try:
             gains = gains.copy()
@@ -1153,9 +1156,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 linked, choice, methods, creation_plan, expected_calls, call_weights, difference,
                 minimax=minimax_dispatch, price_headers=price_headers):
             linked, best, selected = choice, gains, options | layout
-    if place_methods and selected is not None and (
+    attach = place_methods and selected is not None and (
             sum(bool(c.writes or c.effect) for c in calls) >= 2 or
-            (share_reads and selected.get("read_helpers"))):
+            bool(share_reads and selected.get("read_helpers")))
+    if attach:
         # Reprice every shared read entry with and without adapter fallthrough.
         # Moving a run to the busiest site can widen jumps or prevent a shorter
         # header. Limit this search to the winner of the main layout sweep.
@@ -1164,7 +1168,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         # Spend the saved bytes on faster exits only within the selected
         # deployment budget. Keep the router, selector order and all guards.
         try:
-            faster = candidate(False, windows=True, **selected)
+            faster = candidate(False, windows=True, attach=attach, costs={}, **selected)
         except fixed_dispatch.RuntimeTooLarge:
             faster = None
         if (faster and faster[1] == linked[1] and faster[3:] == linked[3:]

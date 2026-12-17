@@ -139,6 +139,8 @@ def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, gua
         # even in a client that also calls other contracts. Keep its guard.
         client.update(compact_debits=True, compact_indexed=True, fuse_widths=True,
                       size_keys=True, early_topic=True)
+        if cost:
+            client["stack_windows"] = True
     providers = dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
                      compact_indexed=True, compact_pairs=True, place_getters=True)
     if entry:

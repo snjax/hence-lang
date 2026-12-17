@@ -84,6 +84,27 @@ class Packed(unittest.TestCase):
             if image.encoding == "packed":
                 self.assertEqual(image.mode, 11)
 
+    def test_guarded_windows(self):
+        from test_fixed_move_layout import catalogue, paths
+        hints = fixed_project.automatic_profiles(True, cost=True, paired_client=True)["client"]
+        self.assertTrue(hints.pop("stack_windows"))
+        for base, horizon in ((3, 40), (256, 5000), (2**160, 40)):
+            opts = catalogue(base, unlimited=base != 256)
+            before, after = [compile_runtime(**opts, **hints, expected_calls=horizon, stack_windows=flag)
+                             for flag in (False, True)]
+            self.assertLess(fixed_dispatch.deployment(after.code, None), fixed_dispatch.deployment(before.code, None))
+            self.assertTrue(after.guarded)
+            self.assertEqual(after.code[:5], before.code[:5])
+            for image in (before, after):
+                self.assertEqual(compile_runtime(**opts, match_code=image.code), image)
+                self.assertEqual([p.count(".store") for p in paths(image)], [1, 3, 2])
+            if horizon == 40:
+                # The permission update uses the scratch size twice and still
+                # shares its exit. Alter a stack operand before the hash.
+                i = after.code.index(bytes.fromhex("598359525960243580595f20")) + 1
+                with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                    compile_runtime(**opts, match_code=after.code[:i] + b"\x84" + after.code[i+1:])
+
     def test_stack_repricing_and_byte_recovery(self):
         from test_fixed_move_layout import catalogue, paths
         hints = fixed_project.automatic_profiles(True, stack=True)
