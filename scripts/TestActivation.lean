@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.Activation
+import FormalEVM.IR.Auto.Batch.MixedTokens
 
 /-! Minimal deployment setup for testing activation without the production
     profiles. The same bytecode is deployed twice at distinct addresses. -/
@@ -58,5 +58,33 @@ example : ¬exposed.admits {incoming with data := EVM.write 4 0x266cf108} := by
 example : ¬exposed.admits {incoming with codeAt := 304} := by
   unfold ProjectReplay.Root.admits exposed
   decide
+
+open World.Execution
+
+-- A direct approve followed by an indirect transferFrom. Even if the
+-- parent reverts, both entries are used to infer the storage domain.
+private def token : Book := ⟨303,101⟩
+private def approved : World.Frame :=
+  {incoming with data := EVM.write 4 0x095ea7b3 ++ EVM.write 32 202 ++ EVM.write 32 12}
+private def delegated : World.Frame :=
+  {incoming with
+    sender := 202
+    data := EVM.write 4 0x23b872dd ++ EVM.write 32 101 ++ EVM.write 32 404 ++ EVM.write 32 7}
+private def receipt : Outcome := ⟨{ledger := {state := {}}},.returned [],1,[]⟩
+private def touched := frames [{frame := approved},{frame := {incoming with owner := 202,codeAt := 202}}]
+  [receipt,{receipt with exit := .reverted [], observed := [⟨.call 0,delegated,.returned [],0⟩]}]
+
+private def ledger (unexpected : Nat := 0) : World.Calls.Ledger Accounts :=
+  {state := {current := fun target k => if target != 303 then 0 else
+    if k == Token.balanceSlot 101 then DSL.Examples.Token.supply else
+    if k == Token.balanceSlot 404 then unexpected else 0}}
+
+#guard (domain token touched).map Token.Cell.key ==
+  ([.balance 101,.allowance 101 202,.balance 101,.balance 404,.allowance 101 202] :
+    List Token.Cell).map Token.Cell.key
+#guard prepared token (ledger 0) (domain token touched)
+#guard !prepared token (ledger 1) (domain token touched)
+#guard !prepared ⟨303,102⟩ (ledger 0) (domain ⟨303,102⟩ touched)
+#guard !checkBooks init code [(init,code)] [other,deploy] [token]
 
 end TestActivation

@@ -88,7 +88,7 @@ def receipts(folder):
 
 
 def build_replay():
-    lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay", "FormalEVM.IR.Auto.Batch.Activation")
+    lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay", "FormalEVM.IR.Auto.Batch.MixedTokens")
 
 
 def replay_report(history, trust):
@@ -98,7 +98,10 @@ def replay_report(history, trust):
                       accounting="represented peer states and separated token keys",
                       interleaved=dict(theorem="ProjectReplay.MixedFromActivation",
                                        coins=list(ROLES[1:]), lp="ABI selectors except set_name",
-                                       result="exact client storage and DSL history, no peer accounting"))
+                                       result="exact client storage and DSL history",
+                                       accounting="ProjectReplay.TokenAccounting",
+                                       scope="sampled coin balances and allowances or checked extension",
+                                       excluded="LP accounting"))
     return dict(**history.report(), activation=activation, certificateSHA256=trust["sourceProofSHA256"])
 
 
@@ -119,6 +122,9 @@ def trace_binding(history):
   (DSL.CurveLP.program.abi.functions.filter (fun h => h.name != "set_name")).map
     (fun h => EVM.methodID h.canonical)
 def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
+    creators = {t["role"]: int(t["from"], 16) for t in history.workload.trace if t["type"] == "CREATE"}
+    books = [f"⟨{addresses[key]},{creators[key]}⟩" for key in ROLES[1:]]
+    defs += "def books : List ProjectReplay.Book := [" + ", ".join(books) + "]\n"
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ {claim}) ∧
   ProjectReplay.FromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
@@ -126,6 +132,7 @@ def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
   ProjectReplay.MixedFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     ThreePool.effects [(init1,image1),(init2,image2)] trace0 roots ∧
+  ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
 """
     proof = """  have network : IR.Auto.FrameProof.Remote.networkChecks ThreePool.code ThreePool.roles
       [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
@@ -133,14 +140,16 @@ def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
   obtain ⟨_,_,routes,_,_,_,_,bound,assets,_,_,_,total,_⟩ := linked
   have active := IR.Auto.Batch.ProjectReplay.fromActivation total assets
     (peers := [(init1,image1),(init2,image2)]) (txs := trace0) (by native_decide)
-  refine ⟨ThreePool.link network, ?_, active, ?_, ?_⟩
-  · native_decide
-  · exact IR.Auto.Batch.ProjectReplay.mixedFromActivation ThreePool.certified ThreePool.fixedPeers routes
+  have mixed := IR.Auto.Batch.ProjectReplay.mixedFromActivation
+      (roots := roots) ThreePool.certified ThreePool.fixedPeers routes
       (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
       bound active (by native_decide)
+  refine ⟨ThreePool.link network, ?_, active, mixed, ?_, ?_⟩
+  · native_decide
+  · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
 """
     return ("import FormalEVM.IR.Auto.Batch.ModelReplay\n"
-            "import FormalEVM.IR.Auto.Batch.Activation\n", defs, statement, proof)
+            "import FormalEVM.IR.Auto.Batch.MixedTokens\n", defs, statement, proof)
 
 
 def request(files, *, peers=None, native_images=False, history=None):

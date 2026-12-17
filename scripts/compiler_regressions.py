@@ -136,7 +136,7 @@ def controls(linked):
     # Build their entry modules even when the example has no recorded history.
     modules.extend(["IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.CompareReplay",
                     "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
-    modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.Activation"])
+    modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens"])
     probes = ["ServiceEffects", "ServiceTrace", "FixedMeasure", "FixedProperties",
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]
     modules.extend(["IR.Auto.WorldProperty", "IR.Auto.FrameGas", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])

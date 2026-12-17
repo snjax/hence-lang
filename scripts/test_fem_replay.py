@@ -88,8 +88,11 @@ def check(report, folder, market, compare):
                                                  theorem="ProjectReplay.MixedFromActivation",
                                                  coins=["coin0", "coin1", "coin2"],
                                                  lp="ABI selectors except set_name",
-                                                 result="exact client storage and DSL history, no peer accounting"))
-        for check_name in ("ProjectReplay.activation", "ProjectReplay.access"):
+                                                 result="exact client storage and DSL history",
+                                                 accounting="ProjectReplay.TokenAccounting",
+                                                 scope="sampled coin balances and allowances or checked extension",
+                                                 excluded="LP accounting"))
+        for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.checkBooks"):
             assert any(check_name in row["claim"] for row in trust["additional"])
     if compare:
         assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),

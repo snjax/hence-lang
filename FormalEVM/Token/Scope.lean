@@ -42,17 +42,18 @@ theorem separated_sound {ks : List Cell} (h : separated ks = true) {k : Cell}
   have p := List.all_eq_true.mp (List.all_eq_true.mp h k mem) j hj
   exact (of_decide_eq_true p |>.resolve_left ne).symm
 
-theorem supported {sender : Nat} {calls : List Boundary} {extra : List Cell}
-    (h : separated (cells sender calls extra) = true)
-    {b : Boundary} (hb : b ∈ calls) (caller : b.message.env.caller < 2^160) :
-    b.message.Supported (tracked (cells sender calls extra)) := by
+/-- Any checked domain containing this message's keys suffices. The
+    calldata, sender and value need not occur in the sample used to infer it. -/
+theorem supportedBy {ks : List Cell} (h : separated ks = true) {a : Message}
+    (hb : ∀ k ∈ a.touched, k ∈ ks) (caller : a.env.caller < 2^160) :
+    a.Supported (tracked ks) := by
   refine ⟨caller,?_⟩
   intro m ok
-  have inc : ∀ k ∈ footprint b.message.input b.message.env m,
-      tracked (cells sender calls extra) k := by
+  have inc : ∀ k ∈ footprint a.input a.env m,
+      tracked ks k := by
     intro k hk
     rw [← Message.touched_valid ok] at hk
-    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨b,hb,hk⟩)
+    exact hb k hk
   have sep := @separated_sound _ h
   cases m <;> simp only [footprint,Covers] at inc ⊢
   all_goals first | trivial | exact inc _ (.head _) | exact sep (inc _ (.head _)) | skip
@@ -61,6 +62,13 @@ theorem supported {sender : Nat} {calls : List Boundary} {extra : List Cell}
   · exact ⟨⟨inc _ (.head _),inc _ (.tail _ (.head _)),
       sep (inc _ (.head _)),sep (inc _ (.tail _ (.head _)))⟩,
       inc _ (.tail _ (.tail _ (.head _))),sep (inc _ (.tail _ (.tail _ (.head _))))⟩
+
+theorem supported {sender : Nat} {calls : List Boundary} {extra : List Cell}
+    (h : separated (cells sender calls extra) = true)
+    {b : Boundary} (hb : b ∈ calls) (caller : b.message.env.caller < 2^160) :
+    b.message.Supported (tracked (cells sender calls extra)) := by
+  exact supportedBy h (fun _ hk =>
+    List.mem_append_right _ (List.mem_flatMap.mpr ⟨b,hb,hk⟩)) caller
 
 def CorrectHistory (sender addr gas : Nat) (access : Deployment.AccessList)
     (calls : List Boundary) (extra : List Cell := []) : Prop :=
