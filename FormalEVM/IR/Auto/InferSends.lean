@@ -67,7 +67,7 @@ private def kind (field : Expr) : MetaM Atom := do
     let atom ← whnf ty.appArg!
     if atom.isConstOf ``Atom.uint then return .uint
     if atom.isConstOf ``Atom.address then return .address
-  throwError "expected a uint256 or address field for an external action, got {field}"
+  throwError "expected a uint256 or address field for a Fixed action, got {field}"
 
 private abbrev Params := Array (Expr × Atom)
 
@@ -200,8 +200,8 @@ private def callerValue (book state post sender : Expr) : MetaM Expr := do
 
 /-- Use a single symbolic slot after the scalar prefix. This is an operand
 index, not a storage layout or a bound on the domain of the book. -/
-private def lowerBook (book state ctx encode d result : Expr) (args operands temps : Array Expr) :
-    MetaM Expr := do
+private def lowerBook (book state ctx encode d result : Expr) (args operands temps : Array Expr)
+    (allowEmpty := true) : MetaM Expr := do
   let sender := mkApp (mkConst ``Context.sender) ctx
   Update.withTemps ctx args operands temps result fun values tests body => do
     let done ← whnf body
@@ -213,7 +213,7 @@ private def lowerBook (book state ctx encode d result : Expr) (args operands tem
     -- the specialized post-state to the normal write and log lowering.
     let encoded ← mkListLit (mkConst ``Nat) (fields.push cell).toList
     let terminal := Lean.mkLambda `_ .default (← inferType state) encoded
-    let plan ← Update.lowerContinuation ctx terminal d body args operands values true
+    let plan ← Update.lowerContinuation ctx terminal d body args operands values allowEmpty
     mkAppM ``Update.Plan.mk #[← mkAppM ``Update.Plan.header #[plan], toExpr tests.toList,
       ← mkAppM ``Update.Plan.writes #[plan], ← mkAppM ``Update.Plan.logs #[plan]]
 
@@ -226,15 +226,36 @@ private def effect? (leading : Array Update.Test) (post : Expr) : MetaM (Option 
     if empty then return none
   return some (← mkAppM ``Prod.mk #[toExpr leading.toList,post])
 
+private def withInputs {α : Type} [Inhabited α] (d : Expr) (k : Array Atom → Array Expr → MetaM α) :
+    MetaM α := do
+  let inputs ← elements d.appFn!.appArg!
+  let types ← inputs.mapM kind
+  let decls := inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
+  withLocalDeclsD decls (k types)
+
+/-- Local actions use the same caller cell and simultaneous writes as the
+terminal step of an external action. A local update must have an effect. -/
+elab "infer_caller_updates " ds:term " using " enc:term " with_book " projection:term : term => do
+  let book ← Term.elabTerm projection none
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let book ← instantiateMVars book
+  Update.withSelection ds enc none fun state ctx encode slots methods => do
+    let operands := slots.push (mkApp2 book state (mkApp (mkConst ``Context.sender) ctx))
+    let rows ← methods.mapM fun d => do
+      let d := d.consumeMData
+      unless d.isAppOfArity ``action 4 || d.isAppOfArity ``ackAction 4 do
+        throwError "expected a local Fixed action, got {d}"
+      withInputs d fun _ args => do
+        let body := mkAppN d.appArg! (#[state,ctx] ++ args)
+        lowerBook book state ctx encode d body args operands #[] false
+    mkListLit (mkConst ``Update.Plan) rows.toList
+
 private def infer? (state ctx encode : Expr) (book : Option Expr) (slots : Array Expr) (d : Expr) :
     MetaM (Option Inferred) := do
   let d := d.consumeMData
   unless hasSend d do return none
   unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action for an external call"
-  let inputs ← elements d.appFn!.appArg!
-  let types ← inputs.mapM kind
-  let decls := inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
-  withLocalDeclsD decls fun vars => do
+  withInputs d fun types vars => do
     let params := vars.zip types
     let mut body ← normalize (mkAppN d.appArg! (#[state,ctx] ++ vars))
     let mut caller := none

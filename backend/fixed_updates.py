@@ -30,6 +30,37 @@ def load_local(module, declaration):
     return Updates(rows)
 
 
+@dataclass(frozen=True)
+class CallerSlot:
+    base: int
+
+    def __str__(self):
+        return f"CALLER {self.base} ADD"
+
+
+def caller_row(row, width):
+    """Resolve the one virtual cell of a local book update before scheduling.
+
+    Use the same hashable key for guards, snapshots, stores and log sources,
+    so overwrites and retained reads see the same aliases as scalar updates.
+    """
+    if type(width) is not int or not 0 < width <= 2**256 - 2**160:
+        raise ValueError("invalid local caller column")
+
+    def key(i):
+        if type(i) is not int or not 0 <= i <= width:
+            raise ValueError("slot outside the caller column")
+        return CallerSlot(width) if i == width else i
+
+    def source(x):
+        return ["slot", key(x[1])] if x[0] == "slot" else x
+
+    return dict(row,
+                tests=[[op, source(a), source(b)] for op, a, b in row["tests"]],
+                writes=[[key(i), source(v)] for i, v in row["writes"]],
+                logs=[dict(log, args=[[idx, source(v)] for idx, v in log["args"]]) for log in row["logs"]])
+
+
 def source_word(x, depth=0):
     kind, n = x
     if kind == "temp":
