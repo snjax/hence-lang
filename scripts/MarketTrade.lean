@@ -106,16 +106,21 @@ private def direct (p : Service.Program) (o : Trade.Order) (path : String) :
 private def limitOp (price : Expr) (quote : Option Expr) (a : Service.Action) :
     Except String Json := do
   let .rule ⟨[], .require c none⟩ none := a | throw "unexpected price guard"
-  let (bound, strict, v, i) ← match c with
-    | .le (.arg i) v => pure ("min", false, v, i)
-    | .lt (.arg i) v => pure ("min", true, v, i)
-    | .le v (.arg i) => pure ("max", false, v, i)
-    | .lt v (.arg i) => pure ("max", true, v, i)
+  let (x, y, strict) ← match c with
+    | .le x y => pure (x, y, false)
+    | .lt x y => pure (x, y, true)
     | _ => throw "unsupported price guard"
+  let (bound, v, i, extra) ← match x, y with
+    | .arg i, v => pure ("min", v, i, [])
+    | v, .arg i => pure ("max", v, i, [])
+    | .lit n, v | v, .lit n => do
+      unless n < 2^256 do throw "price literal exceeds uint256"
+      pure (if x == .lit n then "min" else "max", v, 0, [("literal", toJson n)])
+    | _, _ => throw "unsupported price guard"
   let slot ← if v == price then pure 1 else if some v == quote then pure 2
     else throw "unsupported price expression"
-  return Json.mkObj [("bound", toJson bound), ("strict", toJson strict),
-    ("slot", toJson slot), ("argument", toJson i)]
+  return Json.mkObj ([("bound", toJson bound), ("strict", toJson strict),
+    ("slot", toJson slot), ("argument", toJson i)] ++ extra)
 
 private def routed (p : Service.Program) (o : Route.Order) : Except String Json := do
   let spec := Route.Build.entry o
@@ -206,8 +211,8 @@ private def proportional (name : String) (issue : Bool) (b : Body) : Except Stri
       let [minted] := result | throw "unsupported liquidity settlement"
       pure (deposited, minted)
     else do
-      let [eth,tokens] := result | throw "unsupported liquidity settlement"
-      pure (eth,tokens)
+      let [eth,tokenAmount] := result | throw "unsupported liquidity settlement"
+      pure (eth,tokenAmount)
   let calculations := [Liquidity.Term.check first, Liquidity.Term.check second]
   unless calculations.all checks.contains do throw "missing liquidity arithmetic"
   let (q, bonus) := match first with

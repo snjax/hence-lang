@@ -233,7 +233,10 @@ private def routedCondition : IR.Auto.ServiceRoutes.Test → String
 private def routedBound (g : IR.Auto.ServiceLimits.Bound) : String :=
   let value := if g.second then "peerQuote" else "price"
   let op := if g.lower then (if g.strict then ">" else ">=") else (if g.strict then "<" else "<=")
-  s!"{value} {op} arg[{g.idx}]"
+  let bound := match g.literal with
+    | some n => toString n
+    | none => s!"arg[{g.idx}]"
+  s!"{value} {op} {bound}"
 
 private def coverageField : Market.Replay.Role → String
   | .getter _ => "views"

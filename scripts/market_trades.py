@@ -22,7 +22,7 @@ def block(code, pc, ops, end=None):
             raise ValueError("unterminated guard block")
         byte = code[pc]
         pc += 1
-        if 0x60 <= byte <= 0x63:
+        if 0x60 <= byte <= 0x7f:
             width = byte - 0x5f
             result.append((width, int.from_bytes(code[pc:pc+width], "big")))
             pc += width
@@ -38,10 +38,12 @@ def block(code, pc, ops, end=None):
 
 
 def bounds(row):
-    return "[" + ",".join(
-        "⟨" + ",".join(map(json.dumps, (g["slot"] == 2, g["bound"] == "min",
-                                        g["strict"], g["argument"]))) + "⟩"
-        for g in row["limits"]) + "]"
+    def bound(g):
+        fields = g["slot"] == 2, g["bound"] == "min", g["strict"], g["argument"]
+        literal = f"some {g['literal']}" if "literal" in g else "none"
+        return "⟨" + ",".join(map(json.dumps, fields)) + "," + literal + "⟩"
+
+    return "[" + ",".join(map(bound, row["limits"])) + "]"
 
 
 def guards(rows):

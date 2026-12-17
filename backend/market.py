@@ -242,7 +242,8 @@ def price_guards(limits):
         op = {"min": "GT", "max": "LT"}[limit["bound"]]
         if limit["strict"]:
             op = {"GT": "LT ISZERO", "LT": "GT ISZERO"}[op]
-        checks.append(f"DUP{depth} {4 + 32*limit['argument']} LOAD {op}")
+        operand = str(limit["literal"]) if "literal" in limit else f"{4 + 32*limit['argument']} LOAD"
+        checks.append(f"DUP{depth} {operand} {op}")
     return disjunction(checks)
 
 

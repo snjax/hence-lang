@@ -245,7 +245,8 @@ def entry_steps(pc, ops, *, reach=False, guard=None, load=None, fallthrough=None
             if guard is not None:
                 name, param = name + ".1", name + ".2"
             facts[-1] = f"⟨{name}, {param}⟩"
-            fee, apply = 3, f"push{width} {op} {name} {param}"
+            push = f"push{width} {op}" if width <= 4 else f"pushWord {width} {op} (by decide)"
+            fee, apply = 3, f"{push} {name} {param}"
         else:
             byte, fee = OPS[op]
             span.append(f".op {byte}")
