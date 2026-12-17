@@ -87,6 +87,18 @@ def receipts(folder):
     return Replay(trace, folder / "gas.tsv", LABEL)
 
 
+def build_replay():
+    lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay", "FormalEVM.IR.Auto.Batch.Activation")
+
+
+def replay_report(history, trust):
+    start, = (t for t in history.workload.trace if t["type"] == "CREATE" and t["role"] == "pool")
+    activation = dict(theorem="ProjectReplay.FromActivation", transaction=start["index"],
+                      address=start["to"].lower(), calls="arbitrary direct invocations",
+                      accounting="represented peer states and separated token keys")
+    return dict(**history.report(), activation=activation, certificateSHA256=trust["sourceProofSHA256"])
+
+
 def trace_binding(history):
     # Keep the literal images in the statement. Execution must use these
     # exact bytes even when the caller supplied different peer image files.
@@ -97,9 +109,18 @@ def trace_binding(history):
     lp = literal("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
     defs = ("open IR.Auto IR.Auto.Batch\ndef init0 := boot\ndef image0 := body\n"
             "def image1 := coinImage\ndef image2 := lpImage\n" + coins + lp + definition + "\n")
-    return ("import FormalEVM.IR.Auto.Batch.ModelReplay\n", defs,
-            f"  (init1 = Token.init ∧ init2 = CurveLP.init ∧ {claim}) ∧\n",
-            "  refine ⟨?_, ?_⟩\n  · native_decide\n")
+    statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ {claim}) ∧
+  ProjectReplay.FromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
+    (Timed.Calls.AssetsAccounted CurveLP.External.profile) [(init1,image1),(init2,image2)] trace0 ∧
+"""
+    proof = """  refine ⟨linked, ?_, ?_, ?_⟩
+  · native_decide
+  · obtain ⟨_,_,_,_,_,_,_,_,assets,_,_,_,total,_⟩ := linked
+    exact IR.Auto.Batch.ProjectReplay.fromActivation total assets (by native_decide)
+"""
+    return ("import FormalEVM.IR.Auto.Batch.ModelReplay\n"
+            "import FormalEVM.IR.Auto.Batch.Activation\n", defs, statement, proof)
 
 
 def request(files, *, peers=None, native_images=False, history=None):
@@ -126,8 +147,11 @@ def request(files, *, peers=None, native_images=False, history=None):
         proof = f"""  have lpBytes : lpImage = CurveLP.code := by {compare}
   have coinBytes : coinImage = Token.code := by {compare}
   rw [lpBytes,coinBytes]
-  refine ⟨ThreePool.link (by native_decide), ?_⟩
 """
+        if history is None:
+            proof += "  refine ⟨ThreePool.link (by native_decide), ?_⟩\n"
+        else:
+            proof += "  have linked := ThreePool.link (by native_decide)\n"
     if history is not None:
         mod, extra, prop, step = trace_binding(history)
         imports += mod
@@ -254,7 +278,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         print("LP and coin ABI, route and exact runtime coverage verified. LP supply, mint, burn and "
               "coin effects require valid represented token states and key premises.")
         if history is not None:
-            print("Verified exact gas and effects for this trace only", json.dumps(history.report(), sort_keys=True))
+            print("Verified arbitrary direct invocations from activation and exact gas for the trace",
+                  json.dumps(replay_report(history, audit.report), sort_keys=True))
     return abi, audit.report if audit else None
 
 
@@ -319,7 +344,7 @@ def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin
     files = prepare(source, folder, export=export, rebuild=rebuild, linked=peers is not None)
     history = receipts(trace) if trace is not None else None
     if history is not None:
-        lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay")
+        build_replay()
     files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images, history=history)
     if export:
         folder.mkdir(parents=True)
@@ -348,7 +373,7 @@ def main():
     parser.add_argument("--lp", type=Path, help="LP runtime in hex, default backend/curve_lp.runtime.hex")
     parser.add_argument("--coin", type=Path, help="coin runtime in hex, default backend/token.runtime.hex")
     parser.add_argument("--replay", type=Path, metavar="DIR",
-                        help="with --link-peers, certify timed history.jsonl and gas.tsv (ThreePool column)")
+                        help="with --link-peers, certify history.jsonl, gas.tsv and direct calls from activation")
     args = parser.parse_args()
     try:
         run(args.source, args.package, export=args.export, rebuild=args.rebuild,

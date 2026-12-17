@@ -103,15 +103,14 @@ def linked_pool(source, folder, create, *, gas=False, trace=None):
     peers = tuple(pool.decode_peer(files[name], name) for name in names)
     history = pool.receipts(trace) if trace is not None else None
     if history is not None:
-        import lake_build
-        lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay")
+        pool.build_replay()
     files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history)
     lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
     report = dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
                   runtimeSHA256={"lp": lp, "coins": [coin] * 3},
                   sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
     if history is not None:
-        report["replay"] = dict(**history.report(), certificateSHA256=trust["sourceProofSHA256"])
+        report["replay"] = pool.replay_report(history, trust)
     if gas:
         import three_pool_gas
         # Bind all three images to the exact replay snapshot. Never reopen

@@ -76,6 +76,12 @@ def check(report, folder, market, compare):
         (173, 190, 8162608) if market else (64, 47, 6117185))
     if market:
         assert replay["serviceModel"] == "DSL.Exchange.Full.program"
+    else:
+        assert replay["activation"] == dict(theorem="ProjectReplay.FromActivation", transaction=5,
+                                             address=replay["addresses"]["pool"],
+                                             calls="arbitrary direct invocations",
+                                             accounting="represented peer states and separated token keys")
+        assert any("ProjectReplay.activation" in row["claim"] for row in trust["additional"])
     if compare:
         assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),
                                             calls=dict(count=167, marketGas=6103077, v1Gas=6492775),
