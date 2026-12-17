@@ -497,8 +497,8 @@ theorem delivered : Delivery :=
 """
     more = ""
     if receipts is not None:
-        from service_receipts import MODULES
-        more = "".join(f"import {name}\n" for name in MODULES)
+        from service_receipts import SLICES_MODULES
+        more = "".join(f"import {name}\n" for name in SLICES_MODULES)
         prior = "Required"
         if history is not None:
             prior = "Delivery"
@@ -564,7 +564,7 @@ def certify(files, *, export=False, history=None, trace=None, compare=False):
     receipts = None
     if trace is not None:
         import service_receipts
-        receipts = service_receipts.batch(files, trace, compare=compare)
+        receipts = service_receipts.batch(files, trace, base=base, total=total, compare=compare)
         proof += receipts.certify
     expected, binding = request(files, base, total, history=history, receipts=receipts)
     if history is not None:
@@ -624,8 +624,8 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     verify.WORK.mkdir(exist_ok=True)
     modules = ()
     if trace is not None:
-        from service_receipts import MODULES
-        modules = MODULES
+        from service_receipts import SLICES_MODULES
+        modules = SLICES_MODULES
     lake_build.build(*replay.REPLAY_MODULES, ABI, *modules, *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)

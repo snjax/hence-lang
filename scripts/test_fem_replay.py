@@ -74,12 +74,17 @@ def check(report, folder, market, compare):
     assert len(bytes.fromhex(replay["certificateSHA256"])) == 32
     assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (
         (173, 190, 8162608) if market else (64, 47, 6117185))
+    if market:
+        network = replay["serviceNetwork"]
+        assert network["roots"] == ["poolA", "poolB"] and network["deployments"] == 5
+        assert "safeVisits" in network["interleaved"]["sufficientForStability"]
+        assert any(".networkDelivery." in row["name"] for row in trust["additional"])
     if report["scope"] == "market-linked-slices":
+        assert "ServiceReplay.FundedHistory" in network["interleaved"]["auditGuarantees"]
         assert "dependencies shares base" in replay["serviceModel"]
         assert any("checkedService" in row["claim"] for row in trust["additional"])
     elif market:
         assert report["scope"] == "Market.ModelDelivery"
-        assert replay["serviceNetwork"]["roots"] == ["poolA", "poolB"]
         assert replay["serviceModel"] == "DSL.Exchange.Full.program"
     else:
         assert replay["lpModel"] == dict(

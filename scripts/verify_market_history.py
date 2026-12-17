@@ -21,17 +21,8 @@ set_option maxHeartbeats 80000000
 
 
 def network(replay):
-    constructors = {
-        0: ("{initial}",
-            "(Market.deploy creator.val {site}.target.val [] {site}.limit (by decide) (fun _ _ => False)).1"),
-        1: ("Token.Creation.installed creator.val ({target} : World.Address).val {initial}",
-            "(token creator.val {site}.target.val {site}.limit [] (fun _ => False) "
-            "(by decide) creator.isLt (by decide)).1"),
-        2: ("{initial}", "Bundle.Item.Receipt.priced (gas := {site}.limit) provider.deployed "
-            "creator {site}.target [] (by native_decide)"),
-    }
-    return service_network.generate(replay, ROLES, constructors, 0,
-        arguments="(token : TokenPeer.Installed init1 image1) (provider : Registry.Certified registry init2 image2)",
+    return service_network.market(replay, ROLES,
+        "(Market.deploy creator.val {site}.target.val [] {site}.limit (by decide) (fun _ _ => False)).1",
         properties="""
 def serviceSpec : ServiceRoots.Interface LP.Scope where
   valid := LP.Separate
@@ -121,26 +112,10 @@ def certify(files, directory, out, *, compare=False, model=False):
           f"{replay.nested} nested calls and {replay.gas} gas with ETH settlement.")
     print("CREATE plan and interleaved execution verified for both Market instances. "
           "Each stable projection has its own DSL audit.")
-    summary["serviceNetwork"] = network_report(replay)
+    summary["serviceNetwork"] = service_network.report(replay, ROLES)
     if baseline:
         print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
     return abi.encode(), summary, audit.report
-
-
-def network_report(replay, *, audit="Market.Audit"):
-    return dict(
-        creator=replay.rows[0]["from"], firstNonce=0, deployments=len(ROLES),
-        roots=[name for name, i in ROLES.items() if i == 0], oneRootPerHistory=False,
-        initialBalances="afterCreatePrefix", transactionFees=False,
-        interleaved=dict(requires=["Request.payable", "ServiceRoots.Admits", "Coverage.Ordinary"],
-                         guarantees=["driveJournal", "order", "codePreserved", "Coverage.Network",
-                                     "ServiceNetwork.Observed"],
-                         projectionRequires=["ServiceRoots.Stable"],
-                         auditRequires=["Market.Replay.Inputs", "LP.Separate", "ServiceRoots.Stable"],
-                         auditGuarantees=[audit, "Exchange.Represents"]),
-        auditScope="singleRootAndStableProjections",
-        requires=["LP.Separate", "Request.payable", "Market.Replay.Inputs", "Coverage.Ordinary"],
-        guarantees=["driveJournal", audit, "Exchange.Represents", "ServiceNetwork.Observed"])
 
 
 if __name__ == "__main__":

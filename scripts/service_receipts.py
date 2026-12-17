@@ -1,6 +1,7 @@
 """Closed Lean inputs for a recompiled service and its recorded network."""
 from dataclasses import dataclass
 
+import service_network
 import verify
 from verify_market import images, literal
 from verify_three_pool import peer_image
@@ -11,6 +12,7 @@ ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 
 MODULES = ("FormalEVM.Registry.Certified", "FormalEVM.IR.Auto.Batch.TokenPeer",
            "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceTrace")
+SLICES_MODULES = (*MODULES, *service_network.MODULES, "FormalEVM.Market.Network")
 
 
 @dataclass(frozen=True)
@@ -103,14 +105,24 @@ def prepare(files, directory, compare, model):
     return pairs, replay, baseline, summary
 
 
-def batch(files, directory, *, compare=False):
+def batch(files, directory, *, base, total, compare=False):
     """Bind the replay to the three user-supplied DSL sources, not Candidate.raw."""
     model = "DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base)"
     pairs, replay, baseline, summary = prepare(files, directory, compare, model)
     values, extra, proof = inputs(pairs, replay, baseline)
+    args = f"shares base actions boot body {base} {total}"
+    plan, link = service_network.market(replay, ROLES,
+        "service.installation.receipt creator {site}.target {site}.limit (by decide)",
+        extra=f" (service : Market.Replay.Required {args})",
+        properties=f"def serviceSpec := Market.Replay.networkSpec {args}",
+        prove="", root_proof="service.networkRule {site} rfl rfl")
+    summary["serviceNetwork"] = service_network.report(replay, ROLES, audit="ServiceReplay.Audit",
+        guarantees=("ServiceReplay.AllOutcomes", "ServiceReplay.RevertHistory",
+                    "ServiceReplay.FundedHistory"))
     expected = f"""
 open IR.Auto.Batch
 {values}
+{plan}
 def checkedService : Bool :=
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with
   | .error _ => false
@@ -120,6 +132,7 @@ def Receipts : Prop :=
   TokenPeer.Installed init1 image1 ∧
   TokenPeer.Effects (TokenPeer.entries.map TokenPeer.interface) image1 ∧
   Registry.Certified registry init2 image2 ∧
+  NetworkDelivery ∧
   installed trace ∧
   checkedService = true{extra}
 """
@@ -128,15 +141,18 @@ namespace FormalEVM.Candidate
 open Request IR.Auto.Batch
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
+{link}
 theorem receiptsAccepted : Request.Receipts := by
   have h₁ : init1 = Token.init := by native_decide
   have h₂ : image1 = Token.code := by native_decide
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · rw [h₁, h₂]
+  have token : TokenPeer.Installed init1 image1 := by
+    rw [h₁, h₂]
     exact TokenPeer.installed
+  have provider : Registry.Certified registry init2 image2 :=
+    Registry.certify (by decide +kernel) (by native_decide) (by native_decide)
+  refine ⟨token, ?_, provider, networkDelivery token provider (stages.verify.deliver sources), ?_, ?_⟩
   · rw [h₂]
     exact TokenPeer.effects (by decide +kernel)
-  · exact Registry.certify (by decide +kernel) (by native_decide) (by native_decide)
   · unfold installed
     native_decide
   · {proof}

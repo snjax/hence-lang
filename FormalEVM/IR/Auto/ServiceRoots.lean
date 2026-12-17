@@ -169,6 +169,15 @@ theorem static_stable (seen : ServiceNetwork.Observed ds qs k)
     (pass : safeVisits owner (fun _ => false) qs = true) : Stable owner qs :=
   safe_stable seen pass (by intro _ _ _ _ _ _ _ _ _ _ _ no; contradiction)
 
+/-- Prefer the decidable trace test. A state proof is an alternative for
+    services with successful cross-root calls in a writable context. -/
+def Independent (owner : Address) (qs : List RecordedCall) : Prop :=
+  safeVisits owner (fun _ => false) qs = true ∨ Stable owner qs
+
+theorem Independent.stable (h : Independent owner qs)
+    (seen : ServiceNetwork.Observed ds qs k) : Stable owner qs :=
+  h.elim (static_stable seen) id
+
 theorem quiet_stable (seen : ServiceNetwork.Observed ds qs k)
     (pass : quiet owner qs = true) : Stable owner qs := by
   apply static_stable seen
@@ -310,7 +319,7 @@ def Audits (items plan : List Bundle.Item) (start : State) (test : Domain) : Pro
       calls.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
       finish.ledger.code = start.ledger.code ∧ ServiceNetwork.Observed plan calls finish ∧
       (∀ q ∈ calls, Coverage.Network q.entry q.frame) ∧
-      ∀ item ∈ items, spec.valid (index item.target) → Stable item.target calls →
+      ∀ item ∈ items, spec.valid (index item.target) → Independent item.target calls →
         ∃ last, spec.result (index item.target) item (selected item.target calls) last ∧
           finish.ledger.state.current item.target = last.current
 
@@ -320,7 +329,7 @@ theorem audits (shared : Histories roots ds j check) (rules : ∀ item ∈ roots
   obtain ⟨calls,finish,ran,order,code,seen,covered,each⟩ := shared _ xs fit
   refine ⟨calls,finish,ran,order,code,seen,fun q mem => (covered q mem).2,?_⟩
   intro item mem ok stable
-  obtain ⟨last,record,slots⟩ := each item mem stable
+  obtain ⟨last,record,slots⟩ := each item mem (stable.stable seen)
   exact ⟨last,rules item mem _ ok _ _ (spec.localize index (d := item) record),slots⟩
 
 end Interface

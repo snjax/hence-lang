@@ -27,7 +27,8 @@ example (h : NetworkDelivery) (scope : World.Address → LP.Scope)
     (fit : ServiceRoots.Admits [site2,site3] (fun j f => Market.Replay.Inputs (scope f.owner) j f)
       World.Execution.Coverage.Ordinary launched xs) :
     ∃ qs k, driveJournal launched xs = some (qs,k) ∧
-      ∀ d ∈ [site2,site3], LP.Separate (scope d.target) → ServiceRoots.Stable d.target qs →
+      ∀ d ∈ [site2,site3], LP.Separate (scope d.target) →
+        ServiceRoots.safeVisits d.target (fun _ => false) qs = true →
         ∃ last u, Market.Audit (scope d.target) DSL.empty
           ((ServiceRoots.selected d.target qs).map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
           DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents (scope d.target) last u ∧
@@ -35,7 +36,7 @@ example (h : NetworkDelivery) (scope : World.Address → LP.Scope)
   obtain ⟨qs,k,ran,_,_,_,_,each⟩ := h.2.2.2.2.2.2 scope xs fit
   refine ⟨qs,k,ran,?_⟩
   intro d mem sep stable
-  obtain ⟨last,⟨u,audit,valid,clean,post⟩,slots⟩ := each d mem sep stable
+  obtain ⟨last,⟨u,audit,valid,clean,post⟩,slots⟩ := each d mem sep (.inl stable)
   exact ⟨last,u,audit,valid,clean,post,slots⟩
 
 -- The pools have identical constructor and runtime images. Swapping the two

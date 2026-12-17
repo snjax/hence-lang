@@ -114,3 +114,35 @@ theorem networkDelivery {arguments} : NetworkDelivery := by
     shared, serviceSpec.audits shared rules⟩
 """
     return declarations, binding
+
+
+def market(replay, roles, receipt, *, extra="", **kwargs):
+    constructors = {
+        0: ("{initial}", receipt),
+        1: ("Token.Creation.installed creator.val ({target} : World.Address).val {initial}",
+            "(token creator.val {site}.target.val {site}.limit [] (fun _ => False) "
+            "(by decide) creator.isLt (by decide)).1"),
+        2: ("{initial}", "Bundle.Item.Receipt.priced (gas := {site}.limit) provider.deployed "
+            "creator {site}.target [] (by native_decide)"),
+    }
+    return generate(replay, roles, constructors, 0,
+        arguments="(token : TokenPeer.Installed init1 image1) (provider : Registry.Certified registry init2 image2)"
+                  + extra, **kwargs)
+
+
+def report(replay, roles, *, audit="Market.Audit", guarantees=()):
+    results = [audit, "Exchange.Represents", *guarantees]
+    return dict(
+        creator=replay.rows[0]["from"], firstNonce=0, deployments=len(roles),
+        roots=[name for name, i in roles.items() if i == 0], oneRootPerHistory=False,
+        initialBalances="afterCreatePrefix", transactionFees=False,
+        interleaved=dict(requires=["Request.payable", "ServiceRoots.Admits", "Coverage.Ordinary"],
+                         guarantees=["driveJournal", "order", "codePreserved", "Coverage.Network",
+                                     "ServiceNetwork.Observed"],
+                         projectionRequires=["ServiceRoots.Stable"],
+                         sufficientForStability="ServiceRoots.safeVisits owner (fun _ => false) calls",
+                         auditRequires=["Market.Replay.Inputs", "LP.Separate", "ServiceRoots.Stable"],
+                         auditGuarantees=results),
+        auditScope="singleRootAndStableProjections",
+        requires=["LP.Separate", "Request.payable", "Market.Replay.Inputs", "Coverage.Ordinary"],
+        guarantees=["driveJournal", *results, "ServiceNetwork.Observed"])
