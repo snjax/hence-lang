@@ -79,6 +79,11 @@ def candidates(path, verify, profile):
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         tags = {sig: rpc.keccak(sig.encode())[2:10] for sig in profile.scenario.PUBLIC.values()}
+    add_references(profile.name, references(profile), tags, lambda abi: surface(abi, profile), info, images)
+    return images, info
+
+
+def references(profile):
     refs = {}
     for ext in ("sol", "lithe"):
         text = (share.reference(SOURCES, ext, strict=profile.strict) if profile.scenario is share
@@ -98,8 +103,7 @@ def candidates(path, verify, profile):
         if profile.scenario is share:
             tagged = share.direct_limits(SOURCES, direct)
             refs["sol"].update({f"{key}-tag": text for key, text in alternatives(tagged, True, True).items()})
-    add_references(profile.name, refs, tags, lambda abi: surface(abi, profile), info, images)
-    return images, info
+    return refs
 
 
 class History:

@@ -1,7 +1,7 @@
 index	group	role	method	ok	children	logs	PoolMinimax
 1	deployToken	coinX	constructor	True	0	0	192904
 2	deployToken	coinY	constructor	True	0	0	192904
-3	deployMarket	pool	constructor	True	0	0	411713
+3	deployMarket	pool	constructor	True	0	0	410849
 4	direct	coinX	transfer	True	0	1	50825
 5	direct	coinX	approve	True	0	1	45749
 6	direct	coinY	transfer	True	0	1	50825
@@ -23,8 +23,8 @@ index	group	role	method	ok	children	logs	PoolMinimax
 22	market	pool	addLiquidity	False	2	0	38214
 23	market	pool	addLiquidity	False	4	0	56384
 24	direct	coinY	approve	True	0	1	45749
-25	market	pool	addLiquidity	True	4	2	94381
-26	market	pool	addLiquidity	True	4	2	77245
+25	market	pool	addLiquidity	True	4	2	94370
+26	market	pool	addLiquidity	True	4	2	77234
 27	market	pool	totalShares	True	0	0	23369
 28	market	pool	balanceOf	True	0	0	23782
 29	market	pool	quoteY	True	2	0	35675

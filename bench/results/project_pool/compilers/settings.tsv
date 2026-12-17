@@ -1,0 +1,13 @@
+image	client	token	deployMarket	deployToken	market	direct	deploy	calls	total
+PoolLeanOps	fixed/auto-compact	fixed/auto	382946	385808	2408361	284646	768754	2693007	3461761
+PoolAuto	fixed/auto	fixed/auto	388354	385808	2408751	284646	774162	2693397	3467559
+PoolMinimax	fixed/auto-minimax	fixed/auto	410849	385808	2405790	284646	796657	2690436	3487093
+solc-deploy	solc/viaIR/1/slots-tag	solc/viaIR/1/tag	546310	504108	2441308	285406	1050418	2726714	3777132
+solc-calls	solc/viaIR/1000000/slots-tag	solc/viaIR/1000000/tag-skip	696121	747148	2440009	285382	1443269	2725391	4168660
+solc-total	solc/viaIR/1/slots-tag	solc/viaIR/1/tag-skip	546310	548628	2446713	285778	1094938	2732491	3827429
+solar-deploy	solar/size/1/slots-tag	solar/gas/1/tag	404011	386602	2418902	284426	790613	2703328	3493941
+solar-calls	solar/gas/10000/slots-tag	solar/gas/10000/tag-skip	426280	411258	2414426	284442	837538	2698868	3536406
+solar-total	solar/size/1/slots-tag	solar/gas/1/tag-skip	404011	400442	2420162	284510	804453	2704672	3509125
+lithe-deploy	lithe/prague/eager	lithe/prague/mapping	571647	405536	2434894	284734	977183	2719628	3696811
+lithe-calls	lithe/prague/lazy	lithe/prague/mapping-skip	573807	417636	2434417	284824	991443	2719241	3710684
+lithe-total	lithe/prague/eager	lithe/prague/mapping-skip	571647	417636	2436335	284824	989283	2721159	3710442

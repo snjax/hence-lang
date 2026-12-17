@@ -56,12 +56,12 @@
     "PoolAuto": {
       "client": {
         "creation": {
-          "bytes": 1415,
-          "sha256": "da74e5ff82df9e98817e0dd28b57d1b56a93308cb5b96a34437a78437a000051"
+          "bytes": 1411,
+          "sha256": "8500cfd1f20ce856d34661f708650b00a834a20a978c0935e42fdc7c7692a291"
         },
         "runtime": {
-          "bytes": 1341,
-          "sha256": "08dfb580fc810c0ca997abecc12e6483faef15fb243dd4a504ffbdf033be815d"
+          "bytes": 1337,
+          "sha256": "980d5334732a4c308d64eaa9946ca06c657ba74047e4036103a8eefe077a4ad3"
         }
       },
       "provider1": {

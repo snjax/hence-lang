@@ -57,12 +57,12 @@
     "PoolMinimax": {
       "client": {
         "creation": {
-          "bytes": 1519,
-          "sha256": "03dbf0fe24b152f823938d2d5a7fdb5689665a27bc853dca888d737e69f0ba77"
+          "bytes": 1515,
+          "sha256": "c0bf7e607ca1f217c6e102d09b70ac51c3b84bba46aaf8563263c2a42fb165f6"
         },
         "runtime": {
-          "bytes": 1445,
-          "sha256": "e567ea534ee6eea1fae9de706c007d6d1242c08736e615c6314ccce68b7bc956"
+          "bytes": 1441,
+          "sha256": "9559c81bed700f2eb1c6996fb7962f3a9020b6be9fdf52ae19014e15e3ba2983"
         }
       },
       "provider1": {

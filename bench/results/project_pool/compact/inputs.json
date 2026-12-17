@@ -57,12 +57,12 @@
     "PoolLeanOps": {
       "client": {
         "creation": {
-          "bytes": 1390,
-          "sha256": "ac683cc880a1e92f66b8793f2acc17b0620edd4fcea78aab788c185beba7a741"
+          "bytes": 1386,
+          "sha256": "a89a969cffa0d8560fea73a8142b0b093012e7642a56603d0e3402d8ea843f58"
         },
         "runtime": {
-          "bytes": 1316,
-          "sha256": "b4990272429f18938f2eb1648a1e5b3753ea871ac604af9f4e9310f0c9d3c79e"
+          "bytes": 1312,
+          "sha256": "ad07e8eb9a2615fc2aefbe39b6d603be8ab0b23e1a838974f7231d3c52fcd55a"
         }
       },
       "provider1": {

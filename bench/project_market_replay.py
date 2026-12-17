@@ -115,32 +115,42 @@ def delta(base, case):
 
 
 def render(rows, builds, sources):
-    base = rows[0]
     imports = "".join(f"import {module}\n" for module in MODULES)
-    peers = ", ".join(f"(1, {base.receipt.workload.addresses[f]})" for f in FIELDS)
-    # CREATE results are parameters. Only the gas field will be replaced in Lean.
-    steps = ",\n  ".join(base.receipt.steps)
-    variants, expected = [], []
-    for c in rows:
-        pair = images(c, builds, sources)
-        code = ", ".join(f"({literal(a)}, {literal(b)})" for a, b in pair)
-        variants.append(f'⟨"{c.label}", [{code}], {c.receipt.used}⟩')
-        expected.append(f'("{c.label}", {c.costs}, {delta(base, c)})')
-    programs = ",\n  ".join(variants)
-    totals = ",\n  ".join(expected)
-    return f"""{imports}{MARKET.read_text()}
-namespace FormalEVM.Request
-open IR.Auto.Batch.ProjectReplay
-set_option maxHeartbeats 80000000
-set_option maxRecDepth 50000
-set_option synthInstance.maxSize 256
-def slots := flat_slots LiquidityMarket.State
+    peers = ", ".join(f"(1, {rows[0].receipt.workload.addresses[f]})" for f in FIELDS)
+    model = """def slots := flat_slots LiquidityMarket.State
 def targets (s : LiquidityMarket.State) := [s.coinX, s.coinY, s.shares]
 def model : Model LiquidityMarket.State where
   ctor := LiquidityMarket.init
   methods := LiquidityMarket.methods
   slots := slots
+"""
+    guards = f"""guard (binds model.ctor targets [{peers}] txs)
+  guard ((firstDivergence v.code model txs).isNone)"""
+    return receipt_proof(rows, lambda c: images(c, builds, sources),
+                         imports=imports + MARKET.read_text(), model=model, guards=guards)
 
+
+def receipt_proof(rows, select, *, imports="import FormalEVM.IR.Auto.Batch.ProjectReplay\n",
+                  model="", guards="guard ((firstFailure v.code txs).isNone)"):
+    """Use one set of transactions for every pair, including constructor arguments."""
+    base = rows[0]
+    # CREATE results are parameters. Only the gas field will be replaced in Lean.
+    steps = ",\n  ".join(base.receipt.steps)
+    variants, expected = [], []
+    for c in rows:
+        pair = select(c)
+        code = ", ".join(f"({literal(a)}, {literal(b)})" for a, b in pair)
+        variants.append(f'⟨"{c.label}", [{code}], {c.receipt.used}⟩')
+        expected.append(f'("{c.label}", {c.costs}, {delta(base, c)})')
+    programs = ",\n  ".join(variants)
+    totals = ",\n  ".join(expected)
+    return f"""{imports}
+namespace FormalEVM.Request
+open IR.Auto.Batch.ProjectReplay
+set_option maxHeartbeats 80000000
+set_option maxRecDepth 50000
+set_option synthInstance.maxSize 256
+{model}
 def workload (image0 image1 : World.Bytes) : List Transaction := [
   {steps}]
 
@@ -159,8 +169,7 @@ def measure (v : Variant) : Option Gas := do
   let ts := workload image0 image1
   guard (ts.length == v.used.length)
   let txs := List.zipWith (fun t n => {{ t with used := n }}) ts v.used
-  guard (binds model.ctor targets [{peers}] txs)
-  guard ((firstDivergence v.code model txs).isNone)
+  {guards}
   let gas (deploy : Bool) :=
     ((txs.filter (fun t => t.deploy.isSome == deploy)).map (·.used)).sum
   return (gas true, gas false, (txs.map (·.used)).sum)

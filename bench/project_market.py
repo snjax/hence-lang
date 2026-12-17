@@ -66,12 +66,12 @@ def checked_images(path, plan, profile):
     return paths, abi, info
 
 
-def selected():
+def selected(profile=liq.MARKET):
     """Select whole images from existing, independent single-contract results."""
     def table(folder):
         with (folder / "settings.tsv").open() as f:
             return list(csv.DictReader(f, delimiter="\t"))
-    tables = (table(liq.MARKET.out), table(tok.OUT / "strict"))
+    tables = (table(profile.out), table(tok.OUT / "strict"))
     choices = {}
     for tool in ("solc", "solar", "lithe"):
         for goal in ("deploy", "calls", "total"):
@@ -81,13 +81,12 @@ def selected():
     return choices
 
 
-def references(paths, abis, choices, sources):
-    refs = {ext: alternatives((SOURCES / f"LiquidityMarket.{ext}").read_text(), ext == "sol", True)
-            for ext in ("sol", "lithe")}
+def references(paths, abis, choices, sources, profile=liq.MARKET):
+    refs = liq.references(profile)
     results = []
     with chain.anvil() as rpc:
         for i, (name, variants, check) in enumerate((
-            ("LiquidityMarket", refs, lambda abi: liq.surface(abi, liq.MARKET)),
+            (profile.name, refs, lambda abi: liq.surface(abi, profile)),
             ("Token", tok.references(strict=True), tok.check_abi),
         )):
             ids = {signature(e): rpc.keccak(signature(e).encode())[2:10]
