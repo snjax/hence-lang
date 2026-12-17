@@ -10,9 +10,14 @@ import fixed_project_history
 import fixed_project_replay
 import fixed_upgrade
 import fixed_views as compiler
+from fixed_gas import decode_revert
+from test_fixed_funding import bound_transaction
+from test_fixed_views import priced
 
 
-def exercise(rpc, package):
+def exercise(rpc, package, report):
+    assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
+    bounds = {m["signature"]: m["frame"] for m in report["methods"]}
     sender = rpc.call("eth_accounts")[1]
     init, runtime = (hexfile(package / f"{k}.hex").hex() for k in ("creation", "runtime"))
     base = {"from": sender, "gas": hex(500_000)}
@@ -20,43 +25,102 @@ def exercise(rpc, package):
     base["to"] = receipt["contractAddress"]
     tag = lambda sig: rpc.keccak(sig.encode())[:10]
     spend, remaining = tag("spend(uint256)"), tag("remaining()")
+    bound = bounds["spend(uint256)"]
+    read = bound_transaction(sender, base["to"], remaining, bounds["remaining()"])
+    frames = []
     costs, rows = [], []
 
-    def record(result, data, output, ok):
+    def record(result, data, output, ok, gas):
         costs.append(int(result["gasUsed"], 16))
         block = rpc.call("eth_getBlockByNumber", result["blockNumber"], False)
         # execute verified output, status, logs and absence of child calls.
-        rows.append({"index": len(costs), "role": "client", "gasLimit": int(base["gas"], 16),
+        rows.append({"index": len(costs), "role": "client", "gasLimit": int(gas, 16),
                      "timestamp": int(block["timestamp"], 16), "value": 0, "from": sender, "to": base["to"],
                      "type": "CREATE" if output == "runtime" else "CALL", "input": data,
                      "output": output, "ok": ok, "error": None if ok else "execution reverted",
                      "logs": result["logs"], "children": []})
 
-    record(receipt, "0x" + word(12), "runtime", True)
+    record(receipt, "0x" + word(12), "runtime", True, base["gas"])
 
-    def check(data, balance, fault=None):
-        tx = dict(base, data=data)
-        result = execute(rpc, tx, (fault is None, "0x" if fault is None else fault))
-        record(result, data, fault or "0x", fault is None)
-        assert rpc.query(dict(base, data=remaining)) == (True, "0x" + word(balance))
+    def check(data, balance, fault=None, *args):
+        # Malformed calldata and unknown selectors are outside the bound.
+        tx = (dict(base, data=data) if fault == "" else
+              bound_transaction(sender, base["to"], data, bound))
+        raw = tag(fault) + "".join(map(word, args)) if fault else "0x"
+        trace = rpc.call("debug_traceCall", tx, "latest", {"disableStorage": True})
+        result = execute(rpc, tx, (fault is None, raw))
+        steps = trace["structLogs"]
+        if fault != "":
+            assert int(str(steps[0]["gas"]), 0) == bound
+            assert steps[-1]["op"] == ("STOP" if fault is None else "REVERT")
+            frames.append(bound - int(str(steps[-1]["gas"]), 0))
+        if fault is not None:
+            expected = (fault, [int(word(a), 16) for a in args]) if fault else None
+            assert decode_revert(report, bytes.fromhex(trace["returnValue"].removeprefix("0x"))) == expected
+        record(result, data, raw, fault is None, tx["gas"])
+        assert rpc.query(read) == (True, "0x" + word(balance))
 
-    def insufficient(balance, n):
-        return tag("Insufficient(address,uint256,uint256)") + word(sender) + word(balance) + word(n)
-
-    check(spend + word(0), 12, tag("Zero()"))
-    check(spend + word(11), 12, tag("AboveLimit(uint256)") + word(11))
-    check(spend + word(13), 12, insufficient(12, 13))  # both guards fail
+    insufficient = "Insufficient(address,uint256,uint256)"
+    check(spend + word(0), 12, "Zero()")
+    check(spend + word(11), 12, "AboveLimit(uint256)", 11)
+    check(spend + word(13), 12, insufficient, sender, 12, 13)  # both guards fail
     check(spend + word(10) + "abcd", 2)  # trailing bytes are allowed
-    check(spend + word(3), 2, insufficient(2, 3))
+    check(spend + word(3), 2, insufficient, sender, 2, 3)
     check(spend + word(2), 0)
-    check(spend + "00" * 8, 0, "0x")
-    check(tag("Zero()"), 0, "0x")
+    check(spend + "00" * 8, 0, "")
+    check(tag("Zero()"), 0, "")
     # A 35-byte truncated input hits the pinned Anvil calldata gas floor,
     # even on Cancun. Check its mined receipt separately from the gas replay.
     execute(rpc, dict(base, data=spend + word(1)[:-2]), (False, "0x"))
     assert rpc.query(dict(base, data=remaining)) == (True, "0x" + word(0))
-    print("SpendingLimit Cancun gas", costs, flush=True)
+    print("SpendingLimit Cancun gas", costs, "frame bound", bound, "gross", frames, flush=True)
+
+    def reject(book, data):
+        try:
+            decode_revert(book, bytes.fromhex(data[2:]))
+        except ValueError:
+            return
+        raise AssertionError("accepted malformed or ambiguous REVERT")
+
+    zero = tag("Zero()")
+    reject(report, zero[:-2])
+    reject(report, zero + word(0))
+    reject(report, remaining)
+    reject(report, tag(insufficient) + word(2**160) + word(1) + word(2))
+    # A matching payload length cannot disambiguate colliding selectors.
+    errors = report["errors"]
+    reject(dict(report, errors=[*errors, dict(errors[0], selector=zero)]), zero)
     return rows, costs
+
+
+def compare_baseline(src, package, rows, costs):
+    """Replay identical transactions with pre-caching code generation."""
+    source = compiler.prelude(src)
+    plans = compiler.propose(source, src.stem)
+    plans[2].cache_typed = plans[2].reuse_bounds = False
+    old = compiler.generate_package("build", src, None, "native", src.read_text(),
+                                    proposal=compiler.Proposal(src.stem, source, plans))
+    assert old["abi.json"] == (package / "abi.json").read_text()
+    assert old["runtime.hex"] != (package / "runtime.hex").read_text()
+    compiler.replay(old, "native")
+    with chain.anvil() as rpc:
+        observed = []
+        for row, cost in zip(rows, costs, strict=True):
+            tx = {"from": row["from"], "gas": hex(row["gasLimit"]), "data": row["input"]}
+            expect = row["output"]
+            if row["type"] == "CREATE":
+                tx["data"] = "0x" + old["creation.hex"].strip() + row["input"][2:]
+                expect = "0x" + old["runtime.hex"].strip()
+            else:
+                tx["to"] = row["to"]
+            mined = execute(rpc, tx, (row["ok"], expect))
+            if row["type"] == "CREATE":
+                assert mined["contractAddress"].lower() == row["to"].lower()
+            baseline = int(mined["gasUsed"], 16)
+            observed.append(baseline)
+            if row["ok"]:
+                assert cost < baseline, (cost, baseline)
+    print("Unoptimized Cancun gas", observed, flush=True)
 
 
 def mutate(src, package):
@@ -146,8 +210,10 @@ end FormalEVM.Request"""])
 def check(tmp):
     src = ROOT / "examples/fixed/SpendingLimit.lean"
     package = tmp / "replay"
-    compiler.run("build", src, package, "native")
-    compiler.run("verify", src, package, "native")
+    methods = {"remaining()", "spend(uint256)"}
+    report = priced("build", src, package, methods, "native")
+    assert "FormalEVM.FixedGas.localSequences" in report["basis"]["tables"]
+    assert priced("verify", src, package, methods, "native") == report
     assert not (package / "assumptions.json").exists()
     expected = (package / "Expected.lean").read_text()
     assert "Timed.Total " in expected and "TotalWithPeers" not in expected
@@ -155,7 +221,8 @@ def check(tmp):
     assert [(e["name"], [i["type"] for i in e["inputs"]]) for e in abi if e["type"] == "error"] == [
         ("Insufficient", ["address", "uint256", "uint256"]), ("AboveLimit", ["uint256"]), ("Zero", [])]
     with chain.anvil() as rpc:
-        rows, costs = exercise(rpc, package)
+        rows, costs = exercise(rpc, package, report)
+    compare_baseline(src, package, rows, costs)
     replay(tmp, src, package, rows, costs, mutate(src, package))
 
 

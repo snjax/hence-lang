@@ -16,6 +16,14 @@ from backend import fixed
 
 
 PAIR_MODULE = "IR.Auto.Batch.PairGas"
+SEQUENCE_MODULE = "IR.Auto.Batch.SequenceGas"
+
+
+def local_sequences(files):
+    # Sequence traces can also contain external calls. These need a different
+    # price. Lean independently excludes every nonterminal frontier here.
+    return (files and "assumptions.json" not in files and
+            "def errors : List ErrorDecl :=" in files.get("Certificate.lean", ""))
 
 
 def modules(shared, arithmetic=False):
@@ -36,6 +44,8 @@ def tables(shared, files=None):
         groups.extend((f"rampActions{i}", f"rampIds{i}", False)
                       for i, _ in fixed_ramp_action_gas.rows(files))
     groups.append(("actions", "actionIds", False))
+    if local_sequences(files):
+        groups.append(("localSequences", "sendIds", False))
     if fixed_action_gas.paired(files):
         groups.append(("pairReads", "pairReadIds", True))
         groups.append(("pairActions", "pairWriteIds", False))
@@ -58,7 +68,20 @@ def source(ns, code, *, shared, paths, files, requests=None):
     external = fixed_token_gas.enabled(files)
     paired = fixed_action_gas.paired(files)
     address = not shared and "def fields := infer_address_reads " in files["Certificate.lean"]
-    inputs = forecast = ""
+    inputs = forecast = local = ""
+    if local_sequences(files):
+        imports += "\nimport FormalEVM." + SEQUENCE_MODULE
+        local = """
+def localSequences := Calls.estimateRows
+  (meaning := Calls.SequenceFunded code router
+    (Eventful.Ready (fun a => FrameProof.Words slots a ∧ Safe a) slots) slots)
+  (Calls.priceSequence router)
+  (Calls.sequenceSchedule (indices := sendIds) (ts := callTraces)
+    entries destinations wired (by verify_sequence_paths) moveSemantics)
+"""
+        output.append('''("errors", toJson (FixedRequest.errors.map fun e => Json.mkObj [
+    ("signature", toJson e.canonical), ("selector", toJson e.selector),
+    ("words", toJson ((e.inputs.flatMap DSL.Fixed.Field.layout).map DSL.Fixed.Atom.abi))]))''')
     if requests is not None:
         if shared or not external:
             raise ValueError("Fixed token forecast requires a certified external call schedule")
@@ -130,6 +153,7 @@ def checked : {{bs : List Calls.GetterEstimate //
 {fixed_ramp_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.pair_source(ns) if paired else ""}
+{local}
 {fixed_token_gas.source(ns, address=address) if external else ""}
 {forecast}
 def dispatch (h : DSL.Fixed.Header) :=
@@ -174,6 +198,47 @@ def _forecast_audit(output, facts, trust):
     if decisions != ["decide (FormalEVM.FixedGas.forecastRows.isSome = true) = true"]:
         raise ValueError("Missing or unexpected Fixed forecast decision")
     return audit.report
+
+
+def _error_index(errors):
+    # Same reserved selectors as DSL.Fixed.ErrorDecl.catalogValid. Dispatch by
+    # selector alone, never use payload length to resolve a collision.
+    by_tag = {}
+    for row in errors:
+        tag = row["selector"]
+        if (not re.fullmatch(r"0x[0-9a-f]{8}", tag) or tag in by_tag or
+                tag in {"0x00000000", "0xffffffff", "0x08c379a0", "0x4e487b71"}):
+            raise ValueError("Invalid or ambiguous Fixed error selector")
+        by_tag[tag] = row
+    return by_tag
+
+
+def decode_revert(report, raw: bytes):
+    """Read a reverted frame with the checked report for that runtime.
+
+    Return the signature and static ABI words (vectors flattened), or None for
+    empty REVERT. This display helper is not an input to the Lean certificate.
+    """
+    if not isinstance(raw, bytes):
+        raise TypeError("Expected raw REVERT bytes")
+    errors = _error_index(report["errors"])
+    if not raw:
+        return None
+    row = errors.get("0x" + raw[:4].hex())
+    if row is None or len(raw) != 4 + 32 * len(row["words"]):
+        raise ValueError("Unknown selector or wrong Fixed error length")
+    values = []
+    for i, kind in enumerate(row["words"]):
+        value = int.from_bytes(raw[4+32*i:36+32*i], "big")
+        if kind == "int128":
+            value = value if value < 2**255 else value - 2**256
+            valid = -2**127 <= value < 2**127
+        else:
+            valid = value < {"uint256": 2**256, "bool": 2, "address": 2**160}.get(kind, 0)
+        if not valid:
+            raise ValueError("Noncanonical Fixed error argument")
+        values.append(value)
+    return row["signature"], values
 
 
 def parse(output, files, trust, *, shared, requests=None):
@@ -270,6 +335,19 @@ def parse(output, files, trust, *, shared, requests=None):
             "A delegated spend requires the caller's allowance cell for the supplied owner "
             "to match the DSL value and fit one word. Histories require LP.Separate and "
             "PairHistory.Covers over the accessed pairs.")
+    if local_sequences(files):
+        errors = data["errors"]
+        expected = [e["name"] + "(" + ",".join(p["type"] for p in e["inputs"]) + ")"
+                    for e in abi if e["type"] == "error"]
+        if not errors or [e["signature"] for e in errors] != expected:
+            raise ValueError("Fixed gas errors differ from ABI")
+        for e in errors:
+            e["selector"] = f"0x{e['selector']:08x}"
+        _error_index(errors)
+        report["errors"] = errors
+        report["scope"]["errors"] = (
+            "Declared contract errors. The local sequence bound includes the checked typed "
+            "REVERT payload. An empty REVERT carries no typed error.")
     if fixed_token_gas.enabled(files):
         fixed_token_gas.describe(report, data, files)
     if requests is not None:
@@ -284,6 +362,7 @@ def evaluate(folder, ns, files, trust, *, shared, requests=None):
     if shared:
         paths = "readPaths" if "def readPaths :" in files["Certificate.lean"] else "[]"
     extra = [module for module, enabled in ((fixed_token_gas.MODULE, fixed_token_gas.enabled(files)),
+                                            (SEQUENCE_MODULE, local_sequences(files)),
                                             (PAIR_MODULE, fixed_action_gas.paired(files))) if enabled]
     if requests is not None:
         if (trust or {}).get("policy") != "native":
