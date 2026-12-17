@@ -19,7 +19,14 @@ def _bytes(value):
     return f"(EVM.write {(len(data)-2)//2} {data})"
 
 
-def _exit(row):
+EXHAUSTED = ("out of gas", "out of gas: not enough gas for reentrancy sentry")
+
+
+def _exit(row, *, allow_exhaustion=False):
+    if allow_exhaustion and row.get("error") in EXHAUSTED:
+        if row.get("output") != "0x" or row.get("ok", False) is not False:
+            raise ValueError("out of gas requires an empty failed result")
+        return ".exception"
     if (not {"error", "output"} <= row.keys() or row["error"] not in (None, "execution reverted")
             or row.get("ok", row["error"] is None) is not (row["error"] is None)):
         raise ValueError("expected a return or a revert in receipt")
@@ -41,9 +48,9 @@ def _call(row):
     return f'{row["from"]}, {row["to"]}, {_bytes(row["input"])}'
 
 
-def _child(row):
+def _child(row, *, allow_exhaustion=False):
     kind = ".staticCall" if row["type"] == "STATICCALL" else ".call 0"
-    return f"⟨{kind}, {_call(row)}, {_exit(row)}⟩"
+    return f"⟨{kind}, {_call(row)}, {_exit(row, allow_exhaustion=allow_exhaustion)}⟩"
 
 
 def _transaction(t, roles, used):
@@ -53,15 +60,20 @@ def _transaction(t, roles, used):
         raise ValueError("expected uint256 timestamp in receipt")
     if type(limit) is not int or not 0 < used <= limit < 2**64 or not isinstance(t.get("logs"), list):
         raise ValueError("expected receipt logs and gas within gasLimit")
+    # Only the client's stepTree checks exhaustion of both parent and children.
+    client = t["type"] == "CALL" and roles.get(t.get("role")) == 0
+    exhausted = t.get("error") in EXHAUSTED
+    if exhausted and (not client or t.get("ok") is not False or t["logs"] or used != limit):
+        raise ValueError("expected a client call with full gas consumption and no logs")
     if t["type"] == "CREATE":
         if t.get("output") != "runtime" or t.get("error", True) is not None:
             raise ValueError("creation must return its runtime")
         idx = roles[t["role"]]
         deploy, result = f"some {idx}", f".returned image{idx}"
     else:
-        deploy, result = "none", _exit(t)
+        deploy, result = "none", _exit(t, allow_exhaustion=exhausted)
     logs = ", ".join(map(_log, t["logs"]))
-    children = ", ".join(map(_child, t["children"]))
+    children = ", ".join(_child(c, allow_exhaustion=client) for c in t["children"])
     return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {now}, {result}, [{logs}], [{children}]⟩"
 
 

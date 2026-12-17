@@ -102,42 +102,13 @@ def noCodeQuery (client : Address) (q : Sample) : Bool := Id.run do
     q.receipt.writes.persistent.isEmpty && q.receipt.writes.transient.isEmpty &&
     q.entry.ledger.state.logs == o.pending.ledger.state.logs
 
-/-- A missing return word never licenses a fabricated reply. The concrete
-    parent execution must reproduce both failures, including the child's
-    exact gas allocation and LeafBudget check at its actual entry state.
-    Keep ordinary receipt-only view checking strict. -/
 def checkQueries {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
-    (m : ProjectReplay.Model σ) (client : Address) (s : σ) (q : Sample) :
-    Except String Unit := do
-  let t := q.tx
-  if !t.children.any (fun c => c.target == client && c.result == .exception) then
-    return ← ProjectReplay.checkViews routes m client s t
-  let [(.staticCall,.frame j f o [] _)] := q.receipt.children
-    | throw "expected one exhausted view"
-  if f.owner != client || f.codeAt != client || f.sender != q.frame.owner ||
-      f.value != 0 || !f.readOnly || o.exit != .exception || o.gasLeft != 0 ||
-      !QueryBudget.verified q.entry q.frame q.receipt.result q.receipt.children q.receipt.writes then
-    throw "unverified nested exhaustion"
-  let [(_,d)] := routes.filter (·.1 == EVM.read 4 f.data) | throw "unknown nested selector"
-  let args := decode d.header.layout.length (f.data.drop 4)
-  if !d.header.view || f.data.length < d.header.size || !d.header.accepts args then
-    throw "invalid nested view"
-  ProjectReplay.checkStorage m s (j.ledger.state.current client)
-  ProjectReplay.checkStorage m s (o.pending.ledger.state.current client)
+    (m : ProjectReplay.Model σ) (client : Address) (s : σ) (q : Sample) : Except String Unit :=
+  ProjectReplay.checkTreeViews routes m client s q.tx q.entry q.frame q.receipt
 
-/-- An interrupted call has no source return value and commits no source
-    transition. Check every external request already made, even if the
-    machine ran out of gas before reaching the next one in the DSL. Only
-    actual journal samples carry the entry state needed for this path. -/
 def stepClient {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
-    (s : σ) (q : Sample) : Except String σ := do
-  let r := q.receipt
-  let t := q.tx
-  if r.result.exit != .exception then return ← ProjectReplay.stepModel routes s t
-  if !QueryBudget.rolledBack true q.entry q.frame r.result r.children r.writes then
-    throw "unverified client exhaustion"
-  discard <| ProjectReplay.consume t.target (ProjectReplay.dispatch routes s t) t.children
-  return s
+    (s : σ) (q : Sample) : Except String σ :=
+  ProjectReplay.stepTree routes s q.tx q.entry q.frame q.receipt
 
 /-- Audit an arbitrary sequence of fresh or discarded frames. Check client
     views against both DSLs. A failed query to an address without code is

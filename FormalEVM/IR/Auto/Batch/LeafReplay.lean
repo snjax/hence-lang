@@ -309,24 +309,13 @@ def missing (models : List Model) (books : Books) : Option String :=
   if models.all (fun m => books.any (·.2.model.image == m.image)) then none
   else some "missing leaf deployment"
 
-/-- FrameReplay.run_result identifies the projected execution with the World
-machine. No frame data or intermediate storage comes from the receipt. -/
-def run (j : State) (f : World.Frame) : Option (Outcome × FrameReplay.Node) := do
-  let r ← FrameReplay.run j f
-  return (r.result,.frame j f r.result r.children r.writes)
-
-def annotated : ProjectReplay.Runner FrameReplay.Node where
-  invoke := run
-  erase j f := by
-    rw [← FrameReplay.run_result]
-    unfold run
-    cases FrameReplay.run j f <;> rfl
+abbrev run := ProjectReplay.runTree
 
 def firstDivergence {σ : Type} (models : List Model) (images : ProjectReplay.Images)
     (client : ProjectReplay.Model σ) (txs : List ProjectReplay.Transaction) :
     Option (Nat × String) :=
   if models.isEmpty || !(models.map Model.image).Nodup then some (0,"invalid leaf models")
-  else ProjectReplay.monitor annotated [] (inspect models) (missing models) images client txs
+  else ProjectReplay.monitor [] (inspect models) (missing models) images client txs
     (models.any (·.staticQueries))
 
 end FormalEVM.IR.Auto.Batch.LeafReplay

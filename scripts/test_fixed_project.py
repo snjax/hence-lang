@@ -224,6 +224,20 @@ class TestProject(unittest.TestCase):
                        dict(children=[tx["children"][0] | dict(output="0xgg")])):
             with self.assertRaises(ValueError):
                 replay._transaction(tx | change, history.roles, 30000)
+        stopped = tx | dict(error="out of gas", ok=False, output="0x", logs=[], gasLimit=30000)
+        child = stopped["children"][0] | dict(error="out of gas", output="0x")
+        self.assertEqual(replay._transaction(stopped | dict(children=[child]), history.roles, 30000)
+                         .count(".exception"), 2)
+        for error in replay.EXHAUSTED:
+            caught = stopped | dict(error="execution reverted", children=[child | dict(error=error)])
+            self.assertEqual(replay._transaction(caught, history.roles, 29500).count(".exception"), 1)
+        for change in (dict(type="CREATE"), dict(ok=True), dict(gasLimit=30001), dict(output="0x00"),
+                       dict(logs=tx["logs"]), dict(error="bad opcode"),
+                       dict(role=next(k for k, v in history.roles.items() if v)),
+                       dict(children=[child | dict(output="0x01")]),
+                       dict(error="execution reverted", children=[child | dict(error="bad opcode")])):
+            with self.assertRaises(ValueError):
+                replay._transaction(stopped | change, history.roles, 30000)
 
     def test_history(self):
         plan = project.read(GUIDED)
