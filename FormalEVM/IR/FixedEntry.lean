@@ -15,6 +15,13 @@ def shape (h : Header) := (tag h,h.size)
 abbrev Row := Bucket.Method × Nat
 def wire (r : Row) := (r.1.tag,r.2)
 
+/-- A packed jump has already checked the full selector, value and length.
+    The wire width must agree with that checked at its unique destination. -/
+def gate (guarded : Bool) (c : Bytes) (plan : Bucket.Plan) (m : Bucket.Method) (size : Nat) :=
+  if guarded then Bucket.gate c m.pc size (GatedBucket.rejectPC plan)
+  else if Packed.active plan then decide (Packed.argSize plan (m.tag % Packed.divisor plan) = size)
+  else Bucket.gate c m.pc size (GatedBucket.rejectPC plan false)
+
 /-- Omitting the gate verifies only the selector and ABI path. This is
     insufficient for callbacks into a busy contract. The default and all
     consumers of the gate installation proof require the gate. -/
@@ -23,14 +30,14 @@ structure Checked (c : Bytes) (plan : Bucket.Plan) (headers : List Header) (rows
   closed : plan.fallback = none
   layout : rows.map Prod.fst = plan.methods
   covers : (headers.map shape).Perm (rows.map wire)
-  gates : rows.all (fun r => Bucket.gate c r.1.pc r.2 (GatedBucket.rejectPC plan guarded)) = true
+  gates : rows.all (fun r => FixedEntry.gate guarded c plan r.1 r.2) = true
 
 variable {guarded : Bool} {c : Bytes} {plan : Bucket.Plan} {hs : List Header} {rows : List Row}
     {h : Header} {i : Input} {j : State} {f : World.Frame}
 
 theorem Checked.binding (ok : Checked c plan hs rows guarded) (mem : h ∈ hs) :
     ∃ m ∈ plan.methods, tag h = m.tag ∧
-      Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true := by
+      FixedEntry.gate guarded c plan m h.size = true := by
   have eq := ok.covers.mem_iff.mp (List.mem_map_of_mem (f := shape) mem)
   obtain ⟨⟨m,n⟩,member,e⟩ := List.mem_map.mp eq
   have q : m.tag = tag h ∧ n = h.size := Prod.mk.inj e
@@ -129,25 +136,34 @@ private theorem prologue {m : Bucket.Method} (ok : Checked c plan hs rows guarde
 
 theorem Checked.path {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
     (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag)
-    (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true) :
+    (gate : FixedEntry.gate guarded c plan m h.size = true) :
     Path c i ⟨GatedBucket.startPC guarded,[],[]⟩ (charge plan h.size i)
       ⟨if Region.allowed h.size i then Bucket.body m.pc h.size else GatedBucket.rejectPC plan guarded,
         remaining i,[]⟩ := by
   have selected := (GatedBucket.selected ok.router).mpr ⟨mem,hit⟩
-  have head := GatedBucket.toLanding i ok.router
+  cases pk : Packed.active plan
+  case true =>
+    obtain ⟨_,rfl,verified,enc⟩ := GatedBucket.packed ok.router pk
+    simp only [FixedEntry.gate,pk,Bool.false_eq_true,↓reduceIte,decide_eq_true_eq] at gate
+    obtain ⟨full,got⟩ := Packed.known verified selected hit gate
+    simpa only [charge_eq,remaining,full,GatedBucket.startPC,GatedBucket.rejectPC,
+      GatedBucket.cost,pk,enc,Bool.false_eq_true,↓reduceIte] using got
+  have old : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true := by
+    cases guarded <;> simpa [FixedEntry.gate,pk] using gate
+  have head := GatedBucket.toLanding i ok.router pk
   simp only [GatedBucket.landingPC,selected,Option.map_some,Option.getD_some,hit] at head
   have pre := head.trans (prologue ok mem hit)
   by_cases full : 4 ≤ i.data.length
   · simp only [full,↓reduceIte] at pre
     simp only [charge_eq,remaining,full,↓reduceIte]
-    exact pre.trans (Bucket.guarded gate (GatedBucket.deny ok.router) full)
+    exact pre.trans (Bucket.guarded old (GatedBucket.deny ok.router) full)
   · have bad : ¬Region.allowed h.size i :=
       fun a => full (Nat.le_trans (Nat.le_add_right _ _) a.2)
     simpa only [charge_eq,remaining,full,bad,↓reduceIte,Nat.add_zero,hit] using pre
 
 theorem Checked.allowedPath {m : Bucket.Method} (ok : Checked c plan hs rows guarded)
     (mem : m ∈ plan.methods) (hit : Region.sig i = m.tag)
-    (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC plan guarded) = true)
+    (gate : FixedEntry.gate guarded c plan m h.size = true)
     (allow : Region.allowed h.size i) :
     Path c i ⟨GatedBucket.startPC guarded,[],[]⟩ (charge plan h.size i) ⟨Bucket.body m.pc h.size,[],[]⟩ := by
   have full : 4 ≤ i.data.length := Nat.le_trans (Nat.le_add_right _ _) allow.2

@@ -14,7 +14,7 @@ def checkAt (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
   | r::rs, tag::tags, t::ts =>
     let size := r.endpoint.header.size
     p.methods.any (fun m => decide (m.tag = tag) &&
-      Bucket.gate c m.pc size (GatedBucket.rejectPC p guarded) &&
+      FixedEntry.gate guarded c p m size &&
       t.check c labels (Bucket.body m.pc size)) &&
     checkAt guarded c p labels rs tags ts
   | _, _, _ => false

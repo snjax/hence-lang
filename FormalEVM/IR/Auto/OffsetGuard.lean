@@ -17,7 +17,7 @@ def guardedAsAt (guarded : Bool) (ack : Bool) (c : Bytes) (p : Bucket.Plan) (lab
   p.methods.any fun m =>
     let first := Bucket.body m.pc size
     let atPC := endPC first tr.tests
-    decide (m.tag = tag) && gate c m.pc size (GatedBucket.rejectPC p guarded) &&
+    decide (m.tag = tag) && entry guarded c p m size &&
     widths c (GatedBucket.rejectPC p guarded) tr.tests first &&
     ((test c atPC [.lit 1 1,.op 95,.op 93] && flow c labels true ack tr.flow (atPC+4)) ||
      (test c atPC [.op 95,.op 95,.op 93] && flow c labels false ack tr.flow (atPC+3)) ||
@@ -25,7 +25,7 @@ def guardedAsAt (guarded : Bool) (ack : Bool) (c : Bytes) (p : Bucket.Plan) (lab
 
 theorem guardedAsAt_eq (guarded : Bool) (ack : Bool) : WidthGuard.checkAsAt guarded ack = guardedAsAt guarded ack := by
   funext c p labels tag size tr
-  simp only [guardedAsAt, WidthGuard.checkAsAt, FrameProof.Flow.guarded, FrameProof.guards, gate_eq, test_eq, widths_eq, flow_eq]
+  simp only [guardedAsAt, WidthGuard.checkAsAt, FrameProof.Flow.guarded, FrameProof.guards, entry_eq, test_eq, widths_eq, flow_eq]
 
 abbrev guardedAs := guardedAsAt true
 theorem guardedAs_eq (ack : Bool) : WidthGuard.checkAs ack = guardedAs ack := guardedAsAt_eq true ack

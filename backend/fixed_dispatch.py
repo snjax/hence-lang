@@ -65,6 +65,8 @@ def profile(methods, weights):
 
 def hits(tags, mode, encoding, weights=None):
     """Weighted routing gas, excluding the common lock check and arm prologues."""
+    if encoding == "packed":
+        return 54 * (len(tags) if weights is None else sum(weights[tag] for tag in tags))
     if encoding.startswith("linear"):
         # Selector extraction, then 22 gas per comparison in dispatch order.
         return sum((11 + 22 * i) * (1 if weights is None else weights[tag])
@@ -74,7 +76,7 @@ def hits(tags, mode, encoding, weights=None):
     return total - 6 * n if encoding == "absolute" else total
 
 
-def routing(tags, mode, encoding, weights):
+def routing(tags, mode, encoding, weights, *, arms=None):
     """Include misses up to the common reject JUMPDEST.
 
     Use the CALLDATALOAD selector (right-padded with zeros). A recognized
@@ -84,6 +86,11 @@ def routing(tags, mode, encoding, weights):
     misses = weights.keys() - set(tags)
     if not misses:
         return total
+    if encoding == "packed":
+        if arms is None:
+            raise ValueError("packed misses require arm widths")
+        prices = {tag % mode: 54 + price for tag, price in header_prices(arms).items()}
+        return total + sum(weights[tag] * prices.get(tag % mode, 47) for tag in misses)
     if encoding.startswith("linear"):
         return total + (11 + 22 * len(tags)) * sum(weights[tag] for tag in misses)
     chains = bucket.groups(tags, mode, sized_arms=True)
@@ -97,13 +104,17 @@ def routing(tags, mode, encoding, weights):
     return total
 
 
-def worst(tags, mode, encoding):
+def worst(tags, mode, encoding, *, arms=None):
     """Largest routing charge for any selector, down to (but excluding) its landing.
 
     The final linear equality costs the same on a hit and on a miss. In
     an occupied bucket a miss adds one PUSH + JUMP after the last comparison.
     A four-byte non-method selector exists for each reachable bucket.
     """
+    if encoding == "packed":
+        if arms is None:
+            raise ValueError("packed misses require arm widths")
+        return 54 + max(header_prices(arms).values())
     if encoding.startswith("linear"):
         return 11 + 22 * len(tags)
     _, misses, _ = bucket.costs(tags, False, mode, sized_arms=True)
@@ -129,7 +140,9 @@ def _lines(tags, mode, encoding):
 
 def header_peak(tags, mode, encoding, arms, *, reorder=False):
     """Worst charge through a valid header or to the common miss landing."""
-    peak = worst(tags, mode, encoding)
+    peak = worst(tags, mode, encoding, arms=arms)
+    if encoding == "packed":
+        return peak
     prices = header_prices(arms)
     base, lines = _lines(tags, mode, encoding)
     for line in lines:
@@ -351,7 +364,7 @@ def prefer_direct(shared, direct, methods, plan, calls, weights, savings, *, min
         # Different bodies can leave different headroom under EIP-170.
         def peak(image):
             _, mode, arms, encoding, tags = image
-            return header_peak(tags, mode, encoding, arms) if price_headers else worst(tags, mode, encoding)
+            return header_peak(tags, mode, encoding, arms) if price_headers else worst(tags, mode, encoding, arms=arms)
         a, b = peak(shared), peak(direct)
         if a != b:
             return b < a
@@ -367,8 +380,8 @@ def prefer_direct(shared, direct, methods, plan, calls, weights, savings, *, min
         calls = volume
 
     def cost(image):
-        _, mode, _, encoding, order = image
-        return routing(order, mode, encoding, counts)
+        _, mode, arms, encoding, order = image
+        return routing(order, mode, encoding, counts, arms=arms)
 
     saved = cost(shared) - cost(direct) + sum(counts[methods[name][0]] * gas
                                                for name, gas in savings.items())

@@ -11,7 +11,7 @@ def checkAsAt (guarded : Bool) (ack : Bool) (c : Bytes) (p : Bucket.Plan) (label
   p.methods.any fun m =>
     let first := Bucket.body m.pc size
     let atPC := endPC first tr.tests
-    decide (m.tag = tag) && Bucket.gate c m.pc size (GatedBucket.rejectPC p guarded) &&
+    decide (m.tag = tag) && FixedEntry.gate guarded c p m size &&
     scan c (GatedBucket.rejectPC p guarded) tr.tests first &&
     tr.flow.guarded c labels ack atPC
 

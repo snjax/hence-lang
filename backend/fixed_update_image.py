@@ -8,7 +8,7 @@ leaves getters and external queries for separate proofs.
 from dataclasses import dataclass
 from itertools import product
 import json
-from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
+from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_updates, generate, lift
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,11 @@ class Runtime:
             raise ValueError("invalid routing mode")
         # Lean checks the exact compact width from the landing PC of each arm.
         encoding = "linear8" if self.encoding == "linearMixed" else self.encoding
+        if encoding == "packed":
+            sizes = [0] * self.mode
+            for tag, _, _, width in self.arms:
+                sizes[tag % self.mode] = width
+            return f"mode := .divisor {self.mode}, encoding := .packed {sizes}"
         if encoding not in ("indexed", "absolute", "linear8", "linear16"):
             raise ValueError("invalid routing encoding")
         mode = f".divisor {self.mode}" if isinstance(self.mode, int) else "." + self.mode
@@ -435,7 +440,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
-                    size_keys=False):
+                    size_keys=False, packed_entry=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -459,6 +464,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     guard_args considers retaining arguments from positive entry checks.
     price_headers includes the method prologue when optimizing peak dispatch gas.
     early_topic additionally lets grants bypass a SWAP2 before a shared LOG3.
+    packed_entry compares relative tables of unique selector residues on local entry.
     size_keys uses MSIZE to form offsets, lengths and tags for pair hashes.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
     compact_pairs reuses LOG lengths and prices an SLOAD/RETURN
@@ -480,6 +486,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     minimax_dispatch minimizes the worst selector path first, then the
     usual forecast cost among eligible layouts with that same maximum.
     """
+    if type(packed_entry) is not bool or (packed_entry and (guarded or match_code is not None)):
+        raise ValueError("packed_entry is a direct-entry build hint")
     if type(size_keys) is not bool or (size_keys and match_code is not None):
         raise ValueError("size_keys is a boolean build hint")
     if type(guard_args) is not bool:
@@ -532,7 +540,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         raise ValueError("zero transfer percentage must be an integer from 0 to 100")
     if zero_transfer_percent and expected_calls is None and call_weights is None:
         raise ValueError("--zero-transfer-percent requires --expected-calls or --call-weight")
-    if (minimax_dispatch or price_headers) and expected_calls is None and call_weights is None:
+    if (minimax_dispatch or price_headers or packed_entry) and expected_calls is None and call_weights is None:
         expected_calls = 0
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
@@ -541,6 +549,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         raise ValueError("direct entry requires local methods without external calls")
     methods = _catalogue(updates, getters, methods, order, reads, calls)
     if match_code is not None:
+        packed_entry = not guarded and fixed_packed.prefix(match_code) is not None
         widths = fixed_dispatch.linear_widths(match_code, len(methods), guarded=guarded)
         mixed_jumps = len(set(widths)) > 1
     # A different number of stack temporaries can change the prefix plan,
@@ -568,7 +577,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
-                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys)
+                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -577,7 +586,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys):
+            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys, packed_entry):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -585,7 +594,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
                   reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False,
                   retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=False,
-                  literals=(), compact_sequences=False, retain_guards=False):
+                  literals=(), compact_sequences=False, retain_guards=False, reverse_joint=False):
         guard_costs = {} if retain_guards else None
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
@@ -609,6 +618,26 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             _fold_pair_keys(image, names, literals, compact_pairs, size_keys=size_keys)
 
         def link(body):
+            # Relative tables reorder the arms. Leave order-dependent literal
+            # folding on the ordinary route, whose replay decodes physical sites.
+            if packed_entry and match_code is not None:
+                if literals:
+                    return None
+                return fixed_packed.link(body, methods, names, fixed_packed.prefix(match_code))
+            if reverse_joint and (not packed_entry or literals):
+                return None
+            original = None if reverse_joint else ordinary(body)
+            if packed_entry and not literals:
+                weights = fixed_dispatch.profile(methods, call_weights) if call_weights is not None else None
+                for n in fixed_packed.divisors(methods, weights):
+                    image = fixed_packed.link(body, methods, names, n)
+                    if image and (original is None or fixed_dispatch.prefer_direct(
+                            original, image, methods, creation_plan, expected_calls, call_weights, {},
+                            minimax=minimax_dispatch, price_headers=price_headers)):
+                        original = image
+            return original
+
+        def ordinary(body):
             def route(source):
                 return _link(source, methods, names, expected_calls, match_code, creation_plan,
                              call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch, price_headers)
@@ -880,6 +909,11 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 for flag, mask in product(debit_modes, modes) for opts, gains in latest]
         joins, penalties = fixed_updates.joint_moves(updates.rows, size_keys=size_keys)
         joint = [(dict(opts, joins=joins), gains | penalties) for opts, gains in kept] if joins else []
+        if packed_entry and joins:
+            # A byte per destination limits how far the last entry can be.
+            # Let the larger debit arm own the shared tail as an alternative.
+            reverse, costs = fixed_updates.joint_moves(updates.rows, size_keys=size_keys, delegated_first=True)
+            joint += [(dict(opts, joins=reverse, reverse_joint=True), gains | costs) for opts, gains in kept]
         latest = joint + kept
         # Compare shared and private tails with and without a zero path.
         # A replay matches the exact bytes without trusting the forecast.

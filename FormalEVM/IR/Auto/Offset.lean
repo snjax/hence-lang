@@ -42,6 +42,15 @@ def gate (c : Bytes) (pc n dst : Nat) := Bucket.gate (suffix c pc) 0 n dst
 theorem gate_eq (c : Bytes) (pc n dst : Nat) :
     Bucket.gate c pc n dst = gate c pc n dst := by rw [gate,suffix_eq,gate_drop]
 
+def entry (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (m : Bucket.Method) (size : Nat) :=
+  if guarded then gate c m.pc size (GatedBucket.rejectPC p)
+  else if Packed.active p then decide (Packed.argSize p (m.tag % Packed.divisor p) = size)
+  else gate c m.pc size (GatedBucket.rejectPC p false)
+
+theorem entry_eq (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (m : Bucket.Method) (size : Nat) :
+    FixedEntry.gate guarded c p m size = entry guarded c p m size := by
+  simp only [entry,FixedEntry.gate,gate_eq]
+
 def trace (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .next op tail, pc => test c pc [op.insn] && trace c labels tail (pc+op.bytes)
   | .go d tail, pc => test c pc [.op 86] && decide (d ∈ labels) && trace c labels tail d
@@ -61,7 +70,7 @@ def readsAt (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List Nat) :
   | r::rs, tag::tags, t::ts =>
     let size := r.endpoint.header.size
     p.methods.any (fun m => decide (m.tag = tag) &&
-      gate c m.pc size (GatedBucket.rejectPC p guarded) &&
+      entry guarded c p m size &&
       trace c labels t (Bucket.body m.pc size)) &&
     readsAt guarded c p labels rs tags ts
   | _, _, _ => false
@@ -72,7 +81,7 @@ theorem reads_eq (guarded : Bool) (c : Bytes) (p : Bucket.Plan) (labels : List N
     (rs : List (FieldRead σ)) (tags : List Nat) (ts : List Trace) :
     Surface.checkAt guarded c p labels rs tags ts = readsAt guarded c p labels rs tags ts := by
   induction rs generalizing tags ts <;> cases tags <;> cases ts <;>
-    simp only [Surface.checkAt,readsAt,gate_eq,trace_eq, *]
+    simp only [Surface.checkAt,readsAt,entry_eq,trace_eq, *]
 
 end FormalEVM.IR.Auto.Offset
 

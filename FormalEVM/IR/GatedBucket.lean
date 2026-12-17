@@ -1,5 +1,6 @@
+import FormalEVM.IR.PackedRouter
 import FormalEVM.IR.GatedLinear
-import FormalEVM.World.Gate
+import FormalEVM.World.Reject
 
 /-! Checked selector router with an optional transient lock. Costs and decoded
     methods use the ordinary Bucket plan. A gate jumps directly to
@@ -24,14 +25,17 @@ def miss (p : Plan) (guarded : Bool := true) := if absolute p then startPC guard
 
 def rejectPC (p : Plan) (guarded : Bool := true) :=
   if indexed p then (if p.fallback.isSome then miss p guarded + 7 else miss p guarded)
+  else if Packed.active p then Packed.reject p
   else if p.encoding == .linear8 then GatedLinear.miss1 p (startPC guarded) else GatedLinear.miss p (startPC guarded)
 
 def cost (p : Plan) (i : Input) :=
-  if indexed p then headCost p.mode (absolute p) + groupCost p i (group p (p.mode.index (sig i)))
+  if Packed.active p then Packed.price p (sig i)
+  else if indexed p then headCost p.mode (absolute p) + groupCost p i (group p (p.mode.index (sig i)))
   else GatedLinear.cost p i
 
 def bounded (p : Plan) (limit : Nat) :=
-  if indexed p then Bucket.bounded p limit else decide (p.methods.length ≤ limit)
+  if Packed.active p then decide (1 ≤ limit)
+  else if indexed p then Bucket.bounded p limit else decide (p.methods.length ≤ limit)
 
 def absent (p : Plan) (i : Input) (guarded : Bool := true) :=
   if i.data.length = 0 then p.fallback.getD (rejectPC p guarded) else rejectPC p guarded
@@ -61,12 +65,15 @@ def selector (c : Bytes) (p : Plan) (guarded : Bool := true) :=
   if indexed p then head c p.mode (absolute p) (startPC guarded) && validMiss c p guarded && (List.range 32).all (validGroup c p guarded)
   else p.fallback.isNone && if p.encoding == .linear8 then GatedLinear.check1 c p (startPC guarded) else GatedLinear.check c p (startPC guarded)
 
+def admission (c : Bytes) (p : Plan) (sized guarded : Bool) :=
+  if Packed.active p then sized && !guarded && Packed.check c p else selector c p guarded
+
 /-- The ordinary service router requires a selector match to imply four
     available bytes. Fixed entries may discharge this obligation with a
     verified prologue. They have no empty-calldata receive arm. -/
 def check (c : Bytes) (p : Plan) (sized : Bool := false) (guarded : Bool := true) :=
   (if guarded then sees c 0 [.op 0x5f,.op 0x5c,.lit 1 (rejectPC p guarded),.op 0x57] else true) &&
-  reject c (rejectPC p guarded) && selector c p guarded &&
+  reject c (rejectPC p guarded) && admission c p sized guarded &&
   p.methods.all (fun m => if m.tag % 256 = 0 then
     sized && decide (8 ≤ m.pc) &&
       sees c (GatedLinear.landing m) [.op 0x5b,.lit 1 4,.op 0x36,.op 0x10,.lit 1 (rejectPC p guarded),.op 0x57]
@@ -74,6 +81,18 @@ def check (c : Bytes) (p : Plan) (sized : Bool := false) (guarded : Bool := true
   decide ((p.methods.map Method.tag).Nodup ∧ (outputs p guarded).Nodup)
 
 variable {guarded sized : Bool} {c : Bytes} {p : Plan} {i : Input} {m : Method} {n : Nat}
+
+theorem packed (ok : check c p sized guarded = true) (pk : Packed.active p = true) :
+    sized = true ∧ guarded = false ∧ Packed.check c p = true ∧ indexed p = false := by
+  have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1).2
+  simp only [admission,pk,↓reduceIte,Bool.and_eq_true,Bool.not_eq_true'] at h
+  refine ⟨h.1.1,h.1.2,h.2,?_⟩
+  cases e : p.encoding <;> simp [Packed.active,indexed,e] at pk ⊢
+
+theorem inactive (ok : check c p false guarded = true) : Packed.active p = false := by
+  cases pk : Packed.active p
+  · rfl
+  · exact Bool.false_ne_true (packed ok pk).1 |>.elim
 
 private theorem noMatch (enc : indexed p = true) (op : validMiss c p guarded = true) :
     Path c i ⟨miss p guarded,[sig i],[]⟩ (missCost p) ⟨absent p i guarded,[sig i],[]⟩ := by
@@ -140,14 +159,14 @@ private theorem exactGroup (p : Plan) (i : Input) :
 
 /-- Complete first-stage path over the final bytes and actual jump destinations.
     No body semantics, address checks or callvalue conditions are assumed. -/
-theorem toLanding (i : Input) (ok : check c p sized guarded = true) :
+theorem toLanding (i : Input) (ok : check c p sized guarded = true) (plain : Packed.active p = false) :
     Path c i ⟨startPC guarded,[],[]⟩ (cost p i) ⟨landingPC p i guarded,[sig i],[]⟩ := by
-  simp only [check,Bool.and_eq_true] at ok
+  simp only [check,admission,plain,Bool.false_eq_true,↓reduceIte,Bool.and_eq_true] at ok
   have valid := ok.1.1.2
   by_cases enc : indexed p = true
   · simp only [selector,enc,↓reduceIte,Bool.and_eq_true] at valid
     obtain ⟨⟨a,b⟩,groups⟩ := valid
-    rw [cost,ite_eq_left enc]
+    simp only [cost,plain,Bool.false_eq_true,enc,↓reduceIte]
     have arm := List.all_eq_true.mp groups _ (List.mem_range.mpr (bound i a))
     have dest := of_decide_eq_true (Bool.and_eq_true_iff.mp arm).1
     have tail := follow (i := i) enc b arm
@@ -156,9 +175,9 @@ theorem toLanding (i : Input) (ok : check c p sized guarded = true) :
   · simp only [selector,enc,Bool.false_eq_true,↓reduceIte,Bool.and_eq_true,Option.isNone_iff_eq_none] at valid
     by_cases h : (p.encoding == .linear8) = true
     · rw [ite_eq_left h] at valid
-      simpa [cost,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route1 i valid.2
+      simpa [cost,plain,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route1 i valid.2
     · rw [ite_eq_right h] at valid
-      simpa [cost,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route i valid.2
+      simpa [cost,plain,landingPC,absent,rejectPC,enc,h,valid.1] using GatedLinear.route i valid.2
 
 theorem distinct (ok : check c p sized guarded = true) :
     (p.methods.map Method.tag).Nodup ∧ (outputs p guarded).Nodup :=
@@ -214,7 +233,7 @@ theorem short (ok : check c p false guarded = true) (tiny : i.data.length < 4) :
 
 theorem route (i : Input) (ok : check c p false guarded = true) :
     Path c i ⟨startPC guarded,[],[]⟩ (cost p i) ⟨target p i guarded,[sig i],[]⟩ := by
-  have r := toLanding i ok
+  have r := toLanding i ok (inactive ok)
   cases h : select p i with
   | none => simpa only [landingPC,target,h,Option.map_none] using r
   | some m =>
@@ -233,10 +252,15 @@ theorem empty {f : Nat} (ok : check c p false guarded = true) (enabled : p.fallb
   have h := short (i := i) ok (by omega)
   simpa [target,h,absent,enabled,zero] using route i ok
 
-theorem refused (ok : check c p sized guarded = true) (unknown : select p i = none)
+private theorem refusedAt (ok : check c p sized guarded = true) (plain : Packed.active p = false) (unknown : select p i = none)
     (nonempty : i.data.length ≠ 0 ∨ p.fallback = none) :
     Path c i ⟨startPC guarded,[],[]⟩ (cost p i) ⟨rejectPC p guarded,[sig i],[]⟩ := by
-  rcases nonempty with h | h <;> simpa [landingPC,unknown,absent,h] using toLanding i ok
+  rcases nonempty with h | h <;> simpa [landingPC,unknown,absent,h] using toLanding i ok plain
+
+theorem refused (ok : check c p false guarded = true) (unknown : select p i = none)
+    (nonempty : i.data.length ≠ 0 ∨ p.fallback = none) :
+    Path c i ⟨startPC guarded,[],[]⟩ (cost p i) ⟨rejectPC p guarded,[sig i],[]⟩ :=
+  refusedAt ok (inactive ok) unknown nonempty
 
 private theorem length_fee (ms : List Method) (t : Nat) :
     charge Method.tag t ms ≤ 22*ms.length := by
@@ -248,15 +272,22 @@ private theorem length_fee (ms : List Method) (t : Nat) :
 
 theorem cost_bound (ok : check c p sized guarded = true) (limit : bounded p n = true) (i : Input) :
     cost p i ≤ 74 + 22*n := by
+  cases plain : Packed.active p
+  case true =>
+    simp only [cost,bounded,plain,↓reduceIte,decide_eq_true_eq] at limit ⊢
+    unfold Packed.price Indexed.price
+    dsimp only
+    split <;> (try split) <;> (try split) <;> omega
+  simp only [cost,bounded,plain,Bool.false_eq_true,↓reduceIte] at limit ⊢
   by_cases enc : indexed p = true
   case neg =>
-    simp [cost,bounded,enc,GatedLinear.cost] at limit ⊢
+    simp [enc,GatedLinear.cost] at limit ⊢
     have h := length_fee p.methods (sig i)
     omega
-  simp only [bounded,enc,↓reduceIte] at limit
-  simp only [cost,enc,↓reduceIte]
+  simp only [enc,↓reduceIte] at limit
+  simp only [enc,↓reduceIte]
   have op : head c p.mode (absolute p) (startPC guarded) = true := by
-    simp only [check,selector,enc,↓reduceIte,Bool.and_eq_true] at ok
+    simp only [check,admission,plain,Bool.false_eq_true,selector,enc,↓reduceIte,Bool.and_eq_true] at ok
     exact ok.1.1.2.1.1
   let ms := group p (p.mode.index (sig i))
   have length : ms.length ≤ n :=
@@ -357,29 +388,23 @@ theorem denied (ok : check c p sized guarded = true) (code : j.ledger.code f.cod
     World.Execution.run j f =
       if f.gas < fee p f guarded + 5 then some ⟨j,.exception,0,[]⟩
       else some ⟨j,.reverted [],f.gas - (fee p f guarded + 5),[]⟩ := by
-  let pc := rejectPC p guarded
   let i := World.Pure.input f
+  have travel : ∃ s : List Nat, s.length ≤ 1022 ∧
+      EVM.Path c i ⟨startPC guarded,[],[]⟩ (cost p i) ⟨rejectPC p guarded,s,[]⟩ := by
+    cases pk : Packed.active p
+    · exact ⟨[sig i],by simp,refusedAt ok pk unknown nonempty⟩
+    · obtain ⟨_,g,h,enc⟩ := packed ok pk
+      simpa only [g,startPC,cost,rejectPC,enc,pk,Bool.false_eq_true,↓reduceIte] using
+        Packed.unknown h unknown
+  obtain ⟨s,room,travel⟩ := travel
+  have path := prependAt ok code free travel
   have bad := rejection ok
-  have tail : EVM.Path c i ⟨pc,[sig i],[]⟩ 5 ⟨pc+3,[0,0,sig i],[]⟩ := by
-    refine EVM.Path.first (g := 1) (b := ⟨pc+1,[sig i],[]⟩) ?_ (by simp) ?_
-    · simp only [pc,EVM.step,bad.label]
-    refine EVM.Path.first (g := 2) (b := ⟨pc+2,[0,sig i],[]⟩)
-      (Gate.pushZero bad.offset) (by simp) ?_
-    exact EVM.Path.first (g := 2) (b := ⟨pc+3,[0,0,sig i],[]⟩)
-      (Gate.pushZero bad.size) (by simp) (.refl _)
-  have path := prependAt ok code free ((refused ok unknown nonempty).trans tail)
-  rw [← Nat.add_assoc] at path
+  rw [← code] at bad
   rw [World.Execution.run,native]
   simp only [Bool.false_eq_true,↓reduceIte]
-  split
-  · exact path.low (by assumption) j
-  next enough =>
-    refine Eq.trans (path.paid (Nat.le_of_not_lt enough) j) ?_
-    let q := next (start j f) (fee p f guarded + 5) ⟨pc+3,[0,0,sig i],[]⟩ j
-    have done : EVM.step (image q) (World.Pure.input q.env) q.cpu = .halt 0 true [] := by
-      change EVM.step (j.ledger.code f.codeAt) _ ⟨rejectPC p guarded+3,[0,0,sig i],[]⟩ = _
-      simp only [code,EVM.step,bad.revert]
-      rfl
-    exact halt (halt_pure (p := q) done (Nat.zero_le _)) j
+  let q := next (start j f) (fee p f guarded) ⟨rejectPC p guarded,s,[]⟩ j
+  have visible : Gate.Deny (image q) (rejectPC p guarded) := by
+    simp only [image,q,next,World.Execution.start]; exact bad
+  exact Gate.Deny.linear (q := q) (s := s) (m := []) visible path rfl room j
 
 end FormalEVM.IR.GatedBucket

@@ -97,11 +97,14 @@ private theorem below_peak {α : Type} {xs : List α} {x : α} (price : α → N
     · exact Nat.le_trans (ih m) (Nat.le_max_right _ _)
 
 private def depth (q : Bucket.Plan) :=
-  if GatedBucket.indexed q then peak (fun k => (Bucket.group q k).length) (List.range 32)
+  if Packed.active q then 1
+  else if GatedBucket.indexed q then peak (fun k => (Bucket.group q k).length) (List.range 32)
   else q.methods.length
 
 private theorem depthBound (q : Bucket.Plan) : GatedBucket.bounded q (depth q) = true := by
   unfold GatedBucket.bounded depth
+  split
+  · rfl
   split
   · exact List.all_eq_true.mpr fun k m =>
       decide_eq_true (below_peak (fun k => (Bucket.group q k).length) m)

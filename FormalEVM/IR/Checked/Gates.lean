@@ -43,7 +43,8 @@ theorem reorder {reject : Nat} {c : Bytes} {rows rs : List Row}
 theorem sized {c : Bytes} {p : Bucket.Plan} {guarded : Bool}
     (h : GatedBucket.check c p false guarded = true) :
     GatedBucket.check c p true guarded = true := by
-  simp only [GatedBucket.check,Bool.and_eq_true] at h ⊢
+  have plain := GatedBucket.inactive h
+  simp only [GatedBucket.check,GatedBucket.admission,plain,Bool.false_eq_true,↓reduceIte,Bool.and_eq_true] at h ⊢
   refine ⟨⟨h.1.1,List.all_eq_true.mpr ?_⟩,h.2⟩
   intro m mem
   have plain := List.all_eq_true.mp h.1.2 m mem

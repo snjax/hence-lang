@@ -488,7 +488,7 @@ class MoveLayout:
     early_topic: bool = False
 
 
-def joint_moves(rows, *, size_keys=False):
+def joint_moves(rows, *, size_keys=False, delegated_first=False):
     """Merge the two checked balance writes and LOG across different memory frames."""
     uses = {}
     for name, row in rows.items():
@@ -505,11 +505,12 @@ def joint_moves(rows, *, size_keys=False):
         if "senderBase" not in a or not b["tests"] or a["senderBase"] != b["pairBase"]:
             continue
         label = f"move{i}"
-        joins[direct] = MoveLayout((label, True))
-        joins[delegated] = MoveLayout((label, False))
+        joins[direct] = MoveLayout((label, not delegated_first))
+        joins[delegated] = MoveLayout((label, delegated_first))
         # DUP3 instead of PUSH0/1, SWAP2, DEST and one PUSH + JUMP.
         # MSIZE costs the same as PUSH0 on the direct path.
-        costs[direct], costs[delegated] = -5 + int(size_keys), -15
+        extra = 11 if delegated_first else 0
+        costs[direct], costs[delegated] = -5 + int(size_keys) - extra, -15 + extra
     return joins, costs
 
 

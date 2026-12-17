@@ -29,7 +29,7 @@ def Prefix (p : Bucket.Plan) (h : Header) (pc : Nat) (j : State) (f : World.Fram
 
 theorem dispatch (ok : FixedEntry.Checked c p hs rows gated)
     (img : j.ledger.code f.codeAt = c) (free : j.ledger.state.transient f.owner 0 = 0)
-    (mem : m ∈ p.methods) (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p gated) = true)
+    (mem : m ∈ p.methods) (gate : FixedEntry.gate gated c p m h.size = true)
     (hit : Region.sig (World.Pure.input f) = m.tag) (allow : Region.allowed h.size (World.Pure.input f)) :
     Prefix p h (Bucket.body m.pc h.size) j f 0 gated := by
   have path := ok.allowedPath (h := h) mem hit gate allow

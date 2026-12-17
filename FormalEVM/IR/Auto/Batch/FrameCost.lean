@@ -6,7 +6,8 @@ open EVM DSL.Fixed
 /-- Exact router price at an ABI selector, independent of the rest of calldata.
     The indexed variant also accounts for its group entry and miss branch. -/
 def routing (p : Bucket.Plan) (tag : Nat) :=
-  if GatedBucket.indexed p then
+  if Packed.active p then Packed.price p tag
+  else if GatedBucket.indexed p then
     let ms := Bucket.group p (p.mode.index tag)
     GatedBucket.headCost p.mode (GatedBucket.absolute p) +
       ((if ms.isEmpty then 0 else 1) + Region.charge Bucket.Method.tag tag ms +

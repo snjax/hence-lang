@@ -126,7 +126,7 @@ revert branch, including for static frames. -/
 theorem route {guarded : Bool} (ok : FixedEntry.Checked c p hs rows guarded)
     (code : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (free : j.ledger.state.transient f.owner 0 = 0)
-    (mem : m ∈ p.methods) (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p guarded) = true)
+    (mem : m ∈ p.methods) (gate : FixedEntry.gate guarded c p m h.size = true)
     (hit : Region.sig (World.Pure.input f) = m.tag) (allow : Region.allowed h.size (World.Pure.input f))
     (valid : scan c (GatedBucket.rejectPC p guarded) ts (Bucket.body m.pc h.size) = true)
     (same : Faithful h ts) :

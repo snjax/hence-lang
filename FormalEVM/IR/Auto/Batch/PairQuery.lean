@@ -24,7 +24,7 @@ def checkAt (guarded : Bool) : HeaderValidator Emit :=
     p.methods.any fun m =>
       let pc := Bucket.body m.pc h.size
       let reject := GatedBucket.rejectPC p guarded
-      decide (m.tag = tag) && Offset.gate c m.pc h.size reject &&
+      decide (m.tag = tag) && Offset.entry guarded c p m h.size &&
         alternatives.any fun ts =>
           Offset.widths c reject ts pc &&
           Offset.readMemory c labels ops (WidthGuard.endPC pc ts)
@@ -110,12 +110,12 @@ theorem checkedBody {ops : Emit} {tag : Nat} (scan : jumpdests c = labels)
     (checked : (Accounts.PairRead.checkAt guarded) c p labels tag d.header ops = true)
     (body : matchesSource pairs d ops) :
     ∃ m ∈ p.methods, m.tag = FixedEntry.tag d.header ∧
-      Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p guarded) = true ∧
+      FixedEntry.gate guarded c p m d.header.size = true ∧
       ∀ (a : σ) (s : Storage.State) (ctx : Context) (e : Storage.Env) (i : Input),
         Surface.Entered c p d.header (Bucket.body m.pc d.header.size) i e s guarded →
         ∃ rev data t, report pairs d a ctx i s rev data t ∧
           FinishedFrom (Surface.origin guarded) c i e s (Surface.entryCost p d.header i + limit ops) rev data t := by
-  simp only [Accounts.PairRead.checkAt, ← Offset.gate_eq, ← Offset.widths_eq, ← Offset.readMemory_eq,
+  simp only [Accounts.PairRead.checkAt, ← Offset.entry_eq, ← Offset.widths_eq, ← Offset.readMemory_eq,
     List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at checked
   obtain ⟨m,mem,⟨tagged,gate⟩,ts,kind,widths,path⟩ := checked
   refine ⟨m,mem,tagged.trans wire.symm,gate,?_⟩

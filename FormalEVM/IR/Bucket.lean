@@ -14,6 +14,7 @@ structure Method where
 router continues to use indexed dispatch only. -/
 inductive Encoding
   | indexed | linear8 | linear16 | absolute
+  | packed (plain : List Nat)
   deriving Repr, DecidableEq
 
 structure Plan where

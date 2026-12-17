@@ -65,7 +65,7 @@ def Entered (c : Bytes) (p : Bucket.Plan) (h : Header) (pc : Nat)
   ReachedFrom (origin guarded) c i e s (entryCost p h i) ⟨pc,[],[]⟩ s
 
 theorem enter (ok : FixedEntry.Checked c p hs rows guarded) (mem : m ∈ p.methods)
-    (gate : Bucket.gate c m.pc h.size (GatedBucket.rejectPC p guarded) = true)
+    (gate : FixedEntry.gate guarded c p m h.size = true)
     (hit : Region.sig i = m.tag) (allowed : Region.allowed h.size i)
     (e : Storage.Env) (s : Storage.State) :
     Entered c p h (Bucket.body m.pc h.size) i e s guarded := by
@@ -104,7 +104,7 @@ def BodyFor (post : Report σ) (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (
 theorem certifyFor {post : Report σ} {rep : σ → Storage.State → Prop}
     (ok : FixedEntry.Checked c p hs rows guarded) (header : d.header ∈ hs)
     (mem : m ∈ p.methods) (tag : m.tag = FixedEntry.tag d.header)
-    (gate : Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p guarded) = true)
+    (gate : FixedEntry.gate guarded c p m d.header.size = true)
     (body : BodyFor post c p d rep (Bucket.body m.pc d.header.size) guarded) : ViewFor post c p d rep guarded := by
   intro j f model img native hit repr
   refine ⟨onBusy ok img native,?_⟩
@@ -127,7 +127,7 @@ abbrev Body (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ)
 theorem certify {rep : σ → Storage.State → Prop}
     (ok : FixedEntry.Checked c p hs rows guarded) (header : d.header ∈ hs)
     (mem : m ∈ p.methods) (tag : m.tag = FixedEntry.tag d.header)
-    (gate : Bucket.gate c m.pc d.header.size (GatedBucket.rejectPC p guarded) = true)
+    (gate : FixedEntry.gate guarded c p m d.header.size = true)
     (body : Body c p d rep (Bucket.body m.pc d.header.size) guarded) : View c p d rep guarded :=
   certifyFor ok header mem tag gate body
 

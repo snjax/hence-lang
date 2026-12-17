@@ -36,7 +36,8 @@ end FormalEVM.IR.Checked.Cursor
 
 macro "verify_gated_router " jumps:ident : tactic =>
   `(tactic| (
-    simp only [FormalEVM.IR.GatedBucket.check, FormalEVM.IR.GatedBucket.selector,
+    simp only [FormalEVM.IR.GatedBucket.check, FormalEVM.IR.GatedBucket.admission,
+      FormalEVM.IR.Packed.active, FormalEVM.IR.GatedBucket.selector,
       FormalEVM.IR.Checked.Cursor.groups_eq,
       FormalEVM.IR.GatedBucket.validMiss, FormalEVM.IR.Region.reject, $jumps:ident,
       FormalEVM.IR.Checked.Cursor.sees_eq]
