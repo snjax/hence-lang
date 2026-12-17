@@ -10,15 +10,25 @@ def paired(files):
     return bool(files and "def pairWriteIds :" in files["Certificate.lean"])
 
 
-def pair_source(ns):
+def pair_errors(files):
+    return paired(files) and "def pairErrors : List ErrorDecl :=" in files["Certificate.lean"]
+
+
+def pair_source(ns, *, typed=False):
     # A delegated spend requires the allowance cell selected by the actual
     # caller and calldata. Reuse the very same pre/post and traces as replay.
-    return f"""
+    reads = f"""
 def pairReads := Calls.pairEstimates
   (ds := _root_.{ns}.methods) (indices := pairReadIds) (ts := pairPaths)
   pairBase entries destinations wired (by decide +kernel) (by replay_pair_reads)
 
-def pairActions := Calls.widthInputEstimates (Calls.widthInputSchedule
+"""
+    if typed:
+        return reads + f"""def pairActions := Calls.pairWriteEstimates code router (Calls.pairWriteSchedule
+  (ds := _root_.{ns}.methods) (indices := pairWriteIds) (ts := pairChanges)
+  events slots pairBase entries destinations wired (by decide +kernel) pairSemantics)
+"""
+    return reads + f"""def pairActions := Calls.widthInputEstimates (Calls.widthInputSchedule
   (ds := _root_.{ns}.methods) (indices := pairWriteIds) (ts := pairChanges)
   (requirement := Batch.PairWrites.premise slots pairBase)
   (post := Batch.PairWrites.after events slots pairBase)
