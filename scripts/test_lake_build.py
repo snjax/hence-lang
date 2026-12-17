@@ -7,6 +7,7 @@ import socket
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event
+from unittest import TestCase
 from unittest.mock import patch
 
 import lake_build
@@ -54,6 +55,56 @@ def concurrency(root):
                 a.shutdown(socket.SHUT_WR)
 
 
+def frozen_controls(root):
+    import check
+    import check_fixed
+
+    case = TestCase()
+    names = ("series payouts calls kernel queries mixed_queries choice_queries indexed_pair "
+             "indexed_payout product_plan liquidity payout exchange imbalance deposit").split()
+    with patch.object(check, "run") as run:
+        check.fixed_suite()
+    case.assertCountEqual([c.args for c in run.call_args_list],
+                          [(sys.executable, "-B", "scripts/check_fixed.py", n) for n in names])
+
+    lib = root / ".lake/build/lib/lean"
+    mod = lib / "FormalEVM/Pool.olean"
+    mod.parent.mkdir(parents=True)
+    lake = fixed.lake_build
+
+    def probe(path, *, run_name):
+        assert run_name == "__main__" and Path(path).is_file()
+        assert sys.argv == [path] + ([] if name == "liquidity" else ["--linked"])
+        assert Path(path).name == f"test_fixed_{name}.py"
+        assert fixed._lake("build", "FormalEVM.Pool") == ""
+
+    with patch.object(lake, "ROOT", root), \
+            patch.object(lake, "lean_environment", return_value={"LEAN_PATH": str(lib)}), \
+            patch.object(check_fixed.runpy, "run_path", probe):
+        name = names[0]
+        with patch.object(sys, "argv", ["check_fixed.py", name]), case.assertRaises(FileNotFoundError):
+            check_fixed.main()
+        mod.touch()
+        for name in names:
+            with patch.object(sys, "argv", ["check_fixed.py", name]):
+                check_fixed.main()
+        # A standalone build after the worker must still invoke Lake.
+        assert fixed._lake("build", "FormalEVM.Pool") == "writer writer\n"
+
+    source = root / "Pool.lean"
+    (root / "lakefile.toml").write_text('[[input_file]]\nname = "spec"\npath = "Pool.fem"\n')
+    inputs = [source, root / "Pool.fem", root / "lean-toolchain", root / "lake-manifest.json"]
+    for path in inputs:
+        path.touch()
+    with patch.object(check, "ROOT", root):
+        for path in [*inputs, root / "lakefile.toml"]:
+            before = check.build_inputs([source])
+            check.unchanged(before)
+            path.write_bytes(path.read_bytes() + b" ")
+            with case.assertRaisesRegex(SystemExit, "changed during checks"):
+                check.unchanged(before)
+
+
 def main():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -87,6 +138,7 @@ if "fail" in sys.argv:
             assert verify_fixed.run(other, "env", "leanchecker") == "reader reader\n"
             assert fixed._lake("env", "lean", "--stdin", source="") == "reader reader\n"
             concurrency(root)
+            frozen_controls(root)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -903,6 +904,14 @@ def stamp(path):
     return stat.st_dev, stat.st_ino, stat.st_ctime_ns, hashlib.sha256(path.read_bytes()).digest()
 
 
+def build_inputs(sources):
+    """Fail closed if a source or an include_str input changes during a frozen run."""
+    config = ROOT / "lakefile.toml"
+    inputs = [ROOT / spec["path"] for spec in tomllib.loads(config.read_text()).get("input_file", [])]
+    return {p: stamp(p) for p in [config, ROOT / "lake-manifest.json", ROOT / "lean-toolchain",
+                                  *sources, *inputs]}
+
+
 def freeze(snapshot, sources):
     """Bind the build used by the audit to the independent replay, including sidecars."""
     marks = {}
@@ -1011,6 +1020,7 @@ def main():
     WORK.mkdir(exist_ok=True)
     run(sys.executable, "-B", "scripts/test_audit_output.py")
     sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
+    inputs = build_inputs(sources)
     check_imports(sources)
     check_batch_imports.check()
     run("lake", "build")
@@ -1019,6 +1029,7 @@ def main():
     run(sys.executable, "-B", "scripts/test_bundle.py")
     with TemporaryDirectory(dir=WORK) as folder, replay(Path(folder), sources):
         checks(args)
+    unchanged(inputs)
     print(f"Replayed {len(sources)} local modules", flush=True)
 
 
@@ -1109,6 +1120,19 @@ def auto_suite(cases=AUTO_TESTS):
     parallel_tests((("scripts/test_auto_suite.py", *case) for case in cases), lean_workers())
 
 
+# Only independent, read-only controls. CLI and rebuild tests keep their own
+# normal Lake builds and exercise changes to the dependency graph.
+FIXED_TESTS = (
+    "series", "payouts", "calls", "kernel", "queries", "mixed_queries",
+    "choice_queries", "indexed_pair", "indexed_payout", "product_plan",
+    "liquidity", "payout", "exchange", "imbalance", "deposit",
+)
+
+
+def fixed_suite():
+    parallel_tests((("scripts/check_fixed.py", name) for name in FIXED_TESTS), lean_workers())
+
+
 def checks(args):
     run("lake", "env", "lean", "--run", "scripts/Emit.lean")
     run(sys.executable, "scripts/prove.py", "--check")
@@ -1141,24 +1165,10 @@ def checks(args):
     run(sys.executable, "-B", "scripts/test_fixed_getters.py")
     run(sys.executable, "-B", "scripts/test_fixed_constructor.py")
     run(sys.executable, "-B", "scripts/test_fixed_updates.py")
-    run(sys.executable, "-B", "scripts/test_fixed_series.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_payouts.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_calls.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_kernel.py", "--linked")
+    fixed_suite()
     run(sys.executable, "-B", "scripts/test_fixed_shared.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_queries.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_mixed_queries.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_mixed_calls.py")
     run(sys.executable, "-B", "scripts/test_fixed_rounding.py")
-    run(sys.executable, "-B", "scripts/test_fixed_choice_queries.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_indexed_pair.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_indexed_payout.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_product_plan.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_liquidity.py")
-    run(sys.executable, "-B", "scripts/test_fixed_payout.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_exchange.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_imbalance.py", "--linked")
-    run(sys.executable, "-B", "scripts/test_fixed_deposit.py", "--linked")
     run(sys.executable, "-B", "scripts/test_fixed_event_bounds.py")
     # Start the long LocalImages pass alongside the shorter controls.
     lean_suite(("--trust=0", f"scripts/Test{name}.lean") for name in protocol_probes(args.bundle))

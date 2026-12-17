@@ -60,6 +60,10 @@ class EntryCoverage:
 
 
 def _lake(*args, source=None):
+    if (args[:1] == ("build",) and source is None and ROOT == lake_build.ROOT
+            and lake_build.using_prebuilt_imports()):
+        lake_build.build(*args[1:])  # Validate each explicit frozen import.
+        return ""
     result = lake_build.run(ROOT, *args, input=source, text=True, stdout=subprocess.PIPE)
     if result.returncode:
         raise RuntimeError(f"lake {' '.join(args)} failed:\n{result.stdout}")
