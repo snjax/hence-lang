@@ -17,9 +17,15 @@ def charges(steps):
     assert ops[start:start+4] == ["PUSH0", "CALLDATALOAD", "PUSH1", "SHR"]
     # A hit branches immediately after selector equality. An index jump or
     # the split of a binary search tree does not terminate the search.
-    end = next(i for i in range(start+4, len(ops)) if ops[i] == "JUMPDEST"
-               and ops[i-1] == "JUMPI" and ops[i-3] == "EQ")
-    route = sum(gas[start:end])
+    if ops[start+5:start+13] == ["PUSH1", "DUP3", "MOD", "PUSH1", "ADD", "BYTE", "PC", "ADD"]:
+        # The packed arm fuses the selector test with the ABI and value gate.
+        # Count PUSH4, XOR, OR less the POP paid by a conventional arm.
+        assert ops[start+13:start+19] == ["JUMP", "JUMPDEST", "PUSH4", "XOR", "CALLVALUE", "OR"]
+        route = sum(gas[start:start+14]) + gas[start+15] + gas[start+16] + gas[start+18] - 2
+    else:
+        end = next(i for i in range(start+4, len(ops)) if ops[i] == "JUMPDEST"
+                   and ops[i-1] == "JUMPI" and ops[i-3] == "EQ")
+        route = sum(gas[start:end])
     lock = write = 0
     for i, op in enumerate(ops):
         if op == "TLOAD":
@@ -104,7 +110,8 @@ def report(name, package):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=("MarketTopic", "MarketEntry", "MarketMemory", "MarketMemoryTopic"))
+    parser.add_argument("name", choices=("MarketTopic", "MarketEntry", "MarketMemory", "MarketMemoryTopic",
+                                         "MarketPacked", "MarketPackedTopic"))
     parser.add_argument("package", type=Path)
     if not __debug__:
         parser.error("assertions must be enabled")

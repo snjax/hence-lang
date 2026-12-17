@@ -27,21 +27,27 @@ def references(directory, *, frontier=False):
     return gas, best
 
 
-def report(directory, *, entry=False, memory=False):
+def report(directory, *, entry=False, memory=False, packed=False):
+    memory = memory or packed
     # One measured binary pair per compiler and workload, even for losing methods.
     gas, best = references(directory, frontier=entry or memory)
     layouts = ("compact", "topic", "entry") if entry else ("compact", "topic")
     if memory:
         layouts += ("guard-topic", "memory-topic", "guard", "memory")
+    if packed:
+        layouts += ("packed-topic", "packed")
+    for before, after in (("guard", "memory"), ("memory", "packed")):
+        if after not in layouts:
+            continue
         for suffix in ("", "-topic"):
             prior, newer = [json.loads((directory / (label + suffix) / "inputs.json").read_text())
-                            for label in ("guard", "memory")]
+                            for label in (before, after)]
             old, = prior["images"].values()
             new, = newer["images"].values()
             if old["client"] != new["client"] or prior["forecasts"] != newer["forecasts"]:
-                raise ValueError(f"{directory} client or forecast differs for {suffix or 'guard'}")
+                raise ValueError(f"{directory} client or forecast differs for {after}{suffix}")
             if new["provider1"]["runtime"]["bytes"] >= old["provider1"]["runtime"]["bytes"]:
-                raise ValueError(f"{directory} MSIZE did not reduce the provider runtime")
+                raise ValueError(f"{directory} {after}{suffix} did not reduce the provider runtime")
     for layout in layouts:
         extra, = rows(directory / layout, "settings")
         best.append(extra)
@@ -85,6 +91,8 @@ if __name__ == "__main__":
                         help="include MarketEntry and select base competitors from the Cartesian product")
     parser.add_argument("--memory", action="store_true",
                         help="include the pair memory profiles and compare MarketMemory by method")
+    parser.add_argument("--packed", action="store_true",
+                        help="include packed selectors and compare MarketPacked by method")
     args = parser.parse_args()
     for path in (BASE, BASE / "holdout"):
-        report(path, entry=args.entry, memory=args.memory)
+        report(path, entry=args.entry, memory=args.memory, packed=args.packed)
