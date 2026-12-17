@@ -1,6 +1,7 @@
 import FormalEVM.IR.Auto.Stitch
 import FormalEVM.CurveLP.IssueBlocks
 import FormalEVM.CurveLP.Dispatch
+import FormalEVM.CurveLP.RejectAddress
 import FormalEVM.LP.Segments
 
 open FormalEVM FormalEVM.EVM FormalEVM.IR
@@ -52,3 +53,33 @@ example :
   have h : ReachedFrom ⟨146,[],[]⟩ LP.code i e st 0 ⟨146,[],[]⟩ st := .start (.refl _ _) .refl
   test_lp_route h
   exact h
+
+-- With a Plain prefix the same route keeps the exact cold/warm price.
+example :
+    Storage.Plain LP.code i e ⟨146,[],[]⟩ st (3 + Storage.sloadCost (st.warm 1) + 11)
+      ⟨52,[st.current 1],[]⟩ (st.touch 1) := by
+  have h : Storage.Plain LP.code i e ⟨146,[],[]⟩ st 0 ⟨146,[],[]⟩ st := .refl _ _
+  test_lp_route h
+  exact h
+
+-- Exact sums alone cannot discharge the SSTORE stipend.
+example (_h : Storage.Plain [0x55] i e ⟨0,[0,0],[]⟩ st 0 ⟨0,[0,0],[]⟩ st) : True := by
+  fail_if_success stitch_storage _h using [] to [1]
+  trivial
+
+-- Dirt in a different ABI word is insufficient to exclude the pass branch.
+example (ok : Accepts .mint i) (_other : ¬ (read 32 (i.data.drop 36) < 2^160)) : True := by
+  have h := enter ok e st
+  fail_if_success
+    have wrong : ∃ fee, ∀ gas, Storage.run CurveLP.code i e gas st = Region.denied st fee gas := by
+      reject_width h using [FormalEVM.CurveLP.IssueBlocks] invalid _other via CurveLP.rejectValid
+  trivial
+
+-- Replay real bytecode with unused calldata past the header. The minimum
+-- dirty word and the maximal EVM word both switch from OOG to REVERT.
+#guard [CurveLP.Method.set_minter, .mint, .burnFrom].all fun m =>
+  [2^160, 2^256-1].all fun word =>
+    let call : Input := ⟨write 4 (CurveLP.selector m) ++ write 32 word ++ write 32 5 ++ [1], 0⟩
+    let fee := price m + if m == .set_minter then 45 else 54
+    decide (Accepts m call) && [fee-1, fee, fee+1].all fun gas =>
+      (Storage.run CurveLP.code call {} gas {}).1 == (Region.denied {} fee gas).1

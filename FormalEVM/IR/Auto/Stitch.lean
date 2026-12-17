@@ -42,11 +42,14 @@ private def index (mods : Array Ident) : MetaM Index := do
 private def extend (h : FVarId) (tp : Expr) (rule : Name) : TacticM Unit := do
   let f ← mkConstWithFreshMVarLevels rule
   let (xs,_,result) ← forallMetaTelescope (← inferType f)
-  for key in #[1,2,3,6,7], arg in result.getAppArgs do
+  let plain := tp.isAppOf ``EVM.Storage.Plain
+  let keys := if plain then #[0,1,2,6,7] else #[1,2,3,6,7]
+  for key in keys, arg in result.getAppArgs do
     unless ← isDefEq arg tp.getAppArgs[key]! do throwError "{rule} does not apply"
   let path ← instantiateMVars (mkAppN f xs)
   if path.hasMVar then throwError "{rule} needs extra inputs"
-  let next ← mkAppM ``ReachedFrom.fixed #[mkFVar h, path]
+  let compose := if plain then ``EVM.Storage.join else ``ReachedFrom.fixed
+  let next ← mkAppM compose #[mkFVar h, path]
   let (_,g) ← (← getMainGoal).note (← h.getUserName) next
   replaceMainGoal [← g.clear h]
 
@@ -65,7 +68,9 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (te
   let id ← getFVarId h
   let raw := (← instantiateMVars (← id.getType)).consumeMData
   let tp ← if raw.isAppOf ``Reached then unfoldDefinition raw else pure raw
-  unless tp.isAppOfArity ``ReachedFrom 8 do throwError "expected IR.ReachedFrom, got {tp}"
+  let plain := tp.isAppOfArity ``EVM.Storage.Plain 8
+  unless plain || tp.isAppOfArity ``ReachedFrom 8 do
+    throwError "expected IR.ReachedFrom or Storage.Plain, got {tp}"
   let fr ← whnf tp.getAppArgs[6]!
   unless fr.isAppOfArity ``EVM.Frame.mk 3 do throwError "expected a concrete output frame"
   let pc := fr.getAppArgs[0]!
@@ -90,14 +95,19 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (te
         state.restore
     unless matched do throwError "no matching block for pc {n} among {candidates}"
   else
-    let op ← whnf (mkApp2 (mkConst ``opcode) tp.getAppArgs[1]! (mkNatLit n))
+    let code := tp.getAppArgs[if plain then 0 else 1]!
+    let op ← whnf (mkApp2 (mkConst ``opcode) code (mkNatLit n))
     match ← getNatValue? op with
     | some 0xf3 | some 0x00 =>
       if terminal then return else throwError "missing verified block at pc {n}"
     | some 0x54 =>
-      evalTactic (← `(tactic| have $h := ReachedFrom.load $h (by decide +kernel) (by simp)))
+      if plain then
+        evalTactic (← `(tactic| have $h := EVM.Storage.join $h (Region.load (by decide +kernel) (by simp))))
+      else
+        evalTactic (← `(tactic| have $h := ReachedFrom.load $h (by decide +kernel) (by simp)))
       replaceMainGoal [← (← getMainGoal).clear id]
     | some 0x55 =>
+      if plain then throwError "SSTORE may require a stipend, switch to ReachedFrom at pc {n}"
       let arm ← `(tactic| first
         | have $h := ReachedFrom.storeTouched $h (by decide +kernel) (by first | assumption | rfl) (by simp)
         | have $h := ReachedFrom.store $h (by decide +kernel) (by first | assumption | rfl) (by simp)
@@ -118,6 +128,7 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (te
 /-- Follow verified `Storage.Plain` blocks from imports until a cut.
     Branches split the goal, SLOAD/SSTORE are discharged against the actual
     code, and a static SSTORE produces a rollback proof for every gas supply.
+    A Storage.Plain input retains the exact price until a potential SSTORE.
     An unknown block, unproved side condition or loop without a cut fails. -/
 elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " to " "[" cuts:num,* "]" :
     tactic => do
