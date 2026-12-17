@@ -1,6 +1,8 @@
 """Exercise Forecast's executable token model without building a client package."""
+import json
 import subprocess
 
+import fixed_prediction_inputs as inputs
 import lake_build
 
 
@@ -69,6 +71,41 @@ def trial (limit : Nat) (rs : List Request) (reads := false)
 """
 
 
+def check_plans():
+    def encode(batch):
+        return json.dumps(batch).encode()
+
+    def rejected(batch, fragment):
+        try:
+            inputs.render(encode(batch))
+        except ValueError as exc:
+            assert fragment in str(exc), exc
+            return
+        raise AssertionError(f"accepted invalid forecast {batch}")
+
+    for name in ("Collection", "SharePool"):
+        source = lake_build.ROOT / "examples/fixed"
+        legacy = (source / f"{name}.requests.json").read_bytes()
+        # An independent request can have timestamp 0 even after the constructor.
+        assert inputs.parse(legacy) == inputs.parse(encode(dict(json.loads(legacy), sequential=False)))
+        raw = (source / f"{name}.sequential.json").read_bytes()
+        batch = json.loads(raw)
+        lean, sequential = inputs.parse(raw)
+        assert sequential is True and len(batch["requests"]) == 3
+        assert inputs.parse(encode(dict(batch, sequential=False))) == (lean, False)
+        for bad in (0, 1, "true", None, []):
+            rejected(dict(batch, sequential=bad), "boolean")
+        # Timestamps can coincide. An omitted timestamp defaults to zero.
+        for row in batch["requests"]:
+            row["timestamp"] = batch["timestamp"]
+        assert inputs.render(encode(batch)).count(f"timestamp := {batch['timestamp']}") == 4
+        rejected(dict(batch, timestamp=batch["timestamp"] + 1), "requests[0].timestamp")
+        del batch["requests"][1]["timestamp"]
+        rejected(batch, "requests[1].timestamp")
+        batch["requests"][1]["timestamp"] = batch["timestamp"] + 1
+        rejected(batch, "requests[2].timestamp")
+
+
 def regression():
     lines = [f"import {MODULE}", PROGRAM]
     for address in (0, 1, 10):
@@ -86,6 +123,7 @@ def regression():
 
 
 if __name__ == "__main__":
+    check_plans()
     lake_build.build(MODULE, stdout=subprocess.DEVNULL)
     lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
                    check=True, input=regression(), text=True)
