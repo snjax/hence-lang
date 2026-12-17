@@ -516,8 +516,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     retire_formula eliminates copies on the last use of intermediate
     values in the shared arithmetic, leaving the return PC intact.
     borrow_targets reuses live addresses in the shared STATICCALL window.
-    place_methods compares jump-delimited block placements and permits
-    deeper indexed chains on skewed call mixes. Replay only needs match_code.
+    place_methods compares jump-delimited block placements, including
+    post-call fallthrough, and permits deeper indexed chains on skewed
+    call mixes. Replay only needs match_code.
     compact_sequences shortens guarded arithmetic on mixed calls and
     reuses compact_debits for local moves in the same contract. Both
     the early exit and the successful subtraction are lifted from bytes.
@@ -647,7 +648,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if packed_entry and match_code is None:
         moduli = tuple(fixed_packed.divisors(methods, prices.weights))
 
-    def candidate(lock_local, *, costs=None, windows=False, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
+    def candidate(lock_local, *, costs=None, windows=False, attach=False, updates=updates, reuse=True, inline=False,
+                  compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None, getter_owner=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
@@ -757,6 +759,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             return link(image)
         variants = [(image, {})]
         if merged is not None:
+            if merged[1] and (attach or match_code is not None):
+                attached = fixed_continuations.merge(image, groups, fallthrough=True)
+                if attached is not None:
+                    variants.append(attached)
             variants.append(merged)
         best, best_costs = None, {}
         for base, baseline in variants:
@@ -1128,6 +1134,11 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 linked, choice, methods, creation_plan, expected_calls, call_weights, difference,
                 minimax=minimax_dispatch, price_headers=price_headers):
             linked, best, selected = choice, gains, options | layout
+    if place_methods and selected is not None and sum(bool(c.writes or c.effect) for c in calls) >= 2:
+        # Price adapter fallthrough only for the selected layout, avoiding
+        # another cross product over ABI, arithmetic and storage schedules.
+        # The previous winner still competes against the attached image.
+        linked = candidate(False, costs={}, attach=True, **selected)
     if stack_windows and selected is not None:
         # Spend the saved bytes on faster exits only within the selected
         # deployment budget. Keep the router, selector order and all guards.

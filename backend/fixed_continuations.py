@@ -25,13 +25,14 @@ def _blocks(ops, owners):
             yield label[:-1], i, end, tuple(body)
 
 
-def merge(image, groups):
+def merge(image, groups, *, fallthrough=False):
     """Share whole terminal blocks, optionally entered with a stack adapter.
 
     Only final calls with state writes are considered. Identical continuations
     reuse the return address for free. An adapter may push the required words
-    before jumping to another existing entry. The caller compares fully linked
-    alternatives, charging the jump only to methods using the adapter.
+    before another existing entry. When requested, place one such adapter
+    directly before its target. Both labels remain valid return destinations.
+    The caller prices complete linked images, including any changed widths.
     """
     owners = {f"accepted{i}_{len(group[0][0].following)}": [c.name for c, _ in group]
               for i, group in enumerate(groups) if group[0][0].effect or group[0][0].writes}
@@ -39,7 +40,9 @@ def merge(image, groups):
         return None
     ops = image.source
     blocks = list(_blocks(ops, owners))
+    positions = {label: i for label, i, _, _ in blocks}
     shared, aliases, edits, penalty = {}, {}, {}, {}
+    attached = False
     for label, i, end, body in blocks:
         if body in shared:
             aliases["@" + label] = "@" + shared[body]
@@ -57,12 +60,23 @@ def merge(image, groups):
             target = shared.get(body[offset:])
             if target is None or len(body) - offset <= 5:
                 continue
-            edits[i] = end, [ops[i], "DEST", *body[:offset], "@" + target, "JUMP"]
+            adapter = [ops[i], "DEST", *body[:offset]]
+            at = positions[target]
+            if fallthrough and at not in edits:
+                # Both entries follow unconditional jumps. Move just the
+                # adapter, keeping even an implicit final STOP in place.
+                edits[i] = end, []
+                edits[at] = at, adapter
+                attached = True
+                cost = 1  # fall through the shared DEST
+            else:
+                edits[i] = end, adapter + ["@" + target, "JUMP"]
+                cost = 12
             del shared[body]  # never charge a single jump for a chain
             for entry in [label] + [a[1:] for a, b in aliases.items() if b == "@" + label]:
-                penalty.update(dict.fromkeys(owners[entry], -12))
+                penalty.update(dict.fromkeys(owners[entry], -cost))
             break
-    if not edits:
+    if not edits or (fallthrough and not attached):
         return None
     result = []
     cursor = 0
