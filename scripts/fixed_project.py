@@ -161,7 +161,13 @@ def read(source):
     def scope(key, obj):
         return fixed_pair_scope.read_link(path(obj[key])) if key in obj else None
 
-    rules = link.read_rules(path(spec["rules"]))
+    if isinstance(spec["rules"], dict):
+        if spec["rules"].keys() != {"infer"} or spec["rules"]["infer"] is not True:
+            raise ValueError("rules must be a file or an object with infer=true")
+        from fixed_infer_flows import from_source
+        rules = from_source(path(spec["client"]))
+    else:
+        rules = link.read_rules(path(spec["rules"]))
     providers = spec["providers"]
     if isinstance(providers, str):
         providers = dict.fromkeys(rules.tokens, providers)
@@ -259,6 +265,8 @@ def same_obligations(a, b):
 
 def obligations(rules, requests, peer_requests):
     info = {"distinct": rules.distinct, "product": rules.products, "liquidity": rules.liquidity}
+    if rules.complete_flows:
+        info["flowCoverage"] = "all sequence methods"
     for tag, rows in (("client", requests), ("peer", peer_requests)):
         info[tag + "ScopeRequests"] = len(rows or [])
         keys = getattr(rows, "allowances", None)
@@ -399,6 +407,9 @@ def run(action, source, directory, trust):
         raise ValueError("clientScope requires a pair-table client")
     if action == "explain":
         print("Client", plan.paths[0].name)
+        if plan.rules.complete_flows:
+            print("Inferred rules", json.dumps(obligations(plan.rules, plan.requests, plan.peer_requests),
+                                               sort_keys=True))
         for field, i in zip(plan.rules.tokens, plan.indices, strict=True):
             print(f"{field} -> provider{i} ({plan.paths[i].name})")
         if isinstance(plan.history, fixed_project_replay.InputReplay):

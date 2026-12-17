@@ -105,7 +105,7 @@ set_option maxRecDepth 64000
 """
 
 
-def propose(source, ns):
+def propose(source, ns, *, flow_names=False):
     helpers = "\n".join("section\n" + "\n".join(
         line for line in path.read_text().splitlines() if not line.startswith("import "))
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
@@ -137,6 +137,10 @@ def moved := infer_move_plans (IR.Auto.FrameProof.pick localActions moveIds) usi
 def ordinary := localActions.zipIdx.filterMap fun (d,i) => if {recognized}.contains i then none else some d
 def plans := infer_updates ordinary using {prefix}"""
         moves = "#eval IR.Auto.Update.exportPlans moved"
+    if flow_names:
+        # Query the elaborated State. Table fields need not be declared last.
+        from fixed_infer_flows import layout_query
+        helpers += layout_query(ns, address, pairs)
     request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
 namespace FormalEVM.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using {prefix}
@@ -211,8 +215,12 @@ end FormalEVM.FixedRequest
     methods, _ = fixed.catalogue(rows)
     if not methods:
         raise ValueError("expected a nonempty Fixed API")
-    return (plan, getters, fixed_updates.Updates(actions),
-            {name: methods[name] for name in names}, abi, remotes, sends, calls)
+    result = (plan, getters, fixed_updates.Updates(actions),
+              {name: methods[name] for name in names}, abi, remotes, sends, calls)
+    if flow_names:
+        info, = (json.loads(line[10:]) for line in out.splitlines() if line.startswith("FEM_SLOTS "))
+        return result, info
+    return result
 
 
 def inline_semantics(proof):

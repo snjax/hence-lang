@@ -53,16 +53,17 @@ class Observed(NamedTuple):
     params: str
     inputs: tuple[str, ...]
     result: str
+    index: int
 
 
-def flow(rule, name, client, endpoint, method, params, base, inputs, result):
+def flow(rule, name, client, endpoint, method, params, base, inputs, result, index):
     types = ", ".join([".scalar .uint"] * (2 if rule in ("seed", "inventory", "exchange") else 3))
     header = f'⟨"{method}",[{types}],[],false⟩'
     prefix = f"{base}.slots {base}.pairBase"
     law = f"Timed.{rule.title()}Flow {params}"
     return Observed(f"Batch.PairHistory.Flow {client}.methods {prefix} {endpoint} {header} ({law})",
                     f"{{cert}}.flow (flow := {law}) ordered (List.getElem_mem _) (by rfl) {name}",
-                    endpoint, header, rule, params, inputs, result)
+                    endpoint, header, rule, params, inputs, result, index)
 
 
 def obligations(rows, abi, client, boot, code, *, base="Client", pair_inputs=None, observed=False):
@@ -101,6 +102,6 @@ theorem {name} : Timed.{rule.title()}Rule {endpoint} {params} := by
             if local:
                 result = f"Asset.FromUser ({result})"
             yield flow(rule, name, client, endpoint, method, params, base,
-                       (x, y) if local else (x, y, lp), result), lemma
+                       (x, y) if local else (x, y, lp), result, index), lemma
             continue
         yield claim, witness, lemma

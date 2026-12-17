@@ -21,7 +21,8 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.
 
 
 def dependencies(rules):
-    return MODULES + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
+    inferred = ("IR.Auto.Batch.FlowCoverage",) if rules and rules.complete_flows else ()
+    return MODULES + inferred + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
                        "IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairSupply",
                        "IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults") if rules else ())
 
@@ -516,11 +517,15 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             proofs.append(proof)
         proofs.append(f"""theorem ordered : ∀ d ∈ {client}.methods, Dialogue.Ordered d := by
   verify_dialogues {client}.methods""")
+        coverage = []
         for rows, engine in ((rules.products, fixed_product), (rules.liquidity, fixed_liquidity_rule)):
             for row, lemma in engine.obligations(rows, abi[0], client, "init0", "image0", observed=True):
                 row = row._replace(proof=row.proof.format(cert=cert))
-                clauses.append(row.claim)
-                evidence.append(row.proof)
+                if rules.complete_flows:
+                    coverage.append(row)
+                else:
+                    clauses.append(row.claim)
+                    evidence.append(row.proof)
                 proofs.append(lemma)
                 for interleaved in (False, True):
                     statement, term = settlement(row, fields, indices, client, combined(laws), cert,
@@ -534,6 +539,15 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                                                      mixed=interleaved, inferred=infer_peers)
                         clauses.append(statement)
                         evidence.append(term)
+        if rules.complete_flows:
+            # Reuse each individual Flow witness in a single rule table indexed
+            # by the actual sequence groups in the bytecode certificate.
+            coverage.sort(key=lambda row: row.index)
+            entries = ",\n      ".join(f"({r.header}, .{r.rule} {r.params})" for r in coverage)
+            clauses.append(f"Batch.PairHistory.CompleteFlows {client}.methods Client.slots Client.pairBase "
+                           f"gs0 [\n      {entries}]")
+            evidence.append("⟨" + ",\n      ".join(
+                [f"⟨{r.endpoint}, rfl, {r.proof}⟩" for r in coverage] + ["True.intro"]) + "⟩")
     statement, verification, binding = finish("Delivery", "verified")
     parts.append(statement)
     chain = service_chain(indices, laws)

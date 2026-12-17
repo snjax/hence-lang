@@ -10,6 +10,7 @@ import FormalEVM.IR.Auto.Batch.AddressMigration
 import FormalEVM.IR.Auto.Batch.AddressMoves
 import FormalEVM.IR.Auto.Batch.AddressProjection
 import FormalEVM.IR.Auto.Batch.CompareReplay
+import FormalEVM.IR.Auto.Batch.FlowCoverage
 import FormalEVM.IR.Auto.Batch.GuardedNetwork
 import FormalEVM.IR.Auto.Batch.GuardedUpgrade
 import FormalEVM.IR.Auto.Batch.JournalCheck
