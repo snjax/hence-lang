@@ -32,8 +32,11 @@ private def attempts := [intent true, intent false, intent true true, intent tru
 #guard ((play state [intent true false 9000 [0x5f,0x5f,0xfd]]).map fun (qs,_) => qs.map describe) ==
   some [(9,9,9,.reverted [])]
 #guard (play state []).isSome
-#guard !Coverage.accepts [0xfe]
-#guard (play state [intent true, intent true false 123 [0xfe]]).isNone
+#guard Coverage.accepts [0xfe]
+#guard ((play state [intent true false 60000 (counter.dropLast ++ [0xfe])]).map
+  fun (qs,_) => qs.map describe) == some [(9,9,9,.exception)]
+#guard !Coverage.accepts [0x41]
+#guard (play state [intent true, intent true false 123 [0x41]]).isNone
 
 -- STATICCALL address 66 with empty input, then STOP, and discard the parent.
 private def parent : Bytes := [0x5f, 0x5f, 0x5f, 0x5f, 0x60, 66, 0x5a, 0xfa, 0x00]
@@ -49,9 +52,10 @@ private def observations (i : Intent) := (play state [i]).map fun (qs,_) =>
 #guard Coverage.accepts parent
 #guard observations (nested [0]) == some [(.returned [], [.returned []])]
 #guard observations (nested [0x5f,0x5f,0xfd]) == some [(.returned [], [.reverted []])]
+#guard observations (nested [0xfe]) == some [(.returned [], [.exception])]
 -- An unsupported child matters only if execution enters it.
-#guard (observations (nested [0xfe])).isNone
-#guard observations (nested [0xfe] 0) == some [(.exception, [])]
+#guard (observations (nested [0x41])).isNone
+#guard observations (nested [0x41] 0) == some [(.exception, [])]
 
 example {allowed : Domain} {st inputs} (fit : Admissible parent owner allowed st inputs) :
     ∃ qs last, play st inputs = some (qs, last) ∧ Recorded parent owner allowed st qs last ∧

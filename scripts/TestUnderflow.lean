@@ -37,8 +37,11 @@ private def comparison (op : UInt8) (x y expected : Nat) : Bool :=
 #guard run [0x5f,0x01] ⟨[],0⟩ 100 == .exception
 #guard run [0x5f,0x5f,0x01] ⟨[],0⟩ 100 == .done false [] 93
 #guard (Storage.run [0x5f,0x52] ⟨[],0⟩ {} 100 {}).1 == .exception
-#guard [0x20,0x33,0x54,0x55,0x5c,0x5d,0xa0,0xf1,0xfa,0xfe].all fun op =>
+#guard [0x20,0x33,0x54,0x55,0x5c,0x5d,0xa0,0xf1,0xfa,0x41].all fun op =>
   run [op] ⟨[],0⟩ 100 == .unsupported
+#guard [0,1,100000].all fun g =>
+  run [0xfe] ⟨[],0⟩ g == .exception && run [0x5f,0xfe,0x00] ⟨[],0⟩ g == .exception
+#guard run [0x60,0xfe] ⟨[],0⟩ 3 == .done false [] 0
 #guard (Storage.run [0x5f,0x54] ⟨[],0⟩ {} 3000 {}).1 == .done false [] 898
 
 -- Check that extensions still fall through, and that no supported opcode
