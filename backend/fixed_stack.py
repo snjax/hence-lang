@@ -4,7 +4,7 @@ Only rewrite complete instruction windows of a local image. The caller links
 both schedules and prices the actual constructor. Byte replay rediscovers the
 windows without an optimization profile and lifts each selected instruction.
 """
-from . import generate
+from . import fixed, generate
 
 
 def hint(code):
@@ -21,7 +21,7 @@ def schedule(image, names, getters, joins):
     # suffix retain exactly the same input stack. No edge enters a window.
     edits = []
     for r in getters.ordinary.rows:
-        if r.count is None or r.count < 256 or r.count & (r.count-1):
+        if not isinstance(r, fixed.Getter) or r.count is None or r.count < 256 or r.count & (r.count-1):
             continue
         start = starts[names[r.name] + ".body:"]
         guard = f"{r.count.bit_length()-1} SHR @reject JUMPI"

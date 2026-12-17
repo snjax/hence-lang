@@ -205,6 +205,11 @@ class Views:
     def names(self):
         return tuple(r.name for r in self.rows)
 
+    @property
+    def ordinary(self):
+        """Stack-only calculations share the empty-memory return with field reads."""
+        return self
+
     def archive(self):
         """Restore a complete preceding schedule for replaying archived images."""
         if any(row.prior for row in self.calculations):

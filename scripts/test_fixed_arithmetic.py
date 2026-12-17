@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from test_fixed_updates import ROOT, SAMPLE, compile_runtime, compile_sample, fixed, reject, replay
+from backend import fixed_arithmetic, fixed_updates, lift
 
 # Interleave opposite permutations, a chained calculation and a guarded
 # transfer with the original setters, event, swap and time-dependent update.
@@ -24,6 +25,28 @@ MORE = """
     update s { left -= x, right += x } emit changed(msg.sender, x)
 """
 SOURCE = SAMPLE.replace("  external adjust", MORE + "  external adjust")
+
+
+def computed_views():
+    """Exercise the arithmetic wrapper in the ordinary router without invoking Lean."""
+    methods = {f"add{i}": (0x11223340 + i, 1, True) for i in range(3)}
+    calculations = tuple(fixed_arithmetic.Calculation.plan({
+        "name": name, "inputs": ["uint256"], "result": 0,
+        "steps": [{"calc": ["add", ["slot", i], ["arg", 0]]}],
+    }, methods) for i, name in enumerate(methods))
+    updates = fixed_updates.Updates(())
+    # Three returns stay inline. A fourth, even an indexed read, makes sharing cheaper.
+    for fields, exits in (([], 3), ([["stored", 3, "uint256", 256]], 1)):
+        catalogue = methods | ({"stored": (0x55667788, 1, True)} if fields else {})
+        group = fixed_arithmetic.Views(fixed.Getters.parse(fields), calculations)
+        for guarded in (True, False):
+            options = dict(getters=group, methods=catalogue, guarded=guarded)
+            image = compile_runtime(updates, **options, stack_windows=not guarded)
+            assert len(image.arms) == len(catalogue)
+            assert image.code.count(lift.SIZED_RETURN) == exits
+            if fields and not guarded:
+                assert bytes.fromhex("6004358060081c") in image.code  # keep index for SLOAD
+            assert compile_runtime(updates, **options, match_code=image.code).code == image.code
 
 
 def local():
@@ -85,6 +108,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="include creation and arbitrary histories")
     args = parser.parse_args()
+    computed_views()
     local()
     if args.linked:
         linked()
