@@ -151,7 +151,7 @@ def controls(linked):
         modules.extend(["CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
                         "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalPrefix", "CurveLP.Wire"])
         probes.append("TextAudit")
-        probes.extend(["JournalABI", "JournalSelfProbe", "LedgerClosure", "LedgerMiss", "LedgerWire", "Stitch"])
+        probes.extend(["JournalABI", "JournalSelfProbe", "LedgerClosure", "LedgerMiss", "LedgerWire"])
         probes.extend(["JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])

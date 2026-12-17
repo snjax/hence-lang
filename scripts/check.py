@@ -815,7 +815,7 @@ def lean_suite(calls):
 
 
 # Always checked, either in compiler_regressions --linked or in the protocol suite.
-LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "ReadEstimates", "LeafRead", "MoveGas", "LiquidityGas", "FlowGas", "QueryGas")
+LINKED_PROBES = ("FixedPost", "FixedPostExpr", "FixedSends", "RoleEffects", "ReadEstimates", "LeafRead", "MoveGas", "LiquidityGas", "FlowGas", "QueryGas", "Stitch")
 
 
 def protocol_probes(bundle):
@@ -823,7 +823,7 @@ def protocol_probes(bundle):
     return (
         "Underflow", "Network", "LiveInputs", "CodeDirect", "CodeProbe", "CodeReceipts", "ServiceTotal", "ServiceJournal", "LocalImages", "InferRows", "PoolABI", "Coverage", "Bounds", "Constructor",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal", "TokenReceipts",
-        "LocalMethods", "Stitch", "Roles", "LPExternal", "Projection", "Preservation",
+        "LocalMethods", "Roles", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",
     ) + (() if bundle else LINKED_PROBES)
 
