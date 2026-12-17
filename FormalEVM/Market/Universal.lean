@@ -15,11 +15,12 @@ def domain (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total 
   ambient u f := (Exchange.ambient u f).Valid
   covers := inputsOfMember
 
-def Universal (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
-    (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State) : Prop :=
+/-- Vary the entry policy while keeping every execution and DSL guarantee identical. -/
+def UniversalFor (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State)
+    (allowed : Domain) : Prop :=
   let c := checks lp exchange actions boot body base total
-  ∀ xs, ServiceRoots.Admits plan (c.ReachableDomain (domain lp exchange actions boot body base total) roots)
-      Coverage.Ordinary j xs →
+  ∀ xs, ServiceRoots.Admits plan allowed Coverage.Ordinary j xs →
     ∃ qs k, driveJournal j xs = some (qs,k) ∧
       qs.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
       k.ledger.code = j.ledger.code ∧ ServiceNetwork.Observed plan qs k ∧
@@ -27,6 +28,12 @@ def Universal (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base tot
       (c.Separated roots qs → c.Projected roots plan j xs qs k) ∧
       (∀ x ∈ tokens, Token.separated (TokenPeers.cells x creator [] qs) = true →
         TokenPeers.Accounted x creator j qs k)
+
+def Universal (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+    (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State) : Prop :=
+  let c := checks lp exchange actions boot body base total
+  UniversalFor lp exchange actions boot body base total roots plan creator tokens j
+    (c.ReachableDomain (domain lp exchange actions boot body base total) roots)
 
 theorem universal (installed : Bundle.Installed plan j)
     (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)

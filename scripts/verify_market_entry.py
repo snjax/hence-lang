@@ -441,9 +441,12 @@ class MarketAudit(auto_trust.Audit):
                                            otherFrames=["lockedEntry", "invalidABI", "nonpayableValue"]),
                        successfulCalls=successes, liquidityTransitions=liquidity,
                        swapsPreservingStorage=groups["swap"] + groups["routedResult"])
+        admission = ["Request.payable", "directEntry", "Coverage.Ordinary"]
         networks = dict(theorem="Market.Replay.Deployments", requests="arbitrary",
                         deployment=["Bundle.Installed", "ServiceNetwork", "freshPools", "TokenPeers.Origin"],
-                        inputs=["Request.payable", "directEntry", "Coverage.Ordinary", "Exchange.Ambient.Valid"],
+                        inputs=[*admission, "Exchange.Ambient.Valid"],
+                        funded=dict(theorem="Market.Replay.FundedDeployments", inputs=admission,
+                                    additional=["Funds.total < EVM.modulus", "Funds.noDelegate"]),
                         guarantees=["driveJournal", "order", "codePreserved", "ServiceNetwork.Observed"],
                         pools=dict(requires="ServiceRoots.Checks.Separated", result="ServiceRoots.Checks.Projected"),
                         tokens=dict(requires="Token.separated", result="TokenPeers.Accounted"))
@@ -522,7 +525,7 @@ theorem delivered : {prior} ∧ Receipts := ⟨{previous}, Candidate.receiptsAcc
 import {replay.FRAME_GAS}
 import {module}
 import {ABI}
-import FormalEVM.Market.Universal
+import FormalEVM.Market.Funded
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -551,6 +554,8 @@ theorem {main} : Required :=
   (Candidate.stages.verify.deliver Candidate.sources).withNetworks
 example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
   {main}.networks
+theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=
+  Market.Replay.Deployments.funded {main}.networks
 """ + COVERAGE.replace("delivered.", main + ".") + discharge + """
 end FormalEVM.Request
 """
@@ -636,7 +641,7 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     if trace is not None:
         from service_receipts import SLICES_MODULES
         modules = SLICES_MODULES
-    lake_build.build(*replay.REPLAY_MODULES, ABI, "FormalEVM.Market.Universal", *modules,
+    lake_build.build(*replay.REPLAY_MODULES, ABI, "FormalEVM.Market.Funded", *modules,
                      *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)

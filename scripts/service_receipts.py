@@ -110,6 +110,12 @@ def prepare(files, directory, compare, model):
     return pairs, replay, baseline, summary
 
 
+def funding_candidate(pairs, balances):
+    """Untrusted hint only. Lean checks the live plan and CREATE-prefix balances."""
+    from auto_proof import opcodes
+    return sum(balances.values()) < 2**256 and all(0xf4 not in opcodes(code) for _, code in pairs)
+
+
 def batch(files, directory, *, base, total, compare=False):
     """Bind the replay to the three user-supplied DSL sources, not Candidate.raw."""
     model = "DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base)"
@@ -123,6 +129,18 @@ def batch(files, directory, *, base, total, compare=False):
         origin = (f"Market.Replay.tokenOrigin (d := site{i}) cert (cert.deployed settled free) "
                   f"(List.getElem_mem (l := Request.plan) (n := {i}) (by decide)) tokenImage rfl")
         origins = f"(List.forall_mem_cons.mpr ⟨{origin}, {origins}⟩)"
+    # Keep the more general result for networks with delegation or large allocations.
+    target = f"{args} serviceRoots plan creator tokenSites launched"
+    claim = f"Market.Replay.Universal {target}"
+    term = f"Market.Replay.universal (cert.deployed settled free).installed linked subset rules {origins}"
+    funded = None
+    if funding_candidate(pairs, replay.rows[len(ROLES) - 1]["balances"]):
+        claim = f"({claim} ∧ Market.Replay.Funded {target})"
+        term = f"""Market.Replay.Universal.withFunds ({term}) (cert.deployed settled free)
+      linked (fun _ => rfl) (((trace.take Request.plan.length).getLast?.map (·.balances)).getD [])
+      rfl (by native_decide)"""
+        funded = dict(theorem="Market.Replay.Funded", conditions="coverage.networks.funded",
+                      checked="Market.Replay.fundingCheck", balances="afterCreatePrefix")
     plan, link = service_network.market(replay, ROLES,
         "service.installation.receipt creator {site}.target {site}.limit (by decide)",
         extra=f" (service : Market.Replay.Required {args}) (tokenImage : image1 = Token.code)",
@@ -132,21 +150,21 @@ def workload := FundedInputs.requests (trace.drop plan.length)
 def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
         prove="", root_proof="service.networkRule {site} rfl rfl",
         extension=(f"""Market.Replay.RootSlotAudits {args} serviceRoots plan launched World.Execution.Coverage.Ordinary ∧
-  Market.Replay.Universal {args} serviceRoots plan creator tokenSites launched ∧
+  {claim} ∧
   Market.Replay.Automatic {args} serviceRoots plan creator tokenSites launched workload closingBalances""",
                    f"""service.rootSlotAudits
       (serviceSpec.rootAudits
         (ServiceRoots.certify (cert.deployed settled free).installed linked (fun _ mem => mem)) subset rules)
       (fun d mem => linked d (subset mem))
       (by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor),
-    Market.Replay.universal (cert.deployed settled free).installed linked subset rules {origins},
+    {term},
     Market.Replay.automatic (cert.deployed settled free).installed linked subset rules (by native_decide)"""))
     summary["serviceNetwork"] = service_network.report(replay, ROLES, audit="ServiceReplay.Audit",
         guarantees=("ServiceReplay.AllOutcomes", "ServiceReplay.RevertHistory",
                     "ServiceReplay.FundedHistory"))
     summary["serviceNetwork"]["interleaved"]["universal"] = dict(
         theorem="Market.Replay.Universal", requests="arbitrary", transactionFees=True,
-        tokens=[list(ROLES)[i] for i in peers], conditions="coverage.networks")
+        tokens=[list(ROLES)[i] for i in peers], conditions="coverage.networks", funded=funded)
     summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
         theorem="Market.Replay.RootSlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
         permits=["getter", "quote", "direct", "routed", "receive"], scope="persistent storage")

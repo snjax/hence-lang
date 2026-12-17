@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import service_receipts
 import verify_market as market
 from protocol_package import ROOT
 from test_fem_gas import fem
@@ -13,6 +14,12 @@ from test_fem_market import edits
 def main():
     if not __debug__:
         raise ValueError("requires assertions")
+    # The hint must skip PUSH data and fall back to the original entry conditions
+    # when delegation or a large allocation prevents discharging them globally.
+    candidate = service_receipts.funding_candidate
+    assert candidate([(b"", bytes([0x60, 0xf4]))], {"x": 2**256 - 1})
+    assert not candidate([(b"", bytes([0x60, 0xf4, 0xf4]))], {"x": 1})
+    assert not candidate([(b"", b"")], {"x": 2**256 - 1, "y": 1})
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         source, package, history = work / "src", work / "pkg", work / "history"
@@ -40,6 +47,15 @@ def main():
         universal = replay["serviceNetwork"]["interleaved"]["universal"]
         assert universal["theorem"] == "Market.Replay.Universal"
         assert universal["tokens"] == ["tokenA", "tokenB"]
+        networks = report["coverage"]["networks"]
+        assert "Exchange.Ambient.Valid" in networks["inputs"]
+        assert networks["funded"] == dict(theorem="Market.Replay.FundedDeployments",
+                                           inputs=["Request.payable", "directEntry", "Coverage.Ordinary"],
+                                           additional=["Funds.total < EVM.modulus", "Funds.noDelegate"])
+        assert universal["funded"] == dict(theorem="Market.Replay.Funded", conditions="coverage.networks.funded",
+                                           checked="Market.Replay.fundingCheck", balances="afterCreatePrefix")
+        assert any(".networkDelivery." in item["name"] and "fundingCheck" in item["claim"]
+                   for item in report["trust"]["additional"])
         policy = replay["serviceNetwork"]["interleaved"]["projection"]
         assert policy["theorem"] == "Market.Replay.Automatic" and policy["inputs"] == 168
         comparison = replay["comparison"]

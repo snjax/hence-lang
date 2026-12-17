@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.ServiceFunds
+import FormalEVM.Market.Funded
 import FormalEVM.IR.Auto.Batch.FrameReplay
 
 namespace FormalEVM.TestServiceFunds
@@ -8,6 +8,19 @@ open World World.Execution IR.Auto IR.Auto.ServiceReplay IR.Auto.ServiceReplay.F
 #guard noDelegate [0x60,0xf4,0x00]
 #guard noDelegate [0x61,0xf4]
 #guard !noDelegate [0x60,0xf4,0xf4]
+
+-- A plan needs both checks. Neither an admissible supply nor an otherwise
+-- clean runtime can compensate for failure of the other check.
+private def site (code : Bytes) : Proof.Bundle.Item where
+  target := 100
+  init := []
+  image := code
+  limit := 10000
+  paid := 1000
+
+#guard Market.Replay.fundingCheck [site [0x60,0xf4]] [(0,2^256-1)]
+#guard !Market.Replay.fundingCheck [site [0x60,0xf4,0xf4]] [(0,1)]
+#guard !Market.Replay.fundingCheck [site []] [(0,2^256-1),(1,1)]
 
 private def allocation : List (Address × Nat) := [(60,1000000)]
 private def initial (code : Bytes) : State :=
