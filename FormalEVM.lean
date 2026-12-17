@@ -640,6 +640,7 @@ import FormalEVM.DSL.Examples.StableAccounting
 import FormalEVM.DSL.Examples.BoundaryChecks
 import FormalEVM.DSL.Examples.StableComplete
 import FormalEVM.World.Execution
+import FormalEVM.World.LocalCreate
 import FormalEVM.Token.History
 import FormalEVM.Token.Scope
 import FormalEVM.Token.Reserved
