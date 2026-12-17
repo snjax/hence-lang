@@ -25,6 +25,7 @@ theorem emit_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (ops : Emit) (
     Emit.check c labels held ack ops pc = emit c labels held ack ops pc := by
   induction ops generalizing pc <;> simp only [Emit.check, emit, emitOp_eq, test_eq, *]
 
+mutual
 /-- Paths that hash two keys or emit a log can start late in the image.
 Use the same suffix lookup for ordinary steps and for both sides of a
 conditional exit. Keep absolute PCs for jumps and for the next step. -/
@@ -38,12 +39,22 @@ def memory (c : Bytes) (labels : List Nat) (held ack : Bool) : MemoryPath → Na
     test c pc [.op 87] && decide (d ∈ labels) &&
       test c d [.op 91,.op 95,.op 95,.op 253] && memory c labels held ack ops (pc+1)
 
+  | b :: ops, pc =>
+    test c pc [.op 87] && memory c labels held ack ops (pc+1) &&
+      memoryBranch c labels held ack b
+termination_by structural ops _ => ops
+
+def memoryBranch (c : Bytes) (labels : List Nat) (held ack : Bool) : MemoryOp → Bool
+  | .branch d yes => decide (d ∈ labels) && memory c labels held ack yes d
+  | _ => false
+termination_by structural op => op
+end
+
 theorem memory_eq (c : Bytes) (labels : List Nat) (held ack : Bool) (ops : MemoryPath) (pc : Nat) :
     MemoryPath.check c labels held ack ops pc = memory c labels held ack ops pc := by
-  induction ops generalizing pc with
-  | nil => exact test_eq _ _ _
-  | cons op ops ih =>
-    cases op <;> simp only [MemoryPath.check, memory, emitOp_eq, calculation_eq, test_eq, ih]
+  induction ops using MemoryPath.induct generalizing pc <;>
+    simp only [MemoryPath.check, MemoryPath.checkBranch, memory, memoryBranch,
+      emitOp_eq, calculation_eq, test_eq, *]
 
 def readMemory (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
   | [], pc => test c pc [.op 95,.op 82,.lit 1 32,.op 95,.op 243]

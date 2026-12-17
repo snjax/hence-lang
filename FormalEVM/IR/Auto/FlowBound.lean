@@ -15,6 +15,7 @@ def Emit.limit : Nat → Emit → Nat
   | _, [] => 0
   | n, op::ops => emitLimit n op + Emit.limit (emitWords n op) ops
 
+mutual
 /-- Checked arithmetic and conditional reverts preserve the memory built by
 earlier steps. Include the full continuation even if an earlier guard fails. -/
 def MemoryPath.limit : Nat → MemoryPath → Nat
@@ -22,6 +23,15 @@ def MemoryPath.limit : Nat → MemoryPath → Nat
   | n, .step op :: ops => emitLimit n op + MemoryPath.limit (emitWords n op) ops
   | n, .calc op reject :: ops => (Checked.Op.bin op).fee reject + MemoryPath.limit n ops
   | n, .deny _ :: ops => 10 + MemoryPath.limit n ops
+
+  | n, b :: ops => 10 + max (MemoryPath.limit n ops) (MemoryPath.branchLimit n b)
+termination_by structural _ ops => ops
+
+def MemoryPath.branchLimit : Nat → MemoryOp → Nat
+  | n, .branch _ yes => MemoryPath.limit n yes
+  | _, _ => 0
+termination_by structural _ op => op
+end
 
 /-- Price up to, but excluding, the terminal release or denial. A kernel
 without a checked bound remains unpriced. -/
@@ -153,45 +163,58 @@ private theorem MemoryPath.within {ops : MemoryPath} (ready : Ready j f true)
     (proof : ops.eval (words (Pure.input f)) (Pure.input f) (context j f)
       j.ledger.state.timestamp.val (project j f.owner) Q xs t ws) :
     Within (locked := locked) j f true j (Terminal j ack) (ops.limit ws.length) pc xs ws t := by
-  induction ops generalizing pc xs ws t with
+  induction ops using MemoryPath.induct generalizing pc xs ws t with
   | nil =>
     rw [eval] at proof
     split at proof <;> try contradiction
     exact released ready ok (by assumption)
-  | cons op ops ih =>
-    cases op with
-    | step op =>
-      obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
-      rw [limit]
-      refine Within.emitScoped (op:=op) (tail:=MemoryPath.eval _ _ _ _ _ Q ops)
-        ready (by cases op <;> trivial) first proof ?_
-      intro ys u zs h eq
-      rw [← eq]
-      exact ih last h
-    | «calc» op reject =>
-      rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
-      obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
-      rw [eval] at proof
-      rw [limit]
-      exact Within.checkedBin first proof (fun _ h lim _ => rejected h lim) (fun _ h => ih last h)
-    | deny d =>
-      rcases xs with _|⟨k,_|⟨v,xs⟩⟩ <;> try contradiction
-      obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
-      obtain ⟨first,denial⟩ := Bool.and_eq_true_iff.mp first
-      simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at first
-      rw [limit]
-      rw [eval] at proof
-      split at proof <;> try contradiction
-      next h =>
-        obtain ⟨rfl,room⟩ := h
-        have path := Proof.Steps.conditional (i := Pure.input f)
-          (s := xs) (x := v) (mem := payload ws) first.1 first.2
-        by_cases eq : v = 0
-        · rw [ite_eq_left eq] at path
-          exact (ih last (proof.1 eq)).pureOp path (by decide) (by omega)
-        rw [ite_eq_right eq] at path
-        exact ((rejected (j:=j) (f:=f) (ws:=ws) (t:=t) denial room).pureOp path (by decide) (by omega)).weaken
-          (Nat.add_le_add_left (Nat.zero_le _) _)
+  | step op ops ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [limit]
+    refine Within.emitScoped (op:=op) (tail:=MemoryPath.eval _ _ _ _ _ Q ops)
+      ready (by cases op <;> trivial) first proof ?_
+    intro ys u zs h eq
+    rw [← eq]
+    exact ih last h
+  | calcOp op reject ops ih =>
+    rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    rw [eval] at proof
+    rw [limit]
+    exact Within.checkedBin first proof (fun _ h lim _ => rejected h lim) (fun _ h => ih last h)
+  | deny d ops ih =>
+    rcases xs with _|⟨k,_|⟨v,xs⟩⟩ <;> try contradiction
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨first,denial⟩ := Bool.and_eq_true_iff.mp first
+    simp only [Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at first
+    rw [limit]
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    next h =>
+      obtain ⟨rfl,room⟩ := h
+      have path := Proof.Steps.conditional (i := Pure.input f)
+        (s := xs) (x := v) (mem := payload ws) first.1 first.2
+      by_cases eq : v = 0
+      · rw [ite_eq_left eq] at path
+        exact (ih last (proof.1 eq)).pureOp path (by decide) (by omega)
+      rw [ite_eq_right eq] at path
+      exact ((rejected (j:=j) (f:=f) (ws:=ws) (t:=t) denial room).pureOp path (by decide) (by omega)).weaken
+        (Nat.add_le_add_left (Nat.zero_le _) _)
+  | branch d yes no ih jh =>
+    rcases xs with _|⟨k,_|⟨v,xs⟩⟩ <;> try contradiction
+    simp only [check, checkBranch, Region.sees, Bool.and_eq_true, decide_eq_true_eq, and_true] at ok
+    simp only [limit, branchLimit]
+    simp only [eval, evalBranch] at proof
+    split at proof <;> try contradiction
+    next room =>
+      obtain ⟨fall,rfl,jump⟩ := proof
+      have path := Proof.Steps.conditional (i := Pure.input f)
+        (s := xs) (x := v) (mem := payload ws) ok.1.1 ok.2.1
+      by_cases eq : v = 0
+      · rw [ite_eq_left eq] at path
+        exact ((ih ok.1.2 (fall eq)).pureOp path (by decide) room).weaken (by omega)
+      rw [ite_eq_right eq] at path
+      exact ((jh ok.2.2 (jump eq)).pureOp path (by decide) room).weaken (by omega)
 
 private theorem simple {op : EmitOp} {tail : Flow}
     (ready : Ready j f true)
