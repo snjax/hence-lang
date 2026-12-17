@@ -5,6 +5,7 @@ import json
 from generate import Image, TRANSFER, dispatch, lean_module
 import lp
 from segments import render
+import dynamic_abi
 
 ROOT = lp.ROOT
 PROFILE = b"Curve.fi DAI/USDC/USDT", b"3Crv", 18, 0
@@ -87,13 +88,14 @@ def readers(emit):
     emit("POP oneWord: DEST 96 0 RETURN emptyText: DEST 64 0 RETURN")
 
 
+RENAME = (64, 32)
+
+
 def rename(emit):
     # Each offset is relative to byte 4. Accept unaligned/overlapping strings,
     # extra bytes and dirty right padding. Neither offset nor length may wrap.
     emit("rename: DEST")
-    for off, bound in [(4, 64), (36, 32)]:
-        emit(f"{off} LOAD DUP1 64 SHR {FAIL} 4 ADD DUP1 LOAD DUP1 {bound} LT {FAIL}")
-        emit(f"SWAP1 32 ADD SWAP1 DUP2 DUP2 ADD SIZE LT {FAIL}")
+    dynamic_abi.emit(emit, RENAME)
     # Stack is now [symbolLength, symbolData, nameLength, nameData].
     # Resolve owner via STATICCALL before any write, using only 32 bytes of memory.
     emit("0x8da5cb5b 224 SHL 0 STORE 32 0 4 0 0 SLOAD ownerGas: GAS STATICCALL")
@@ -197,11 +199,10 @@ def artifacts():
         ("symbolDone", 877, 881, "v n", ["a", "b"]),
         ("shortText", 881, 885, "", ["a", "b", "x"]), ("emptyText", 886, 890, "n", ["a", "b"])
     ])
+    yield "FormalEVM/CurveLP/Arguments.lean", dynamic_abi.render(
+        "FormalEVM.CurveLP", "set_name", "DSL.CurveLP.rename", rt,
+        labels["set_name.body"], labels["rename"], RENAME)
     yield block("RenameBlocks", [
-        ("renameEntry", 161, 165, ""),
-        ("firstOffset", 891, 902, ""), ("firstSize", 902, 914, "d"),
-        ("firstEnd", 914, 927, "n o"), ("secondOffset", 927, 937, "u x"),
-        ("secondSize", 937, 949, "d u x"), ("secondEnd", 949, 962, "n o u x"),
         ("ownerInput", 962, 979, "v y u x"),
         ("headerLoad", 996, 1010, "v y u x", ["a"]),
         ("headerWrite", 1011, 1020, "d l v y u x", ["a"]),

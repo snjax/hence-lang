@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.FrameReplay
+import FormalEVM.IR.Auto.Dynamic
 import FormalEVM.DSL.Bounded
 import FormalEVM.World.WireCall
 
@@ -21,12 +22,11 @@ def values (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List DSL.Bound
     match p with
     | .scalar => vs := DSL.Bounded.Value.scalar word :: vs
     | .text n =>
-      if word ≥ 2^64 || word + 32 > bs.length then throw "invalid writer offset"
-      let slice := bs.drop word
-      let len := EVM.read 32 slice
-      if len > n then throw "oversized writer string"
-      if word + 32 + len > bs.length then throw "truncated writer string"
-      vs := .text ((slice.drop 32).take len) :: vs
+      let some slice := Dynamic.locate bs word n
+        | if word ≥ 2^64 || word + 32 > bs.length then throw "invalid writer offset"
+          else if EVM.read 32 (bs.drop word) > n then throw "oversized writer string"
+          else throw "truncated writer string"
+      vs := .text (slice.bytes bs) :: vs
     pos := pos + 32
   return vs.reverse
 

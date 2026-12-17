@@ -5,6 +5,7 @@ import FormalEVM.IR.Auto.Batch.RoleNetwork
 import FormalEVM.IR.Auto.Batch.RoleAssets
 import FormalEVM.IR.Auto.Batch.TokenPeer
 import FormalEVM.CurveLP.External
+import FormalEVM.CurveLP.Arguments
 
 namespace FormalEVM.ThreePool
 open DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed IR.Auto.FrameProof
@@ -48,7 +49,7 @@ def Linked (boot body lp coin : EVM.Bytes) : Prop :=
   TotalWithChecks (fun images ns => Remote.pins images ns [lp,coin,coin,coin] = true)
     boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods
     groups Ready peerAddresses ∧
-  NetworkRoles body Ready peerAddresses [lp,coin,coin,coin]
+  CurveLP.InstalledArguments lp ∧ NetworkRoles body Ready peerAddresses [lp,coin,coin,coin]
 
 set_option maxRecDepth 32000
 set_option maxHeartbeats 3500000
@@ -73,6 +74,6 @@ theorem link (checked : Remote.networkChecks code roles
     fun h v r => CurveLP.totalSupply h v r,
     CurveLP.mint, CurveLP.burnFrom,
     certified.totalWithRoles fixedPeers routed supplied,
-    certified.network routed checked⟩
+    CurveLP.installedArguments, certified.network routed checked⟩
 
 end FormalEVM.ThreePool

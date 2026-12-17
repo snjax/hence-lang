@@ -213,6 +213,7 @@ import FormalEVM.CurveLP.IssueBlocks
 import FormalEVM.CurveLP.Ledger
 import FormalEVM.CurveLP.ReadBlocks
 import FormalEVM.CurveLP.RenameBlocks
+import FormalEVM.CurveLP.Arguments
 import FormalEVM.CurveLP.Resize
 import FormalEVM.IR.Auto.Deploy
 import FormalEVM.IR.Checked.Call

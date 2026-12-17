@@ -168,7 +168,8 @@ def controls(linked):
         probes.extend(["FixedDialogue", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
                        "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
         modules.extend(["ThreePool.Code", "CurveLP.Code", "CurveLP.Replay", "CurveLP.Bootstrap", "CurveLP.Catalog", "LP.Catalog"])
-        probes.extend(["LeafReplay", "StaticQueries", "LedgerCatalog", "Allowance"])
+        modules.extend(["IR.Auto.ProxyJournal", "IR.Auto.Batch.PairProxy"])
+        probes.extend(["LeafReplay", "StaticQueries", "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
@@ -211,6 +212,8 @@ def main():
                  "test_fixed_share_payments", "test_fixed_project_inputs", "test_value_replay"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
+        run(sys.executable, "-B", "scripts/test_dynamic_abi.py")
+        run(sys.executable, "-B", "backend/curve_lp.py", "--check")
         run(sys.executable, "-B", "scripts/test_market_model.py")
         run(sys.executable, "-B", "scripts/test_auto_debit.py")
         run(sys.executable, "-B", "scripts/test_fixed_wide_profile.py")
