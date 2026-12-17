@@ -67,6 +67,36 @@ class Variants(unittest.TestCase):
                     self.assertIn("theorem verified : Delivery", evidence)
                     self.assertIn("theorem delivered : Delivery := PairLink.verified", binding)
 
+    def test_scoped_ledger_keeps_conditional_history(self):
+        # The peer scope is a specialization. Even when only one pair
+        # is covered, a caller may discharge separation for a larger set.
+        args = (inputs(), FIELDS, [1, 1, 1], "native", ())
+        rules = link.read_rules(RULES, FIELDS)
+        _, plain, *_ = link.assemble(*args, rules=rules)
+        self.assertNotIn("GeneralSettlement", plain)
+        _, scoped, proof, *_ = link.assemble(*args, rules=rules,
+                                             peer_requests=link.fixed_pair_scope.read(SCOPE)[:1])
+        general, delivery = scoped.split("def GeneralSettlement ", 1)[1].split("def Delivery", 1)
+        self.assertIn("GeneralSettlement p0 rd0 wr0 Provider1.condition r1 gs1 rd1 wr1", delivery)
+        self.assertIn("Batch.PairScope.VisitScope ", delivery)
+        self.assertIn("Asset.scopedProvider init1 image1", scoped)
+        self.assertIn("def provider1General (r w : List Nat) := Asset.provider init1 image1", scoped)
+        self.assertIn("Asset.mixedScopedProvider init1 image1", scoped)
+        self.assertIn("Asset.mixedProvider init1 image1", scoped)
+        self.assertIn("Asset.mixedCheckStock ", proof)
+        self.assertIn("Asset.mixedScopedCheckStock ", proof)
+        self.assertNotIn("peerInputs", general)
+        plain = plain.split("def Delivery", 1)[1]
+        for clause in ("History", "MixedHistory", "TripleHistory", "MixedTripleHistory",
+                       "CheckedStock", "MixedCheckedStock", "Complete", "MixedComplete"):
+            def rows(text):
+                return [line.strip().removesuffix(" ∧") for line in text.splitlines()
+                        if line.strip().startswith(f"Batch.Asset.{clause} ")]
+            self.assertTrue(rows(plain))
+            self.assertEqual(rows(delivery), rows(plain))
+            self.assertEqual(rows(general.replace("1General ", "1 ").replace("safe1", "Provider1.condition")),
+                             rows(plain))
+
     def test_fresh_replay_and_independent_trust(self):
         plan = link.assemble_variants(inputs(), FIELDS, [1, 1, 1], "native", (), [{}, {}])
         with TemporaryDirectory() as tmp, patch.object(link.auto_trust, "replay") as replay:

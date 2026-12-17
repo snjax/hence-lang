@@ -63,9 +63,8 @@ def domains(inputs, distinct, *, scalar, scoped):
     return " ".join(policies), hints, " ".join(arguments)
 
 
-def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar, scoped, mixed, inferred=False):
+def settlement(row, fields, indices, client, effects, cert, distinct, *, scalar, scoped, mixed, tag=""):
     ids = [indices[fields.index(f)] for f in row.inputs]
-    tag = "Observed" if inferred else ""
     source = " ".join(f"(mixedProvider{i}{tag} rd{i} wr{i} Provider{i}.condition)" if mixed
                       else f"(provider{i}{tag} rd{i} wr{i})" for i in ids)
     audits = " ".join(f"mixed{i}{tag}" if mixed else f"audit{i}{tag}" for i in ids)
@@ -351,6 +350,12 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
     executing = isinstance(observed, fixed_project_replay.InputReplay)
     infer_client = executing and requests is None and not scalar
     infer_peers = executing and peer_requests is None
+    # Explicit scopes discharge separation on a finite set. Keep a
+    # second, conditional theorem for keys outside that set, using
+    # precisely the same certificate witnesses as the scoped theorem.
+    general = rules and (peer_requests is not None or (requests is not None and not scalar))
+    general_tag = "General" if peer_requests is not None else ""
+    general_claims, general_terms = [], []
     extra_parts = []
     for i in laws:
         branch = local_branch(i, {k: specs[k][3] for k in laws}, closed)
@@ -384,13 +389,13 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                         f"({combined(laws)})"]
             evidence += [physical, net]
 
-            def provider_proofs(defs, label, tag=""):
+            def provider_proofs(defs, label, tag="", claims=clauses, terms=evidence):
                 scoped = label is not None
                 provider, audit = ("scopedProvider", "scopedAudit") if scoped else ("provider", "audit")
                 defs.append(f"def provider{i}{tag} (r w : List Nat) := Asset.{provider} init{i} image{i} "
                              f"_root_.{names[i]}.methods r w {base}" + (f" {label}" if scoped else ""))
-                clauses.append(f"Batch.Asset.Complete (provider{i}{tag} rd{i} wr{i}) ({combined(laws)})")
-                evidence.append(f"audit{i}{tag}")
+                claims.append(f"Batch.Asset.Complete (provider{i}{tag} rd{i} wr{i}) ({combined(laws)})")
+                terms.append(f"audit{i}{tag}")
                 params = (f"(book := {v}.accountBase) (slots := {v}.slots) "
                           f"(pairs := {v}.pairBase) (safe := {v}.Safe) (p := {v}.router) "
                           f"(gs := {v}.groups) (events := {v}.events) (guarded := {guarded}) "
@@ -403,9 +408,9 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 defs.append(f"def mixedProvider{i}{tag} (r w : List Nat) (safe : _root_.{names[i]}.State → Prop) := "
                              f"Asset.{mixed}Provider init{i} image{i} _root_.{names[i]}.methods r w "
                              f"{base} {v}.accountBase safe" + (f" {label}" if scoped else ""))
-                clauses.append(f"Batch.Asset.MixedComplete (mixedProvider{i}{tag} rd{i} wr{i} {v}.condition) "
+                claims.append(f"Batch.Asset.MixedComplete (mixedProvider{i}{tag} rd{i} wr{i} {v}.condition) "
                                f"({combined(laws)})")
-                evidence.append(f"mixed{i}{tag}")
+                terms.append(f"mixed{i}{tag}")
                 policy = "(fun _ => by rfl)" if mode else "(by simp)"
                 msrc = f"(mixedProvider{i}{tag} {v}.pairReadIds {v}.pairWriteIds {v}.Safe)"
                 margs = (f"({{}} : _root_.{names[i]}.State) {v}.certified "
@@ -414,14 +419,14 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                 audits.append(f"theorem mixed{i}{tag} : Asset.MixedComplete {msrc} ({combined(proved)}) :=\n  "
                               f"Asset.{mixed}Audit {margs}")
                 if i in issuers:
-                    clauses.append(f"Batch.Asset.MixedCheckedStock (mixedProvider{i}{tag} rd{i} wr{i} {v}.condition) "
+                    claims.append(f"Batch.Asset.MixedCheckedStock (mixedProvider{i}{tag} rd{i} wr{i} {v}.condition) "
                                    f"({combined(laws)})")
-                    evidence.append(f"mixedStock{i}{tag}")
+                    terms.append(f"mixedStock{i}{tag}")
                     audits.append(f"theorem mixedStock{i}{tag} : Asset.MixedCheckedStock {msrc} "
                                   f"({combined(proved)}) :=\n  Asset.{mixed}CheckStock {margs} "
                                   f"(supply{i}.settles {v}.certified.routed)")
-                    clauses.append(f"Batch.Asset.CheckedStock (provider{i}{tag} rd{i} wr{i}) ({combined(laws)})")
-                    evidence.append(f"stock{i}{tag}")
+                    claims.append(f"Batch.Asset.CheckedStock (provider{i}{tag} rd{i} wr{i}) ({combined(laws)})")
+                    terms.append(f"stock{i}{tag}")
                     keys, check = (f"(some {label})", f"scope{i}") if scoped else ("none", "True.intro")
                     audits.append(f"theorem stock{i}{tag} : Asset.CheckedStock {source} ({combined(proved)}) :=\n  "
                                   f"Asset.checkStock {params}(boot := init{i}) (code := image{i}) "
@@ -431,6 +436,8 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                                   f"(supply{i}.settles {v}.certified.routed) ({history}) {check}")
 
             provider_proofs(parts, "peerInputs" if peer_requests is not None else None)
+            if peer_requests is not None:
+                provider_proofs(parts, None, general_tag, general_claims, general_terms)
             if infer_peers:
                 provider_proofs(extra_parts, f"peerInputs{i}", "Observed")
     for i, mode in modes.items():
@@ -537,9 +544,31 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                     if infer_client or infer_peers:
                         statement, term = settlement(row, fields, indices, client, combined(laws), cert,
                                                      distinct, scalar=scalar, scoped=True,
-                                                     mixed=interleaved, inferred=infer_peers)
+                                                     mixed=interleaved, tag="Observed" if infer_peers else "")
                         clauses.append(statement)
                         evidence.append(term)
+                    if general:
+                        statement, term = settlement(row, fields, indices, client, combined(laws), cert,
+                                                     distinct, scalar=scalar, scoped=False,
+                                                     mixed=interleaved, tag=general_tag)
+                        general_claims.append(statement)
+                        general_terms.append(term)
+        if general_claims:
+            params = ["(p0 : Timed.Plan) (rd0 wr0 : List Nat)"]
+            actual = ["p0 rd0 wr0"]
+            for i in laws:
+                params.append(f"(safe{i} : _root_.{names[i]}.State → Prop) (r{i} : IR.Bucket.Plan) "
+                              f"(gs{i} : List (IR.Auto.Coverage.Group _root_.{names[i]}.State)) "
+                              f"(rd{i} wr{i} : List Nat)")
+                actual.append(f"Provider{i}.condition r{i} gs{i} rd{i} wr{i}")
+            # Bind Safe as an argument so that the same rewrites in finish
+            # cover both provider domains under the existential witnesses.
+            body = " ∧\n    ".join(general_claims)
+            for i in laws:
+                body = body.replace(f"Provider{i}.condition", f"safe{i}")
+            parts.append(f"def GeneralSettlement {' '.join(params)} : Prop :=\n    {body}")
+            clauses.append("GeneralSettlement " + " ".join(actual))
+            evidence.append("⟨" + ",\n      ".join(general_terms) + "⟩")
         if rules.complete_flows:
             quotes = fixed_product.quote_obligations(rules.quotes, abi[0], client, cert, coverage)
             claim, witness, lemmas = quotes
@@ -775,6 +804,8 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
     if peer_requests is not None:
         print("Verified provider key separation from", len(peer_requests),
               "requests for prior, direct and child calls within the inferred key set")
+    if rules and (peer_requests is not None or requests is not None):
+        print("Additional settlement proof for arbitrary histories requires separation of all accessed keys.")
     if requests is None and views.address_modules(Path(client).read_text()):
         print("Requires separation of all client keys accessed in the history.")
     if peer_requests is None:

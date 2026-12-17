@@ -507,9 +507,16 @@ def replay(package, tmp, anvil, source):
     assert audit["theorem"] == "FormalEVM.Request.delivered"
     assert audit["sourceProofSHA256"] == sha256(cert).hexdigest()
     assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
-    assert b"Batch.Asset.MixedCheckedStock " in cert
-    assert cert.count(b"Batch.Asset.MixedTripleHistory ") == 3
-    assert cert.count(b"Batch.Asset.MixedHistory ") == 2
+    delivery = cert.split(b"def Delivery : Prop :=", 1)[1].split(b"#eval", 1)[0]
+    assert b"Batch.Asset.MixedCheckedStock " in delivery
+    assert delivery.count(b"Batch.Asset.MixedTripleHistory ") == 3
+    assert delivery.count(b"Batch.Asset.MixedHistory ") == 2
+    if manifest["peerScopeRequests"]:
+        assert b"GeneralSettlement p0 rd0 wr0 Provider1.condition r1 gs1 rd1 wr1" in delivery
+        general = cert.split(b"def GeneralSettlement ", 1)[1].split(b"def Delivery", 1)[0]
+        assert general.count(b"Batch.Asset.MixedTripleHistory ") == 3
+        assert general.count(b"Batch.Asset.MixedHistory ") == 2
+        assert b"Batch.Asset.MixedCheckedStock (mixedProvider1General " in general
     if source in (GUIDED, REPLAY):
         history = manifest["history"]
         assert history["nested"] == 112 and history["transactions"] == 63
