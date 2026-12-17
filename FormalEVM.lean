@@ -642,6 +642,7 @@ import FormalEVM.DSL.Examples.StableComplete
 import FormalEVM.World.Execution
 import FormalEVM.World.LocalCreate
 import FormalEVM.IR.Auto.AtomicFactory
+import FormalEVM.IR.Auto.FactoryEntry
 import FormalEVM.Token.History
 import FormalEVM.Token.Scope
 import FormalEVM.Token.Reserved

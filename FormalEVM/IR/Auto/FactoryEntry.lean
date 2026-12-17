@@ -30,34 +30,40 @@ private theorem unpack (v n t sig get create : Nat) (ok : Bool) (good : ok = tru
   simp only [good, decide_eq_true_eq, and_true]
   grind [nonzero]
 
+def choose (get make v n t sig : Nat) : Option Operation :=
+  if v = 0 ∧ 36 ≤ n ∧ t < 2^160 then
+    if sig = get then some (.lookup t)
+    else if sig = make ∧ t ≠ 0 then some (.create t) else none
+  else none
+
 theorem classify {cfg : Config} (ok : valid cfg = true) (i : Input) :
     route cfg i =
-    if i.value = 0 ∧ 36 ≤ i.data.length ∧ token i < 2^160 then
-      if tag i = DSL.AtomicFactory.selector cfg.lookupABI then some (.lookup (token i))
-      else if tag i = DSL.AtomicFactory.selector cfg.createABI ∧ token i ≠ 0 then
-        some (.create (token i))
-      else none
-    else none := by
+    choose (DSL.AtomicFactory.selector cfg.lookupABI) (DSL.AtomicFactory.selector cfg.createABI)
+      i.value i.data.length (token i) (tag i) := by
   exact unpack i.value i.data.length (token i) (tag i) (DSL.AtomicFactory.selector cfg.lookupABI)
     (DSL.AtomicFactory.selector cfg.createABI) (valid cfg) ok
 
 theorem narrow (x : Nat) : (x >>> 160) = 0 ↔ x < 2^160 := by
   rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_zero_iff_lt (by decide)]
 
-def atLoad (code : Bytes) (i : Input) (stack : List Nat) : Prop :=
-  ∃ cost pc, Path code i {} cost ⟨pc,stack,[]⟩ ∧ (code[pc]?.getD 0).toNat = 0x54
+structure Site where
+  pc : Nat
+  cost : Nat
+
+def atLoad (code : Bytes) (i : Input) (site : Site) (stack : List Nat) : Prop :=
+  Path code i {} site.cost ⟨site.pc,stack,[]⟩ ∧ (code[site.pc]?.getD 0).toNat = 0x54
 
 def denied (code : Bytes) (i : Input) : Prop :=
   ∃ cost a, Path code i {} cost a ∧ step code i a = .halt 0 true []
 
-def Matches (cfg : Config) (code : Bytes) (i : Input) : Prop :=
+def Matches (cfg : Config) (code : Bytes) (get make : Site) (i : Input) : Prop :=
   match route cfg i with
   | none => denied code i
-  | some (.lookup t) => atLoad code i [t]
-  | some (.create t) => atLoad code i [t,t]
+  | some (.lookup t) => atLoad code i get [t]
+  | some (.create t) => atLoad code i make [t,t]
 
-def Dispatch (cfg : Config) (code : Bytes) : Prop :=
-  valid cfg = true ∧ ∀ i, Matches cfg code i
+def Dispatch (cfg : Config) (code : Bytes) (get make : Site) : Prop :=
+  valid cfg = true ∧ ∀ i, Matches cfg code get make i
 
 open World.Execution
 
@@ -67,7 +73,7 @@ def Rejects (cfg : Config) (code : Bytes) : Prop :=
     ∃ cost, LocalCreate.run j f = some (if f.gas < cost then ⟨j,.exception,0,[]⟩
       else ⟨j,.reverted [],f.gas-cost,[]⟩)
 
-theorem Dispatch.rejects {cfg : Config} {code : Bytes} (h : Dispatch cfg code) :
+theorem Dispatch.rejects {cfg : Config} {code : Bytes} {get make : Site} (h : Dispatch cfg code get make) :
     Rejects cfg code := by
   intro j f img ordinary invalid
   have path := h.2 (World.Pure.input f)

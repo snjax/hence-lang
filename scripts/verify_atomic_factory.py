@@ -1,7 +1,7 @@
 """Check the selected Market factory images and a concrete Cancun history.
 
-Inputs pin all calls, including failed ones. The deployment theorem is
-universal. The factory runtime theorem is scoped to the supplied rows.
+The deployment and dispatch theorems are universal. End-to-end creation
+and registration are checked on the supplied rows, including failed calls.
 """
 import argparse
 import json
@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import auto_trust
+import auto_entry
 import lake_build
 import verify
 import verify_market as market
@@ -18,7 +19,7 @@ import verify_market as market
 ROOT = verify.ROOT
 sys.path.insert(0, str(ROOT))
 MODULES = ("FormalEVM.IR.Auto.AtomicFactory", "FormalEVM.Market.Delivery",
-           "FormalEVM.DSL.Json")
+           "FormalEVM.IR.Auto.FactoryEntry", "FormalEVM.DSL.Json")
 
 
 def quantity(n, bits=64):
@@ -58,6 +59,8 @@ def row(r, factory):
 
 
 def request(files, boot, code, report):
+    sites, entry = auto_entry.factory(code, 0x06f2bf62, 0x1648f38e)
+    get, make = ('⟨%d,%d⟩' % sites[k] for k in ('lookup', 'create'))
     sender = quantity(report["sender"], 160)
     factory = quantity(report["factory"], 160)
     rows = ",\n  ".join(row(r, factory) for r in report["calls"].values())
@@ -76,6 +79,8 @@ def Required : Prop :=
   Market.Delivery shares base actions boot body ∧
   Deployment initFactory codeFactory ∧
   Installation boot body ∧
+  IR.Auto.FactoryEntry.Dispatch net.cfg codeFactory {get} {make} ∧
+  IR.Auto.FactoryEntry.Rejects net.cfg codeFactory ∧
   EVM.Deployment.run initFactory {sender} net.factory.val 0 1000000 [] =
     .created codeFactory (EVM.Deployment.initial net.factory.val []) {quantity(report["deploy"])} ∧
   checked net {sender} boot records = true
@@ -88,10 +93,12 @@ namespace FormalEVM.Request
 open IR.Auto.AtomicFactory
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
+""" + entry + """
 theorem delivered : Required :=
   by
     have parent : IR.Auto.CreateBoot.checked initFactory codeFactory = true := by native_decide
     exact ⟨Market.delivery,IR.Auto.CreateBoot.deploy parent,install (by native_decide),
+      dispatch,dispatch.rejects,
       IR.Auto.CreateBoot.deploy_zero parent _ _ (by native_decide) (by decide),by native_decide⟩
 #print axioms delivered
 end FormalEVM.Request
@@ -124,7 +131,8 @@ def main():
     from backend.atomic_factory import build
     boot, code = build(next(market.images(files)), compact=args.compact)
     certify(files, boot, code, report, args.out)
-    print("Verified factory deployment and", len(report["calls"]), "concrete transactions")
+    print("Verified factory deployment, universal dispatch and rejection, and",
+          len(report["calls"]), "concrete transactions")
 
 
 if __name__ == "__main__":
