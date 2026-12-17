@@ -151,6 +151,11 @@ def inputs(work, package, rows):
     assert stable["excluded"] == "pool as top-level sender to LP"
     assert "JournalReplay.handoffConfirmed" in proof.read_text()
     assert "JournalReplay.stableRole" in proof.read_text()
+    assert "JournalReplay.AfterSetup boot body" in proof.read_text()
+    assert "JournalReplay.afterSetup joint stable" in proof.read_text()
+    # The reference trace starts with setup. The selected requests start with
+    # malformed calls and establish a role later, so only the prefix rule applies.
+    assert extra["afterSetup"]["appliesToInputs"] is False
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}

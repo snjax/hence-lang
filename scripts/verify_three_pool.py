@@ -91,7 +91,7 @@ def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
                      "FormalEVM.IR.Auto.Batch.JournalCheck", "FormalEVM.CurveLP.Text",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport",
-                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalHandoff",
+                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalWhole",
                      "FormalEVM.CurveLP.Wire")
 
 
@@ -279,6 +279,14 @@ def replay_report(history, trust, requests=None):
         scope="every direct suffix with zero value and no fee, arbitrary calldata and keep",
         excluded="pool as top-level sender to LP", nested="all routed calls",
         result="complete journal and unchanged issuer or distinct colliding LP allowance keys")
+    inputs["afterSetup"] = dict(
+        theorem="JournalReplay.AfterSetup", domain="JournalReplay.setupScope",
+        appliesToInputs=history.setup_scope, checkedBy="Lean evaluation of journalInputs",
+        setup="first retained successful LP call leaves the pool as issuer",
+        suffix="all direct zero-value fee-free calls except pool as top-level sender to LP",
+        calldata="arbitrary", keep=[True, False],
+        shared=["all requests", "machine journal", "final ledger"],
+        result="complete pool, LP and coin histories with preserved issuer or conflicting storage keys")
     inputs["probed"] = dict(
         inputs["automatic"], domain="JournalReplay.complete", calldata="any on pool, coins and LP",
         selected=True, diagnostic=dict(
@@ -438,6 +446,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
   JournalReplay.StableRole deployment lpAddress CurveLP.textSource.key ∧
+  JournalReplay.AfterSetup boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
   {witness}deployment.any (fun a => JournalReplay.complete a journalInputs) = true ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
@@ -576,9 +588,13 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory (fun _ => CurveLP.External.rejection)
     probe.2 foreign.1 startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
     IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
+  have joint := IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix foreign.2
+  have stable := IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
+    inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
+    (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
-    localProof, probe.1, ?_, ?_, IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix foreign.2,
-    ?_, """ + ("?_, " if confirmed else "") + """selectedJournal.probed, admissible, catalog,
+    localProof, probe.1, ?_, ?_, joint, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
+    """ + ("?_, " if confirmed else "") + """selectedJournal.probed, admissible, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -595,9 +611,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     exact certifiedPrefix
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
-    exact IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
-      inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
-      (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
+    exact stable
 """ + ("  · native_decide\n" if confirmed else "") + """  · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
@@ -623,7 +637,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n"
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
             "import FormalEVM.IR.Auto.Batch.ServiceLeaves\n"
-            "import FormalEVM.IR.Auto.Batch.JournalHandoff\n"
+            "import FormalEVM.IR.Auto.Batch.JournalWhole\n"
             "import FormalEVM.CurveLP.Wire\n"
             "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
@@ -736,6 +750,8 @@ end FormalEVM.Request
       IO.println ("FEM_PROBE " ++ toString [idx,owner.val,selector,issuer])
     return ()
   let writer := EVM.methodID "set_name(string,string)"
+  let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
+  IO.println ("FEM_SETUP_SCOPE " ++ toString inScope)
   let counts := IR.Auto.Batch.JournalReplay.labels a samples lpAddress
     CurveLP.External.withKeys DSL.CurveLP.program writer
   IO.println ("FEM_PARTITION " ++ toString (counts.getD []))
@@ -803,6 +819,10 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     else:
         checked = binding
     def computed(report):
+        scoped, = (x for x in report.splitlines() if x.startswith("FEM_SETUP_SCOPE "))
+        if scoped not in {"FEM_SETUP_SCOPE true", "FEM_SETUP_SCOPE false"}:
+            raise ValueError("invalid setup scope result")
+        history.setup_scope = scoped == "FEM_SETUP_SCOPE true"
         part, = (x for x in report.splitlines() if x.startswith("FEM_PARTITION "))
         counts = json.loads(part.removeprefix("FEM_PARTITION "))
         if (not isinstance(counts, list) or len(counts) != 9 or

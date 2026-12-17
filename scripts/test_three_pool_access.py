@@ -17,6 +17,8 @@ def main(package):
     stable = replay["journals"]["inputs"]["stableRole"]
     assert stable["theorem"] == "JournalReplay.StableRole" and stable["confirmedInTrace"]
     assert stable["excluded"] == "pool as top-level sender to LP"
+    full = replay["journals"]["inputs"]["afterSetup"]
+    assert full["theorem"] == "JournalReplay.AfterSetup" and full["appliesToInputs"] is True
     joint = replay["journals"]["inputs"]["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}

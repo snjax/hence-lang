@@ -64,6 +64,9 @@ def check(report):
     assert prefix["methods"] == audit["localHistory"]["methods"] + ["set_name"]
     assert prefix["keep"] == [True, False] and prefix["stop"] == "JournalReplay.Diagnosed"
     assert audit["lp"]["covered"] and audit["count"] == 15
+    after = audit["afterSetup"]
+    assert after["theorem"] == "JournalReplay.AfterSetup" and after["appliesToInputs"] is True
+    assert after["domain"] == "JournalReplay.setupScope" and not audit["stableRole"]["confirmedInTrace"]
     execution = audit["execution"]
     assert len(execution["deployGas"]) == 5 and all(g > 0 for g in execution["deployGas"])
     calls = execution["calls"]
@@ -89,6 +92,7 @@ def verify(work, package):
     constructors(path)
     only = fem(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]
     assert only["execution"]["calls"] == [] and only["count"] == 0
+    assert only["afterSetup"]["appliesToInputs"] is False
     assert only["localHistory"]["theorem"] == "JournalReplay.LocalHistory"
     assert only["prefixHistory"]["theorem"] == "JournalReplay.PrefixHistory"
     # All of these are well-typed inputs. The delivery theorem must reject them.
