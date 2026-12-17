@@ -136,16 +136,6 @@ theorem branchRequireOr {p : Prop} [Decidable p] {yes no : Trace} {decl : ErrorD
   · rw [ite_eq_right h, ite_eq_right h, dite_eq_left (fit h)]
     exact denied h
 
-/-- Validate the closed declaration, then use the symbolic ABI word checker
-    in the rejection branch. No successful path needs an error payload. -/
-macro "sequence_error_fit" : tactic => `(tactic|
-  (try intro
-   rw [ErrorDecl.accepts, Bool.and_eq_true]
-   refine ⟨by decide +kernel, ?_⟩
-   conv => lhs; arg 1; cbv
-   simp [DSL.Fixed.accepts, Atom.accepts, addrBound, quotientBound, subBound, -Nat.reducePow, *]
-   all_goals omega))
-
 /-- Keep storage offsets small while suppressing reduction of every 256-bit power. -/
 theorem shortIndex {k : Nat} (small : k < 65536) : k % 2^256 = k :=
   Nat.mod_eq_of_lt (Nat.lt_trans small (by decide +kernel))

@@ -117,10 +117,39 @@ macro "sequence_payload" : tactic => `(tactic|
    simp [DSL.Fixed.accepts,Atom.accepts,addrBound,quotientBound,subBound,-Nat.reducePow, *]
    done))
 
+/-- Validate the closed declaration, then use the symbolic ABI word checker
+    in the rejection branch. No successful path needs an error payload. -/
+macro "sequence_error_fit" : tactic => `(tactic|
+  (try intro
+   rw [ErrorDecl.accepts, Bool.and_eq_true]
+   refine ⟨by decide +kernel, ?_⟩
+   conv => lhs; arg 1; cbv
+   simp [DSL.Fixed.accepts, Atom.accepts, addrBound, quotientBound, subBound, -Nat.reducePow, *]
+   all_goals omega))
+
+/- Keep ABI tuple validation separate from the exact byte comparison. A
+    noncanonical value must not be hidden by a generic closure mismatch. -/
+open Lean Elab Meta Tactic in
+elab "finish_sequence_other" : tactic => withMainContext do
+  let t ← getMainTarget
+  if let some (ty, lhs, _) := t.eq? then
+    if lhs.isAppOf ``ErrorDecl.accepts then
+      try
+        evalTactic (← `(tactic| sequence_error_fit))
+      catch _ =>
+        let decl := lhs.appFn!.appArg!
+        let fields ← whnf (mkApp (mkConst ``ErrorDecl.inputs) decl)
+        throwError "cannot prove canonical ABI arguments for {decl} {fields} with {lhs.appArg!} \
+          on the failing guard (address < 2^160, bool < 2, uint256 < 2^256)"
+      return
+    if ← isDefEq ty (mkConst ``EVM.Bytes) then
+      throwError "cannot verify ABI byte payload against the DSL\n{t}"
+  evalTactic (← `(tactic| ack_cases))
+
 macro "finish_sequence" : tactic => `(tactic|
   (repeat' first | apply And.intro | intro
    all_goals first | (exact acceptedAddress _) | (exact tokenBalanceTag) | (exact tokenTransferTag) |
-     (exact tokenSupplyTag) | sequence_payload | (apply acceptedTransfer <;> omega) | decide +kernel | rfl | (simp; done) | omega | ack_cases))
+     (exact tokenSupplyTag) | sequence_payload | (apply acceptedTransfer <;> omega) | decide +kernel | rfl | (simp; done) | omega | finish_sequence_other))
 
 theorem viaWords {j : World.Execution.State} {f : World.Frame} {σ : Type} {a : σ}
     {d : Endpoint σ} {Q : Postcondition σ} {t : Trace} {s : Storage.State}
