@@ -769,7 +769,7 @@ class Bundle(unittest.TestCase):
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
 
             if version == release.TRUSTED_FORMAT:
-                for extension, project in ((1, 0), (2, 0), (2, 1), (2, 2)):
+                for extension, project in ((1, 0), (2, 0), (2, 1), (2, 2), (2, 3)):
                     suffix = release.SHARE_POOL_SCOPES[extension]
                     source = self.root / f"with-pairs-{extension}-{project}"
                     (source / "scripts").mkdir(parents=True)
@@ -788,7 +788,7 @@ class Bundle(unittest.TestCase):
                     build.assert_called_once_with(source, source / "artifacts/SharePool", extension)
                     manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
                     if project:
-                        name = ("MarketProfiled", "MarketReplay")[project-1]
+                        name = "MarketProfiled" if project == 1 else "MarketReplay"
                         market_build.assert_called_once_with(source, source / "artifacts" / name, project)
                         self.assertEqual(manifest["marketProject"], {"format": project})
                         suffix += release.MARKET_PROJECT_SCOPES[project]
@@ -802,9 +802,12 @@ class Bundle(unittest.TestCase):
         self.market_package(1)
 
     def test_market_replay_release(self):
-        self.assertEqual(release.MARKET_PROJECT_FORMAT, 2)
+        self.assertEqual(release.MARKET_PROJECT_FORMAT, 3)
         self.assertEqual(release.MARKET_PROJECT_SOURCE, "examples/fixed/MarketReplay.json")
         self.market_package(2)
+
+    def test_market_network_release(self):
+        self.market_package(3)
 
     def market_package(self, version):
         import fixed_pair_scope
@@ -819,7 +822,7 @@ class Bundle(unittest.TestCase):
         else:
             with self.assertRaisesRegex(ValueError, "Missing MarketReplay"):
                 release.market_project_format(pinned, self.root)
-        for bad in (True, "1", 3):
+        for bad in (True, "1", 4):
             with self.assertRaisesRegex(ValueError, "Unsupported market project"):
                 release.market_project_format(dict(MARKET_PROJECT_FORMAT=bad), self.root)
         inputs = [f"examples/fixed/{name}" for name in
@@ -854,7 +857,7 @@ class Bundle(unittest.TestCase):
                   *(["Batch.Asset.MixedHistory X"] * 2), *(["Batch.Asset.MixedTripleHistory X"] * 3)]
         proofs = []
         facts = ["claim"]
-        if version == 2:
+        if version >= 2:
             history = info["history"] = plan.history.report()
             history["forecasts"] = {}
             for i, (key, name, tag) in enumerate((("client", "seed", 0x166a00e4), ("provider1", "approve", 0x095ea7b3))):
@@ -871,10 +874,20 @@ class Bundle(unittest.TestCase):
             lines.append("def observed1 : List PairScope.Request := ProjectReplay.requests trace0 1 ++ "
                          "ProjectReplay.requests trace1 1")
             claims.append("Batch.PairScope.Contains _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs observed1")
+            tags = "leaf1 matches0 matches1 matches2 observedScope1 scope1 supplied trace0Checked trace1Checked"
+            if version == 3:
+                for _, definition, claim, checks in release.market_network(plan):
+                    lines.append(definition)
+                    claims.append(claim)
+                    proofs.append(checks)
+                tags = "clearImage1 " + tags.split(" trace")[0] + " supportedImages"
+                for i in range(2):
+                    tags += "".join(f" trace{i}{suffix}" for suffix in
+                                    ("Checked", "Executed", "Ready", "Start0", "Start1", "Start2"))
             facts = [f"FormalEVM.{ns}.{tag}._native.native_decide.ax_1_{n}"
                      for ns, tags in [
                          ("Client", "certified destinations entries entries entries selector0 wired"),
-                         ("PairLink", "leaf1 matches0 matches1 matches2 observedScope1 scope1 supplied trace0Checked trace1Checked"),
+                         ("PairLink", tags),
                          ("Provider1", "destinations entries entries entries pairQueries wired")]
                      for n, tag in enumerate(tags.split())]
         release.dump(folder / "project.json", info)
@@ -895,7 +908,7 @@ class Bundle(unittest.TestCase):
         self.assertEqual(record["format"], version)
         self.assertEqual(len(record["files"]), 11)
         self.assertEqual(record["inputs"], {name: verifier.digest(self.root / name) for name in inputs})
-        self.assertEqual(record["facts"], {"native_decide": 1 if version == 1 else 22})
+        self.assertEqual(record["facts"], {"native_decide": {1: 1, 2: 22, 3: 34}[version]})
         manifest = dict(compilerOnly=True, scope=scope + release.MARKET_PROJECT_SCOPES[version], marketProject=record)
         files = release.inventory(self.root)
         check = verifier.market_project_profile
@@ -922,7 +935,7 @@ class Bundle(unittest.TestCase):
             reject("peer scope")
             scope_file.write_bytes(original)
         else:
-            self.assertEqual(release.market_project_record(folder, self.root), record)
+            self.assertEqual(release.market_project_record(folder, self.root, version), record)
             history = record["project"]["history"]
             self.assertEqual([(r["transactions"], r["nested"], r["gasUsed"]) for r in history["replays"]],
                              [(63, 112, 3749019), (117, 313, 6306827)])
@@ -959,9 +972,16 @@ class Bundle(unittest.TestCase):
                 additional=[r for r in audit["additional"] if "trace1Checked" not in r["name"]]))
             reject("native trust dependencies")
             release.dump(folder / "Linked.lean.trust.json", audit)
-            for before, after, reason in ((b"trace1 = none", b"trace0 = none", "trace1"),
+            mutations = [(b"trace1 = none", b"trace0 = none", "trace1"),
                                           (b"ProjectReplay.requests trace1", b"ProjectReplay.requests trace0", "scope"),
-                                          (b"Batch.PairScope.Contains", b"Other", "history, stock or scope")):
+                                          (b"Batch.PairScope.Contains", b"Other", "history, stock or scope")]
+            if version >= 3:
+                mutations.extend([(b"ProjectSymbolic.Family ", b"Other ", "history, stock or scope"),
+                                  (b"ProjectNetwork.Certified ", b"Other ", "history, stock or scope"),
+                                  (b"ProjectNetwork.Replayed ", b"Other ", "history, stock or scope"),
+                                  (b"peer2.addr", b"peer1.addr", "deployments"),
+                                  (b"trace0Executed", b"trace1Executed", "network trace0")])
+            for before, after, reason in mutations:
                 changed = proof.replace(before, after, 1)
                 (folder / "Linked.lean").write_bytes(changed)
                 release.dump(folder / "Linked.lean.trust.json", audit | dict(sourceProofSHA256=release.sha(changed)))
@@ -1676,6 +1696,7 @@ theorem delivered : {delivery} := TokenLink.verified
 
     def check_market(self, current, contract, distinct):
         import fixed_roles
+        self.write("scripts/fixed_roles.py", Path(fixed_roles.__file__).read_text())
         profile = self.fixed_v15()
         root = self.root / "artifacts/Trusted"
         cases = profile["composition"]

@@ -86,8 +86,8 @@ def compiler_scope(bundle, pinned):
 
 def market_project_profile(bundle, files, pinned, manifest):
     version = release.market_project_format(pinned, bundle) if manifest.get("compilerOnly") is True else 0
-    for other, spec in release.MARKET_PROJECT_SOURCES.items():
-        if other != version and (bundle / "artifacts" / Path(spec).stem).exists():
+    for spec in set(release.MARKET_PROJECT_SOURCES.values()):
+        if spec != release.MARKET_PROJECT_SOURCES.get(version) and (bundle / "artifacts" / Path(spec).stem).exists():
             raise ValueError(f"Unexpected {Path(spec).stem} extension")
     if not version:
         if "marketProject" in manifest:
@@ -105,6 +105,8 @@ def market_project_profile(bundle, files, pinned, manifest):
         raise ValueError(f"Mismatched {name} dependencies, inputs or bytecode")
     if version == 1:
         return ", profiled LiquidityMarket with interleaved token calls"
+    if version >= 3:
+        return ", LiquidityMarket with symbolic deployments, admitted requests and two checked receipt histories"
     return ", LiquidityMarket with interleaved token calls and two receipt and gas replays"
 
 

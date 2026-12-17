@@ -35,6 +35,8 @@ def exercise(folder):
             dest.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / name, dest)
             assert sha(dest.read_bytes()) == digest
+        (source / "scripts").mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / "scripts/fixed_roles.py", source / "scripts/fixed_roles.py")
         assert bundle.record(root, source, pool.name) == expected
         package = root / expected["client"]
         proof = root / expected["proof"]
@@ -117,6 +119,7 @@ def exercise(folder):
                 change(proof, f"= some {costs}", f"= some {changed}")
         change(package / "Request.lean", "delivered : Delivery", "delivered : True")
         change(package / "Expected.lean", "Timed.TotalWithPeers", "True ∨ Timed.TotalWithPeers")
+        change(package / "Expected.lean", "Timed.FixedNetwork.Deployments", "True ∨ Timed.FixedNetwork.Deployments")
         change(package / "Certificate.lean", f"sendIds : List Nat := [{2 if pool.local else 1},",
                "sendIds : List Nat := [0,")
         change(package / "assumptions.json", '"temp17"', '"temp9"')

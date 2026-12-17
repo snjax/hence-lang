@@ -252,10 +252,13 @@ def _facts(pool, root, proof_hash, limits, assumptions):
     return len(client), len(linked)
 
 
-def _expected(pool, dsl, boot, code):
+def _expected(pool, dsl, boot, code, network):
     """Keep both public delivery types independent of the compiler and its tactics."""
     ns = "_root_." + pool.name
     imports = ""
+    shared = (f"""    Timed.FixedNetwork.Deployments {boot} {code} p {ns}.init slots inv router
+      {ns}.methods gs ready ∧
+""" if network else "")
     layout = f"def slots := flat_slots {ns}.State"
     if pool.local:
         imports = "".join(f"import FormalEVM.IR.Auto.Batch.Address{module}\n" for module in
@@ -263,6 +266,8 @@ def _expected(pool, dsl, boot, code):
         layout = f"""def scalarSlots := address_prefix {ns}.State
 def accountBase := address_field {ns}.State
 noncomputable def slots (a : {ns}.State) := AddressTail.encode (scalarSlots a) (accountBase a)"""
+    if network:
+        imports = "import FormalEVM.IR.Auto.Batch.FixedNetwork\n" + imports
     return f"""import FormalEVM.IR.Auto.Batch.Mixed
 import FormalEVM.IR.Auto.Remote.Replay
 import FormalEVM.IR.Auto.Remote.Sequence.Replay
@@ -297,14 +302,14 @@ def Delivery : Prop :=
       {ns}.methods gs ready ∧
     Timed.TotalWithPeers {boot} {code} p {ns}.init slots inv router
       {ns}.methods gs ready ∧
-    (∀ s, inv s → condition s) ∧
+{shared}    (∀ s, inv s → condition s) ∧
     (∀ a s, ready a s → condition a)
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
 
 
-def _statement(pool, boot, code, init, peer, limits):
+def _statement(pool, boot, code, init, peer, limits, network):
     from release import MARKET_PRODUCTS
     ns = "_root_." + pool.name
     indices = range(len(pool.tokens))
@@ -319,6 +324,9 @@ def _statement(pool, boot, code, init, peer, limits):
     layout = "FixedRequest.scalarSlots" if pool.local else "FixedRequest.slots"
     mutable = layout + (" with_book FixedRequest.accountBase" if pool.local else "")
     ctor = f"{boot} {code} pc {ns}.init"
+    shared = (f"""    Timed.FixedNetwork.Deployments {ctor} FixedRequest.slots ic rc
+      {ns}.methods gc (Views.ready FixedRequest.slots ic) ∧
+""" if network else "")
     history = f"{ctor} targets images {ns}.methods"
     reads, moves = ([limits[sig] for sig in group] for group in (READS, MOVES))
     statement = f"""
@@ -366,7 +374,7 @@ def RoleDelivery : Prop :=
     (∀ a, ic a → FixedRequest.condition a) ∧
     FixedPeers targets {ns}.methods ∧
     Routes roles targets {ns}.methods ∧
-    TokenPeer.Installed tokenInit tokenBody ∧
+{shared}    TokenPeer.Installed tokenInit tokenBody ∧
     Token.Implements tokenBody ∧
 {effects}
     Timed.TokenRoutes tokenABI tokenTargets {ns}.methods ∧
@@ -400,9 +408,9 @@ end FormalEVM.Request
 """
 
 
-def _check_link(pool, package, dsl, proof, images, limits):
+def _check_link(pool, package, dsl, proof, images, limits, network):
     boot, code, init, peer = map(list, images)
-    expected = _expected(pool, dsl, boot, code)
+    expected = _expected(pool, dsl, boot, code, network)
     if (package / "Expected.lean").read_bytes() != expected.encode():
         raise ValueError("Unexpected liquidity client statement or DSL")
     request = """import Expected
@@ -415,6 +423,9 @@ theorem delivered : Delivery :=
 #print axioms delivered
 end FormalEVM.Request
 """
+    if network:
+        request = request.replace("FixedRequest.total, fun", "FixedRequest.total,\n"
+                                  "    IR.Auto.Batch.Timed.FixedNetwork.deployments FixedRequest.certified,\n    fun")
     if (package / "Request.lean").read_bytes() != request.encode():
         raise ValueError("Unexpected liquidity client binding")
     extra = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n"
@@ -438,7 +449,7 @@ import FormalEVM.IR.Auto.Batch.RoleProduct
 {rules}import FormalEVM.IR.Auto.Batch.Apart
 import FormalEVM.IR.Auto.Batch.Funded
 """
-    start = imports + extra + expected + _statement(pool, boot, code, init, peer, limits)
+    start = imports + extra + expected + _statement(pool, boot, code, init, peer, limits, network)
     end = """
 end FormalEVM.RoleLink
 
@@ -459,7 +470,7 @@ end FormalEVM.Request
 
 def record(root, source, name="LiquidityMarket"):
     """Describe the exact claims at root/name against the Git source tree."""
-    from release import FRAME_FUNDING, MARKET_PRODUCTS, TOKEN_IMAGES, market_products, sha
+    from release import FRAME_FUNDING, MARKET_PRODUCTS, TOKEN_IMAGES, market_products, network_claims, sha
     pool = Pool(name)
     folder = root / name
     package = folder / "package"
@@ -497,7 +508,8 @@ def record(root, source, name="LiquidityMarket"):
     init, peer = (image(source / p, "0x") for p in TOKEN_IMAGES)
     if not boot.endswith(code) or not init.endswith(peer):
         raise ValueError("liquidity creation and runtime images disagree")
-    _check_link(pool, package, (source / pool.source).read_bytes().decode(), proof, (boot, code, init, peer), limits)
+    _check_link(pool, package, (source / pool.source).read_bytes().decode(), proof, (boot, code, init, peer),
+                limits, network_claims(source))
     token = dict(creationSha256=sha(init), runtimeSha256=sha(peer))
     result = dict(
         client=package.relative_to(root).as_posix(), proof=link.relative_to(root).as_posix(),
