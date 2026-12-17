@@ -74,7 +74,7 @@ def variants(body, methods, names, moduli):
         return
     labels = {v + ".landing:" for v in names.values()}
     groups.sort(key=lambda b: (b[0] not in labels, fixed_placement._measure(b, Counter())[0]))
-    prepared = generate.Image([op for b in groups for op in b]).prepared()
+    prepared = generate.Image([op for b in groups for op in b]).prepared().relocatable()
     for n in moduli:
         image = _relocate(prepared, methods, names, tags, n)
         if image is not None:

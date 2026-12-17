@@ -4,6 +4,7 @@ Routing is a compiler hint. The ordinary Fixed checker still validates all
 selected bytes, method destinations, arm guards and the constructor.
 """
 
+from functools import cache
 import re
 
 from . import bucket, constructor
@@ -238,7 +239,51 @@ def chain_order(tags, mode, *, weights=None, code=None, reference=None, guarded=
     return ordered
 
 
-def alternatives(tags, default, assemble, *, hybrid=False):
+class Pricing:
+    """Share the ABI and forecast across one search, never between builds.
+
+    Routing costs depend on selectors and widths, not the PCs of a specific
+    body. Relocation, size limits and winner selection still run for each body.
+    """
+
+    def __init__(self, methods, plan, call_weights):
+        tags = [tag for tag, _, _ in methods.values()]
+        arms = [(tag, None, None, 4 + 32 * n) for tag, n, _ in methods.values()]
+        self.weights = None if call_weights is None else profile(methods, call_weights)
+        weights = self.weights or dict.fromkeys(tags, 1)
+        self.mode = cache(bucket.choose)
+        self.depth = cache(lambda mode: max(map(len, bucket.groups(tags, mode, sized_arms=True))))
+        self.hits = cache(lambda mode, enc: hits(tags, mode, enc))
+        self.worst = cache(lambda mode, enc: worst(tags, mode, enc))
+        self.peak = cache(lambda mode, enc: header_peak(tags, mode, enc, arms, reorder=True))
+
+        @cache
+        def rank(mode, enc, price_headers, minimax):
+            if price_headers:
+                return rank_headers(tags, mode, enc, arms, weights, minimax)
+            if enc.startswith("linear"):
+                return sorted(tags, key=lambda t: -weights[t])
+            return chain_order(tags, mode, weights=weights)
+
+        @cache
+        def route(order, mode, enc, price_headers, minimax):
+            cost = routing(order, mode, enc, weights)
+            peak = (header_peak(order, mode, enc, arms) if price_headers
+                    else worst(order, mode, enc)) if minimax else 0
+            return cost, peak
+
+        # The constructor embeds the runtime length and appends the exact
+        # bytes. Replace each zero with a nonzero byte for 16 - 4 more gas.
+        @cache
+        def base(size):
+            return deployment(bytes(size), plan)
+
+        self.rank = rank
+        self.route = route
+        self.deploy = lambda code: base(len(code)) + 12 * (len(code) - code.count(0))
+
+
+def alternatives(tags, default, assemble, prices, *, hybrid=False):
     yield default
     # For three methods even a perfect table loses on uniform hits, but
     # can beat the final linear comparison. A two-method chain always wins.
@@ -253,12 +298,11 @@ def alternatives(tags, default, assemble, *, hybrid=False):
     # ABIs can trade selectors per bucket for fewer JUMPDESTs and less padding.
     depth = 2 if small and not hybrid else 8
     for mode in bucket.MODES:
-        if (tiny or mode != default[1]) and all(len(group) <= depth for group in
-                                                bucket.groups(tags, mode, sized_arms=True)):
+        if (tiny or mode != default[1]) and prices.depth(mode) <= depth:
             yield assemble(mode, 0)
 
 
-def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True, hybrid=False, minimax=False,
+def choose(tags, default, assemble, prices, calls, match_code, *, guarded=True, hybrid=False, minimax=False,
            price_headers=False):
     """Choose by deployment + N * average routing gas, breaking ties by routing gas.
 
@@ -266,22 +310,22 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
     an admissible layout, returning None on mismatch so the linker may
     try another body. No profile or proof is loaded from the package.
     """
+    weights = prices.weights
     options = []
     # Compare short linear chains inside a bucket even for small ABIs
     # when a caller supplies a nonuniform profile. Uniform prices cannot
     # rule out a cheap small table that separates only the hot methods.
     check_peak = minimax or match_code is not None
     deep = check_peak or (hybrid and weights is not None and len(tags) > 3)
-    for image in alternatives(tags, default, assemble, hybrid=deep):
+    for image in alternatives(tags, default, assemble, prices, hybrid=deep):
         code, mode, _, encoding, _ = image
         if len(code) <= 24576:
-            options.append((len(tags) * deployment(code, plan), hits(tags, mode, encoding), image))
+            options.append((len(tags) * prices.deploy(code), prices.hits(mode, encoding), image))
     if not options:
         raise RuntimeTooLarge("invalid runtime size")
 
     def additional(image):
-        return deep and image != default and not image[3].startswith("linear") and any(
-            len(group) > 2 for group in bucket.groups(tags, image[1], sized_arms=True))
+        return deep and image != default and not image[3].startswith("linear") and prices.depth(image[1]) > 2
 
     # Preserve the historical tie-break even on replay, when the search
     # also considers minimax-only layouts with three methods.
@@ -302,12 +346,12 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
     fastest = []
     fastest_headers = []
     if check_peak and linear_fits(len(tags)):
-        peaks = [worst(tags, image[1], image[3]) for _, _, image in options]
+        peaks = [prices.worst(image[1], image[3]) for _, _, image in options]
         bound = min(peaks)
         fastest = [row for row, peak in zip(options, peaks) if peak == bound]
 
         if price_headers or match_code is not None:
-            peaks = [header_peak(tags, image[1], image[3], image[2], reorder=True)
+            peaks = [prices.peak(image[1], image[3])
                      for _, _, image in options]
             bound = min(peaks)
             fastest_headers = [row for row, peak in zip(options, peaks) if peak == bound]
@@ -331,16 +375,12 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
             if image != default and not eligible(*row):
                 continue
             linear = image[3].startswith("linear")
-            ranked = (rank_headers(tags, image[1], image[3], image[2], weights, minimax) if price_headers
-                      else sorted(tags, key=lambda t: -weights[t]) if linear
-                      else chain_order(tags, image[1], weights=weights))
+            ranked = prices.rank(image[1], image[3], price_headers, minimax)
             if ranked != tags:
                 image = assemble(image[1], int(linear), ranked)
             code, mode, _, encoding, order = image
-            cost = routing(order, mode, encoding, weights)
-            peak = (header_peak(order, mode, encoding, image[2]) if price_headers
-                    else worst(order, mode, encoding)) if minimax else 0
-            ranked_options.append((peak, volume * deployment(code, plan) + calls * cost, cost, image))
+            cost, peak = prices.route(order, mode, encoding, price_headers, minimax)
+            ranked_options.append((peak, volume * prices.deploy(code) + calls * cost, cost, image))
         return min(ranked_options, key=lambda row: row[:3])[3]
     if calls is not None:
         return winner(calls)

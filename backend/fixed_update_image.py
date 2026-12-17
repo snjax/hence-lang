@@ -6,7 +6,6 @@ Lean definitions. A mixed runtime exposes the action subset to the caller and
 leaves getters and external queries for separate proofs.
 """
 from dataclasses import dataclass
-from functools import cache
 from itertools import product
 import json
 from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_sized, fixed_stack, fixed_updates, generate, lift
@@ -179,10 +178,11 @@ def _body_hint(code, methods, guarded):
 
 
 def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True,
-          mixed_jumps=False, place_methods=False, minimax_dispatch=False, price_headers=False, *, choose_mode=None):
+          mixed_jumps=False, place_methods=False, minimax_dispatch=False, price_headers=False, *, prices=None):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
+    prices = prices or fixed_dispatch.Pricing(methods, creation_plan, call_weights)
     width = 1 if len(tags) <= 3 else 0
     if width:
         mode = "high"
@@ -196,20 +196,17 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
         if not low[0] and all(len(group) <= 1 for group in low):
             mode = "low"
         else:
-            mode = (choose_mode or bucket.choose)(tuple(tags), False, sized_arms=True)
+            mode = prices.mode(tuple(tags), False, sized_arms=True)
     if expected_calls is not None and (type(expected_calls) is not int or expected_calls < 0):
         raise ValueError("expected calls must be a nonnegative integer")
 
-    weights = None
-    if call_weights is not None:
-        weights = fixed_dispatch.profile(methods, call_weights)
-        if expected_calls is None:
-            expected_calls = sum(weights.values())
+    if prices.weights is not None and expected_calls is None:
+        expected_calls = sum(prices.weights.values())
 
     # Within a single body, only the length of the router and the rejection
     # destination affect the relocation fixed point. A new selector order or
     # bit slice still needs its own prefix. Never share across body variants.
-    body = body.prepared()
+    body = body.prepared().relocatable()
     layouts = {}
 
     def assemble(mode, width, order=tags):
@@ -218,15 +215,14 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
             # PUSH1 and PUSH2 cost the same at execution. Relocation also
             # changes zero bytes in the constructor, so price both images.
             wide = _assemble(body, methods, names, order, mode, 2, guarded, layouts=layouts)
-            if len(wide[0]) <= 24576 and (fixed_dispatch.deployment(wide[0], creation_plan)
-                                          < fixed_dispatch.deployment(image[0], creation_plan)):
+            if len(wide[0]) <= 24576 and prices.deploy(wide[0]) < prices.deploy(image[0]):
                 return wide
         return image
 
     default = assemble(mode, width)
     mismatch = match_code is not None and default[0] != match_code
     if fixed_dispatch.supported(len(tags)) and (expected_calls is not None or mismatch):
-        return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code, weights,
+        return fixed_dispatch.choose(tags, default, assemble, prices, expected_calls, match_code,
                                      guarded=guarded, hybrid=place_methods, minimax=minimax_dispatch, price_headers=price_headers)
     if len(default[0]) > 24576:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
@@ -646,13 +642,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     sources = {}
     replay_stack = not guarded and match_code is not None and fixed_stack.hint(match_code)
     hint = None if packed_entry else _body_hint(match_code, methods, guarded)
-    # The baseline table depends on the validated selector order alone.
-    # Keep this memo local; every alternative body is still linked and priced.
-    choose_mode = cache(bucket.choose)
+    prices = fixed_dispatch.Pricing(methods, creation_plan, call_weights)
     moduli = ()
     if packed_entry and match_code is None:
-        weights = fixed_dispatch.profile(methods, call_weights) if call_weights is not None else None
-        moduli = tuple(fixed_packed.divisors(methods, weights))
+        moduli = tuple(fixed_packed.divisors(methods, prices.weights))
 
     def candidate(lock_local, *, costs=None, windows=False, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -715,12 +708,14 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                         return recovered
                 if hint is not None:
                     stub, miss = hint
+                    if not source.could_match(match_code, len(stub)):
+                        return None
                     data, _, _ = bucket.fixed_layout(source, methods, stub, names, reject_pc=miss)
                     if len(data) != len(match_code) or data[len(stub):] != match_code[len(stub):]:
                         return None
                 result = _link(source, methods, names, expected_calls, match_code, creation_plan,
                                call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch, price_headers,
-                               choose_mode=choose_mode)
+                               prices=prices)
                 if sized_entry and fold and result[3] == "absolute":
                     sources[result[0]] = source, names
                 return result

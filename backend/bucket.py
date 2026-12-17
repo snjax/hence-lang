@@ -1,7 +1,7 @@
 """Untrusted first-stage linker for ABI tables with locally verified collisions."""
 import argparse
 import csv
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -50,12 +50,10 @@ def fixed_gate(label, tag, count):
 def fixed_layout(image, methods, stub, names=None, *, reject_pc=None):
     """Resolve the body against a trial prefix without changing the input image."""
     miss = stub[3] if reject_pc is None else reject_pc  # optional PUSH0 TLOAD PUSH1 reject JUMPI
-    space = [b"\x5f" * miss, "reject:", b"\x5f" * (len(stub) - miss)]
-    image = replace(image, source=space + image.source, labels={})
-    data = image.link()
-    targets = {tag: image.labels[(names[name] if names is not None else name) + ".landing"]
+    data, labels = image.fixed(len(stub), miss)
+    targets = {tag: labels[(names[name] if names is not None else name) + ".landing"]
                for name, (tag, _, _) in methods.items()}
-    return data, image.labels, targets
+    return data, labels, targets
 
 
 def fixed_link(image, methods, *, mode=None, compact_tail=False):

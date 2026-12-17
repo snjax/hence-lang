@@ -1,6 +1,7 @@
 """Untrusted, specialized code generator for FixedToken. No runtime dependencies."""
 import argparse
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import accumulate
 import hashlib
 import json
 from pathlib import Path
@@ -67,6 +68,49 @@ class Image:
             source.append(bytes(run))
         return Image(source)
 
+    def fixed(self, size, miss):
+        space = [b"\x5f" * miss, "reject:", b"\x5f" * (size - miss)]
+        image = replace(self, source=space + self.source, labels={})
+        return image.link(), image.labels
+
+    def relocatable(self):
+        """Index a prepared body with only raw bytes and label references."""
+        if any(type(op) is not bytes and not op.endswith(":") and not op.startswith("@")
+               for op in self.source):
+            return self  # keep table and alignment semantics in the general linker
+        return Relocations(self.source)
+
+    def could_match(self, code, pc):
+        """Reject a mismatched body before solving label widths.
+
+        An @reference emits one PUSH. Its width in the candidate is useful
+        only to skip the operand here. Never use it for relocation: even on
+        a hit, link() must still compute every PC and check the full bytes.
+        """
+        for op in self.source:
+            if type(op) is bytes:
+                raw = op
+            elif op in OPS:
+                if pc >= len(code) or code[pc] != OPS[op]:
+                    return False
+                pc += 1
+                continue
+            elif op.endswith(":"):
+                continue
+            elif op.startswith("@"):
+                if pc >= len(code) or not 0x5f <= code[pc] <= 0x7f:
+                    return False
+                pc += 1 + code[pc] - 0x5f
+                continue
+            elif op in ("ALIGN2", "TABLE"):
+                return True  # defer table and padding to the linker
+            else:
+                raw = push(int(op, 0))
+            if not code.startswith(raw, pc):
+                return False
+            pc += len(raw)
+        return pc == len(code)
+
     def link(self, table=None):
         for _ in range(len(self.source)):
             labels = {}
@@ -99,6 +143,61 @@ class Image:
                     raise ValueError("misaligned dispatch target")
                 return bytes(code)
             self.labels = labels
+        raise ValueError("layout did not converge")
+
+
+class Relocations:
+    """A label PC is prefix length + literal bytes + preceding PUSH widths."""
+
+    def __init__(self, source):
+        self.labels = {}
+        self.refs = []
+        # The original linker prepends three prefix operations and needs
+        # one last pass to observe equal label maps.
+        self.limit = len(source) + 2
+        self.parts = [b""]
+        offset = 0
+        for op in source:
+            if type(op) is bytes:
+                self.parts[-1] += op
+                offset += len(op)
+            elif op.startswith("@") and not op.endswith(":"):
+                self.refs.append(op[1:])
+                self.parts.append(b"")
+            else:
+                name = op[:-1]
+                if name == "reject" or name in self.labels:
+                    raise ValueError("duplicate label " + name)
+                self.labels[name] = offset, len(self.refs)
+        self.targets = tuple(dict.fromkeys(self.refs))
+        for name in self.targets:
+            if name != "reject" and name not in self.labels:
+                raise ValueError("undefined label @" + name)
+
+    def fixed(self, size, miss):
+        # Same starting PUSH1 guesses as Image.link, even on the second
+        # trial. Resolve just the referenced PCs until widths stabilize.
+        if not 0 <= miss <= size:
+            raise ValueError("rejection PC outside prefix")
+        widths = [2] * len(self.refs)
+        for _ in range(self.limit):
+            ends = list(accumulate(widths, initial=size))
+            values = {}
+            for name in self.targets:
+                if name == "reject":
+                    values[name] = push(miss)
+                else:
+                    offset, i = self.labels[name]
+                    values[name] = push(ends[i] + offset)
+            updated = [len(values[name]) for name in self.refs]
+            if updated == widths:
+                labels = {name: ends[i] + pos for name, (pos, i) in self.labels.items()}
+                labels["reject"] = miss
+                data = [b"\x5f" * size, self.parts[0]]
+                for name, part in zip(self.refs, self.parts[1:]):
+                    data.extend((values[name], part))
+                return b"".join(data), labels
+            widths = updated
         raise ValueError("layout did not converge")
 
 

@@ -62,6 +62,11 @@ def _options(body, methods, names, guarded, assemble, code=None):
     if not modes:
         return
     for proposal, owner in _bodies(body, methods, names):
+        if code is not None:
+            # All permitted modes have singleton, unpadded chains.
+            start = end + len(bucket.refusal(None)) + 15 * len(tags)
+            if not proposal.could_match(code, start):
+                continue
         for mode in modes:
             data, _, arms, enc, _ = assemble(proposal, methods, names, tags, mode, 0, guarded)
             if enc == "absolute" and len(data) <= 24576:
