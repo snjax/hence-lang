@@ -307,8 +307,9 @@ class CreationReplay(Replay):
             raise ValueError("expected one deployment per role, client last")
         addresses, trace, self.steps = {}, [], []
         for i, row in enumerate(rows, 1):
-            if not isinstance(row, dict) or row.keys() != {"role", "from", "to", "input", "gasLimit", "timestamp"}:
-                raise ValueError("deployment expects only role, from, to, input, gasLimit and timestamp")
+            if not isinstance(row, dict) or row.keys() - {"accessList"} != {
+                    "role", "from", "to", "input", "gasLimit", "timestamp"}:
+                raise ValueError("deployment expects role, from, to, input, gasLimit, timestamp and optional accessList")
             role, gas, now = row["role"], row["gasLimit"], row["timestamp"]
             if (not isinstance(role, str) or role not in roles or role in addresses or
                     (role == client) != (i == len(rows))):
@@ -319,7 +320,8 @@ class CreationReplay(Replay):
             if addr in addresses.values():
                 raise ValueError("deployment addresses must be distinct")
             addresses[role] = addr
-            self.steps.append(f"⟨{roles[role]}, {sender}, {addr}, {_bytes(row['input'])}, {gas}, {now}⟩")
+            self.steps.append(f"⟨{roles[role]}, {sender}, {addr}, {_bytes(row['input'])}, "
+                              f"{gas}, {now}, {transaction_access(row)}⟩")
             trace.append(dict(row, index=i, type="CREATE", children=[]))
         self.workload = Workload(digest, addresses, [], Counter(), 0, len(rows), trace, roles)
 
@@ -364,15 +366,15 @@ class InputReplay(Replay):
                 self.steps.append(".create " + next(deployments))
                 live.add(self.workload.addresses[row["role"]])
                 continue
-            if row.keys() != {"from", "to", "input", "gasLimit", "timestamp"}:
-                raise ValueError("call expects only from, to, input, gasLimit and timestamp")
+            if row.keys() - {"accessList"} != {"from", "to", "input", "gasLimit", "timestamp"}:
+                raise ValueError("call expects from, to, input, gasLimit, timestamp and optional accessList")
             address = _hex(row["to"], 20).lower()
             if address not in live:
                 raise ValueError("call destination has no preceding deployment")
             gas, now = row["gasLimit"], row["timestamp"]
             if type(gas) is not int or not 0 <= gas < 2**64 or type(now) is not int or not 0 <= now < 2**256:
                 raise ValueError("expected uint64 gasLimit and uint256 timestamp")
-            self.steps.append(f".call {sender} {address} {_bytes(row['input'])} {gas} {now}")
+            self.steps.append(f".call {sender} {address} {_bytes(row['input'])} {gas} {now} {transaction_access(row)}")
 
     @property
     def replays(self):

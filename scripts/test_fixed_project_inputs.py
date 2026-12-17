@@ -13,6 +13,10 @@ from fixed_project_replay import gas_column
 
 ROOT = project.views.fixed.ROOT
 EXAMPLES = ROOT / "examples/fixed"
+# Unused address. Every duplicate is charged, with no offsetting warm reads.
+ACCESS = [dict(address=f"0x{27:040x}", storageKeys=[f"0x{k:064x}" for k in (8, 0, 8)]),
+          dict(address=f"0x{27:040x}", storageKeys=[])]
+ACCESS_FEE = 2 * 2400 + 3 * 1900
 
 
 def inputs(folder, name):
@@ -32,6 +36,8 @@ def inputs(folder, name):
     for r in oracle:
         entry = {k: r[k] for k in ("from", "to", "input", "gasLimit")}
         entry["timestamp"] = r.get("timestamp", 0)
+        if "accessList" in r:
+            entry["accessList"] = r["accessList"]
         if r["type"] == "CREATE":
             entry["role"] = r["role"]
         rows.append(entry)
@@ -77,8 +83,27 @@ def fast(source, journal, oracle):
             return
         raise AssertionError(data[:400])
 
+    def listed(access):
+        altered = rows.copy()
+        for idx in (0, i):
+            altered[idx] = rows[idx] | dict(accessList=access)
+        journal.write_text(json.dumps(altered))
+        return project.read(source).history
+
+    assert listed([]).steps == replay.steps
+    changed = listed(ACCESS)
+    assert changed.workload.digest != replay.workload.digest
+    for idx, suffix in ((0, "⟩"), (i, "")):
+        assert replay.steps[idx].endswith("[]" + suffix)
+        expected = replay.steps[idx].removesuffix("[]" + suffix) + "[(27, [8, 0, 8]), (27, [])]" + suffix
+        assert changed.steps[idx] == expected
+        for bad in (None, {}, [dict(ACCESS[0], address="0xaa")], [dict(ACCESS[0], storageKeys=["0x00"])],
+                    [dict(ACCESS[0], extra=True)], [dict(ACCESS[0], storageKeys=None)]):
+            altered = rows.copy()
+            altered[idx] = rows[idx] | dict(accessList=bad)
+            reject(json.dumps(altered).encode())
+
     for idx, change in ((0, dict(output="runtime")), (1, dict(to=rows[0]["to"])),
-                        (0, dict(accessList=[])), (i, dict(accessList=[])),
                         (i, dict(gasUsed=0)), (i, dict(output="0x")), (i, dict(children=[])),
                         (i, {"from": rows[0]["to"]}), (i, dict(timestamp=True)), (i, dict(gasLimit=-1)),
                         (i, dict(role="unused")), (i, dict(input="0x0"))):
@@ -89,6 +114,27 @@ def fast(source, journal, oracle):
     reject(raw.replace(b'"input":', b'"input":"0x", "input":', 1))
     journal.write_bytes(raw)
     report_checks(replay, oracle, expected_scopes(oracle, manifest["history"]["clientRole"]))
+
+
+def frame_inputs(folder):
+    """ThreePool can list keys at deployment, never on a raw frame budget."""
+    from verify_three_pool import scenario
+    data = json.loads((ROOT / "examples/pools/ThreePool.requests.json").read_bytes())
+    path = folder / "frames.json"
+    data["deployments"][0]["accessList"] = ACCESS
+    path.write_text(json.dumps(data))
+    deploy, _ = scenario(None, path)
+    assert deploy.steps[0].endswith(", [(27, [8, 0, 8]), (27, [])]⟩")
+    assert deploy.steps[1].endswith(", []⟩")
+    for value in (None, [], ACCESS):
+        data["requests"][0]["accessList"] = value
+        path.write_text(json.dumps(data))
+        try:
+            scenario(None, path)
+        except ValueError as err:
+            assert "frameGas" in str(err)
+        else:
+            raise AssertionError("accepted accessList on frameGas")
 
 
 def expected_scopes(oracle, client):
@@ -194,12 +240,17 @@ def child_only(folder, oracle):
     # the provider may turn into a valid (owner, spender) pair.
     short = seed | dict(input="0xdd62ed3e" + "00" * 63)
     dirty = seed | dict(to=creators[0]["to"], input="0xdd62ed3e01" + "00" * 63)
-    journal.write_text(json.dumps([*creators, short, dirty, seed]))
+    creators[1]["accessList"] = ACCESS
+    journal.write_text(json.dumps([*creators, short, short | dict(accessList=ACCESS), dirty, seed]))
     out = folder / "Child"
     command("build", source, out)
     history = json.loads((out / "project.json").read_bytes())["history"]
     assert history["nested"] == 1
-    assert all(row["status"] == "reverted" and row["logs"] == 0 for row in history["execution"][-3:])
+    txs = history["execution"]
+    assert all(row["status"] == "reverted" and row["logs"] == 0 for row in txs[-4:])
+    # Same Token initialization and same malformed call, with and without a list.
+    for a, b in ((txs[0], txs[1]), (txs[-4], txs[-3])):
+        assert b == a | dict(gasUsed=a["gasUsed"] + ACCESS_FEE)
     scope = history["scopes"]
     assert scope["client"]["allowances"] == []
     assert scope["provider1"]["allowances"] == [[seed["from"], pool]]
@@ -309,6 +360,7 @@ def main():
         return
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
+        frame_inputs(folder)
         for name in ("Pool", "Market"):
             source, journal, oracle = inputs(folder, name)
             fast(source, journal, oracle)
