@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.ServiceJournal
+import FormalEVM.IR.Auto.ServiceEffects
 import FormalEVM.Proof.Bundle.Launch
 
 /-! ETH conservation on the shared journal. Check the initial allocation and
@@ -96,45 +97,6 @@ theorem transfer (paid : v ≤ l.balance src) (dst : Address) :
 
 variable {j k : State} {f g : Frame} {p q : Process} {t : Call} {o : Outcome}
 
--- Balance updates occur only at CALL-family boundaries. Discharge all
--- local actions by their common journal projection, including refused calls.
-private theorem next (move : step p = .next q) :
-    q.journal.ledger.balance = p.journal.ledger.balance := by
-  have adv (cost guard cpu s) (h : Execution.advance p cost guard cpu s = .next q)
-      (same : s.ledger.balance = p.journal.ledger.balance) : q.journal.ledger.balance = p.journal.ledger.balance := by
-    unfold Execution.advance at h
-    split at h <;> cases h
-    exact same
-  have cp (bs d src n rest) (h : copy p bs d src n rest = .next q) :
-      q.journal.ledger.balance = p.journal.ledger.balance := by
-    unfold copy at h
-    dsimp only at h
-    split at h <;> try contradiction
-    exact adv _ _ _ _ h rfl
-  have refused (h : beginCall p = .refused q) : q.journal.ledger.balance = p.journal.ledger.balance := by
-    unfold beginCall at h
-    dsimp only at h
-    split at h <;> try contradiction
-    unfold invoke at h
-    dsimp only at h
-    split at h <;> try contradiction
-    split at h <;> try contradiction
-    split at h <;> cases h
-    rfl
-  unfold step at move
-  split at move
-  · exact adv _ _ _ _ move rfl
-  · split at move <;> contradiction
-  · contradiction
-  · unfold extra at move
-    dsimp only at move
-    split at move <;> first | exact adv _ _ _ _ move rfl | exact cp _ _ _ _ _ move | contradiction | skip
-    all_goals split at move <;> first
-      | exact adv _ _ _ _ move rfl
-      | exact cp _ _ _ _ _ move
-      | contradiction
-      | cases move; apply refused; assumption
-
 private theorem entry (move : step p = .enter t) :
     total t.entry.ledger.balance = total p.journal.ledger.balance ∧
       t.msg.transfer ≤ t.entry.ledger.balance t.msg.target := by
@@ -163,7 +125,7 @@ theorem conserved (ran : run j f = some o) :
       total o.pending.ledger.balance = total s.ledger.balance from aux tree rfl
   intro s p o tree
   induction tree with
-  | next move _ ih => rw [next move] at ih; exact ih
+  | next move _ ih => rw [(localEffects move).balance] at ih; exact ih
   | halt => intro h; simp only [close]; split <;> first | exact h | rfl
   | enter move _ _ _ _ child rest =>
     exact fun h => rest ((returned move _ (child rfl)).trans h)
@@ -172,7 +134,7 @@ private theorem reached {root} (path : Coverage.Reached root p) :
     total p.journal.ledger.balance = total root.journal.ledger.balance := by
   induction path with
   | start => rfl
-  | next _ move ih => rw [next move,ih]
+  | next _ move ih => rw [(localEffects move).balance,ih]
   | returned _ move ran ih => exact (returned move _ (conserved ran)).trans ih
 
 theorem descendant (node : Coverage.Descendant j f k g) :
@@ -195,7 +157,7 @@ theorem of_plan {sender l plan} (dep : Bundle.Deployed sender l plan j)
     exact List.all_eq_true.mp checked _ inPlan
   · rw [(dep.outside a mem).1,empty]; rfl
 
-private theorem ordinary (safe : noDelegate (j.ledger.code f.codeAt) = true)
+theorem noDelegate.normal (safe : noDelegate (j.ledger.code f.codeAt) = true)
     (path : Coverage.Reached (start j f) p) (move : step p = .enter t) :
     t.msg.kind ≠ .delegateCall := by
   have op := Coverage.current (path.covered (allowed:= fun n => n != 0xf4) safe rfl) rfl
@@ -225,7 +187,7 @@ theorem credited (safe : ∀ a, noDelegate (j.ledger.code a) = true)
   cases node with
   | root => exact root
   | enter before path move =>
-    exact paidChild move (ordinary (by rw [before.images]; exact safe _) path move)
+    exact paidChild move (noDelegate.normal (by rw [before.images]; exact safe _) path move)
 
 def debit (i : Request) := i.limit * i.fee.getD 0
 

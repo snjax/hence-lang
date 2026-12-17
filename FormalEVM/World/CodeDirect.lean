@@ -2,8 +2,8 @@ import FormalEVM.World.CodeNetwork
 import FormalEVM.World.ExecutionOps
 
 /-! A finite network certificate for direct calls. Scan instruction boundaries
-    once per image, tracking whether each of the top two stack words is a
-    literal address in the installed table. Every transfer of control loses
+    once per image, tracking whether the top two stack words are literals
+    accepted by the policy for the opcode. Every transfer of control loses
     that information, including a jump into the middle of a call setup. -/
 namespace FormalEVM.World.Execution.Coverage.Direct
 open Calls
@@ -13,48 +13,56 @@ private def clear : Tags := (false, false)
 
 private def call (op : Nat) : Bool := op == 0xf1 || op == 0xf4 || op == 0xfa
 
-private def update (keys : List Address) (t : Tags) (op : Nat) (args : Bytes) : Tags :=
+-- The second word is the target for CALL-family opcodes and the value
+-- for TSTORE. Keep the old CALL policy's treatment of PUSH0 as untagged.
+private structure Policy where
+  probe : Nat → Bool
+  accept : Nat → Bool
+  zero : Bool
+  fallthrough : probe 0 = false
+  jumpdest : probe 0x5b = false
+  valid : zero = true → accept 0 = true
+
+private def update (rule : Policy) (t : Tags) (op : Nat) (args : Bytes) : Tags :=
   if 0 < EVM.width op then
-    (keys.contains (Fin.ofNat _ (EVM.read (EVM.width op) args)), t.1)
-  else if op = 0x5a ∨ op = 0x5f then (false, t.1)
+    (rule.accept (EVM.read (EVM.width op) args), t.1)
+  else if op = 0x5a ∨ op = 0x5f then (op == 0x5f && rule.zero, t.1)
   else clear
 
-private def scan (keys : List Address) (t : Tags) : Nat → Bytes → Bool
+private def scan (rule : Policy) (t : Tags) : Nat → Bytes → Bool
   | _, [] => true
   | 0, b :: rest =>
-    (!call b.toNat || t.2) &&
-      scan keys (update keys t b.toNat rest) (EVM.width b.toNat) rest
-  | n+1, _ :: rest => scan keys t n rest
+    (!rule.probe b.toNat || t.2) &&
+      scan rule (update rule t b.toNat rest) (EVM.width b.toNat) rest
+  | n+1, _ :: rest => scan rule t n rest
 
-/-- A direct target is a PUSH literal, with GAS or another PUSH providing
-    the gas budget. Only the low 160 bits of a target are used by CALL. -/
-def checks (keys : List Address) (code : Bytes) := scan keys clear 0 code
+private def verifies (rule : Policy) (code : Bytes) := scan rule clear 0 code
 
-variable {keys : List Address} {t : Tags} {pc : Nat} {code : Bytes}
+variable {rule : Policy} {t : Tags} {pc : Nat} {code : Bytes}
 
 private theorem skip (k : Nat) (bs : Bytes) :
-    scan keys t k bs = scan keys t 0 (bs.drop k) := by
+    scan rule t k bs = scan rule t 0 (bs.drop k) := by
   induction k generalizing bs with
   | zero => rfl
   | succ k ih => cases bs with
     | nil => rfl
     | cons b bs => exact ih bs
 
-private theorem read (h : scan keys t 0 (code.drop pc) = true) :
+private theorem read (h : scan rule t 0 (code.drop pc) = true) :
     let op := (code[pc]?.getD 0).toNat
-    (call op = true → t.2 = true) ∧
-      scan keys (update keys t op (code.drop (pc+1))) 0
+    (rule.probe op = true → t.2 = true) ∧
+      scan rule (update rule t op (code.drop (pc+1))) 0
         (code.drop (pc+1+EVM.width op)) = true := by
   dsimp only
   simp only [← List.head?_drop, ← List.drop_drop]
   cases e : code.drop pc with
-  | nil => simp [call, scan]
+  | nil => simp [rule.fallthrough, scan]
   | cons b bs =>
     rw [e, scan] at h
     obtain ⟨atCall, next⟩ := Bool.and_eq_true_iff.mp h
     constructor
     · intro yes
-      change call b.toNat = true at yes
+      change rule.probe b.toNat = true at yes
       simpa only [yes, Bool.not_true, Bool.false_or] using atCall
     · exact (skip _ _).symm.trans next
 
@@ -66,9 +74,9 @@ private def collect (s : Nat × Nat × List Nat) (b : UInt8) :=
   else (i+1,k-1,ds)
 
 private theorem destinations (bs : Bytes) (k : Nat) (ds : List Nat)
-    (suffix : code.drop pc = bs) (checked : scan keys t k bs = true)
-    (seen : ∀ d ∈ ds, checks keys (code.drop d) = true) :
-    ∀ d ∈ (bs.foldl collect (pc,k,ds)).2.2, checks keys (code.drop d) = true := by
+    (suffix : code.drop pc = bs) (checked : scan rule t k bs = true)
+    (seen : ∀ d ∈ ds, verifies rule (code.drop d) = true) :
+    ∀ d ∈ (bs.foldl collect (pc,k,ds)).2.2, verifies rule (code.drop d) = true := by
   induction bs generalizing pc k ds t with
   | nil => exact seen
   | cons b bs ih =>
@@ -84,19 +92,19 @@ private theorem destinations (bs : Bytes) (k : Nat) (ds : List Nat)
         rcases List.mem_cons.mp mem with rfl | old
         · rw [suffix]
           subst b
-          exact valid
+          simpa [verifies,scan,rule.jumpdest,update,EVM.width] using valid
         · exact seen d old
       · exact seen
 
-private theorem jump (cert : checks keys code = true) (d : pc ∈ EVM.jumpdests code) :
-    checks keys (code.drop pc) = true :=
+private theorem jump (cert : verifies rule code = true) (d : pc ∈ EVM.jumpdests code) :
+    verifies rule (code.drop pc) = true :=
   destinations code 0 [] (pc:=0) (code:=code) (t:=clear) rfl cert (by simp) pc d
 
-private def Safe (keys : List Address) (t : Tags) (stack : List Nat) : Prop :=
-  (t.1 = true → ∀ x, stack[0]? = some x → Fin.ofNat _ x ∈ keys) ∧
-  (t.2 = true → ∀ x, stack[1]? = some x → Fin.ofNat _ x ∈ keys)
+private def Safe (rule : Policy) (t : Tags) (stack : List Nat) : Prop :=
+  (t.1 = true → ∀ x, stack[0]? = some x → rule.accept x = true) ∧
+  (t.2 = true → ∀ x, stack[1]? = some x → rule.accept x = true)
 
-private theorem reset (s : List Nat) : Safe keys clear s := by simp [Safe, clear]
+private theorem reset (s : List Nat) : Safe rule clear s := by simp [Safe, clear]
 
 variable {p q : Process}
 
@@ -128,8 +136,8 @@ private theorem pushed {cost pc x} (move : step p = .next q)
   split at move <;> cases move
   rfl
 
-private theorem safe_next (safe : Safe keys t p.cpu.stack) (move : step p = .next q) :
-    Safe keys (update keys t (Execution.opcode p) ((image p).drop (p.cpu.pc+1))) q.cpu.stack := by
+private theorem safe_next (safe : Safe rule t p.cpu.stack) (move : step p = .next q) :
+    Safe rule (update rule t (Execution.opcode p) ((image p).drop (p.cpu.pc+1))) q.cpu.stack := by
   unfold update
   split
   next literal =>
@@ -137,14 +145,17 @@ private theorem safe_next (safe : Safe keys t p.cpu.stack) (move : step p = .nex
     refine ⟨?_, safe.1⟩
     intro hit x top
     cases top
-    exact List.contains_iff_mem.mp hit
+    exact hit
   split
   next special =>
     rcases special with gas | zero
     · rw [pushed move (step_gas gas)]
-      exact ⟨by simp, safe.1⟩
+      exact ⟨by simp [gas], safe.1⟩
     · rw [pushed move (pushZero zero)]
-      exact ⟨by simp, safe.1⟩
+      refine ⟨?_,safe.1⟩
+      intro hit x top
+      cases top
+      exact rule.valid (Bool.and_eq_true_iff.mp hit).2
   exact reset _
 
 private theorem parsed {x : UInt8} {s : List Nat} {m : Message}
@@ -156,15 +167,15 @@ private theorem parsed {x : UInt8} {s : List Nat} {m : Message}
   all_goals first | (simp_all only [call]; rfl) | exact ⟨_, rfl, rfl⟩
 
 private theorem reset_call {m : Message} {x : UInt8} {s : List Nat} (h : parse x s = .call m)
-    (args : Bytes) : update keys t x.toNat args = clear := by
+    (args : Bytes) : update rule t x.toNat args = clear := by
   have called := (parsed h).1
   simp only [call, Bool.or_eq_true, beq_iff_eq] at called
   rcases called with (h|h)|h <;> rw [h] <;> rfl
 
 private theorem tagged {j : State} {f : Frame}
-    (cert : checks keys (j.ledger.code f.codeAt) = true)
+    (cert : verifies rule (j.ledger.code f.codeAt) = true)
     (reached : Reached (start j f) p) :
-    ∃ t, scan keys t 0 ((image p).drop p.cpu.pc) = true ∧ Safe keys t p.cpu.stack := by
+    ∃ t, scan rule t 0 ((image p).drop p.cpu.pc) = true ∧ Safe rule t p.cpu.stack := by
   induction reached with
   | start => exact ⟨clear, cert, reset _⟩
   | @next p q before move ih =>
@@ -173,7 +184,7 @@ private theorem tagged {j : State} {f : Frame}
     rcases successor move with fall | dest
     · rw [fall]
       exact ⟨_, (read h).2, safe_next safe move⟩
-    · have checked : checks keys (image p) = true := by rw [before.same]; exact cert
+    · have checked : verifies rule (image p) = true := by rw [before.same]; exact cert
       exact ⟨clear, jump checked dest, reset _⟩
   | @returned p ticket a before move ran ih =>
     obtain ⟨t, h, _⟩ := ih
@@ -183,6 +194,29 @@ private theorem tagged {j : State} {f : Frame}
     unfold image
     rw [reset_call seen]
     exact reset _
+
+private def targets (keys : List Address) : Policy :=
+  ⟨call, fun x => keys.contains (Fin.ofNat _ x), false, rfl, rfl, by simp⟩
+
+/-- A direct target is a PUSH literal, with GAS or another PUSH providing
+    the gas budget. Only the low 160 bits of a target are used by CALL. -/
+def checks (keys : List Address) (code : Bytes) := verifies (targets keys) code
+
+private def clearing : Policy :=
+  ⟨(· == 0x5d), (· == 0), true, rfl, rfl, fun _ => rfl⟩
+
+/-- Every TSTORE writes a literal zero. A local provider can end a method
+    with a redundant unlock even when the entry has no guard. -/
+def clearOnly (code : Bytes) := verifies clearing code
+
+theorem clearOnly.writes {j : State} {f : Frame}
+    (cert : clearOnly (j.ledger.code f.codeAt) = true) (reached : Reached (start j f) p)
+    (store : Execution.opcode p = 0x5d) (x : Nat) (arg : p.cpu.stack[1]? = some x) :
+    x = 0 := by
+  obtain ⟨_, h, safe⟩ := tagged (rule := clearing) cert reached
+  exact beq_iff_eq.mp (safe.2 ((read h).1 (beq_iff_eq.mpr store)) x arg)
+
+variable {keys : List Address}
 
 private theorem codeAt {parent child : Frame} {kind target args gas}
     (h : parent.child kind target args gas = some child) : child.codeAt = target := by
@@ -194,11 +228,11 @@ theorem target {j : State} {f : Frame} {ticket : Call}
     (cert : checks keys (j.ledger.code f.codeAt) = true)
     (reached : Reached (start j f) p) (move : step p = .enter ticket) :
     ticket.child.codeAt ∈ keys := by
-  obtain ⟨t, h, safe⟩ := tagged cert reached
+  obtain ⟨t, h, safe⟩ := tagged (rule := targets keys) cert reached
   have enter := entered (entered_step move)
   obtain ⟨called, x, stack, arg⟩ := parsed enter.opcode
   rw [codeAt enter.dispatch, arg]
-  exact safe.2 ((read h).1 called) x stack
+  exact List.contains_iff_mem.mp (safe.2 ((read h).1 called) x stack)
 
 /-- Check every call instruction and every reachable or unreachable image
     in the supplied table. A leaf can have empty bytecode. -/
