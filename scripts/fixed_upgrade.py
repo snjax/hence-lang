@@ -368,6 +368,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     if extra is not None:
         print(f"Checked proxy creation, {extra.count} calls, outputs, both code images and an authorized upgrade.")
         print("Proved pair separation for this proxy history.")
+        print("Verified arbitrary direct proxy histories after any successful constructor, given installed images,")
+        print("fresh zero-value calls without fee accounting and separated pair keys outside the version slot.")
         if extra.launch:
             print("Verified three consecutive CREATE addresses, constructor executions and installed state.")
         else:

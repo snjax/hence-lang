@@ -206,6 +206,9 @@ def run(folder, packages=None, rpc=None):
     assert any(r["name"].startswith("FormalEVM.FixedUpgrade.proxyChecked.") for r in audit["additional"])
     program = out.read_text()
     assert "PairProxy.Delivered proxyScenario proxyInit pE" in program
+    assert "PairProxy.Universal proxyScenario.config proxyInit pE" in program
+    assert "PairProxy.Delivered.generalize" in program
+    assert program.count("by verify_proxy_replies") == 2
     init = bytes.fromhex(deploy.read_text())
     wrapper = bytes(json.loads(program.split("def proxyInit : EVM.Bytes := ", 1)[1].splitlines()[0]))
     assert init == wrapper + bytes.fromhex(doc["creation"]["data"][2:])

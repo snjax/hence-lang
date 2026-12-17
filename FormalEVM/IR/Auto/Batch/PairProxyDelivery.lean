@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.PairProxy
+import FormalEVM.IR.Auto.Batch.PairProxyTotal
 
 /-! Concrete requests for a proxy with two local Fixed implementations.
     A fresh deployment installs the proxy with exactly the first DSL's
@@ -140,5 +140,20 @@ theorem deliver {sc : Scenario} {wrapper boot code : Bytes} {plan : Timed.Plan} 
       migration played ready
     exact ⟨proxy,first,second,installed,s,fee,a,qs,k,z,created,source,exactSlots,ran,outputs,
       agreement,record,path,post⟩
+
+/-- A concrete delivery fixes code and constructor certificates. Reuse only
+    those static facts, never its receipts or its allowance footprint, when
+    proving the quantified guarantee. -/
+theorem Delivered.generalize {sc : Scenario} {wrapper : Bytes} {plan : Timed.Plan}
+    {ctor : Constructor α} {left : Model α} {right : Model β} {extend : α → β}
+    {peers : World.Calls.Ledger Accounts}
+    (delivered : Delivered sc wrapper plan ctor left right extend peers)
+    (earlier : Replies left.ds) (later : Replies right.ds) :
+    Universal sc.config wrapper plan ctor left right extend ∧
+    Delivered sc wrapper plan ctor left right extend peers := by
+  refine ⟨?_,delivered⟩
+  obtain ⟨proxy,_,_,installed,_,_,_,_,_,_,_,_,_,_,_,checked,_⟩ := delivered
+  rw [proxy] at installed
+  exact checked.universal installed ⟨earlier,later⟩
 
 end FormalEVM.IR.Auto.Batch.PairProxy

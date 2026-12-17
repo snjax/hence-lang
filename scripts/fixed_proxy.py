@@ -16,6 +16,11 @@ all three consecutive CREATEs in an empty network. Each implementation
 inherits the wrapper's creation gas, timestamp and argument bytes unless
 overridden in first.creation or second.creation. Without creation.nonce
 both implementations are assumed to contain the supplied code.
+
+The generated theorem also covers arbitrary fresh direct zero-value calls
+without fees after any successful wrapper creation with the certified images.
+It checks one-word reply bounds symbolically on both DSLs, and requires the
+combined request keys to pass the storage separation test.
 """
 import json
 import re
@@ -163,19 +168,29 @@ class Proxy:
         check = f"""PairProxy.test proxyScenario proxyInit EarlierImage LaterImage
     Earlier.creationPlan {old}.methods {new}.methods Earlier.pairReadIds Earlier.pairWriteIds
     Later.pairReadIds Later.pairWriteIds"""
-        claim = f"""PairProxy.Delivered proxyScenario proxyInit pE {old}.init
+        models = f"""proxyInit pE {old}.init
       ⟨EarlierImage, Earlier.slots, Earlier.pairBase, Earlier.condition, routerE,
         Earlier.events, {old}.methods, gsE, readsE, writesE, true⟩
       ⟨LaterImage, Later.slots, Later.pairBase, Later.condition, routerL,
         Later.events, {new}.methods, gsL, readsL, writesL, true⟩ migrate"""
 
+        universal = f"PairProxy.Universal proxyScenario.config {models}"
+        concrete = f"PairProxy.Delivered proxyScenario {models}"
+
+        # Keep both clauses on exactly the same bytes, inferred groups and
+        # migration function, including inside Launch.Checked's ledger binder.
+        def prove(ok):
+            return (f"PairProxy.Delivered.generalize ({self.deliver}{ok}) "
+                    "(by verify_proxy_replies) (by verify_proxy_replies)")
+
         if self.launch:
             names = "proxyScenario EarlierInit LaterInit"
             check = f"(proxyLaunch.prepare {names}).any (fun peers =>\n    {check} peers)"
-            claim = f"(proxyLaunch.Checked {names} fun peers =>\n    {claim} peers)"
-            self.witness = f"PairProxy.Launch.checked proxyChecked (fun peers good => {self.deliver}good)"
+            claim = f"(proxyLaunch.Checked {names} fun peers =>\n    {universal} ∧\n    {concrete} peers)"
+            self.witness = f"PairProxy.Launch.checked proxyChecked (fun peers good => {prove('good')})"
         else:
-            self.witness = self.deliver + "proxyChecked"
+            claim = f"({universal} ∧\n    {concrete})"
+            self.witness = prove("proxyChecked")
         self.proof = f"""theorem proxyChecked : {check} = true := by
   {self.closed}
 """

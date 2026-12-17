@@ -210,7 +210,7 @@ private theorem target {v : Bool} (bit : (project j f.owner).current tag = v.toN
   change Fin.ofNat (2^160) (d.word ((project j f.owner).current tag)) = _
   rw [bit,d.link]
 
-private theorem starts (d : Config) (j : State) (f : World.Frame) :
+theorem starts (d : Config) (j : State) (f : World.Frame) :
     (project (ticket d j f).entry f.owner).current = (project j f.owner).current := by
   change (if f.owner = f.owner then (localState j f).current else _) = _
   exact ite_eq_left rfl
@@ -270,9 +270,28 @@ private theorem adminOnly (routed : route d j f = some .admin) :
 private theorem copied (f : World.Frame) (g : Nat) (x : World.Address) :
     ({f with codeAt := x, gas := g} : World.Frame).owner = f.owner := rfl
 
-private theorem child_owner (d : Config) (j : State) (f : World.Frame) :
+theorem child_owner (d : Config) (j : State) (f : World.Frame) :
     (child d j f).owner = f.owner :=
   copied f (grant d j f) (message d j f).target
+
+/-- The selected code uses the proxy's storage and transient guard. -/
+theorem childEntry {m : Model σ} {v : Bool}
+    (stored : (project j f.owner).current tag = v.toNat) (pre : m.tracks live a (project j f.owner))
+    (image : j.ledger.code (if v then d.second else d.first) = m.code)
+    (native : World.Calls.precompile (if v then d.second else d.first) = false)
+    (free : ¬ Gate.locked j f.owner) :
+    (ticket d j f).entry.ledger.code (child d j f).codeAt = m.code ∧
+    World.Calls.precompile (child d j f).codeAt = false ∧
+    ¬Gate.locked (ticket d j f).entry (child d j f).owner ∧
+    m.tracks live a (project (ticket d j f).entry (child d j f).owner) := by
+  have dest := target (v := v) (d := d) (j := j) (f := f) stored
+  refine ⟨by rw [dest]; exact image, by rw [dest]; exact native, ?_, ?_⟩
+  · have flag : (ticket d j f).entry.ledger.state.transient = j.ledger.state.transient := rfl
+    unfold Gate.locked
+    rw [flag,child_owner]
+    exact free
+  · rw [child_owner]
+    exact Ready.same pre (starts d j f)
 
 private theorem forwarded {m : Model σ} {v : Bool} {entries : List PairScope.Key}
     (cert : m.Verified) (ok : m.compatible = true)
@@ -287,20 +306,9 @@ private theorem forwarded {m : Model σ} {v : Bool} {entries : List PairScope.Ke
     (result : q.receipt = relay d q.entry q.frame o)
     (success : q.receipt.exit.success = true) :
     ∃ b, Forward m d q a b ∧ q.atExit.current tag = v.toNat ∧ m.tracks live b q.atExit := by
-  have dest := target (v := v) (d := d) (j := q.entry) (f := q.frame) stored
   have slots := starts d q.entry q.frame
-  have img : (ticket d q.entry q.frame).entry.ledger.code (child d q.entry q.frame).codeAt = m.code := by
-    rw [dest]
-    exact image
-  have nat : World.Calls.precompile (child d q.entry q.frame).codeAt = false := by rw [dest]; exact native
-  have unlocked : ¬Gate.locked (ticket d q.entry q.frame).entry (child d q.entry q.frame).owner := by
-    have flag : (ticket d q.entry q.frame).entry.ledger.state.transient = q.entry.ledger.state.transient := rfl
-    unfold Gate.locked
-    rw [flag,child_owner]
-    exact free
-  have start : m.tracks live a (project (ticket d q.entry q.frame).entry (child d q.entry q.frame).owner) := by
-    rw [child_owner]
-    exact Ready.same pre slots
+  obtain ⟨img,nat,unlocked,start⟩ := childEntry (v := v) (d := d) (j := q.entry)
+    (f := q.frame) stored pre image native free
   obtain ⟨b,step,post,bit⟩ := Model.delegated (entries := entries) (f := child d q.entry q.frame)
     (a := a) (o := o) (j := (ticket d q.entry q.frame).entry) cert ok sep reserved img nat unlocked start scope domain (ProxyJournal.entered routed).2.1
   rw [child_owner] at post bit
@@ -370,7 +378,7 @@ theorem Checked.next (h : Checked left right extend entries)
           h.sep h.reserved pre.1 pre.2 two nat2 free scope.2 rfl routed out success
         exact ⟨_,.later step,post⟩
 
-private theorem settled (ran : World.Execution.run q.entry q.frame = some q.receipt)
+theorem settled (ran : World.Execution.run q.entry q.frame = some q.receipt)
     (keep : q.keep = true) : q.after = q.atExit := by
   rw [RecordedCall.after,ite_eq_left keep,RecordedCall.atExit]
   unfold World.Attempt.finish

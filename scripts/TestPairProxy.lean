@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.PairProxy
+import FormalEVM.IR.Auto.Batch.PairProxyTotal
 
 /-! Exercise the executable guard separately from the required pair
     certificates. Tiny getter bytecode reads one fixed test cell. -/
@@ -55,6 +55,27 @@ def passed : Bool := Id.run do
        .returned (EVM.write 32 7)]
 
 example : passed = true := by native_decide
+
+-- The footprint comes from both input ABIs, even when the caller discards
+-- the request or the gas budget cannot cover delegation.
+def more :=
+  let i := lookup "allowance" 17
+  let j := lookup "limit" 21
+  [ {i with keep := false}, {j with frame := {j.frame with gas := 0}},
+    lookup "allowance" (2^160), call [] ]
+example : footprint old fresh more = [(17,301),(21,301)] := by native_decide
+example : apart (footprint old fresh (more ++ more)) = true := by native_decide
+example : footprint old fresh [] = [] := by native_decide
+
+-- A declared action's ABI alone is insufficient to infer its output bound.
+def custom (words : List Nat) :=
+  DSL.Fixed.action "write" [] fun n _ => (pure {state := n, values := words} : Flow (Result Nat))
+example : Replies old.ds := by verify_proxy_replies
+example : Replies [custom [],custom [7]] := by verify_proxy_replies
+example : ¬ Replies [custom [1,2]] := by
+  fail_if_success have bad : Replies [custom [1,2]] := by verify_proxy_replies
+  intro accepted
+  exact (by decide : ¬ 2 ≤ 1) (accepted _ (List.mem_cons_self ..) 0 ⟨1,1,1⟩ [])
 
 -- Collision probes use the same comparator as the real version slot.
 example : protects [(200,301)] cell = false := by native_decide
