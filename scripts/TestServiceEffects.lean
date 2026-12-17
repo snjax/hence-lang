@@ -75,9 +75,9 @@ private def inherited : Plan := {
   {result := .success [],trace := [.log "Sample" [11,25]]} true)
 
 private def pay (cs : List ValueReplay.Child) (result : World.Exit) (static := false) : Bool :=
-  match p.execute (.named "pay") {self := 11,balance := 100} {static} (answers cs) with
-  | some spec => ok (check p 11 cs [] result spec static)
-  | none => false
+  match execute p (.named "pay") {self := 11,balance := 100} {static} cs with
+  | .ok spec => ok (check p 11 cs [] result spec static)
+  | .error _ => false
 
 #guard pay [payment] (.returned [])
 #guard pay [{payment with result := .reverted [9]}] (.reverted [])
@@ -94,5 +94,47 @@ private def zero : ValueReplay.Child := ⟨.call 0,11,13,[],.returned [],0,0⟩
 #guard !ok (check p 11 [{zero with limit := 2300}] [] (.returned []) quiet true)
 #guard !ok (check p 11 [payment] [] (.returned [])
   {result := .success [], trace := [.call (.send 13 7) (.send true [5])]} true)
+
+-- A unit reply may look empty or contain arbitrary return bytes. The bool
+-- reply determines whether another child exists. Probe both DSL interpreters.
+private def readRule (out : DSL.Ty) : DSL.Rule :=
+  {clause := .call ⟨.addr 12,⟨"read",[.address],out,.view⟩,[.addr 14],.abi,.closed⟩}
+
+private def typed : Program := {
+  base := {contract := {name := "Typed", methods := [
+    {name := "plain", inputs := [], output := .unit, mutability := .view,
+     body := [readRule .unit, readRule .bool]}]}}
+  methods := [⟨"choice",[],[],false,
+    .branch [.rule (readRule .unit),.rule (readRule .bool)] (.response 1)
+      (.finish [.send (.addr 13) (.lit 7)] []) (.finish [] [])⟩] }
+
+private def zeroWord : ValueReplay.Child := {child with result := .returned (EVM.write 32 0)}
+private def emptyReply : ValueReplay.Child := {child with result := .returned []}
+private def ambient : DSL.Ambient := {self := 11,balance := 100}
+private def matchesTrace (name : String) (cs : List ValueReplay.Child) (result : World.Exit) :=
+  match execute typed (.named name) ambient {} cs with
+  | .ok spec => ok (check typed 11 cs [] result spec)
+  | .error _ => false
+
+#guard typed.valid
+#guard (typed.execute (.named "plain") ambient {} (answers [emptyReply,child])).isNone
+#guard matchesTrace "plain" [emptyReply,child] (.returned [])
+#guard matchesTrace "plain" [{child with result := .returned [6]},child] (.returned [])
+#guard matchesTrace "choice" [emptyReply,child,payment] (.returned [])
+#guard matchesTrace "choice" [emptyReply,child,{payment with result := .reverted [8]}] (.reverted [])
+#guard matchesTrace "choice" [emptyReply,child,{payment with result := .exception}] (.reverted [])
+#guard matchesTrace "choice" [child,zeroWord] (.returned [])
+#guard !matchesTrace "choice" [emptyReply,child] (.returned [])
+#guard !matchesTrace "choice" [emptyReply,bad,payment] (.reverted [])
+#guard matchesTrace "choice" [emptyReply,bad] (.reverted [])
+#guard !matchesTrace "choice" [emptyReply,bad] (.returned [])
+#guard matchesTrace "plain" [{emptyReply with result := .reverted [9]}] (.reverted [])
+
+-- A complete but mistyped proposed plan must be discarded too.
+#guard (typed.execute (.named "plain") ambient {} (answers [zeroWord,bad])).isSome
+#guard matchesTrace "plain" [zeroWord,bad] (.reverted [])
+#guard (match execute typed (.named "plain") ambient {} [zeroWord,bad] with
+  | .ok {trace := [_,.call _ (.abi .malformed)],..} => true
+  | _ => false)
 
 end TestServiceEffects

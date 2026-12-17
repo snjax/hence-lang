@@ -20,6 +20,36 @@ def answers (children : List Child) : List Answer :=
   children.map fun c => if c.input.isEmpty then sendAnswer c.result
     else .abi (World.Wire.decode .uint c.result).reply
 
+private def decode (c : Child) : Invocation → Answer
+  | .send .. => sendAnswer c.result
+  | .abi _ _ sig .. => .abi (World.Wire.decode sig.output c.result).reply
+
+private def aligned : List Child → List DSL.Service.Effect → Bool
+  | [], [] => true
+  | cs, .log .. :: tail => aligned cs tail
+  | c :: cs, .call i a :: tail => a == decode c i && aligned cs tail
+  | _, _ => false
+
+/-- Recover typed replies without guessing a combination of ABI types. Usually the
+    word hints already match the signatures. Otherwise probe one child at a time:
+    a reverting reply terminates the DSL immediately after recording the request,
+    so its signature is available even when the true reply enables further calls.
+    At most n + 2 runs for n children. Only a fresh execution with actual replies
+    supplies the accepted plan. The caller still compares effects via check. -/
+def execute (p : Program) (target : DSL.Service.Target) (a : DSL.Ambient) (ctx : DSL.Context)
+    (children : List Child) : Except String Plan := do
+  let run := p.execute target a ctx
+  let complete := fun rs => (run rs).filter fun plan => aligned children plan.trace
+  if let some plan := complete (answers children) then return plan
+  let mut known := []
+  for c in children do
+    let probe : Answer := if c.input.isEmpty then .send false [] else .abi .reverted
+    let some plan := run (known ++ [probe]) | throw s!"unexpected child at index {known.length}"
+    let some (.call i _) := plan.trace.getLast? | throw "missing invocation in service trace"
+    known := known ++ [decode c i]
+  let some plan := complete known | throw "typed child replies do not complete service execution"
+  return plan
+
 private def call (owner : World.Address) (c : Child) (i : Invocation) (a : Answer) :
     Except String Unit := do
   if c.sender != owner || c.target.val != i.target then throw "child address differs"
@@ -31,12 +61,12 @@ private def call (owner : World.Address) (c : Child) (i : Invocation) (a : Answe
   | .send _ wei =>
     if c.kind != .call wei || c.limit != World.Execution.Send.grant wei then
       throw "payment or stipend differs"
-    if a != sendAnswer c.result then throw "payment answer differs"
+    if a != decode c i then throw "payment answer differs"
   | .abi _ wei sig .. =>
     if sig.output == .string then throw "unsupported dynamic child output"
     let kind := if sig.mutability == .nonpayable then World.Kind.call wei else .staticCall
     if c.kind != kind || (kind == .staticCall && wei != 0) then throw "child mode or value differs"
-    if a != .abi (World.Wire.decode sig.output c.result).reply then throw "typed child reply differs"
+    if a != decode c i then throw "typed child reply differs"
 
 private def exit (p : Program) : DSL.Service.Return → Except String World.Exit
   | .success xs => do
