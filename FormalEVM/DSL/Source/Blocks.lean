@@ -129,6 +129,30 @@ private def constraints (types : Catalog) (inner : Bindings) (target : Expr)
       return (rule :: others,tail)
     | _ => throw "expected && or } after unknown condition"
 
+/-- `require fits(uintN, x, y)` expands to the same ordered guards as
+    `require x < 2^N && y < 2^N`. The operands stay mathematical Nat values. -/
+private def requirements (types : Catalog) (env : Bindings) (ts : Tokens) :
+    Parsing (List Expr × Tokens) := do
+  if let "fits" :: "(" :: args := ts then
+    -- Existing user-defined calls named fits retain their normal grammar.
+    if (types.formulas.lookup "fits").isNone && (types.relations.lookup "fits").isNone &&
+        (types.entities.lookup "fits").isNone then
+      let ty :: "," :: more := args | throw "expected fits(uintN, expression, ...)"
+      let some bytes := (List.range' 1 32).find? (fun n => ty == s!"uint{8*n}")
+        | throw "fits expects uint8 through uint256 in multiples of 8"
+      let (vs,rest) ← argumentsM (valueP types env) ("(" :: more)
+      if vs.isEmpty then throw "fits needs at least one Nat expression"
+      if vs.length > 1 && rest.head? == some "else" then
+        throw "use separate guards for typed errors on multiple fits operands"
+      let bound := Expr.lit (2^(8*bytes))
+      for _ in vs.drop 1 do Work.step
+      let tests ← vs.mapM fun v => do
+        Work.expression bound
+        return Expr.lt (← v.nat) bound
+      return (tests,rest)
+  let (test,rest) ← conditionP types env ts
+  return ([test],rest)
+
 def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
     Parsing (List Rule × Bindings × Nat × Tokens) := do
   match ts with
@@ -143,10 +167,10 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
     let (why,rest) ← reason types env rest
     return ([⟨[],.call i⟩,⟨[],.require (.response calls) why⟩],env,calls+1,rest)
   | "require" :: more =>
-    let (test,rest) ← conditionP types env more
+    let (tests,rest) ← requirements types env more
     let (why,rest) ← reason types env rest
     let rest := match rest with | "&&" :: ts => "require" :: ts | _ => rest
-    return ([⟨[],.require test why⟩],env,calls,rest)
+    return (tests.map (fun test => ⟨[],.require test why⟩),env,calls,rest)
   | "emit" :: name :: more =>
     let (args,rest) ← argumentsM (valueP types env) more
     if args.any (·.kind == .bytes32) then throw "bytes32 event argument"
