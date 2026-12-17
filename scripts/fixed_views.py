@@ -1,7 +1,7 @@
 """Compile a trusted local Fixed contract. Treat exported files solely as data."""
 import argparse
 from copy import deepcopy
-from concurrent.futures import ThreadPoolExecutor
+from lake_build import ReplayPool
 from dataclasses import dataclass
 import json
 import os
@@ -1125,7 +1125,7 @@ def _verify(path, directory, trust, program, *, gas=False, requests=None):
             raise ValueError("candidate differs from local compilation")
         return files
 
-    with ThreadPoolExecutor(max_workers=1) as worker, TemporaryDirectory() as tmp:
+    with ReplayPool(max_workers=1) as worker, TemporaryDirectory() as tmp:
         pending = worker.submit(regenerate)
         report = auto_trust.check(pending, Path(tmp), expected, binding, trust, ("FixedRequest",))
         return _deliver("verify", path, directory, trust, pending.result(), report, Path(tmp), gas, program,
@@ -1161,7 +1161,7 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
     dependencies = modules(programs) if callable(modules) else modules
     build_modules(*MIXED, *dependencies, *(m for program in programs for m in address_modules(program)),
                   *(m for program in programs for m in shared_modules(program)))
-    with ThreadPoolExecutor(max_workers=workers()) as pool:
+    with ReplayPool(max_workers=workers()) as pool:
         packages = [pool.submit(generate_package, "verify", path, directory, trust,
                                 program, mixed_built=True)
                     for (path, directory), program in zip(inputs, programs, strict=True)]

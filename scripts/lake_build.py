@@ -1,4 +1,5 @@
 """Keep Lake writers out of Lean readers' .olean files, per project."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 import fcntl
@@ -41,7 +42,17 @@ def lean_environment(cwd):
     return json.loads(proc.stdout)
 
 
-_imports = ContextVar("prebuilt_imports", default=None)
+def _import_context():
+    # CLI scripts use "lake_build", backend modules use "scripts.lake_build".
+    # Share the context only when both names refer to this exact file.
+    other = sys.modules.get("lake_build" if __package__ else "scripts.lake_build")
+    if (hasattr(other, "_imports") and
+            Path(other.__file__).resolve() == Path(__file__).resolve()):
+        return other._imports
+    return ContextVar("prebuilt_imports", default=None)
+
+
+_imports = _import_context()
 
 
 @contextmanager
@@ -50,15 +61,35 @@ def prebuilt_imports():
     env = lean_environment(ROOT)
     if env.get("LEAN_PATH", "").split(os.pathsep, 1)[0] != str(ROOT / ".lake/build/lib/lean"):
         raise ValueError("Lake environment does not use the frozen FormalEVM build")
-    token = _imports.set(env)
+    token = _imports.set((ROOT, env))
     try:
         yield
     finally:
         _imports.reset(token)
 
 
+def _environment():
+    snapshot = _imports.get()
+    return snapshot[1] if snapshot is not None and snapshot[0] == ROOT else None
+
+
 def using_prebuilt_imports():
-    return _imports.get() is not None
+    return _environment() is not None
+
+
+class ReplayPool(ThreadPoolExecutor):
+    """Pass only the prepared imports to workers, never another DSL request's caches."""
+    def submit(self, fn, /, *args, **kwargs):
+        snapshot = _imports.get()
+
+        def run_job():
+            token = _imports.set(snapshot)
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                _imports.reset(token)
+
+        return super().submit(run_job)
 
 
 def run(folder, *args, dependency=None, **kwargs):
@@ -66,7 +97,7 @@ def run(folder, *args, dependency=None, **kwargs):
     if args[:1] == ("build",):
         return _locked(command, fcntl.LOCK_EX, cwd=folder, dependency=dependency, **kwargs)
     if args[:2] in (("env", "lean"), ("env", "leanchecker")):
-        env = _imports.get()
+        env = _environment()
         if env is not None and folder == ROOT and dependency in (None, ROOT) and kwargs.get("env") is None:
             kwargs["env"] = env
             return read(list(args[1:]), cwd=ROOT, dependency=dependency, **kwargs)

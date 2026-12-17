@@ -97,6 +97,19 @@ def frozen_controls(root):
     with patch.object(lake, "ROOT", root), \
             patch.object(lake, "lean_environment", return_value={"LEAN_PATH": str(lib)}), \
             patch.object(check_fixed.runpy, "run_path", probe):
+        # The CLI and backend import the same file under different names.
+        # Reuse one worker inside and outside the batch in both directions.
+        with lake_build.ReplayPool(max_workers=1) as pool:
+            with lake.prebuilt_imports():
+                assert not lake_build.using_prebuilt_imports()  # another ROOT
+                with patch.object(lake_build, "ROOT", root), case.assertRaises(FileNotFoundError):
+                    pool.submit(lake_build.build, "FormalEVM.Pool").result()
+            assert not pool.submit(lake.using_prebuilt_imports).result()
+            with patch.object(lake_build, "ROOT", root), \
+                    patch.object(lake_build, "lean_environment", return_value={"LEAN_PATH": str(lib)}), \
+                    lake_build.prebuilt_imports(), case.assertRaises(FileNotFoundError):
+                pool.submit(fixed._lake, "build", "FormalEVM.Pool").result()
+            assert not pool.submit(lake.using_prebuilt_imports).result()
         name = names[0]
         with patch.object(sys, "argv", ["check_fixed.py", name]), case.assertRaises(FileNotFoundError):
             check_fixed.main()

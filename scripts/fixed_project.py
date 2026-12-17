@@ -1,5 +1,5 @@
 """Build and verify one Fixed client with one or more local token images."""
-from concurrent.futures import ThreadPoolExecutor
+from lake_build import ReplayPool
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
@@ -371,7 +371,7 @@ def generate_many(sources, trust, *, extra_modules=()):
         files = views.generate_package("build", path, None, trust, program, mixed_built=True, **options)
         return (program, path.stem, files), forecasts.get(i)
 
-    with ThreadPoolExecutor(max_workers=views.workers()) as pool:
+    with ReplayPool(max_workers=views.workers()) as pool:
         jobs, groups = {}, []
         for plan, group in sources:
             pending = []
