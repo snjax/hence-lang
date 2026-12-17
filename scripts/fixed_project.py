@@ -43,7 +43,7 @@ def profiles(spec, *, base=Path()):
     for key, hints in spec.items():
         fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods"}
         if key == "client":
-            fields.update(("sharePayments", "shareReads", "retireFormula"))
+            fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
                            "compactPairs", "placeGetters"))
@@ -53,6 +53,7 @@ def profiles(spec, *, base=Path()):
         for flag, arg in (("placeMethods", "place_methods"), ("mixedJumps", "mixed_jumps"),
                           ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
+                          ("borrowTargets", "borrow_targets"),
                           ("shareReads", "share_reads"), ("retireFormula", "retire_formula"),
                           ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
             if flag in hints:
@@ -96,7 +97,7 @@ def automatic_profiles(guided):
     common = dict(mixed_jumps=True, place_methods=True)
     if not guided:
         common["expected_calls"] = 0
-    return dict(client=dict(**common, share_payments=True, share_reads=True, retire_formula=True),
+    return dict(client=dict(**common, share_payments=True, share_reads=True, retire_formula=True, borrow_targets=True),
                 providers=dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
                                compact_indexed=True, compact_pairs=True, place_getters=True))
 

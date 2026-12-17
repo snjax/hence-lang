@@ -17,6 +17,9 @@ class Formula:
     count: int
     body: str
     retired: tuple[int, ...] = ()
+    # The first reply replaces the final target slot. The last measurement
+    # consumes a copied target, so view padding is still unchanged.
+    packed: bool = False
 
     def view(self, n):
         # First site falls into the shared routine. Keep the return PC below
@@ -30,7 +33,7 @@ class Formula:
         return f"@{self.label}Pay @{self.label} JUMP {self.label}Pay: DEST"
 
 
-def _match(pair, read, call, *, retire=False):
+def _match(pair, read, call, *, retire=False, packed=False):
     # A single live output feeds the last request. Disallow outstanding
     # effects or writes, earlier arithmetic and intermediate storage reads.
     n, rows = pair.count, read.after
@@ -80,10 +83,34 @@ def _match(pair, read, call, *, retire=False):
     # Physical temporaries include a hidden return PC at base. Only
     # intermediate values above that PC can be dropped. Both continuations
     # use the final result alone and no other arithmetic local.
-    parts, retired = _schedule(ops, base+1, positive, keep=base+1, retire=retire)
+    parts, retired = _schedule(ops, base+1, positive, keep=base+1, retire=retire, displaced=2 if packed else 0)
     body = " ".join(parts)
     return Formula(f"formula{pair.query}", argument, base, len(rows), body,
-                   tuple(sorted(index - 1 for index in retired)))
+                   tuple(sorted(index - 1 for index in retired)), packed)
+
+
+def borrow(prefixes, reads, calls, windows):
+    """Relocate the first reply when two shared reads feed a measured action.
+
+    Both keys must be retained addresses. A third, private read reuses one
+    of them, and its result is consumed by the initial checked subtraction.
+    All continuations share the same stack layout until the arithmetic.
+    """
+    actions = fixed_sends._groups(calls)
+    queries = list(fixed_remote.groups(reads))
+    for pair in prefixes:
+        call = actions[pair.sequence][0][0]
+        if pair.formula and pair.count == 2 and len(call.reads) == 3:
+            steps = (call, *call.following)
+            targets = {call.target, steps[1].target}
+            if (call.reads[-1] == len(steps)-2 and steps[-2].target in targets
+                    and steps[-1].before[0][1] == ["temp", 2]
+                    and all((steps[j].tag, steps[j].args) in windows for j in call.reads)
+                    and fixed_sends._target_cache(call, targets, 0) == targets):
+                read = queries[pair.query][0][0]
+                plan = _match(pair, read, call, retire=bool(pair.formula.retired), packed=True)
+                pair = replace(pair, formula=plan)
+        yield pair
 
 
 def discover(prefixes, reads, calls, *, retire=False):
@@ -112,14 +139,15 @@ def discover(prefixes, reads, calls, *, retire=False):
     return tuple(plans), delta
 
 
-def _schedule(ops, depth, positive, *, keep=0, retire=True, live=()):
+def _schedule(ops, depth, positive, *, keep=0, retire=True, live=(), displaced=0):
     """Track logical temporaries independently of their physical DUP positions."""
     last = {i: at for at, (_, a, b) in enumerate(ops, 1) for k, i in (a, b) if k == "temp"}
     retired = set()
 
     def resolve(v, depth):
         if v[0] == "temp":
-            v = ("temp", v[1] - sum(t < v[1] for t in retired))
+            pos = -displaced if v[1] == 0 else v[1] - sum(t < v[1] for t in retired)
+            v = ("temp", pos)
         return fixed_updates.source_word(v, depth - len(retired))
 
     def consume(index, at):

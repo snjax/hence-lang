@@ -207,6 +207,39 @@ class RemoteImage(unittest.TestCase):
                         self.assertEqual(trace.count("(.calc .add "), 1)
                         self.assertEqual(trace.count("(.calc .sub "), int(i >= 2))
 
+        # Two aliases share the first two reads and a calculation. A
+        # pair of independent actions supplies two more helper sites.
+        for private in (False, True):
+            data = plans()
+            for row in data["remotes"] + data["sends"]:
+                row["following"][0]["tag"] = row["tag"]
+            for row in data["sends"]:
+                row["following"][-2]["tag"] = row["tag"] + int(private)
+            ref = data["sends"][0]
+            for j in range(2):
+                name = f"other{j}"
+                payment = dict(ref["following"][1], tag=0x32141234+j)
+                data["sends"].append(dict(ref, name=name, reads=[0], following=[payment]))
+                data["methods"][name] = (0x55883333+j, 0, False)
+
+            def build(**kw):
+                return compile_runtime(fixed_updates.Updates([]), **data, **kw)
+
+            legacy = build(expected_calls=0)
+            selected = build(expected_calls=0, borrow_targets=True)
+            if private:
+                # Even though the remaining four reads share a helper,
+                # a private third read cannot provide the padding word.
+                self.assertEqual(legacy.code.count(bytes.fromhex("5afa")), 2)
+                self.assertEqual(legacy, selected)
+                continue
+            self.assertLess(len(selected.code), len(legacy.code))
+            self.assertEqual(build(match_code=selected.code), selected)
+            for i, pc in enumerate(selected.body_pc):
+                trace = lift_remote.trace(selected.code, pc, effects=i >= 2, mixed=i >= 2, arithmetic=True)
+                self.assertEqual(trace.count("(.direct "), (2, 2, 3, 3, 1, 1)[i])
+                self.assertEqual(trace.count("(.calc .sub "), int(i == 2 or i == 3))
+
     def test_shared_view_action_prefix(self):
         for widths in ([1, 1], [0, 0], [0, 1, 1], [2, 0, 2]):
             n = len(widths)

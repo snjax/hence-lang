@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "client": {
+      "borrow_targets": true,
       "mixed_jumps": true,
       "place_methods": true,
       "retire_formula": true,
@@ -52,12 +53,12 @@
     "MarketAuto": {
       "client": {
         "creation": {
-          "bytes": 1051,
-          "sha256": "a357ed71004db5d3137b878502707d4a197847749c2aa21fcbe05b663efba622"
+          "bytes": 1045,
+          "sha256": "0d7f05c2bbcf3e71b38df997d47b437cbf76af289d663860c38467a8c918080a"
         },
         "runtime": {
-          "bytes": 936,
-          "sha256": "0ff0c1067bc72085c1c7543522a92576dd2ccdc29ba10b7453adaf1d397d3f84"
+          "bytes": 930,
+          "sha256": "6f3f258f330cd1738c0c121331ccd93a6b6260c972ade9e7116c39037395f842"
         }
       },
       "provider1": {

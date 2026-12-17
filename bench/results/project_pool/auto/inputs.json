@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "client": {
+      "borrow_targets": true,
       "mixed_jumps": true,
       "place_methods": true,
       "retire_formula": true,
@@ -55,12 +56,12 @@
     "PoolAuto": {
       "client": {
         "creation": {
-          "bytes": 1422,
-          "sha256": "23a9f8da9b08d13950aa870323e0868698e7c06c8789f00b67a75f7c20968ca6"
+          "bytes": 1415,
+          "sha256": "da74e5ff82df9e98817e0dd28b57d1b56a93308cb5b96a34437a78437a000051"
         },
         "runtime": {
-          "bytes": 1348,
-          "sha256": "929c53cb834b5ed69be91a59851c54ca9d45b2b72f2457375de4cf503e88eaaa"
+          "bytes": 1341,
+          "sha256": "08dfb580fc810c0ca997abecc12e6483faef15fb243dd4a504ffbdf033be815d"
         }
       },
       "provider1": {

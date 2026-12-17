@@ -39,11 +39,12 @@ def _height(ops, depth=0):
     return depth
 
 
-def _runs(ops, groups, names):
+def _runs(ops, groups, names, borrowed):
     """Match two or more cached destinations and their dedicated return PCs."""
     labels = {op[:-1]: i for i, op in enumerate(ops) if op.endswith(":")}
     references = Counter(ops)
     runs = {}
+    width = 7 if borrowed else 8
     for i, group in enumerate(groups):
         call = group[0][0]
         if len(group) != 1 or call.reads[:2] != (0, 1):
@@ -52,7 +53,7 @@ def _runs(ops, groups, names):
         if ops[start:start+3] != ["1", "0", "TSTORE"]:
             continue
         start += 3
-        first = labels.get(f"received{i}_0", 0) - 6
+        first = labels.get(f"received{i}_0", 0) - (width - 2)
         if first < start or (depth := _height(ops[start:first])) is None:
             continue
         key = []
@@ -61,14 +62,15 @@ def _runs(ops, groups, names):
             # A round leaves its cached target and reply on the stack.
             # Recognise the private PC and shared helper, never its name
             # in the source program or the concrete address in storage.
-            chunk = ops[at:at+8]
+            chunk = ops[at:at+width]
             label = f"received{i}_{j}"
-            if (len(chunk) != 8 or not chunk[0].isdecimal() or chunk[1:4] != ["SLOAD", "@"+label, "DUP2"]
-                    or not chunk[4].startswith("@readContext") or chunk[5:] != ["JUMP", label+":", "DEST"]
+            prefix = ["SLOAD", "@"+label] + ([] if borrowed else ["DUP2"])
+            if (len(chunk) != width or not chunk[0].isdecimal() or chunk[1:-4] != prefix
+                    or not chunk[-4].startswith("@readContext") or chunk[-3:] != ["JUMP", label+":", "DEST"]
                     or references["@"+label] != 1):
                 break
-            key.append((chunk[0], chunk[4]))
-            at += 8
+            key.append((chunk[0], chunk[-4]))
+            at += width
         # Access to the hidden PC must fit in DUP1 .. DUP16.
         if len(key) >= 2 and depth + len(key)*2 <= 16:
             runs.setdefault((depth, tuple(key)), []).append(Site(call.name, start, first, at, depth+2*len(key)))
@@ -92,14 +94,14 @@ def _suffix(ops, sites):
     return 0, 0
 
 
-def alternatives(image, groups, names, weights, *, replay):
+def alternatives(image, groups, names, weights, *, replay, borrowed=False):
     """Compare tail forwarding with a longer outlined checked prefix.
 
     Pick one group by the number of repeated reads. This keeps owner
     discovery linear when matching an archive without its original weights.
     """
     ops = image.source
-    runs = _runs(ops, groups, names)
+    runs = _runs(ops, groups, names, borrowed)
     if not runs:
         return
     sites = max(runs, key=lambda ss: (ss[0].last - ss[0].first) * (len(ss) - 1))
@@ -123,9 +125,10 @@ def alternatives(image, groups, names, weights, *, replay):
                     else:
                         # Replace the final helper's private return literal
                         # with the arm continuation below the cached words.
-                        result.extend(ops[site.first:site.last-6])
+                        end = site.last - (5 if borrowed else 6)
+                        result.extend(ops[site.first:end])
                         result.append(f"DUP{site.depth}")
-                        result.extend(ops[site.last-5:site.last-2])
+                        result.extend(ops[end+1:site.last-2])
                 else:
                     result.extend(("@readRun", "JUMP"))
                 result.extend((ret+":", "DEST"))

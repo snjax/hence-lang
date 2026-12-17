@@ -203,9 +203,10 @@ class ReadWindow:
     owner: tuple[int, int]
     forward: bool
     reuse_arg: bool
+    borrowed: bool = False
 
 
-def read_windows(calls, prefixes, queries, *, forward=False):
+def read_windows(calls, prefixes, queries, *, forward=False, borrowed=False):
     """Group repeated constant-context word requests by their actual ABI.
 
     Charge aliases, including views that jump into a mixed action, for the
@@ -228,6 +229,10 @@ def read_windows(calls, prefixes, queries, *, forward=False):
     windows, costs = {}, Counter()
     pairs = {(p.sequence, j): p for p in prefixes for j in range(p.count)}
 
+    displaced = {(p.sequence, 1) for p in prefixes if p.formula and p.formula.packed}
+    final_copies = {(p.sequence, groups[p.sequence][0][0].reads[-1])
+                    for p in prefixes if p.formula and p.formula.packed}
+
     def callers(use):
         i, j = use[:2]
         common = pairs.get((i, j))
@@ -241,7 +246,7 @@ def read_windows(calls, prefixes, queries, *, forward=False):
         if forward:
             owner = max((u for u in uses if not u[3]), key=callers, default=owner)
         reuse_arg = forward and not owner[3] and any(u[3] for u in uses)
-        windows[key] = ReadWindow(f"readContext{len(windows)}", owner[:2], forward, reuse_arg)
+        windows[key] = ReadWindow(f"readContext{len(windows)}", owner[:2], forward, reuse_arg, borrowed)
         for i, j, fresh, same in uses:
             # PUSH return, DEST, SWAP4, SWAP1, JUMP and return DEST = 19.
             # Only the owner site can fall through to the helper.
@@ -254,6 +259,10 @@ def read_windows(calls, prefixes, queries, *, forward=False):
             # whole return hop (DEST, DUP, JUMP) for both kinds of caller.
             if forward and common and j + 1 == common.count:
                 penalty -= 12
+            # Reuse the target below the return PC, except at the late
+            # read. A displaced first reply also saves a restoring SWAP.
+            if borrowed and (i, j) not in final_copies:
+                penalty -= 3 + 3 * int((i, j) in displaced)
             for c, _ in groups[i]:
                 costs[c.name] -= penalty
             if common:
@@ -652,6 +661,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
             budget = max(0, _headroom(call, len(keys), live=True))
         cached = _target_cache(call, keys, budget)
         pending_targets = cached.copy()
+        packed = common and common.formula and common.formula.packed
+        displaced = False
         if call.caller is not None:
             emit(f"{call.caller} SLOAD CALLER XOR {reject}")
 
@@ -678,7 +689,10 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 return f"CALLER {k} ADD"
             if k not in keys:
                 return str(k)
-            return fixed_updates.source_word(("temp", keys[k]), len(keys) + len(saved) + depth - len(retired))
+            pos = keys[k]
+            if displaced and pos == 0:
+                pos = len(keys)
+            return fixed_updates.source_word(("temp", pos), len(keys) + len(saved) + depth - len(retired))
 
         def resolve(v, depth):
             if tuple(v) in saved:
@@ -690,6 +704,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 if v[1] in retired:
                     raise ValueError("retired temporary is still live")
                 pos = v[1] + sum(index <= v[1] for index in saved_at) - sum(t < v[1] for t in retired)
+                if displaced and v[1] == 0:
+                    pos = -len(keys)
                 return fixed_updates.source_word(("temp", pos), len(saved) + depth - len(retired))
             return fixed_updates.source_word(v, depth)
 
@@ -778,10 +794,19 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
 
                 if common and common.formula and step is call.following[-1]:
                     plan = common.formula
-                    depth = checks(step.before[:1], depth)
+                    if packed:
+                        # A late read copied its target. Consume the last
+                        # reply rather than leaving two surplus words
+                        # under the shared arithmetic.
+                        rhs = resolve(step.before[0][2], depth)
+                        emit(f"{rhs} SWAP1 {checked.GUARDS['SUB!']} {reject}")
+                        retired.add(depth-1)
+                        depth += 1
+                    else:
+                        depth = checks(step.before[:1], depth)
                     # The shared calculation leaves a return PC below its
                     # results. Track it as a stack word with no DSL binding.
-                    assert not saved and not retired and depth == plan.source
+                    assert len(saved) == len(retired) == int(plan.packed) and depth == plan.source
                     emit(plan.action())
                     saved[("return", j)] = depth
                     saved_at.append(depth)
@@ -800,6 +825,10 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                     saved[("target", step.target)] = depth + len(saved)
                     saved_at.append(depth)
                     budget -= 1
+                elif packed and j == 1:
+                    assert n == 2
+                    emit(f"SWAP{n} SLOAD")
+                    displaced = True
                 else:
                     emit(f"SWAP{n} SLOAD SWAP{n}" if n else "SLOAD")
                 pending_targets.remove(step.target)
@@ -845,7 +874,18 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                 # Keep the same stack under the reply. With a shared prefix
                 # the continuation is already below the keys and replies.
                 pc = f"DUP{len(keys) + depth + 1}" if forward else f"@{ret}"
-                emit(f"{pc} {target}")
+                if helper.borrowed:
+                    if packed and j == call.reads[-1]:
+                        # The copied address doubles as a padding word
+                        # once the measured reply is consumed.
+                        emit(key(step.target, depth))
+                        saved[("padding", j)] = len(saved) + depth
+                        saved_at.append(depth)
+                    elif target != "DUP2":
+                        raise InlineTooDeep("no retained target below read continuation")
+                    emit(pc)
+                else:
+                    emit(f"{pc} {target}")
                 name = helper.label
                 if (i, j) != helper.owner:
                     entry = name + "Same" if helper.reuse_arg and reused else name
@@ -860,7 +900,8 @@ def emit(calls, arm, emit, *, done, reuse=True, compact=True, inline=False, shar
                         emit(f"{name}: DEST {argument} {name}Same: DEST {selector}")
                     else:
                         emit(f"{name}: DEST {selector} {argument}")
-                    emit(f"0 36 28 32 SWAP4 {direct_word()} 0 MLOAD SWAP1 JUMP")
+                    args = "32 0 36 28 DUP6" if helper.borrowed else "0 36 28 32 SWAP4"
+                    emit(f"{args} {direct_word()} 0 MLOAD SWAP1 JUMP")
                 if not forward:
                     emit(f"{ret}: DEST")
                 depth += 1

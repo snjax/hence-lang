@@ -82,6 +82,27 @@ class TestReadRuns(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from local compilation"):
                 image(rows, match_code=bytes(code))
 
+    def test_borrow_cached_targets(self):
+        # Link a shared read with and without outlining identical runs.
+        # Its return PC sits between the address and the call arguments.
+        for n, outline in ((2, False), (3, True)):
+            rows = repeated_reads(n, guard=outline)
+            options = dict(expected_calls=10, share_reads=outline)
+            old = image(rows, **options)
+            selected = image(rows, **options, borrow_targets=True)
+            self.assertLess(len(selected.code), len(old.code))
+            self.assertEqual(image(rows, match_code=selected.code), selected)
+            for pc in selected.body_pc:
+                trace = lift_remote.trace(selected.code, pc, effects=True, mixed=True, arithmetic=True)
+                self.assertEqual(trace.count("(.direct "), n)
+                self.assertEqual(trace.count(".move "), n+1)
+            bad = selected.code.replace(bytes.fromhex("855afa"), bytes.fromhex("845afa"), 1)
+            self.assertNotEqual(selected.code, bad)
+            with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                image(rows, match_code=bad)
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            image(rows, borrow_targets=1)
+
     def test_different_slots(self):
         rows = repeated_reads(2)
         rows[2]["target"] = 9

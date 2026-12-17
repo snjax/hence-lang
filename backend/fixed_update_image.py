@@ -418,7 +418,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
-                    share_reads=False, retire_formula=False, place_getters=False):
+                    share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -450,9 +450,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     direct return forwarding or a shared checked arithmetic continuation.
     retire_formula eliminates copies on the last use of intermediate
     values in the shared arithmetic, leaving the return PC intact.
+    borrow_targets reuses live addresses in the shared STATICCALL window.
     place_methods compares jump-delimited block placements and permits
     deeper indexed chains on skewed call mixes. Replay only needs match_code.
     """
+    if type(borrow_targets) is not bool:
+        raise ValueError("expected a boolean borrow targets option")
     if type(place_getters) is not bool:
         raise ValueError("expected a boolean place getters option")
     if type(retire_formula) is not bool:
@@ -508,7 +511,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
-                      reuse_window, place_methods, share_reads, retire_formula, place_getters)
+                      reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -517,7 +520,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters):
+            retire_formula, place_getters, borrow_targets):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -590,7 +593,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             options = [(base, {})]
             if try_reads:
                 options.extend(fixed_read_runs.alternatives(
-                    base, groups, names, call_weights, replay=match_code is not None))
+                    base, groups, names, call_weights, replay=match_code is not None,
+                    borrowed=any(w.borrowed for w in read_helpers.values())))
             for body, extra in options:
                 try:
                     linked = link(body)
@@ -701,15 +705,26 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                                 for opts, gains in plain]
                 layouts = common + layouts
             queries = list(fixed_remote.groups(reads))
+            # Replay only tries the additional layout when the borrowed
+            # STATICCALL signature occurs. All bytes must still match.
+            borrow = borrow_targets if match_code is None else bytes.fromhex("60205f6024601c855afa") in match_code
             for opts, gains in layouts.copy():
                 if not opts.get("inline_mixed_reads"):
                     continue
                 pairs = opts.get("prefixes", ())
                 for forward in ((True, False) if pairs else (False,)):
                     windows, penalties = fixed_sends.read_windows(calls, pairs, queries, forward=forward)
-                    if windows:
-                        layouts.append((opts | dict(read_helpers=windows), gains | {
-                            name: gains.get(name, 0) + amount for name, amount in penalties.items()}))
+                    if not windows:
+                        continue
+                    layouts.append((opts | dict(read_helpers=windows), gains | {
+                        name: gains.get(name, 0) + amount for name, amount in penalties.items()}))
+                    if not borrow:
+                        continue
+                    compact = tuple(fixed_formula.borrow(pairs, reads, calls, windows)) if pairs else ()
+                    windows, penalties = fixed_sends.read_windows(
+                        calls, compact, queries, forward=forward, borrowed=True)
+                    layouts.append((opts | dict(read_helpers=windows, prefixes=compact), gains | {
+                        name: gains.get(name, 0) + amount for name, amount in penalties.items()}))
             original = fixed_sends.call_windows(calls)
             if original[0]:
                 moved = fixed_sends.call_windows(calls, relocate=True)
