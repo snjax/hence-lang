@@ -45,17 +45,17 @@ private theorem gatedAppend (n : Nat) (x : Nat) (tail : Bytes) :
 
 theorem gatedDelta : EVM.read 20 (d.gatedRuntime.drop 32) = d.delta := by
   have he : d.gatedRuntime.drop 32 = EVM.write 20 d.delta ++ d.gatedRuntime.drop 52 := by rfl
-  rw [he,readAppend,EVM.read_write]
+  rw [he,gatedAppend,EVM.read_write]
   exact Nat.mod_eq_of_lt (show d.delta < 256^20 from Nat.mod_lt _ (by decide))
 
 theorem gatedFirst : EVM.read 20 (d.gatedRuntime.drop 54) = d.first.val := by
   have he : d.gatedRuntime.drop 54 = EVM.write 20 d.first.val ++ d.gatedRuntime.drop 74 := by rfl
-  rw [he,readAppend,EVM.read_write]
+  rw [he,gatedAppend,EVM.read_write]
   exact Nat.mod_eq_of_lt d.first.isLt
 
 theorem gatedAdmin : EVM.read 20 (d.gatedRuntime.drop 91) = d.admin.val := by
   have he : d.gatedRuntime.drop 91 = EVM.write 20 d.admin.val ++ d.gatedRuntime.drop 111 := by rfl
-  rw [he,readAppend,EVM.read_write]
+  rw [he,gatedAppend,EVM.read_write]
   exact Nat.mod_eq_of_lt d.admin.isLt
 
 end Config
