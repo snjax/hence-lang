@@ -2,7 +2,7 @@
 import unittest
 
 import fixed_views
-from backend import fixed_formula, fixed_sends, fixed_update_image, fixed_updates, lift_remote
+from backend import fixed_dispatch, fixed_formula, fixed_sends, fixed_update_image, fixed_updates, lift_remote
 
 
 def batch(width_sets):
@@ -39,6 +39,26 @@ def repeated_reads(count, *, guard=False):
 
 
 class TestReadRuns(unittest.TestCase):
+    def test_linked_read_entry_break_even(self):
+        # The longer arm is the hottest. Placing the shared read there
+        # widens a jump and costs 204 extra gas at deployment. Avoiding
+        # PUSH + JUMP saves 11 * (6 - 4) / 10 gas per expected call.
+        rows = repeated_reads(2, guard=True)
+        rows[1]["following"] += rows[1]["following"][-1:] * 3
+        options = dict(share_reads=True, place_methods=True, borrow_targets=True,
+                       call_weights={"take1": 6, "take2": 4})
+        small = image(rows, expected_calls=92, **options)
+        hot = image(rows, expected_calls=93, **options)
+        self.assertEqual(len(hot.code), len(small.code) + 1)
+        self.assertEqual(fixed_dispatch.deployment(hot.code, None) -
+                         fixed_dispatch.deployment(small.code, None), 204)
+        for out in (small, hot):
+            self.assertEqual(image(rows, match_code=out.code), out)
+            for pc, count in zip(out.body_pc, (3, 6, 3), strict=True):
+                trace = lift_remote.trace(out.code, pc, effects=True, mixed=True, arithmetic=True)
+                self.assertEqual(trace.count("(.direct "), 2)
+                self.assertEqual(trace.count(".move "), count)
+
     def test_formula_last_use(self):
         # The third word (temp2) serves as the continuation. Preserve it
         # even where repeated bindings would otherwise be consumed.

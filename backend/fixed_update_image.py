@@ -773,7 +773,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             options = [(base, {})]
             if try_reads:
                 options.extend(fixed_read_runs.alternatives(
-                    base, groups, names, call_weights, replay=match_code is not None,
+                    base, groups, names, call_weights, all_owners=attach or match_code is not None,
                     borrowed=any(w.borrowed for w in read_helpers.values())))
             for body, extra in options:
                 try:
@@ -1153,10 +1153,12 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 linked, choice, methods, creation_plan, expected_calls, call_weights, difference,
                 minimax=minimax_dispatch, price_headers=price_headers):
             linked, best, selected = choice, gains, options | layout
-    if place_methods and selected is not None and sum(bool(c.writes or c.effect) for c in calls) >= 2:
-        # Price adapter fallthrough only for the selected layout, avoiding
-        # another cross product over ABI, arithmetic and storage schedules.
-        # The previous winner still competes against the attached image.
+    if place_methods and selected is not None and (
+            sum(bool(c.writes or c.effect) for c in calls) >= 2 or
+            (share_reads and selected.get("read_helpers"))):
+        # Reprice every shared read entry with and without adapter fallthrough.
+        # Moving a run to the busiest site can widen jumps or prevent a shorter
+        # header. Limit this search to the winner of the main layout sweep.
         linked = candidate(False, costs={}, attach=True, **selected)
     if stack_windows and selected is not None:
         # Spend the saved bytes on faster exits only within the selected

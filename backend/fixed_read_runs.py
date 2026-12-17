@@ -94,7 +94,7 @@ def _suffix(ops, sites):
     return 0, 0
 
 
-def alternatives(image, groups, names, weights, *, replay, borrowed=False):
+def alternatives(image, groups, names, weights, *, all_owners, borrowed=False):
     """Compare tail forwarding with a longer outlined checked prefix.
 
     Pick one group by the number of repeated reads. This keeps owner
@@ -105,7 +105,12 @@ def alternatives(image, groups, names, weights, *, replay, borrowed=False):
     if not runs:
         return
     sites = max(runs, key=lambda ss: (ss[0].last - ss[0].first) * (len(ss) - 1))
-    owners = sites if replay else [max(sites, key=lambda s: (weights or {}).get(s.name, 0))]
+    # Try the hottest entry first so equal-cost ties retain the original layout.
+    # Replay has no weights and visits every site in source order.
+    hot = max(sites, key=lambda s: (weights or {}).get(s.name, 0))
+    owners = [hot]
+    if all_owners:
+        owners.extend(s for s in sites if s != hot)
     size, height = _suffix(ops, sites)
     for owner in owners:
         for n in ((size, 0) if size else (0,)):
