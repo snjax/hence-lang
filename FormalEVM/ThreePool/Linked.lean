@@ -49,7 +49,7 @@ def Linked (boot body lp coin : EVM.Bytes) : Prop :=
   TotalWithChecks (fun images ns => Remote.pins images ns [lp,coin,coin,coin] = true)
     boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods
     groups Ready peerAddresses ∧
-  (CurveLP.InstalledArguments lp ∧ CurveLP.InstalledQuery lp) ∧
+  (CurveLP.InstalledArguments lp ∧ CurveLP.InstalledGuard lp) ∧
   NetworkRoles body Ready peerAddresses [lp,coin,coin,coin]
 
 set_option maxRecDepth 32000
@@ -75,6 +75,6 @@ theorem link (checked : Remote.networkChecks code roles
     fun h v r => CurveLP.totalSupply h v r,
     CurveLP.mint, CurveLP.burnFrom,
     certified.totalWithRoles fixedPeers routed supplied,
-    ⟨CurveLP.installedArguments,CurveLP.installedQuery⟩, certified.network routed checked⟩
+    ⟨CurveLP.installedArguments,CurveLP.installedGuard⟩, certified.network routed checked⟩
 
 end FormalEVM.ThreePool

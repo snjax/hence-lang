@@ -21,7 +21,7 @@ example : AssetHistory ThreePool.init ThreePool.code ThreePool.creationPlan DSL.
 example : CurveLP.InstalledArguments CurveLP.code :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.1
 
-example : CurveLP.InstalledQuery CurveLP.code :=
+example : CurveLP.InstalledGuard CurveLP.code :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2
 
 example : NetworkRoles ThreePool.code ThreePool.Ready ThreePool.peerAddresses codes :=

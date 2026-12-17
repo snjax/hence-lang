@@ -201,7 +201,8 @@ def artifacts():
     ])
     yield "FormalEVM/CurveLP/Arguments.lean", dynamic_abi.render(
         "FormalEVM.CurveLP", "set_name", "DSL.CurveLP.rename", rt,
-        labels["set_name.body"], labels["rename"], RENAME, query=("issuer", "DSL.CurveLP.owner", 0))
+        labels["set_name.body"], labels["rename"], RENAME,
+        query=("issuer", "DSL.CurveLP.owner", 0), caller_reject=labels["reject"])
     yield block("RenameBlocks", [
         ("headerLoad", 996, 1010, "v y u x", ["a"]),
         ("headerWrite", 1011, 1020, "d l v y u x", ["a"]),

@@ -52,9 +52,9 @@ def invoke (j : State) (q : Process) (t : Address) (args : Bytes) (xs : List Nat
     (fun child => eval j (StaticRead.finish q t args xs child))
 
 def QueryAt (j : State) (f : Frame) (name : String) (sig : DSL.Signature)
-    (xs : List Nat) (target : Address) (cost : Nat) : Prop :=
+    (xs : List Nat) (target : Address) (cost pc : Nat) : Prop :=
   ∃ q : Process, Gate.Linear (start j f) cost q ∧ q.journal.ledger = j.ledger ∧
-    q.env = {f with gas := f.gas-cost} ∧ StaticRead.Site q target (payload sig) xs ∧
+    q.env = {f with gas := f.gas-cost} ∧ q.cpu.pc = pc ∧ StaticRead.Site q target (payload sig) xs ∧
     (∀ ctx : DSL.Context, ctx.read (.scalar name) = target.val →
       Wire.frame Wire.ethereum (query name sig) ctx f (StaticRead.grant q target) =
         some (StaticRead.child q target (payload sig))) ∧
@@ -82,7 +82,7 @@ theorem reach {code : Bytes} {pc price fee key load : Nat} {xs : List Nat} {mem 
     (path : EVM.Storage.Plain code (Pure.input f) (context j f) {} (project j f.owner)
       price ⟨pc,xs,[]⟩ (project j f.owner))
     (setup : Setup code sig xs.length pc fee load key mem) :
-    QueryAt j f name sig xs target (prefixCost j f price fee key) := by
+    QueryAt j f name sig xs target (prefixCost j f price fee key) (load+1) := by
   subst code
   have rd := Region.load (i := Pure.input f) (e := context j f) (s := project j f.owner)
     (k := key) (xs := 0::4::0::32::xs) (mem := mem) setup.read (by have := setup.fits; simp; omega)
@@ -96,7 +96,7 @@ theorem reach {code : Bytes} {pc price fee key load : Nat} {xs : List Nat} {mem 
     refine ⟨setup.gas,setup.call,?_,?_,setup.space,setup.fits⟩
     · simp only [payload,EVM.write_length]; rfl
     · simp only [payload,EVM.write_length,List.drop_zero]; exact setup.tag
-  refine ⟨q,lin,?_,rfl,site,fun _ src => h.frame q rfl src,?_⟩
+  refine ⟨q,lin,?_,rfl,rfl,site,fun _ src => h.frame q rfl src,?_⟩
   · have eq := congrArg World.Calls.Journal.ledger (patch_project j f.owner)
     exact eq
   · rw [run,native]
@@ -108,18 +108,18 @@ theorem reach {code : Bytes} {pc price fee key load : Nat} {xs : List Nat} {mem 
 /-- Keep the parser result for every frame, and expose the source query
     for every successful tuple and represented storage address. -/
 def InstalledQuery (code : Bytes) (accepts : EVM.Input → Prop) (a : DSL.Bounded.Action)
-    (name : String) (sig : DSL.Signature) (key price fee : Nat) : Prop :=
+    (name : String) (sig : DSL.Signature) (key price fee site : Nat) : Prop :=
   Reads a name sig ∧ ∀ (j : State) (f : Frame), World.Calls.precompile f.codeAt = false →
     j.ledger.code f.codeAt = code → accepts (Pure.input f) →
     ∀ (xs : List Nat), stack (f.data.drop 4) (fields a.params) [] = some xs →
     ∀ (target : Address), (project j f.owner).current key = target.val →
-    QueryAt j f name sig xs target (prefixCost j f price fee key)
+    QueryAt j f name sig xs target (prefixCost j f price fee key) site
 
 theorem linkQuery {code : Bytes} {accepts : EVM.Input → Prop} {pc price fee key load : Nat}
     {mem : Bytes} (h : Reads a name sig)
     (reader : ∀ i e s, accepts i → Checked code i e s pc price (fields a.params) [])
     (setup : Setup code sig (2 * (fields a.params).length) pc fee load key mem) :
-    InstalledQuery code accepts a name sig key price fee := by
+    InstalledQuery code accepts a name sig key price fee (load+1) := by
   refine ⟨h,?_⟩
   intro j f native img accept xs decoded target addr
   have path := reader (Pure.input f) (context j f) (project j f.owner) accept
