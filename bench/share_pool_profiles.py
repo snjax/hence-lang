@@ -26,7 +26,7 @@ def frequencies():
 
 def certify(folder, expected, weights):
     args = [sys.executable, "-B", bench.ROOT / "scripts/fem.py", "certify", SOURCE, folder,
-            "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
+            "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix", "--optimize",
             "--expected-calls", str(expected), "--pair-scope", REQUESTS]
     for method, count in weights.items():
         args.extend(["--call-weight", f"{method}={count}"])
