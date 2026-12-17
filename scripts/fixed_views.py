@@ -114,7 +114,7 @@ def propose(source, ns, *, flow_names=False):
     pairs = pair_layout(source)
     prefix, layout = inference_layout("", address)
     read_rows = "infer_address_reads" if address else "infer_reads"
-    select = "def plans := infer_updates localActions using " + prefix
+    select = "def plans := infer_header_updates localActions using " + prefix
     moves = ""
     views = "def ordinaryReads := locals.filter fun d => d.header.view"
     if address:
@@ -136,7 +136,7 @@ def paired := infer_pair_plans (IR.Auto.FrameProof.pick localActions pairIds) us
 def moved := infer_move_plans (IR.Auto.FrameProof.pick localActions moveIds) using accountBase with_events events
 {extra}
 def ordinary := localActions.zipIdx.filterMap fun (d,i) => if {recognized}.contains i then none else some d
-def plans := infer_updates ordinary using {prefix}"""
+def plans := infer_header_updates ordinary using {prefix}"""
         moves = "#eval IR.Auto.Update.exportPlans moved"
     if flow_names:
         # Query the elaborated State. Table fields need not be declared last.
@@ -422,8 +422,6 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
     extra = " remotes calls" if remote else ""
     if typed:
-        if not address:
-            raise ValueError("typed local reply requires an indexed API")
         ids += " true"
         param += " (typed := true)"
     relation = "WithReply" if typed else "Agrees"
@@ -443,19 +441,20 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     (by verify_state_invariant condition finish {tactics.arithmetic})"""
     bounds = "verify_slot_bounds slots"
     lengths = f"(by intro s; change {width} ≤ EVM.modulus; decide) (fun _ _ => rfl)"
+    if writes and (address or typed):
+        # Gas estimation reuses the very same local obligations.
+        replay = ("""replay_address_updates slots with events using [safe_eq, condition, scalarSlots, accountBase,
+    Remote.addrBound]""" if address else
+                  "replay_header_updates slots with events using [Safe, fields, condition]")
+        update_proof = f"""theorem localSemantics : obligations (WidthGuard.Implements
+    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) (Eventful.{relation} events slots))
+    (pick {dsl}.methods writeIds) changes := by
+  {replay}
+"""
+        update_witness = "localSemantics"
     if address:
         if not remote:
             result = "certified.total (by rfl)"
-        if writes:
-            # Avoid enumerating the address domain when reducing Surface.Narrow.
-            # Gas estimation can reuse the checked obligations directly.
-            update_proof = f"""theorem localSemantics : obligations (WidthGuard.Implements
-    (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) (Eventful.{relation} events slots))
-    (pick {dsl}.methods writeIds) changes := by
-  replay_address_updates slots with events using [safe_eq, condition, scalarSlots, accountBase,
-    Remote.addrBound]
-"""
-            update_witness = "localSemantics"
         read_rows, read_layout, read_set = "infer_address_reads", "scalarSlots with_book accountBase", "AddressReads"
         projection = "verify_address_projection fields, slots, scalarSlots, accountBase"
         group_modifier = "noncomputable "
@@ -561,6 +560,8 @@ end FormalEVM.FixedRequest
         if not remote:
             proof = "import FormalEVM.IR.Auto.Remote.Replay\n" + proof
         proof = "import FormalEVM.IR.Auto.Batch.AddressLocal\n" + proof
+    elif typed:
+        proof = "import FormalEVM.IR.Auto.HeaderUpdates\n" + proof
     return boot, proof.replace("decide +kernel", tactics.closed)
 
 
@@ -681,7 +682,7 @@ def build_modules(*extra, gas=False):
         local += ("IR.Auto.Batch.LocalSeries", "IR.Auto.Batch.Reentry")
     if local:
         local += ("IR.Auto.Remote.Replay",)
-    modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", *local,
+    modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", "IR.Auto.HeaderUpdates", *local,
                              "DSL.Fixed.CheckedMax", "IR.Auto.Remote.Sequence.RoundUp", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
 

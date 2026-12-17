@@ -61,4 +61,15 @@ theorem certifySelectedHeaders
     (Q := fun d => WidthGuard.LinkedHeader c p pre (Eventful.WithReply events encode) d guarded)
     entry scan wire count paths model (fun h m s id ok imp => WidthGuard.linkHeader h m s id ok imp)
 
+/- Check void and acknowledged scalar updates together. The header selects
+    the expected reply independently of the lifted success path. -/
+open Lean Elab Meta Tactic in
+elab "replay_header_updates " store:ident " with " events:ident " using " "[" extra:ident,* "]" :
+    tactic => withMainContext do
+  let es ← elabTerm events none
+  let rules := #[store, events] ++ (← eventRules es) ++ extra.getElems
+  evalTactic (← `(tactic|
+    replay_ready_with [$[$rules:ident],*, ackAction, WidthGuard.acknowledges, replyResult]
+      (symbolicReply, replyExpectation) finish w f => finish_events))
+
 end FormalEVM.IR.Auto.Update

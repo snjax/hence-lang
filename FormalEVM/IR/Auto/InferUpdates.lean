@@ -188,9 +188,11 @@ def lowerContinuation (ctx encode d term : Expr) (args slots : Array Expr)
   env.prefix term #[] fun values tests body =>
     Scope.finish {env with temps := values} encode d body tests allowEmpty
 
-private def inferUpdate (state ctx encode d : Expr) (slots : Array Expr) : MetaM Expr := do
+private def inferUpdate (state ctx encode d : Expr) (slots : Array Expr)
+    (withReplies := false) : MetaM Expr := do
   let d := d.consumeMData
-  unless d.isAppOfArity ``action 4 do throwError "expected a Fixed action, got {d}"
+  unless d.isAppOfArity ``action 4 || (withReplies && d.isAppOfArity ``ackAction 4) do
+    throwError "expected a Fixed action, got {d}"
   let fields ← elements d.appFn!.appArg!
   for field in fields do
     let ty ← whnf field
@@ -256,14 +258,20 @@ elab "infer_local_rows " ds:term " using " enc:term : term =>
     let pair ← mkAppM ``Prod #[mkConst ``Nat, mkConst ``Plan]
     mkAppM ``LocalRows.mk #[← mkListLit pair pairs.toList]
 
-private def elaborateUpdates (ds encoder : Term) (ks : Option Term) : Term.TermElabM Expr :=
+private def elaborateUpdates (ds encoder : Term) (ks : Option Term)
+    (withReplies := false) : Term.TermElabM Expr :=
   withSelection ds encoder ks fun state ctx encode slots methods => do
-    let rows ← methods.mapM fun d => inferUpdate state ctx encode d slots
+    let rows ← methods.mapM fun d => inferUpdate state ctx encode d slots withReplies
     mkListLit (mkConst ``Plan) rows.toList
 
 elab "infer_updates " ds:term " using " enc:term : term =>
   elaborateUpdates ds enc none
 elab "infer_updates " ds:term " selecting " ks:term " using " enc:term : term =>
   elaborateUpdates ds enc (some ks)
+
+/-- In profiles with header replay, the action lambda describes the writes
+    and the original endpoint header selects the success reply. -/
+elab "infer_header_updates " ds:term " using " enc:term : term =>
+  elaborateUpdates ds enc none true
 
 end FormalEVM.IR.Auto.Update
