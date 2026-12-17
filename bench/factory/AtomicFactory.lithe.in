@@ -1,0 +1,36 @@
+import "std/utils/create";
+import "std/evm";
+import "std/abi";
+import "std/address";
+
+interface Exchange is { function setup(token : address); }
+storage is record { count : uint; exchanges : map(address, address); }
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const empty : bytes := 0x; forward empty; }
+}
+
+deploy() is { skip }
+
+external view function getExchange(const token : address) : address is storage.exchanges[token]
+
+external function createExchange(const token : address) : address raises forwarded is {
+  check(token <> Address.zero and storage.exchanges[token] = Address.zero);
+  const nonce : uint := storage.count + 1;
+  const created : address := Create.computeAddress(Evm.self(), nonce);
+  storage.count := nonce;
+  const init : bytes := 0x$CHILD;
+  defer create(init) then {
+    | Ok(exchange : address) -> {
+      check(Evm.codeSize(exchange) > 0);
+      defer Evm.call(exchange, Abi.encodeCall(Exchange.setup, token)) then {
+        | Ok(data : bytes) -> {
+          check(data.length = 0);
+          storage.exchanges[token] := exchange;
+        }
+        | Error(_) -> { check(false); }
+      };
+    }
+    | Error(_) -> { check(false); }
+  };
+} with created

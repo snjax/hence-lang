@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+pragma solidity >=0.8.28;
+
+contract AtomicFactory {
+    function getExchange(address token) external view returns (address exchange) {
+        assembly ("memory-safe") { exchange := sload(token) $REPLY }
+    }
+
+    function createExchange(address token) external returns (address exchange) {
+        assembly ("memory-safe") {
+            if iszero(token) { revert(0, 0) }
+            if sload(token) { revert(0, 0) }
+        }
+        $CREATE
+        assembly ("memory-safe") {
+            if iszero(exchange) { revert(0, 0) }
+            if iszero(extcodesize(exchange)) { revert(0, 0) }
+            mstore(0, 0x66d38203)
+            mstore(32, token)
+            let ok := call(gas(), exchange, 0, 28, 36, 0, 0)
+            if or(iszero(ok), returndatasize()) { revert(0, 0) }
+            sstore(token, exchange)$REPLY
+        }
+    }
+}
