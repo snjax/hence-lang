@@ -111,7 +111,27 @@ def table_layout(specs, *, pairs):
     return retention, witness
 
 
-def pair_upgrade(specs, retention, witness, *, extra=None):
+def table_invariant(trust, *, pairs):
+    """Derive the replacement predicate from the existing migration premises.
+
+    Split only the scalar word bounds and explicit conjuncts. Conservation
+    and the full tables stay symbolic, including when the prefix grows.
+    """
+    arithmetic = auto_trust.Tactics(trust).arithmetic
+    return f"""  · rw [Earlier.safe_eq, Later.safe_eq]
+    intro a bounds {"pairBounds " if pairs else ""}good
+    first
+    | exact good
+    | simp only [Earlier.condition, Later.condition, migrate] at good ⊢
+      all_goals
+        simp only [FrameProof.Words, Earlier.slots, Earlier.scalarSlots, AddressTail.allWords,
+          List.forall_mem_cons, List.not_mem_nil, false_implies, and_true, modulus] at bounds
+        run_tac Lean.Elab.Tactic.liftMetaTactic1 fun g => g.casesAnd
+        repeat' with_reducible apply And.intro
+        all_goals first | assumption | exact True.intro | {arithmetic}"""
+
+
+def pair_upgrade(specs, retention, witness, *, trust, extra=None):
     """Bind both image proofs, the switch and the continuation to one layout
     and the actual declared invariants. Each constructor has its own suffix policy."""
     binders, clauses, terms, images = [], [], [], []
@@ -152,9 +172,7 @@ def pair_upgrade(specs, retention, witness, *, extra=None):
   refine ⟨rfl, ?_, fun _ => rfl, fun _ => rfl, ?_⟩
   · intro a
     simp [Earlier.slots, Earlier.scalarSlots, previous]
-  · rw [Earlier.safe_eq, Later.safe_eq]
-    intro a _ _ good
-    exact good
+{table_invariant(trust, pairs=True)}
 """
     verified = f"""theorem verified : Delivery := by
   refine ⟨{', '.join(terms)}, ?_⟩
@@ -233,7 +251,7 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None
     old, new = names
     if pairs:
         extend, columns = "extend_pair_record", "pair_names"
-        delivery, preservation, verified = pair_upgrade(specs, claim, witness, extra=extra)
+        delivery, preservation, verified = pair_upgrade(specs, claim, witness, trust=trust, extra=extra)
         if extra is not None:
             declaration += extra.declarations
             behavior_proof += extra.proof
@@ -296,12 +314,10 @@ def linear_upgrade(specs, address, trust, claim, witness):
         witness += proofs
         extend, columns, relation = "extend_address_record", "address_names", "AddressMigration"
         resume = "extension." + resume
-        compatible = """  refine ⟨rfl, ?_, fun _ => rfl, ?_⟩
+        compatible = f"""  refine ⟨rfl, ?_, fun _ => rfl, ?_⟩
   · intro a
     simp [Earlier.slots, Earlier.scalarSlots, previous, modulus]
-  · rw [Earlier.safe_eq, Later.safe_eq]
-    intro a _ good
-    exact good"""
+{table_invariant(trust, pairs=False)}"""
     else:
         extend, columns, relation = "extend_record", "field_names", "Extension"
         arithmetic = auto_trust.Tactics(trust).arithmetic
