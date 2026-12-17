@@ -1,6 +1,6 @@
 import FormalEVM.World.Gate
 import FormalEVM.IR.Auto.Batch.ServiceEffects
-import FormalEVM.IR.Auto.Batch.QueryBudget
+import FormalEVM.IR.Auto.Batch.ServiceBudget
 import FormalEVM.IR.Auto.Batch.ServiceState
 
 /-! Check the DSL at the boundaries of actual World frames. The machine
@@ -101,7 +101,7 @@ def visit (p : DSL.Service.Program) (l : Layout) (selector : String → Nat) :
     -- Roll back the child books as well, after checking their own visits.
     if a.exit == .exception then
       if a.gasLeft != 0 then throw "gas left after service exception"
-      if QueryBudget.rolledBack true entry f a cs writes then
+      if QueryBudget.service entry f a cs writes then
         ServiceEffects.checkPrefix p target ambient ctx owner children
         storage l book (a.pending.ledger.state.current owner)
         return books
