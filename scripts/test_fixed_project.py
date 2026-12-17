@@ -361,7 +361,7 @@ def replay(package, tmp, anvil, source):
         assert sum(history["forecasts"]["provider1"]["call_weights"].values()) == 130
         if source == REPLAY:
             assert cert.count(b"ProjectNetwork.Certified ") == 2
-            assert cert.count(b"ProjectNetwork.providerRule ") == 2 * len(manifest["roles"])
+            assert cert.count(b"ProjectNetwork.providerRule ") == 3 * len(manifest["roles"])
             for i in range(2):
                 assert f"theorem trace{i}Checked ".encode() in cert
                 assert f"ProjectNetwork.complete trace{i}Ready ".encode() in cert

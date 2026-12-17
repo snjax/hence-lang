@@ -82,6 +82,50 @@ def gas_column(data, name, count):
     return values
 
 
+NETWORK = "Batch.ProjectReplay.ProjectNetwork"
+SYMBOLIC = "Batch.ProjectReplay.ProjectSymbolic"
+
+
+def _composition(roles, inputs, modes, certificate, tag, starts):
+    """One proof tree for arbitrary deployments and concrete call histories."""
+    others = "[" + ", ".join(f"(init{i}, image{i})" for i in modes) + "]"
+    images = f"((init0, image0) :: {others})"
+    peers = "[" + ", ".join(f"({i}, {address})" for i, address in roles) + "]"
+    model = f"({NETWORK}.main {inputs[0]})"
+    rule = f"({NETWORK}.clientRule {certificate})"
+    for pos, (i, address) in enumerate(roles):
+        member = "(.tail _ " * pos + "(.head _)" + ")" * pos
+        active = starts(pos, member)
+        policy = (f"(fun _ => by rfl) (fun _ => clearImage{i})" if modes[i] else
+                  "(by intro h; contradiction) (by intro h; contradiction)")
+        args = f"{images} {tag} {i} {address} {inputs[i]}{modes[i]}"
+        model = f"({NETWORK}.combine {model}\n      ({NETWORK}.provider {args}))"
+        instance = (f"({NETWORK}.providerRule (i := {i}) (x := {address}) Provider{i}.certified "
+                    f"{policy} (by rfl) {member} {active})")
+        rule = f"({NETWORK}.Applies.both {rule}\n      {instance})"
+    return others, images, peers, model, rule
+
+
+def family(indices, inputs, modes, certificate, closed, client):
+    """No concrete trace, no trusted addresses or imported initial storage."""
+    deployments = [f"peer{j}" for j in range(len(indices))]
+    binders = " ".join(["rootDeploy", *deployments])
+    records = "[" + ", ".join(deployments) + "]"
+    roles = [(i, d + ".addr") for i, d in zip(indices, deployments, strict=True)]
+    tag = f"({SYMBOLIC}.history deploymentImages {records} rootDeploy)"
+    others, images, peers, model, rule = _composition(
+        roles, inputs, modes, certificate, tag,
+        lambda _, mem: f"({SYMBOLIC}.active valid selectedRoles {mem})")
+    definition = f"def deploymentImages : Batch.ProjectReplay.Images := {images}"
+    check = ("theorem supportedImages : deploymentImages.all (fun i => "
+             f"World.Execution.Coverage.accepts i.2) = true := by {closed}")
+    claim = (f"(∀ {binders} : {SYMBOLIC}.Deploy,\n      {SYMBOLIC}.Family init0 image0 {others} "
+             f"{client}.init targets {records} rootDeploy {peers} {model})")
+    proof = (f"(fun {binders} => {SYMBOLIC}.family {certificate}.installed supportedImages "
+             f"(fun valid selectedRoles => {rule}))")
+    return definition, check, claim, proof
+
+
 class Replay:
     def __init__(self, workload, file, column):
         self.workload = workload
@@ -101,33 +145,23 @@ class Replay:
     def network(self, index, fields, indices, inputs, modes, certificate, closed, names):
         """Use the checked activation as a common starting point for all future requests."""
         tag = f"trace{index}"
-        ns = "Batch.ProjectReplay.ProjectNetwork"
+        ns = NETWORK
         roles = self.roles(fields, indices)
-        peers = "[" + ", ".join(f"({i}, {address})" for i, address in roles) + "]"
-        others = "[" + ", ".join(f"(init{i}, image{i})" for i in modes) + "]"
-        images = f"((init0, image0) :: {others})"
+        others, images, peers, model, rule = _composition(
+            roles, inputs, modes, certificate, tag, lambda pos, _: f"{tag}Start{pos}")
         proof = [f"theorem {tag}Ready : {ns}.available {images} {peers} {tag} = true := by {closed}"]
-        model = f"({ns}.main {inputs[0]})"
         result = f"({ns}.clientResult {inputs[0]})"
         keys = f"({ns}.clientKeys _root_.{names[0]}.methods Client.pairReadIds Client.pairWriteIds)"
         resolve = f"{ns}.resolveClient"
-        rule = f"({ns}.clientRule {certificate})"
         for pos, (i, address) in enumerate(roles):
             start = f"{tag}Start{pos}"
             proof.append(f"theorem {start} : Batch.ProjectReplay.Bootstrap.starts {i} {address} "
                          f"{tag} = true := by {closed}")
-            member = "(.tail _ " * pos + "(.head _)" + ")" * pos
-            policy = (f"(fun _ => by rfl) (fun _ => clearImage{i})" if modes[i] else
-                      "(by intro h; contradiction) (by intro h; contradiction)")
             args = f"{images} {tag} {i} {address} {inputs[i]}{modes[i]}"
-            model = f"({ns}.combine {model}\n      ({ns}.provider {args}))"
             result = f"({ns}.combine {result}\n      ({ns}.providerResult {args}))"
             keys = (f"({ns}.join {keys}\n      ({ns}.providerKeys {tag} {address} "
                     f"_root_.{names[i]}.methods Provider{i}.pairReadIds Provider{i}.pairWriteIds))")
             resolve = f"({ns}.Resolves.both {resolve} {ns}.resolveProvider)"
-            instance = (f"({ns}.providerRule (i := {i}) (x := {address}) Provider{i}.certified "
-                        f"{policy} (by rfl) {member} {start})")
-            rule = f"({ns}.Applies.both {rule}\n      {instance})"
         params = f"init0 image0 {others} {peers} {tag}"
         proof.append(f"theorem {tag}Executed : {ns}.replay {params} {keys} = true := by {closed}")
         claim = f"({ns}.Certified {params} {model} ∧\n      {ns}.Replayed {params} {result})"

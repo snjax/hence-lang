@@ -10,13 +10,14 @@ import auto_trust
 import fixed_liquidity_rule
 import fixed_pair_scope
 import fixed_product
+import fixed_project_replay
 import fixed_roles
 import fixed_upgrade
 import fixed_views as views
 
 
 MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.PairScalar",
-           "IR.Auto.Batch.Apart", "IR.Auto.Batch.PairNetwork")
+           "IR.Auto.Batch.Apart", "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectTemplate")
 
 
 def dependencies(rules):
@@ -416,12 +417,16 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                               f"(w := {v}.pairWriteIds) (base := {base}) {keys} ({physical}) {branch} "
                               f"(asset{i}.settles {v}.certified.routed) "
                               f"(supply{i}.settles {v}.certified.routed) ({history}) {check}")
+    for i, mode in modes.items():
+        if mode:
+            proofs.append(f"theorem clearImage{i} : ServiceReplay.Unlocked.image image{i} = true "
+                          f":= by {closed}")
+    definition, check, theorem, term = fixed_project_replay.family(indices, inputs, modes, cert, closed, client)
+    parts.append(definition)
+    proofs.append(check)
+    clauses.append(theorem)
+    evidence.append(term)
     if observed:
-        if observed.replays:
-            for i, mode in modes.items():
-                if mode:
-                    proofs.append(f"theorem clearImage{i} : ServiceReplay.Unlocked.image image{i} = true "
-                                  f":= by {closed}")
         for k, replay in enumerate(observed.replays):
             definition, claim, proof, term = replay.render(
                 k, fields, indices, client, closed, tables=not scalar,

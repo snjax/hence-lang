@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.ProjectSymbolic
+import FormalEVM.IR.Auto.Batch.ProjectTemplate
 
 /-! Two instances of the same bytecode with different creators, plus a
     client deployed from index zero. Only constructor inputs enter the replay. -/
@@ -43,4 +43,5 @@ private def ctor := boot [] (fun _ => .done [303,505])
 #print axioms ProjectSymbolic.available
 #print axioms ProjectSymbolic.starts
 #print axioms ProjectSymbolic.before_empty
+#print axioms ProjectSymbolic.family
 end TestProjectSymbolic

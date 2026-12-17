@@ -364,6 +364,8 @@ def run(action, source, directory, trust):
         else:
             compare(out, directory)
     print(f"Verified joint delivery for {len(plan.paths)} images and {len(plan.indices)} provider roles.")
+    print("Fresh deployments require successful constructors, distinct roles, external creators "
+          "and matching DSL targets. Subsequent requests require admission and separated storage keys.")
     if plan.checks:
         print("Additional independent checks", ", ".join(plan.checks))
     if plan.history and plan.history.replays:
@@ -375,5 +377,4 @@ def run(action, source, directory, trust):
         print("Admission, key separation and exact gas checked for these traces. "
               "See Linked.lean for the general premises.")
     else:
-        print("Requires deployed images, valid activation, covered and separated keys and local-only direct calls.")
         print("Receipts may revert. No gas guarantee. See Linked.lean for the exact premises.")
