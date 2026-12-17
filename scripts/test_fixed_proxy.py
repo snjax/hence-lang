@@ -19,6 +19,8 @@ def history(first, second, rpc=None):
         cfg = account_proxy.Config(101, 0, 102, 103, 104, 100)
         spender, recipient = 105, 106
     else:
+        import lake_build
+        lake_build.build("FormalEVM.EVM.CreateAddress", stdout=subprocess.DEVNULL)
         owner, admin, spender, recipient = [int(a, 16) for a in rpc.call("eth_accounts")[:4]]
         cfg = account_proxy.Config.derive(owner, admin=admin)
     addr = account_proxy.text_address
@@ -47,6 +49,9 @@ def history(first, second, rpc=None):
     assert doc["first"]["runtime"] != doc["second"]["runtime"]
     if rpc is not None:
         start = 4_000_000_000  # Keep the Lean request deterministic across fresh nodes.
+        doc["creation"]["nonce"] = cfg.nonce
+        for i, key in enumerate(("first", "second")):
+            doc[key]["creation"] = dict(timestamp=start - 2 + i, data="0x" + word(1111 * (i + 1)))
         for i, row in enumerate([doc["creation"], *doc["calls"]]):
             row["timestamp"] = start + i
     return doc
@@ -64,19 +69,16 @@ def on_chain(rpc, doc, first, second, init):
         return int(rpc.call("eth_getStorageAt", address, hex(key), "latest"), 16)
 
     for role, package in (("first", first), ("second", second), ("proxy", None)):
-        if package is None:
-            code = init.hex()
-            rpc.call("evm_setNextBlockTimestamp", creator["timestamp"])
-        else:
-            code = (package / "creation.hex").read_text().strip() + creator["data"][2:]
+        req = creator if package is None else doc[role]["creation"]
+        rpc.call("evm_setNextBlockTimestamp", req["timestamp"])
+        code = init.hex() if package is None else (package / "creation.hex").read_text().strip() + req["data"][2:]
         receipt = rpc.send({"from": owner, "data": "0x" + code, "gas": hex(creator["gas"])})
         addr = doc[role]["address"]
         assert receipt["status"] == "0x1" and receipt["contractAddress"] == addr
         assert rpc.call("eth_getCode", addr, "latest") == doc[role]["runtime"]
-        assert cell(addr, base) == 1000
-        if package is None:
-            block = rpc.call("eth_getBlockByHash", receipt["blockHash"], False)
-            assert int(block["timestamp"], 16) == creator["timestamp"]
+        assert cell(addr, base) == int(req["data"], 16)
+        block = rpc.call("eth_getBlockByHash", receipt["blockHash"], False)
+        assert int(block["timestamp"], 16) == req["timestamp"]
 
     tag = 2**256 - 1
     assert cell(proxy, tag) == 0
@@ -99,7 +101,8 @@ def on_chain(rpc, doc, first, second, init):
             assert (child["type"], child["from"], child["to"]) == ("DELEGATECALL", proxy, target)
             assert child["input"] == row["data"]
     assert cell(proxy, base) == 990
-    assert all(cell(doc[key]["address"], base) == 1000 for key in ("first", "second"))
+    assert cell(doc["first"]["address"], base) == 1111
+    assert cell(doc["second"]["address"], base) == 2222
     print("Anvil verified three CREATEs, admin rejection, transition, outputs and delegated balances.")
 
 
@@ -142,6 +145,26 @@ example : runProxy {{sc with
     expected := sc.expected.set 2 (.reverted [])}} = false := by native_decide
 end FormalEVM.Request
 """
+    if "def proxyLaunch :" in expected:
+        cases += """
+namespace FormalEVM.Request
+open IR.Auto.Batch
+def launches (l : PairProxy.Launch) (a b : EVM.Bytes) :=
+  l.prepare sc a b
+example : (launches proxyLaunch EarlierInit LaterInit).any (fun ledger =>
+    ledger.state.current sc.config.first 0 == 1111 &&
+    ledger.state.current sc.config.second 0 == 2222 &&
+    ledger.state.current sc.request.addr 0 == 0 &&
+    ledger.nonce sc.request.sender == 3) = true := by native_decide
+example : (launches {proxyLaunch with nonce := 1} EarlierInit LaterInit).isNone = true :=
+  by native_decide
+example : (launches proxyLaunch LaterInit EarlierInit).isNone = true := by native_decide
+example : (launches {proxyLaunch with first := {proxyLaunch.first with data := []}}
+    EarlierInit LaterInit).isNone = true := by native_decide
+example : (launches {proxyLaunch with second := {proxyLaunch.second with gas := 0}}
+    EarlierInit LaterInit).isNone = true := by native_decide
+end FormalEVM.Request
+"""
     result = subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], input=cases,
                             cwd=ROOT, text=True, stdout=subprocess.PIPE)
     if result.returncode:
@@ -158,8 +181,14 @@ def run(folder, packages=None, rpc=None):
                             "--trust", "native", *options], cwd=ROOT, check=True)
     doc = history(first, second, rpc)
     request = folder / "history.json"
-    for bad in ({**doc, "admin": doc["proxy"]["address"]}, {**doc, "calls": []},
-                {**doc, "calls": [{**doc["calls"][0], "value": 1}]}):
+    invalid = [dict(doc, admin=doc["proxy"]["address"]), dict(doc, calls=[]),
+               dict(doc, calls=[dict(doc["calls"][0], value=1)]),
+               dict(doc, creation=dict(doc["creation"], nonce=2**64-3))]
+    if rpc is None:
+        invalid.append(dict(doc, first=dict(doc["first"], creation={})))
+    else:
+        invalid.append(dict(doc, calls=[dict(doc["calls"][0], timestamp=1)]))
+    for bad in invalid:
         request.write_text(json.dumps(bad))
         try:
             fixed_proxy.Proxy(request, "native")
@@ -183,6 +212,7 @@ def run(folder, packages=None, rpc=None):
     assert wrapper.endswith(bytes.fromhex(doc["proxy"]["runtime"][2:]))
     assert wrapper[34:39] == bytes.fromhex("6001330155")
     assert "PairHistory.Upgrade " in program and "Timed.KeepsBehavior projectState" in program
+    assert ("proxyLaunch.Checked proxyScenario EarlierInit LaterInit" in program) == (rpc is not None)
     if rpc is not None:
         on_chain(rpc, doc, first, second, init)
     mutations(program)

@@ -367,8 +367,11 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         print("Preserved the full pair table. Physical agreement requires one separated scope covering both histories.")
     if extra is not None:
         print(f"Checked proxy creation, {extra.count} calls, outputs, both code images and an authorized upgrade.")
-        print("Proved pair separation for this proxy history. Assumes both implementation runtimes "
-              "are installed at the declared addresses.")
+        print("Proved pair separation for this proxy history.")
+        if extra.launch:
+            print("Verified three consecutive CREATE addresses, constructor executions and installed state.")
+        else:
+            print("Assumes both implementation runtimes are installed at the declared addresses.")
         if proxy_init is not None:
             proxy_init.parent.mkdir(parents=True, exist_ok=True)
             with proxy_init.open("x") as stream:

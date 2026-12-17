@@ -489,7 +489,7 @@ def main():
                     help="prove separation for the union of both Fixed versions' pair keys")
     up.add_argument("--proxy", type=Path, metavar="HISTORY.json",
                     help="Fixed local pair tables: certify proxy creation and calls across an authorized "
-                         "upgrade, given both installed implementations")
+                         "upgrade. Include creation.nonce to also verify both implementation CREATEs")
     up.add_argument("--proxy-init", type=Path, metavar="INIT.hex",
                     help="with --proxy, write the verified creation bytes including constructor arguments")
     up.add_argument("earlier", type=Path, help="original source")

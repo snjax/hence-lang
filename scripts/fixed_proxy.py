@@ -11,7 +11,11 @@ timestamp are natural numbers.
 The constructor data is the ABI suffix for the first package. A call's gas
 is its entry-frame budget. Calls open fresh transactions with zero ETH and
 no fee accounting, all effects kept. The wrapper creation is verified.
-Both implementation accounts are assumed to contain the supplied code.
+Add creation.nonce (the sender nonce before deploying first) to verify
+all three consecutive CREATEs in an empty network. Each implementation
+inherits the wrapper's creation gas, timestamp and argument bytes unless
+overridden in first.creation or second.creation. Without creation.nonce
+both implementations are assumed to contain the supplied code.
 """
 import json
 import re
@@ -45,19 +49,21 @@ def nat(value, label):
 
 
 class Proxy:
-    modules = ("IR.Auto.Batch.PairProxyDelivery",)
     providers = ()
-    witness = ("PairProxy.deliver Earlier.certified (PairProxy.Model.verified Later.certified) "
-               "compatible (by rfl) (by rfl) proxyChecked")
+    deliver = ("PairProxy.deliver Earlier.certified (PairProxy.Model.verified Later.certified) "
+               "compatible (by rfl) (by rfl) ")
 
     def __init__(self, path, trust):
         self.closed = auto_trust.Tactics(trust).closed
         doc = json.loads(path.read_text(), object_pairs_hook=verify.unique)
         fields(doc, "--proxy", "proxy", "first", "second", "admin", "creation", "calls")
+        self.launch = isinstance(doc["creation"], dict) and "nonce" in doc["creation"]
+        self.modules = ("IR.Auto.Batch.PairProxyLaunch" if self.launch else "IR.Auto.Batch.PairProxyDelivery",)
         sites, images = [], []
         for key in ("proxy", "first", "second"):
             section = doc[key]
-            fields(section, key, "address", "runtime")
+            overrides = ("creation",) if self.launch and key != "proxy" else ()
+            fields(section, key, "address", "runtime", optional=overrides)
             sites.append(address(section["address"], key))
             images.append(payload(section["runtime"], key))
         host, one, two = sites
@@ -68,7 +74,8 @@ class Proxy:
             raise ValueError("--proxy needs a nonempty list of calls")
 
         def request(row, label, *more):
-            fields(row, label, "from", "gas", "data", *more, optional=("timestamp",))
+            optional = ("timestamp", "nonce") if label == "creation" else ("timestamp",)
+            fields(row, label, "from", "gas", "data", *more, optional=optional)
             sender = address(row["from"], label)
             if sender in sites:
                 raise ValueError(f"{label} sender must be outside the installed contracts")
@@ -76,10 +83,31 @@ class Proxy:
                     nat(row.get("timestamp", 0), label))
 
         creator, gas, data, now = request(doc["creation"], "creation")
+        self.prefix = ""
+        if self.launch:
+            nonce = nat(doc["creation"]["nonce"], "creation.nonce")
+            if nonce + 3 >= 2**64:
+                raise ValueError("insufficient nonce space for three CREATEs")
+
+            def seed(key):
+                values = doc[key].get("creation", {})
+                fields(values, key + ".creation", optional=("timestamp", "gas", "data"))
+                when = nat(values.get("timestamp", now), key)
+                budget = nat(values.get("gas", gas), key)
+                suffix = payload(values.get("data", doc["creation"]["data"]), key)
+                return f"⟨{when},{budget},{suffix}⟩"
+
+            self.prefix = f"""def proxyLaunch : PairProxy.Launch :=
+  ⟨{nonce}, {seed("first")}, {seed("second")}⟩
+"""
         calls, expected = [], []
+        previous = now
         for i, row in enumerate(doc["calls"]):
             label = f"calls[{i}]"
             sender, budget, calldata, timestamp = request(row, label, "exit", "output")
+            if self.launch and timestamp < previous:
+                raise ValueError(f"{label} timestamp precedes deployment or the previous call")
+            previous = timestamp
             output = payload(row["output"], label)
             status = row["exit"]
             if status == "exception" and not output:
@@ -131,13 +159,24 @@ class Proxy:
             for v, _, boot, code, _ in specs)
         self.declarations += f"def proxyInit : EVM.Bytes := {list(self.wrapper)}\n" + self.scenario
         old, new = (f"_root_.{spec[1]}" for spec in specs)
-        self.proof = f"""theorem proxyChecked : PairProxy.test proxyScenario proxyInit EarlierImage LaterImage
+        self.declarations += self.prefix
+        check = f"""PairProxy.test proxyScenario proxyInit EarlierImage LaterImage
     Earlier.creationPlan {old}.methods {new}.methods Earlier.pairReadIds Earlier.pairWriteIds
-    Later.pairReadIds Later.pairWriteIds = true := by
-  {self.closed}
-"""
-        return f"""PairProxy.Delivered proxyScenario proxyInit pE {old}.init
+    Later.pairReadIds Later.pairWriteIds"""
+        claim = f"""PairProxy.Delivered proxyScenario proxyInit pE {old}.init
       ⟨EarlierImage, Earlier.slots, Earlier.pairBase, Earlier.condition, routerE,
         Earlier.events, {old}.methods, gsE, readsE, writesE, true⟩
       ⟨LaterImage, Later.slots, Later.pairBase, Later.condition, routerL,
         Later.events, {new}.methods, gsL, readsL, writesL, true⟩ migrate"""
+
+        if self.launch:
+            names = "proxyScenario EarlierInit LaterInit"
+            check = f"(proxyLaunch.prepare {names}).any (fun peers =>\n    {check} peers)"
+            claim = f"(proxyLaunch.Checked {names} fun peers =>\n    {claim} peers)"
+            self.witness = f"PairProxy.Launch.checked proxyChecked (fun peers good => {self.deliver}good)"
+        else:
+            self.witness = self.deliver + "proxyChecked"
+        self.proof = f"""theorem proxyChecked : {check} = true := by
+  {self.closed}
+"""
+        return claim

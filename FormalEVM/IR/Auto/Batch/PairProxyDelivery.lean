@@ -2,7 +2,7 @@ import FormalEVM.IR.Auto.Batch.PairProxy
 
 /-! Concrete requests for a proxy with two local Fixed implementations.
     A fresh deployment installs the proxy with exactly the first DSL's
-    constructor and layout. Peer code at both addresses remains an input. -/
+    constructor and layout. Peer code can be attached by a separate deployment certificate. -/
 namespace FormalEVM.IR.Auto.Batch.PairProxy
 open EVM World.Execution DSL.Fixed FrameProof Coverage PairHistory
 open Proof.Account.Proxy ServiceReplay ProxyJournal
@@ -21,9 +21,13 @@ structure Scenario where
   calls : List ServiceReplay.Request
   expected : List World.Exit
 
-def Scenario.installed (sc : Scenario) (s : Storage.State) : State :=
-  Creation.activate sc.request.addr sc.proxy s {state := {}, code := fun x =>
-    if x = sc.config.first then sc.first else if x = sc.config.second then sc.second else []} {}
+def Scenario.images (sc : Scenario) : World.Calls.Ledger Accounts :=
+  {state := {}, code := fun x =>
+    if x = sc.config.first then sc.first else if x = sc.config.second then sc.second else []}
+
+def Scenario.installed (sc : Scenario) (s : Storage.State)
+    (peers : World.Calls.Ledger Accounts := sc.images) : State :=
+  Creation.activate sc.request.addr sc.proxy s peers {}
 
 private def visit (sc : Scenario) (q : RecordedCall) (target : World.Address) : Bool :=
   q.keep && q.receipt.exit.success && q.receipt.observed.any (fun e =>
@@ -43,11 +47,12 @@ def Scenario.matches (sc : Scenario) (qs : List RecordedCall) : Bool :=
 /-- The executable projection omits noncomputable storage functions.
     Group locality is discharged separately on the certified groups. -/
 def test (sc : Scenario) (wrapper first second : Bytes) (plan : Timed.Plan)
-    (ds : List (Endpoint α)) (ds' : List (Endpoint β)) (r w r' w' : List Nat) : Bool :=
+    (ds : List (Endpoint α)) (ds' : List (Endpoint β)) (r w r' w' : List Nat)
+    (peers : World.Calls.Ledger Accounts := sc.images) : Bool :=
   Timed.checked wrapper sc.proxy plan && decide (wrapper.length + 32*plan.types.length ≤ 49152) &&
   match Creation.run (wrapper ++ sc.data) sc.request with
   | .created _ s _ =>
-    match ProxyJournal.replay sc.config sc.request.addr first second (sc.installed s) sc.calls with
+    match ProxyJournal.replay sc.config sc.request.addr first second (sc.installed s peers) sc.calls with
     | some (qs,_) =>
       let entries := (qs.flatMap fun q => PairScope.keys ds r w (child sc.config q.entry q.frame)) ++
         (qs.flatMap fun q => PairScope.keys ds' r' w' (child sc.config q.entry q.frame))
@@ -58,12 +63,13 @@ def test (sc : Scenario) (wrapper first second : Bytes) (plan : Timed.Plan)
   | _ => false
 
 def Delivered (sc : Scenario) (wrapper : Bytes) (plan : Timed.Plan) (ctor : Constructor α)
-    (left : Model α) (right : Model β) (extend : α → β) : Prop :=
+    (left : Model α) (right : Model β) (extend : α → β)
+    (peers : World.Calls.Ledger Accounts := sc.images) : Prop :=
   sc.proxy = sc.config.runtime ∧ sc.first = left.code ∧ sc.second = right.code ∧
   Timed.Verified wrapper sc.proxy plan ctor left.slots
     (fun a => left.safe a ∧ left.pairs a = fun _ _ => 0) ∧
   ∃ s fee a qs k last,
-    let j := sc.installed s
+    let j := sc.installed s peers
     let keys := joint sc.config left right qs
     let live := PairScope.scope keys
     Creation.run (wrapper ++ sc.data) sc.request = .created sc.proxy s fee ∧
@@ -85,12 +91,13 @@ theorem deliver {sc : Scenario} {wrapper boot code : Bytes} {plan : Timed.Plan} 
     {router : Bucket.Plan} {events : List Event} {ds : List (Endpoint α)}
     {gs : List (Group α)} {r w : List Nat} {guarded : Bool}
     {previous current : List String} {extend : α → β} {right : Model β}
+    {peers : World.Calls.Ledger Accounts}
     (earlier : PairCertificate boot code plan ctor slots pairs safe router events ds gs r w guarded)
     (later : right.Verified)
     (migration : Migration previous current slots right.slots pairs right.pairs safe right.safe extend)
     (localE : localRows gs = true) (localL : localRows right.gs = true)
-    (ok : test sc wrapper code right.code plan ds right.ds r w right.r right.w = true) :
-    Delivered sc wrapper plan ctor (Model.ofCertificate earlier) right extend := by
+    (ok : test sc wrapper code right.code plan ds right.ds r w right.r right.w peers = true) :
+    Delivered sc wrapper plan ctor (Model.ofCertificate earlier) right extend peers := by
   unfold test at ok
   obtain ⟨checkedInit,ok⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨checkedBytes,size⟩ := Bool.and_eq_true_iff.mp checkedInit
@@ -101,7 +108,7 @@ theorem deliver {sc : Scenario} {wrapper boot code : Bytes} {plan : Timed.Plan} 
     try contradiction
   rename_i rt s fee
   dsimp only at ok
-  cases executed : ProxyJournal.replay sc.config sc.request.addr code right.code (sc.installed s) sc.calls with
+  cases executed : ProxyJournal.replay sc.config sc.request.addr code right.code (sc.installed s peers) sc.calls with
   | none => rw [executed] at ok; contradiction
   | some pair =>
     rcases pair with ⟨qs,k⟩
@@ -113,10 +120,10 @@ theorem deliver {sc : Scenario} {wrapper boot code : Bytes} {plan : Timed.Plan} 
       Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
         ⟨Bool.and_eq_true_iff.mpr ⟨localE,clear⟩,Bool.and_eq_true_iff.mpr ⟨localL,clear'⟩⟩,
         protectedKeys⟩,separated⟩
-    have played : simulate left right sc.config sc.request.addr (sc.installed s) sc.calls =
+    have played : simulate left right sc.config sc.request.addr (sc.installed s peers) sc.calls =
         some (qs,k) := by
       unfold simulate
-      change ProxyJournal.replay sc.config sc.request.addr left.code right.code (sc.installed s) sc.calls =
+      change ProxyJournal.replay sc.config sc.request.addr left.code right.code (sc.installed s peers) sc.calls =
         some (qs,k) at executed
       rw [executed]
       simp only [Option.bind,bind,checked,ite_true]
@@ -127,7 +134,7 @@ theorem deliver {sc : Scenario} {wrapper boot code : Bytes} {plan : Timed.Plan} 
       ⟨PairState.Represents.initial exactSlots zero (earlier.disjoint a),valid,good,
         by rw [zero]; exact fun _ _ => (by decide : 0 < modulus)⟩
     have ready : left.tracks (PairScope.scope (joint sc.config left right qs)) a
-        (project (sc.installed s) sc.request.addr) :=
+        (project (sc.installed s peers) sc.request.addr) :=
       start.same (by unfold Scenario.installed; exact Creation.activated.2)
     obtain ⟨ran,agreement,record,z,path,post⟩ := certify (Model.verified earlier) later
       migration played ready
