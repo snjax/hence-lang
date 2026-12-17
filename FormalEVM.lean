@@ -652,6 +652,7 @@ import FormalEVM.IR.Auto.SetupCall
 import FormalEVM.IR.Auto.WriteWord
 import FormalEVM.IR.Auto.FactoryFinalize
 import FormalEVM.IR.Auto.FactoryRun
+import FormalEVM.IR.Auto.FactoryAgreement
 import FormalEVM.Token.History
 import FormalEVM.Token.Scope
 import FormalEVM.Token.Reserved
