@@ -61,10 +61,10 @@ class LeanBatch(unittest.TestCase):
             ProjectContinuation ProjectProviders ProjectExecution ProjectDirect ExtractGetter
             PairGate PairRelay PairRelayStep PairProxyReturns GuardedUpgrade ProxyAdmin PairGatedSeries
             GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion StaticChildGas JournalPaymentGas
-            LedgerCatalog Allowance ProxyJournal PairProxy
+            LedgerCatalog Allowance ProxyJournal PairProxy FixedErrors ScannedTotal
         """.split())
         # test_auto_retention and the linked compiler suite run these directly.
-        standalone = {"Retention", "StaticEffect", "PairExtension"}
+        standalone = {"Retention", "StaticEffect", "PairExtension", "NoPeers"}
         probes = {p.stem.removeprefix("Test") for p in Path(__file__).parent.glob("Test*.lean")}
         self.assertSetEqual(probes, expected | extra | standalone)
         for bundle in (False, True):
