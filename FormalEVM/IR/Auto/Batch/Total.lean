@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.History
+import FormalEVM.World.CodeLocal
 
 /-! A local contract always produces an EVM receipt even for unknown
 selectors, locked reads, static writes or insufficient gas. The source
@@ -56,8 +57,11 @@ def Total (init rt : Bytes) (plan : Plan) (ctor : Constructor σ)
         Online r.addr rt ready final b ∧ DSL.Fixed.History ds a b ∧
         Exact (encode b) (project final r.addr) ∧ final.ledger.state.transient r.addr 0 = 0
 
-theorem Certified.total (v : Certified init rt plan ctor encode inv p events ds gs ready)
-    (pureCode : localOnly gs = true) : Total init rt plan ctor encode inv p ds gs ready := by
+private theorem Certified.totalOfReceipts (v : Certified init rt plan ctor encode inv p events ds gs ready)
+    (produces : ∀ {j : State} {f : World.Frame} {a : σ}, j.ledger.code f.codeAt = rt →
+      World.Calls.precompile f.codeAt = false → f.codeAt = f.owner →
+      ready a (project j f.owner) → ∃ o, World.Execution.run j f = some o) :
+    Total init rt plan ctor encode inv p ds gs ready := by
   intro r data code s fee peers op calls deployed native direct
   obtain ⟨_,_,img,a,_,slots,valid,good⟩ := v.constructor.deployed deployed
   obtain ⟨image,current⟩ := Creation.activated (addr := r.addr) (code := code) (s := s)
@@ -67,12 +71,25 @@ theorem Certified.total (v : Certified init rt plan ctor encode inv p events ds 
   obtain ⟨_,_,_,ran,_⟩ := explainSeries (step := StrictStep p ds gs encode)
     (fun h _ => ⟨h.1,v.closed.openTxn h.2 rfl⟩) (by
       intro j z f h own
-      have free := v.runtime.classify (j := j) (f := f) v.supplied
+      obtain ⟨o,actual⟩ := produces (j := j) (f := f)
         (own.1.symm ▸ h.1) (own.1.symm ▸ native) (own.1.trans own.2.symm) (own.2.symm ▸ h.2)
-      obtain ⟨o,actual⟩ := free.localReceipt pureCode
       obtain ⟨b,step,post⟩ := v.runtime.strictNext v.supplied v.closed h own actual
       exact ⟨o,b,actual,step,post⟩) online direct
   exact ⟨_,_,ran,v.lifetime deployed direct ran⟩
+
+theorem Certified.total (v : Certified init rt plan ctor encode inv p events ds gs ready)
+    (pureCode : localOnly gs = true) : Total init rt plan ctor encode inv p ds gs ready :=
+  v.totalOfReceipts fun image native own initial =>
+    (v.runtime.classify v.supplied image native own initial).localReceipt pureCode
+
+/-- A sequence certificate can describe local guards and typed reverts.
+Scanning the linked runtime discharges receipt existence independently of
+the group modes. The same certified transitions still explain each receipt. -/
+theorem Certified.totalScanned (v : Certified init rt plan ctor encode inv p events ds gs ready)
+    (quiet : World.Execution.Coverage.localOnly rt = true) :
+    Total init rt plan ctor encode inv p ds gs ready :=
+  v.totalOfReceipts fun image native _ _ =>
+    World.Execution.Coverage.local_total quiet image native
 
 end Batch.Timed
 end FormalEVM.IR.Auto
