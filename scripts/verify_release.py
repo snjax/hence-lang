@@ -105,6 +105,8 @@ def market_project_profile(bundle, files, pinned, manifest):
         raise ValueError(f"Mismatched {name} dependencies, inputs or bytecode")
     if version == 1:
         return ", profiled LiquidityMarket with interleaved token calls"
+    if version >= 4:
+        return ", LiquidityMarket with symbolic deployments, general settlement and two checked receipt histories"
     if version >= 3:
         return ", LiquidityMarket with symbolic deployments, admitted requests and two checked receipt histories"
     return ", LiquidityMarket with interleaved token calls and two receipt and gas replays"

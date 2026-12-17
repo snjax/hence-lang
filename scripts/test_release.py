@@ -815,7 +815,7 @@ class Bundle(unittest.TestCase):
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
 
             if version == release.TRUSTED_FORMAT:
-                for extension, project in ((1, 0), (2, 0), (2, 1), (2, 2), (2, 3)):
+                for extension, project in ((1, 0), (2, 0), (2, 1), (2, 2), (2, 3), (2, 4)):
                     suffix = release.SHARE_POOL_SCOPES[extension]
                     source = self.root / f"with-pairs-{extension}-{project}"
                     (source / "scripts").mkdir(parents=True)
@@ -848,12 +848,45 @@ class Bundle(unittest.TestCase):
         self.market_package(1)
 
     def test_market_replay_release(self):
-        self.assertEqual(release.MARKET_PROJECT_FORMAT, 3)
+        self.assertEqual(release.MARKET_PROJECT_FORMAT, 4)
         self.assertEqual(release.MARKET_PROJECT_SOURCE, "examples/fixed/MarketReplay.json")
         self.market_package(2)
 
     def test_market_network_release(self):
         self.market_package(3)
+
+    def test_market_settlement_release(self):
+        self.market_package(4)
+
+    def project_fixture(self, folder, plan):
+        import fixed_pair_link
+        from test_fixed_pair_variants import inputs
+
+        items = []
+        for path, key, (_, _, files) in zip(plan.paths, ("client", "provider1"), inputs(), strict=True):
+            (folder / key).mkdir(parents=True)
+            files.setdefault("assumptions.json", "{}")
+            for name, text in files.items():
+                if name != "Certificate.lean":
+                    (folder / key / name).write_text(text)
+            items.append((path.read_text(), path.stem, files))
+        _, spec, proof, binding, _ = fixed_pair_link.assemble(
+            items, plan.rules.tokens, plan.indices, "native", [], rules=plan.rules, observed=plan.history,
+            requests=plan.requests, peer_requests=plan.peer_requests)
+        return spec + proof + binding
+
+    def test_pool_general_settlement(self):
+        import fixed_project
+
+        plan = fixed_project.read(release.ROOT / "examples/fixed/Pool.json")
+        proof = self.project_fixture(self.root, plan)
+        obligations = release.project_settlement(self.root, plan, proof)
+        self.assertEqual(obligations["GeneralSettlement.Batch.Asset.MixedHistory"], 5)
+        for original, changed in [(".manual true", "(.scoped clientInputs) true"),
+                                  ("(Asset.Exchange 997 1000)", "(Asset.Exchange 998 1000)"),
+                                  ("mixedProvider1General rd1", "mixedProvider1 rd1")]:
+            with self.assertRaisesRegex(ValueError, "GeneralSettlement"):
+                release.project_settlement(self.root, plan, proof.replace(original, changed, 1))
 
     def market_package(self, version):
         import fixed_pair_scope
@@ -868,7 +901,7 @@ class Bundle(unittest.TestCase):
         else:
             with self.assertRaisesRegex(ValueError, "Missing MarketReplay"):
                 release.market_project_format(pinned, self.root)
-        for bad in (True, "1", 4):
+        for bad in (True, "1", 5):
             with self.assertRaisesRegex(ValueError, "Unsupported market project"):
                 release.market_project_format(dict(MARKET_PROJECT_FORMAT=bad), self.root)
         inputs = [f"examples/fixed/{name}" for name in
@@ -885,13 +918,18 @@ class Bundle(unittest.TestCase):
         self.assertEqual(release.market_project_format(pinned, self.root), version)
         plan = fixed_project.read(spec)
         images, lines = {}, []
+        if version >= 4:
+            statement = self.project_fixture(folder, plan)
         for i, key in enumerate(("client", "provider1")):
-            (folder / key).mkdir(parents=True)
-            release.dump(folder / key / "abi.json", [])
-            release.dump(folder / key / "assumptions.json", {})
+            if version < 4:
+                (folder / key).mkdir(parents=True)
+                release.dump(folder / key / "abi.json", [])
+                release.dump(folder / key / "assumptions.json", {})
             path = plan.paths[i]
             image = images[key] = dict(contract=path.stem, sourceSHA256=release.sha(path.read_bytes()))
             for part, prefix, code in (("creation", "init", bytes([1, i])), ("runtime", "image", bytes([i]))):
+                if version >= 4:
+                    code = bytes.fromhex((folder / key / (part + ".hex")).read_text())
                 image[part] = dict(bytes=len(code), sha256=release.sha(code))
                 (folder / key / (part + ".hex")).write_text(code.hex())
                 lines.append(f"def {prefix}{i} : Bytes := {list(code)}")
@@ -907,10 +945,13 @@ class Bundle(unittest.TestCase):
             history = info["history"] = plan.history.report()
             history["forecasts"] = {}
             for i, (key, name, tag) in enumerate((("client", "seed", 0x166a00e4), ("provider1", "approve", 0x095ea7b3))):
-                release.dump(folder / key / "abi.json", [dict(type="function", name=name)])
-                proofs.append(f"def tags : List Nat := [{tag}]")
+                if version < 4:
+                    release.dump(folder / key / "abi.json", [dict(type="function", name=name)])
+                abi = json.loads((folder / key / "abi.json").read_bytes())
+                methods = {row["name"]: (tag + n, 2, False) for n, row in enumerate(abi)}
+                proofs.append(f"def tags : List Nat := {[t for t, _, _ in methods.values()]}")
                 workload = fixed_project.generation_options(plan, i, {})["workload"]
-                history["forecasts"][key] = workload({name: (tag, 2, False)})
+                history["forecasts"][key] = workload(methods)
             for i, replay in enumerate(plan.history.replays):
                 definition, claim, theorem, _ = replay.render(
                     i, plan.rules.tokens, plan.indices, "_root_.ClientDSL.LiquidityMarket", "native_decide")
@@ -921,7 +962,7 @@ class Bundle(unittest.TestCase):
                          "ProjectReplay.requests trace1 1")
             claims.append("Batch.PairScope.Contains _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs observed1")
             tags = "leaf1 matches0 matches1 matches2 observedScope1 scope1 supplied trace0Checked trace1Checked"
-            if version == 3:
+            if version >= 3:
                 for _, definition, claim, checks in release.market_network(plan):
                     lines.append(definition)
                     claims.append(claim)
@@ -940,6 +981,10 @@ class Bundle(unittest.TestCase):
         lines.extend(["def Delivery : Prop :=", *claims, "#eval IO.println", *proofs,
                       "theorem delivered : Delivery := PairLink.verified"])
         proof = "\n".join(lines).encode()
+        if version >= 4:
+            import fixed_pair_link
+            head = fixed_pair_link.PROOF_HEAD
+            proof = statement.replace(head, "\n" + "\n".join(proofs[:2]) + head, 1).encode()
         (folder / "Linked.lean").write_bytes(proof)
         audit = dict(theorem="FormalEVM.Request.delivered", policy="native",
                      standard=["Classical.choice", "Quot.sound", "propext"], sourceProofSHA256=release.sha(proof),
@@ -954,7 +999,7 @@ class Bundle(unittest.TestCase):
         self.assertEqual(record["format"], version)
         self.assertEqual(len(record["files"]), 11)
         self.assertEqual(record["inputs"], {name: verifier.digest(self.root / name) for name in inputs})
-        self.assertEqual(record["facts"], {"native_decide": {1: 1, 2: 22, 3: 34}[version]})
+        self.assertEqual(record["facts"], {"native_decide": {1: 1, 2: 22, 3: 34, 4: 34}[version]})
         manifest = dict(compilerOnly=True, scope=scope + release.MARKET_PROJECT_SCOPES[version], marketProject=record)
         files = release.inventory(self.root)
         check = verifier.market_project_profile
@@ -1027,6 +1072,17 @@ class Bundle(unittest.TestCase):
                                   (b"ProjectNetwork.Replayed ", b"Other ", "history, stock or scope"),
                                   (b"peer2.addr", b"peer1.addr", "deployments"),
                                   (b"trace0Executed", b"trace1Executed", "network trace0")])
+            if version >= 4:
+                self.assertEqual(record["obligations"]["GeneralSettlement"], 1)
+                self.assertEqual(record["obligations"]["GeneralSettlement.Batch.Asset.MixedTripleHistory"], 3)
+                mutations.extend([(original, changed, "GeneralSettlement") for original, changed in [
+                    (b"GeneralSettlement p0 rd0 wr0", b"True -- GeneralSettlement p0 rd0 wr0"),
+                    (b"def GeneralSettlement ", b"def Weakened "),
+                    (b"Asset.mixedProvider init1", b"Asset.mixedScopedProvider init1"),
+                    (b"Asset.mixedCheckStock ", b"Asset.mixedScopedCheckStock "),
+                    (b"Batch.Asset.MixedTripleHistory ", b"Batch.Asset.MixedHistory "),
+                    (b"Asset.Exchange 997 1000", b"Asset.Exchange 998 1000"),
+                    (b"MixedCheckedStock (mixedProvider1General", b"MixedCheckedStock (mixedProvider1")]])
             for before, after, reason in mutations:
                 changed = proof.replace(before, after, 1)
                 (folder / "Linked.lean").write_bytes(changed)
@@ -1037,9 +1093,10 @@ class Bundle(unittest.TestCase):
         release.dump(folder / "project.json", info | dict(roles={"shares": "client"}))
         reject("project metadata")
         release.dump(folder / "project.json", info)
+        original = (folder / "provider1/runtime.hex").read_text()
         (folder / "provider1/runtime.hex").write_text("00")
         reject("provider1 runtime")
-        (folder / "provider1/runtime.hex").write_text("01")
+        (folder / "provider1/runtime.hex").write_text(original)
         changed = proof.replace(b"MixedCheckedStock", b"Other")
         (folder / "Linked.lean").write_bytes(changed)
         reject("proof digest")

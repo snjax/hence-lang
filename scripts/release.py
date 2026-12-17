@@ -16,13 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 TRUSTED_FORMAT = 22  # add the two-token pool with internal shares
 # Version the compiler-only extensions separately from the shared trusted suite.
-MARKET_PROJECT_FORMAT = 3
+MARKET_PROJECT_FORMAT = 4
 MARKET_PROJECT_SOURCES = {1: "examples/fixed/MarketProfiled.json", 2: "examples/fixed/MarketReplay.json",
-                          3: "examples/fixed/MarketReplay.json"}
+                          3: "examples/fixed/MarketReplay.json", 4: "examples/fixed/MarketReplay.json"}
 MARKET_PROJECT_SCOPES = {
     1: " and the profiled LiquidityMarket project with interleaved token calls",
     2: " and the LiquidityMarket project with interleaved token calls and two receipt and gas replays",
     3: " and LiquidityMarket with symbolic deployments, admitted requests and two checked receipt histories",
+    4: " and LiquidityMarket with symbolic deployments, general settlement and two checked receipt histories",
 }
 MARKET_PROJECT_SOURCE = MARKET_PROJECT_SOURCES[MARKET_PROJECT_FORMAT]
 MARKET_PROJECT_SCOPE = MARKET_PROJECT_SCOPES[MARKET_PROJECT_FORMAT]
@@ -1526,6 +1527,65 @@ def market_replay_history(folder, plan, proof, delivery, facts, version):
     return report
 
 
+def project_settlement(folder, plan, proof):
+    """Pin the public statement for a scoped project with one token image.
+
+    Recreate Expected from the inputs and image data. The missing per-image
+    proofs affect only imports and per-image evidence. Check the linking
+    evidence and final theorem as well. No package code runs here. The Git
+    rebuild separately checks all proofs.
+    """
+    import fixed_pair_link
+
+    items = []
+    for path, key in zip(plan.paths, ("client", "provider1"), strict=True):
+        files = {name: (folder / key / name).read_text() for name in
+                 ("creation.hex", "runtime.hex", "abi.json", "assumptions.json")}
+        items.append((path.read_text(), path.stem, files | {"Certificate.lean": "import Expected\n"}))
+    _, expected, evidence, binding, _ = fixed_pair_link.assemble(
+        items, plan.rules.tokens, plan.indices, "native", [], rules=plan.rules, observed=plan.history,
+        requests=plan.requests, peer_requests=plan.peer_requests)
+    marker = "namespace ClientDSL\n"
+    imports, found, statement = proof.partition(marker)
+    _, expected_marker, required = expected.partition(marker)
+    _, header, link = evidence.partition(fixed_pair_link.PROOF_HEAD)
+    if (not found or not expected_marker or not statement.startswith(required)
+            or any(not re.fullmatch(r"import \w+(?:\.\w+)*", line) for line in imports.splitlines())
+            or not header or statement.count(header) != 1 or not statement.endswith(header + link + binding)):
+        raise ValueError("Mismatched project statement or GeneralSettlement evidence")
+
+    # Require both scoped and general claims in the two fixtures. For LP
+    # inventories held by a third token, require its stock and all three legs.
+    external = len(plan.rules.tokens) == 3
+    totals = {"Complete": 1, "History": 2 if external else 5}
+    if external:
+        totals.update(CheckedStock=1, TripleHistory=3)
+    counts = {f"Batch.Asset.{mode}{name}": n for name, n in totals.items() for mode in ("", "Mixed")}
+    before, _, delivery = required.partition("def Delivery : Prop :=\n")
+    providers, _, body = before.partition("def GeneralSettlement ")
+    reference = "    GeneralSettlement p0 rd0 wr0 Provider1.condition r1 gs1 rd1 wr1"
+    if (delivery.splitlines().count(reference) != 1 or "Inputs" in body
+            or "Asset.provider init1 image1 " not in providers or "Asset.mixedProvider init1 image1 " not in providers):
+        raise ValueError("Missing general settlement obligations")
+    # A valid general claim must specialize to the same outcome on the same
+    # methods and roles. Remove only the differences in provider and key scope.
+    general = body.replace("1General ", "1 ").replace("safe1", "Provider1.condition")
+    scoped = delivery.replace("(.scoped clientInputs)", ".manual")
+
+    def clauses(text):
+        result = {tag: [] for tag in counts}
+        for line in text.splitlines():
+            tag = line.lstrip().partition(" ")[0]
+            if tag in result:
+                result[tag].append(line.strip().removesuffix(" ∧"))
+        return result
+
+    claims = clauses(general)
+    if claims != clauses(scoped) or any(len(claims[tag]) != n for tag, n in counts.items()):
+        raise ValueError("Mismatched scoped and GeneralSettlement obligations")
+    return {"GeneralSettlement": 1, **{"GeneralSettlement." + tag: n for tag, n in counts.items()}}
+
+
 def market_project_record(folder, source, version=MARKET_PROJECT_FORMAT):
     """Check the project as data. The independent rebuild replays the joint proof."""
     import fixed_pair_scope
@@ -1585,6 +1645,8 @@ def market_project_record(folder, source, version=MARKET_PROJECT_FORMAT):
                 clientScopeRequests=0, peerScopeRequests=len(plan.peer_requests))
     if version >= 2:
         info["history"] = market_replay_history(folder, plan, proof, delivery, facts, version)
+    if version >= 4:
+        obligations.update(project_settlement(folder, plan, proof))
     metadata = (folder / "project.json").read_bytes()
     if metadata != (json.dumps(info, indent=2, sort_keys=True) + "\n").encode():
         raise ValueError(f"Mismatched {spec.stem} project metadata")
