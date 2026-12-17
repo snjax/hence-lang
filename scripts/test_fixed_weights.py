@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from test_fixed_dispatch import ROOT, TAGS, getters
 from auto_tune import sandbox
@@ -211,6 +212,31 @@ class WeightedDispatch(unittest.TestCase):
                                                            Counter([tag]))
                         rest = int(receipt["gasUsed"], 16) - predicted
                         self.assertEqual(common.setdefault(raw, rest), rest, (count, n, raw))
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
+    def test_private_node_nonce(self):
+        with sandbox() as (rpc, isolated, _):
+            sender, receiver = rpc.call("eth_accounts")[:2]
+            tx = {"from": sender, "to": receiver, "gas": hex(100_000)}
+
+            def check(nonce, *, explicit=False):
+                # Check the outgoing RPC even when Anvil happens to choose
+                # the right nonce by itself after the sandbox gas probe.
+                with patch.object(rpc, "call", wraps=rpc.call) as calls:
+                    receipt = rpc.send(dict(tx, nonce=nonce) if explicit else tx)
+                self.assertEqual(receipt["status"], "0x1")
+                sent = [c.args[1] for c in calls.call_args_list if c.args[0] == "eth_sendTransaction"]
+                self.assertEqual(sent, [dict(tx, nonce=nonce)])
+                reads = [c.args for c in calls.call_args_list if c.args[0] == "eth_getTransactionCount"]
+                self.assertEqual(reads, [] if explicit else [("eth_getTransactionCount", sender, "latest")])
+                self.assertNotIn("nonce", tx)
+
+            with isolated(rpc):
+                check("0x0")
+                check("0x1", explicit=True)
+                rpc.call("anvil_setNonce", sender, "0x8")
+                check("0x8")
+            check("0x0")
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_chain_receipts(self):

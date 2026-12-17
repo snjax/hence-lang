@@ -11,8 +11,9 @@ from scenario import Case, Model, ZERO, scenarios, signature, validation, word
 
 
 class RPC:
-    def __init__(self, port):
+    def __init__(self, port, *, serial=False):
         self.conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        self.serial = serial
 
     def request(self, args):
         self.conn.request("POST", "/", json.dumps(args), {"Content-Type": "application/json"})
@@ -41,6 +42,11 @@ class RPC:
             assert reply["id"] == i and reply.get("result") == query[2], (label, query, reply)
 
     def send(self, tx):
+        # On the private node each send waits for its receipt. After evm_revert
+        # Anvil 1.4.4 can still pick the discarded transaction's next nonce.
+        # Read the restored account directly, including after resets/setNonce.
+        if self.serial and "nonce" not in tx and "from" in tx:
+            tx = dict(tx, nonce=self.call("eth_getTransactionCount", tx["from"], "latest"))
         digest = self.call("eth_sendTransaction", tx)
         for _ in range(1000):
             receipt = self.call("eth_getTransactionReceipt", digest)
@@ -61,7 +67,7 @@ def anvil():
     args = ["anvil", "--silent", "--host", "127.0.0.1", "--port", str(port),
             "--hardfork", "cancun", "--threads", "2"]
     with subprocess.Popen(args, env={**os.environ, "RAYON_NUM_THREADS": "2"}) as process:
-        rpc = RPC(port)
+        rpc = RPC(port, serial=True)
         try:
             for _ in range(1000):
                 if process.poll() is not None:
