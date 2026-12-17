@@ -59,7 +59,7 @@ class PairReserve(unittest.TestCase):
         # Reject specifically at the generated rule, with no other Lean errors.
         flows.PairFlows.setUpClass()
         replay = flows.PairFlows()
-        expected, proof = replay.generate(flows.RULES)
+        expected, proof = replay.generate("--flow-rules", flows.RULES)
         replay.replay_rules(expected, proof)
         for before, after, failure in (
             ("checkedMin (minted * y ≤ ay * s.supply)", "checkedMax (ay * s.supply ≤ minted * y)",
@@ -74,7 +74,7 @@ class PairReserve(unittest.TestCase):
             path = Path(tmp) / "reversed.rules"
             path.write_text(flows.RULES.read_text().replace("sellX coinX coinY", "sellX coinY coinX")
                             .replace("addLiquidity coinX coinY", "addLiquidity coinY coinX"))
-            expected, proof = replay.generate(path)
+            expected, proof = replay.generate("--flow-rules", path)
             replay.replay_rules(expected, proof, ["could not verify observed product sellX coinY coinX",
                                                   "could not verify liquidity add addLiquidity coinY coinX"])
 
