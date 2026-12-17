@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceRootAudits
-import FormalEVM.IR.Auto.ServiceVisits
+import FormalEVM.IR.Auto.JournalTree
 import FormalEVM.IR.Auto.ServiceProjection
 
 /-! Admission of mixed histories for a source-level interface. Every root
@@ -29,11 +29,22 @@ def accepted (c : Checks spec) (items : List Bundle.Item) (qs : List RecordedCal
     (u : State) (f : Frame) : Bool :=
   !(Bundle.sites items).contains f.owner || c.admit (footprint f.owner qs) u f
 
-def scan (c : Checks spec) (items ds : List Bundle.Item) (qs : List RecordedCall) : Bool :=
+private def top (c : Checks spec) (items ds : List Bundle.Item) (qs : List RecordedCall) : Bool :=
   let fits := c.accepted items qs
   checkRoots ds fits qs &&
-    items.all (fun d => c.separate (footprint d.target qs)) &&
-    qs.all (fun q => Batch.FrameReplay.validates fits q.entry q.frame)
+    items.all (fun d => c.separate (footprint d.target qs))
+
+def scan (c : Checks spec) (items ds : List Bundle.Item) (qs : List RecordedCall) : Bool :=
+  c.top items ds qs &&
+    qs.all (fun q => Batch.FrameReplay.validates (c.accepted items qs) q.entry q.frame)
+
+def cached (c : Checks spec) (items ds : List Bundle.Item) (qs : List RecordedCall)
+    (trees : List JournalTree.Validator) : Bool :=
+  c.top items ds qs && trees.all (· (c.accepted items qs))
+
+theorem cached_eq {trees} (ran : JournalTree.collect j xs = some (qs,k,trees)) :
+    c.cached items ds qs trees = c.scan items ds qs := by
+  rw [cached,(JournalTree.sound ran).2,scan]
 
 structure Admitted (c : Checks spec) (items ds : List Bundle.Item)
     (j : State) (xs : List Request) (qs : List RecordedCall) : Prop where
@@ -48,7 +59,7 @@ structure Admitted (c : Checks spec) (items ds : List Bundle.Item)
 
 theorem scan.sound (played : driveJournal j xs = some (qs,k)) (pass : c.scan items ds qs = true) :
     c.Admitted items ds j xs qs := by
-  simp only [scan,Bool.and_eq_true,List.all_eq_true] at pass
+  simp only [scan,top,Bool.and_eq_true,List.all_eq_true] at pass
   obtain ⟨⟨direct,separate⟩,children⟩ := pass
   have ok {u f} (h : c.accepted items qs u f = true) :
       allowedRoots items (fun u f => spec.allowed (c.scope (footprint f.owner qs)) u f) u f :=

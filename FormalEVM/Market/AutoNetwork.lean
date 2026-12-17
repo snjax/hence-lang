@@ -24,9 +24,9 @@ variable {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base total : 
 def test (c : ServiceRoots.Checks (networkSpec lp exchange actions boot body base total))
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
     (j : State) (workload : Option (List Request)) (balances : Batch.ValueReplay.Balances) : Bool :=
-  match workload.bind (driveJournal j) with
+  match workload.bind (JournalTree.collect j) with
   | none => false
-  | some (qs,k) => c.scan roots plan qs && TokenPeers.deployed creator tokens j qs &&
+  | some (qs,k,trees) => c.cached roots plan qs trees && TokenPeers.deployed creator tokens j qs &&
       balances.all fun (a,n) => k.ledger.balance a == n
 
 /-- Pool histories and token histories share the same credited entries,
@@ -48,8 +48,10 @@ theorem joint (c : ServiceRoots.Checks (networkSpec lp exchange actions boot bod
   unfold test at pass
   split at pass
   · contradiction
-  next qs k played =>
-    obtain ⟨xs,inputs,ran⟩ := Option.bind_eq_some_iff.mp played
+  next qs k trees played =>
+    obtain ⟨xs,inputs,collected⟩ := Option.bind_eq_some_iff.mp played
+    have ran := (JournalTree.sound collected).1
+    rw [c.cached_eq collected] at pass
     simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq] at pass
     obtain ⟨used,peers⟩ := TokenPeers.deployed.sound ran pass.1.2
     exact ⟨xs,qs,k,inputs,ran,c.project installed linked subset rules ran pass.1.1,used,peers,pass.2⟩
