@@ -23,6 +23,11 @@ def observable(query):
     return json.dumps(query)
 
 
+def abi_report(path, scope=""):
+    from fixed_views import abi_expression
+    return f'#eval IO.println ("ABI " ++ {abi_expression(path.stem, scope)}.compress)'
+
+
 def source_model(path):
     from fixed_views import interface
     ns = path.stem
@@ -78,7 +83,7 @@ def obligation(path, query, order, trust, files, *, delivery="Delivery", suffix=
       {ns}.methods groups ready condition measure{suffix} {ordterm}"""
         witness = f"""⟨{checked}, _, _, _, _, _, FixedRequest.certified,
     FixedRequest.certified.{lift} FixedRequest.total {checked} (fun _ h => h.2)⟩"""
-    report = '' if suffix else '#eval IO.println ("ABI " ++ abi.json.compress)'
+    report = '' if suffix else abi_report(path)
     axioms = "" if suffix else "#print axioms delivered"
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
     inputs = f"""

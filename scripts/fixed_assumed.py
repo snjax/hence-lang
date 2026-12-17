@@ -135,7 +135,7 @@ def law (req : DSL.Fixed.Request) (value : Nat) : Prop :=
   {predicate(laws)}
 def Claim : Prop := Assumed.Starts {ns}.init bound ∧ Assumed.Preserves law bound {ns}.methods
 def Delivery : Prop := Claim{extra}
-#eval IO.println ("ABI " ++ abi.json.compress)
+{prop.abi_report(path)}
 end FormalEVM.Request
 """
     proof = f"""

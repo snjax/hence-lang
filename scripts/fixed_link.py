@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 from fixed_upgrade import scope
-from fixed_views import join
+from fixed_views import abi_expression, join
 
 VERSIONS = ("Client", "Provider")
 MODULES = ("IR.Auto.Batch.GetterValues", "IR.Auto.InferRemote")
@@ -43,7 +43,7 @@ def Delivery : Prop :=
     Remote.Local.Serves requests {pcode} ∧
     Timed.TotalWithCatalog {boot} {code} pc {client}.init Client.slots ic rc
       {client}.methods gc (Views.ready Client.slots ic) targets [{pcode}]
-#eval IO.println ("ABI " ++ (Lean.toJson [Client.abi.json, Provider.abi.json]).compress)
+#eval IO.println ("ABI " ++ (Lean.toJson [{abi_expression(client, "Client.")}, {abi_expression(peer, "Provider.")}]).compress)
 end FormalEVM.Request
 """
     closed = auto_trust.Tactics(trust).closed

@@ -84,7 +84,7 @@ def sendInterfaces := {interfaces(ns, "FixedRequest")}"""
     refine ⟨{checked}, _, _, _, _, _, FixedRequest.certified, FixedRequest.total,
       path, rfl, rfl, path.tokens ?_⟩
     exact IR.Auto.Batch.TokenPeer.effects (hs := sendInterfaces) (by decide +kernel)"""
-    report = '' if suffix else '#eval IO.println ("ABI " ++ abi.json.compress)'
+    report = '' if suffix else prop.abi_report(path)
     axioms = "" if suffix else "#print axioms delivered"
     imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
     # Preserve the state-only notation for definitions without a call binder.
