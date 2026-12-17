@@ -62,7 +62,7 @@ inductive Tariff (init : State) (f : World.Frame) (Q : Postcondition σ) :
   | denied {j : State} {obs : List Observation} {cost need : Nat} (price : cost ≤ need) :
       Tariff init f Q j obs .fail
         (debit init obs cost need (fun gas => some ⟨init,.reverted [],gas,obs⟩))
-  | explained {j : State} {obs : List Observation} {cost need : Nat} {msg : String}
+  | explained {j : State} {obs : List Observation} {cost need : Nat} {msg : Reason}
       (price : cost ≤ need) :
       Tariff init f Q j obs (.reason msg)
         (debit init obs cost need (fun gas => some ⟨init,.reverted (reasonData msg),gas,obs⟩))
@@ -168,7 +168,7 @@ theorem pricedMove (ready : Ready j f true) (journal : t.logs = j.ledger.state.l
   exact (cont _ ready' img ctx _ _ slots
     (by simp [Kind.after,writeTransient,project,ans.pending]) _ pt (fun bad => by contradiction)).2
 
-theorem pricedExplain {off len : Nat} {msg : String}
+theorem pricedExplain {off len : Nat} {msg : Reason}
     (op : ((j.ledger.code f.codeAt)[pc]?.getD 0).toNat = 0xfd)
     (fits : off + len ≤ 32*ws.length)
     (data : EVM.slice (payload ws) off len = reasonData msg) :

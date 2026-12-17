@@ -85,7 +85,7 @@ namespace Flow.Requests
 theorem ret {x : α} : Flow.Requests P (pure x) := trivial
 theorem done {x : α} : Flow.Requests P (.done x) := trivial
 theorem fail : Flow.Requests P (.fail : Flow α) := trivial
-theorem reason {msg : String} : Flow.Requests P (.reason msg : Flow α) := trivial
+theorem reason {msg : Reason} : Flow.Requests P (.reason msg : Flow α) := trivial
 theorem required {p : Prop} [Decidable p] : Flow.Requests P (require p) := by
   unfold require; split <;> trivial
 theorem insisted {p : Prop} [Decidable p] {msg : String} :

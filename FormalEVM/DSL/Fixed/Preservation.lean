@@ -249,7 +249,7 @@ theorem Flow.All.call {P : α → Prop} {req : Request} {resume : Reply → Flow
     (rest : ∀ reply, Flow.All P (resume reply)) : Flow.All P (.call req resume) := rest
 
 theorem Flow.All.fail {P : α → Prop} : Flow.All P .fail := trivial
-theorem Flow.All.reason {P : α → Prop} {message : String} :
+theorem Flow.All.reason {P : α → Prop} {message : Reason} :
     Flow.All P (.reason message) := trivial
 
 /-- Process one bind at a time. Using refine with reducible transparency avoids

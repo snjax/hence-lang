@@ -3,7 +3,7 @@ import FormalEVM.DSL.Fixed.Read
 import FormalEVM.DSL.Fixed.Send
 
 /-! Check both kinds of return data on the DSL. A prefix may fail with a
-    string even if its successful result is unused. Calls must satisfy the
+    string or a typed error even if its successful result is unused. Calls must satisfy the
     same check for every possible reply, without trusting peer behavior. -/
 namespace FormalEVM.IR.Auto.Batch.PairProxy
 open World.Execution DSL.Fixed FrameProof Coverage
@@ -44,7 +44,7 @@ theorem bind {k : β → Flow α} {pre : Flow β}
 theorem pure {x : α} (ok : P x) : FitsFlow limit P (Pure.pure x) := ok
 theorem done {x : α} (ok : P x) : FitsFlow limit P (.done x) := ok
 theorem fail : FitsFlow limit P .fail := trivial
-theorem reason {msg : String} (ok : (failureBytes (some msg)).length ≤ limit) :
+theorem reason {msg : Reason} (ok : (failureBytes (some msg)).length ≤ limit) :
     FitsFlow limit P (.reason msg) := ok
 
 theorem branch {p : Prop} [Decidable p] {yes no : Flow α}
@@ -150,7 +150,7 @@ macro "verify_reply_bound" : tactic =>
       | (with_reducible refine FitsFlow.branch ?_ ?_)
     all_goals first
       | exact True.intro
-      | ((try simp only [List.length_cons,List.length_nil]); decide +kernel)
+      | ((try simp only [failureBytes_custom_size,List.length_cons,List.length_nil]); decide +kernel)
       | fail "could not fit the DSL return or revert payload in the proxy buffer"))
 
 theorem Model.Step.replyBound {m : Model σ} {j : State} {f : World.Frame} {o : Outcome}

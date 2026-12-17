@@ -6,7 +6,7 @@ abbrev Transcript := List (Request × Reply)
 
 inductive Answer (α : Type) where
   | success (value : α)
-  | revert (reason : Option String)
+  | revert (reason : Option Reason)
   | staticViolation
 
 /-- A missing, reordered, changed or unused call invalidates the evidence.

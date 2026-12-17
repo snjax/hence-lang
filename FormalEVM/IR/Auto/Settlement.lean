@@ -13,13 +13,21 @@ variable {σ : Type} {a : σ} {j : State} {f : World.Frame} {o : Outcome}
     {obs : List Observation} {Q : Remote.Postcondition σ}
     {mode : Mode σ} {d : Endpoint σ} {encode : σ → List Nat}
 
-def failureBytes : Option String → Bytes
+def failureBytes : Option Reason → Bytes
   | none => []
   | some message => Remote.Sequence.reasonData message
 
+/-- Reduce custom-error width without evaluating the selector hash or the
+    argument words. This works for symbolic error arguments in proxy proofs. -/
+theorem failureBytes_custom_size (decl : ErrorDecl) (values : List Nat)
+    (checked : decl.accepts values = true) :
+    (failureBytes (some (.custom decl values checked))).length = 4 + 32 * values.length := by
+  change (EVM.write 4 decl.selector ++ payload values).length = _
+  rw [List.length_append, EVM.write_length, payload_size]
+
 inductive Settlement (prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)) (o : Outcome) : Prop where
   | completed (success : o.exit.success = true)
-  | rejected (tr : Transcript) (reason : Option String)
+  | rejected (tr : Transcript) (reason : Option Reason)
       (path : prog.replay tr = some (.revert reason))
       (raw : o.exit = .reverted (failureBytes reason))
   | exceptional (exception : o.exit = .exception) (spent : o.gasLeft = 0)

@@ -121,8 +121,8 @@ def checkQueries {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
   ProjectReplay.checkTreeViews routes m client s q.tx q.entry q.frame q.receipt
 
 def stepClient {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
-    (s : σ) (q : Sample) : Except String σ :=
-  ProjectReplay.stepTree routes s q.tx q.entry q.frame q.receipt
+    (s : σ) (q : Sample) (errors : List DSL.Fixed.ErrorDecl := []) : Except String σ :=
+  ProjectReplay.stepTree routes s q.tx q.entry q.frame q.receipt errors
 
 /-- Pre-state of an executed root. This includes attempts whose effects
     were deliberately discarded. These values are computed, never supplied. -/
@@ -150,6 +150,7 @@ def rejectsValue (q : Sample) : Bool :=
 def auditTrace {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
     (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample)
     : Except String ((σ × LeafReplay.Books) × List (OpeningState σ)) := do
+  unless DSL.Fixed.ErrorDecl.catalogValid m.errors do throw "invalid DSL error ABI"
   let mut acc := []
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
   let mut state := initial
@@ -178,7 +179,7 @@ def auditTrace {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
     let next ← LeafReplay.visit 1025 books
       (.frame q.entry f o q.receipt.children q.receipt.writes)
     ProjectReplay.checkStorage m state (q.entry.ledger.state.current client)
-    let after ← if f.owner == client then stepClient routes state q else do
+    let after ← if f.owner == client then stepClient routes state q m.errors else do
       checkQueries routes m client state q
       pure state
     ProjectReplay.checkStorage m after (o.pending.ledger.state.current client)

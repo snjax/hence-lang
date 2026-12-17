@@ -14,6 +14,7 @@ structure Model (σ : Type) where
   methods : List (Endpoint σ)
   slots : σ → List Nat
   cells : σ → List (Nat × Nat) := fun _ => []
+  errors : List ErrorDecl := []
 
 variable {σ : Type}
 
@@ -56,14 +57,17 @@ def dispatch (routes : List (Nat × Endpoint σ)) (s : σ) (t : Transaction) : F
     else d.admit s (context t) (decode d.header.layout.length (t.input.drop 4))
   | _ => .fail
 
-def stepModel (routes : List (Nat × Endpoint σ)) (s : σ) (t : Transaction) :
-    Except String σ := do
+def stepModel (routes : List (Nat × Endpoint σ)) (s : σ) (t : Transaction)
+    (errors : List ErrorDecl := []) : Except String σ := do
+  unless ErrorDecl.catalogValid errors do throw "invalid DSL error ABI"
   let out ← consume t.target (dispatch routes s t) t.children
   match out with
   | .fail | .reason _ =>
-    let reason := match out with
-      | .reason m => Remote.Sequence.reasonData m
-      | _ => []
+    let reason ← match out with
+      | .reason m => do
+        unless m.declared errors do throw "undeclared DSL error"
+        pure (Remote.Sequence.reasonData m)
+      | _ => pure []
     if t.result != .reverted reason || !t.logs.isEmpty then throw "DSL revert differs"
     return s
   | .done r =>
@@ -91,7 +95,7 @@ def checkViews (routes : List (Nat × Endpoint σ)) (m : Model σ) (a : Address)
       if !d.header.view || c.input.length < d.header.size then throw "invalid nested view"
       let next ← stepModel routes s {t with
         target := a, sender := c.sender, input := c.input
-        result := c.result, children := [], logs := []}
+        result := c.result, children := [], logs := []} m.errors
       if m.slots next != m.slots s || m.cells next != m.cells s then
         throw "nested view changes client state"
 
@@ -135,15 +139,15 @@ def checkTreeViews (routes : List (Nat × DSL.Fixed.Endpoint σ))
     machine ran out of gas before reaching the next one in the DSL. Only
     the machine supplies the entry state and the tree for this path. -/
 def stepTree (routes : List (Nat × DSL.Fixed.Endpoint σ))
-    (s : σ) (t : Transaction) (entry : State) (f : Frame) (r : FrameReplay.Run) :
-    Except String σ := do
+    (s : σ) (t : Transaction) (entry : State) (f : Frame) (r : FrameReplay.Run)
+    (errors : List ErrorDecl := []) : Except String σ := do
   if r.result.exit != .exception then
     -- A parent can handle a child's exhaustion and still have gas left.
     -- Neither an invalid instruction nor a static write is evidence of OOG.
     for (_, .frame j g o cs w) in r.children do
       if o.exit == .exception && !QueryBudget.rolledBack false j g o cs w then
         throw "unverified child exhaustion"
-    return ← stepModel routes s t
+    return ← stepModel routes s t errors
   if !QueryBudget.rolledBack true entry f r.result r.children r.writes then
     throw "unverified client exhaustion"
   discard <| consume t.target (dispatch routes s t) t.children
@@ -155,6 +159,7 @@ def monitor {β : Type}
     (initial : β) (visit : Transaction → State → Option FrameReplay.Node → β → Except String β)
     (checkFinal : β → Option String) (images : Images) (m : Model σ) (txs : List Transaction)
     (views : Bool := false) : Option (Nat × String) := Id.run do
+  if !ErrorDecl.catalogValid m.errors then return some (0,"invalid DSL error ABI")
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical, d)
   let mut j := openingLedger txs
   let mut books := initial
@@ -177,7 +182,7 @@ def monitor {β : Type}
       let some (.frame entry f o cs w) := tree | return some (i,"missing execution tree")
       let r : FrameReplay.Run := ⟨o,cs,w⟩
       if t.target == a then
-        match stepTree routes s t entry f r with
+        match stepTree routes s t entry f r m.errors with
         | .error msg => return some (i,msg)
         | .ok r => client := some (a,r)
       else if views then
