@@ -1,0 +1,66 @@
+import FormalEVM.IR.Auto.Batch.PairProxy
+
+/-! Exercise the executable guard separately from the required pair
+    certificates. Tiny getter bytecode reads one fixed test cell. -/
+namespace FormalEVM.TestPairProxy
+open IR.Auto IR.Auto.Batch IR.Auto.Batch.PairProxy
+open Proof.Account.Proxy World World.Execution DSL.Fixed
+
+def config : Config := ⟨100,101,102,true⟩
+def host : Address := 103
+def cell := LP.limit 200 301
+
+def implementation (name : String) : Model Unit :=
+  { code := (0x7f :: EVM.write 32 cell) ++ [0x54,0x5f,0x52,0x60,32,0x5f,0xf3]
+    slots := fun _ => []
+    pairs := fun _ x y => if x == 200 && y == 301 then 7 else 0
+    safe := fun _ => True
+    router := {mode := .high, methods := []}
+    events := []
+    ds := [query name [.scalar .address, .scalar .address] .uint
+      (fun _ _ x y => show Flow Nat from pure (if x == 200 && y == 301 then 7 else 0))]
+    gs := []
+    r := [0]
+    w := []
+    guarded := false }
+
+def old := implementation "allowance"
+def fresh := implementation "limit"
+def collision : Model Unit :=
+  {fresh with ds := [query "upgrade" [] .uint fun _ _ => show Flow Nat from pure 0]}
+def remote : Model Unit :=
+  {fresh with gs := [⟨[0],.sequence (fun _ => True)⟩]}
+
+def initial : State :=
+  {ledger := {state := {current := fun addr key => if addr == host && key == cell then 7 else 0}
+              code := fun x => if x = host then config.runtime else
+                if x = config.first then old.code else if x = config.second then fresh.code else []}}
+
+def call (data : Bytes) : ServiceReplay.Request :=
+  {frame := ⟨host,host,config.admin,0,data,90000,false⟩, opening := some {}}
+
+def lookup (name : String) (x : Nat) :=
+  call (EVM.write 4 (EVM.methodID (name ++ "(address,address)")) ++ EVM.write 32 x ++ EVM.write 32 301)
+
+def inputs := [lookup "allowance" 200, call (EVM.write 4 selector), call (EVM.write 4 selector),
+  lookup "limit" 200, lookup "limit" (2^160)]
+
+def passed : Bool := Id.run do
+  let some (qs,k) := simulate old fresh config host initial inputs | return false
+  return old.keys config qs == [(200,301)] && fresh.keys config qs == [(200,301)] &&
+    k.ledger.state.current host tag == 1 &&
+    qs.map (fun q => q.after.current tag) == [0,1,1,1,1] &&
+    qs.map (fun q => q.receipt.exit) ==
+      [.returned (EVM.write 32 7),.returned [],.returned [],.returned (EVM.write 32 7),
+       .returned (EVM.write 32 7)]
+
+example : passed = true := by native_decide
+
+-- Collision probes use the same comparator as the real version slot.
+example : protects [(200,301)] cell = false := by native_decide
+example : protects [(200,301)] tag = true := by native_decide
+example : (simulate old collision config host initial []).isSome = false := by native_decide
+example : (simulate remote fresh config host initial []).isSome = false := by native_decide
+example : (simulate old fresh config host initial []).isSome = true := by native_decide
+
+end FormalEVM.TestPairProxy

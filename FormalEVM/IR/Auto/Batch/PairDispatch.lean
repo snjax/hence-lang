@@ -51,14 +51,14 @@ private theorem rollback {fee : Nat} (bill : Charge j f j (.reverted []) fee fee
     Effects events slots pairs ds live j a f o := by
   rcases bill.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> exact .inl ⟨rfl,rfl⟩
 
-/-- A direct entry requires a free slot at this invocation and an exhaustive
-    absence of remote actions, including callbacks through a sequence. -/
-theorem dispatch {guarded : Bool}
+/-- External calls use the gate in the owner's runtime. For a local
+    implementation the owner may be a proxy running DELEGATECALL. -/
+theorem dispatchIn {guarded : Bool}
     (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (policy : guarded = false → localRows gs = true)
     (unlocked : guarded = false → ¬ Gate.locked j f.owner)
     (image : j.ledger.code f.codeAt = code) (native : World.Calls.precompile f.codeAt = false)
-    (direct : f.codeAt = f.owner) (pre : Ready live slots pairs safe a (project j f.owner))
+    (direct : f.codeAt = f.owner ∨ localRows gs = true) (pre : Ready live slots pairs safe a (project j f.owner))
     (scope : Covers ds r w live f) :
     Classification p ds (groups gs r w) slots j a f guarded ∧
     ∀ o, World.Execution.run j f = some o → Effects events slots pairs ds live j a f o := by
@@ -94,11 +94,14 @@ theorem dispatch {guarded : Bool}
   · obtain ⟨g,hg,here,link⟩ := proof.fromReady cert.supplied
     have installed : g.mode.calls = true → ∃ dest, Gate.Installed (j.ledger.code f.owner) dest := by
       intro calls
-      cases guarded
-      · have empty : g.indices = [] := by
-          simpa [calls] using List.all_eq_true.mp (policy rfl) g hg
-        simp [pick,empty] at here
-      · exact ⟨_,by rw [← direct,image]; exact GatedBucket.installed router.router⟩
+      have gate : guarded = true ∧ f.codeAt = f.owner := by
+        have nonlocal : localRows gs ≠ true := by
+          intro localOnly
+          have empty : g.indices = [] := by
+            simpa [calls] using List.all_eq_true.mp localOnly g hg
+          simp [pick,empty] at here
+        exact ⟨by cases hh : guarded; exact (nonlocal (policy hh)).elim; rfl,direct.resolve_right nonlocal⟩
+      exact ⟨_,by rw [← gate.2,image]; exact GatedBucket.installed (gate.1 ▸ router.router)⟩
     refine ⟨.selected busy mem hit allow (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hg))
       here (link.checkedIf image native installed hit busy allow pre.basic),fun o actual => ?_⟩
     exact .inr ⟨d,mem,hit,allow,busy,.inl ⟨cert.unchanged (pairs a) d member,
@@ -116,5 +119,18 @@ theorem dispatch {guarded : Bool}
       (pre.1.1.words pre.2.1 (Nat.le_trans (cert.disjoint a) (by decide))) pre.2.2.2 active
     exact ⟨.selected busy mem hit allow (List.mem_cons_of_mem _ List.mem_cons_self)
       member paid,fun o actual => .inr ⟨d,mem,hit,allow,busy,.inr ⟨active,effect o actual⟩⟩⟩
+
+/-- A direct entry requires a free slot at this invocation and an exhaustive
+    absence of remote actions, including callbacks through a sequence. -/
+theorem dispatch {guarded : Bool}
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (policy : guarded = false → localRows gs = true)
+    (unlocked : guarded = false → ¬ Gate.locked j f.owner)
+    (image : j.ledger.code f.codeAt = code) (native : World.Calls.precompile f.codeAt = false)
+    (direct : f.codeAt = f.owner) (pre : Ready live slots pairs safe a (project j f.owner))
+    (scope : Covers ds r w live f) :
+    Classification p ds (groups gs r w) slots j a f guarded ∧
+    ∀ o, World.Execution.run j f = some o → Effects events slots pairs ds live j a f o := by
+  exact dispatchIn cert policy unlocked image native (.inl direct) pre scope
 
 end FormalEVM.IR.Auto.Batch.PairHistory
