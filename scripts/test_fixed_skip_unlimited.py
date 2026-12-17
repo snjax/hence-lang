@@ -1,0 +1,122 @@
+"""Replay and run the indexed subFinite branch without trusting its build hint."""
+import os
+import unittest
+
+from allowance_fixture import chain, create, encode, word
+from run import check_gas_schedule
+from backend import constructor, fixed_updates, generate
+from backend.fixed_update_image import compile_runtime as build
+from test_fixed_move_layout import catalogue
+from test_fixed_pairs import plans
+
+
+def local(base):
+    opts = catalogue(base)
+    opts.pop("sends")
+    del opts["methods"]["mint"]
+    return opts
+
+
+# Shared balance code, a relocated shared block, and private balance code
+# with a separate zero-amount exit. No name is part of the optimizer's rule.
+CASES = (
+    (3, dict(expected_calls=100)),
+    (256, dict(expected_calls=100, guarded=False, compact_indexed=True, compact_pairs=True,
+               compact_debits=True, size_keys=True, packed_entry=True, stack_windows=True, fuse_widths=True)),
+    (2**160, dict(call_weights={"transferFrom": 100_000}, zero_transfer_percent=20, compact_debits=True)),
+)
+SPLIT = bytes.fromhex("805480600101")  # DUP1 SLOAD DUP1 PUSH1 1 ADD
+
+
+class SkipUnlimited(unittest.TestCase):
+    def test_match_code(self):
+        for base, options in CASES:
+            with self.subTest(base=base):
+                opts = local(base)
+                previous = build(**opts, **options)
+                self.assertEqual(previous, build(**opts, **options, skip_unlimited=False))
+                new = build(**opts, **options, skip_unlimited=True)
+                self.assertNotEqual(previous.code, new.code)
+                self.assertIn(SPLIT, new.code)
+                for image in (previous, new):
+                    self.assertEqual(image, build(**opts, guarded=image.guarded, match_code=image.code))
+
+    def test_guard(self):
+        _, spend = plans(unlimited=True)
+        updates = fixed_updates.Updates([spend, dict(spend, name="debit", selector=0xAABBCCDD)])
+        code = build(updates, skip_unlimited=True).code
+        self.assertEqual(code.count(SPLIT), 2)
+        self.assertEqual(build(updates, match_code=code).code, code)
+        # Branching on allowance + 2 would exempt MAX-1 instead of MAX.
+        wrong = code.replace(SPLIT, SPLIT[:-2] + b"\x02\x01", 1)
+        with self.assertRaisesRegex(ValueError, "runtime.hex differs"):
+            build(updates, match_code=wrong)
+        for bad in (None, 1, "false"):
+            with self.assertRaisesRegex(ValueError, "skip_unlimited"):
+                build(updates, skip_unlimited=bad)
+        with self.assertRaisesRegex(ValueError, "skip_unlimited"):
+            build(updates, match_code=code, skip_unlimited=True)
+        for opts in (plans(unlimited=False), plans(unlimited=True, events=False)):
+            other = fixed_updates.Updates(opts)
+            self.assertEqual(build(other), build(other, skip_unlimited=True))
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
+    def test_cancun(self):
+        with chain.anvil() as rpc:
+            check_gas_schedule(rpc)
+            for base, options in CASES:
+                with self.subTest(base=base):
+                    opts = local(base)
+                    before, after = [self.exercise(rpc, opts, base, options, flag) for flag in (False, True)]
+                    self.assertLess(after, before)
+
+    def exercise(self, rpc, opts, base, options, skip):
+        code = build(**opts, **options, skip_unlimited=skip).code
+        owner, agent, dst = rpc.call("eth_accounts")[:3]
+        token = create(rpc, owner, code, constructor.creation(code, types=[], bindings=[]))
+        rpc.call("anvil_setStorageAt", token, "0x"+word(base+int(owner, 16)), "0x"+word(10))
+        maximum = 2**256 - 1
+
+        def tx(sender, method, *args):
+            data = f"0x{opts['methods'][method][0]:08x}" + encode(args)
+            return {"from": sender, "to": token, "data": data, "gas": hex(300000)}
+
+        def check(amount):
+            self.assertEqual(rpc.query(tx(dst, "allowance", owner, agent)), (True, "0x"+word(amount)))
+
+        def grant(n):
+            self.assertEqual(rpc.send(tx(owner, "approve", agent, n))["status"], "0x1")
+            check(n)
+
+        def spend(who, n, ok, amount, stores):
+            call = tx(agent, "transferFrom", owner, who, n)
+            self.assertEqual(rpc.query(call), (ok, "0x"+(word(1) if ok else "")))
+            # Trace before sending. The default Anvil node does not retain steps.
+            trace = rpc.call("debug_traceCall", call, "latest", {"disableMemory": True, "disableStorage": True})
+            ops = [op["op"] for op in trace["structLogs"]]
+            self.assertIn("JUMPI", ops)
+            self.assertEqual(ops.count("SSTORE"), stores)
+            receipt = rpc.send(call)
+            self.assertEqual(receipt["status"], hex(int(ok)))
+            topics = [generate.TRANSFER, "0x"+word(owner), "0x"+word(who)]
+            self.assertEqual(chain.logs(receipt), [dict(address=token, data="0x"+word(n), topics=topics)] if ok else [])
+            check(amount)
+            return int(receipt["gasUsed"], 16)
+
+        grant(1)
+        spend(dst, 2, False, 1, 0)
+        grant(maximum-1)
+        spend(owner, 2, True, maximum-3, 3)
+        grant(maximum)
+        writes = 0 if skip else 1
+        spend(dst, 0, True, maximum, 0 if options.get("zero_transfer_percent") else 2+writes)
+        spend(owner, 11, False, maximum, writes)
+        spend(owner, 10, True, maximum, 2+writes)
+        gas = spend(dst, 4, True, maximum, 2+writes)
+        self.assertEqual(rpc.query(tx(dst, "balanceOf", owner)), (True, "0x"+word(6)))
+        self.assertEqual(rpc.query(tx(dst, "balanceOf", dst)), (True, "0x"+word(4)))
+        return gas
+
+
+if __name__ == "__main__":
+    unittest.main()

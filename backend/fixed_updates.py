@@ -439,13 +439,19 @@ def _debit(reject, compact, *, proven=False):
     return f"{checked.GUARDS['SUB!']} {reject}"
 
 
-def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=False):
+def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=False, branch=None):
     # Keep the original amount below the key and the checked operands.
     # The indexed LOG frame already has both constants at depth 3
     # when needed to store the spender and hash the two address words.
     emit(fixed.pair_key(owner, "CALLER", window_depth=3 if compact and framed else 0))
     if row["tests"][0][0] == "subFinite":
-        if quotient:
+        if branch:
+            # [allowance, key, amount, ...]. Adding one wraps to zero
+            # only at MAX. Drop both temporaries on the no-write edge.
+            finite, move = branch
+            emit(f"DUP1 SLOAD DUP1 1 ADD @{finite} JUMPI POP POP @{move} JUMP")
+            emit(f"{finite}: DEST DUP3 SWAP1")
+        elif quotient:
             # DIV by zero in the EVM returns zero. The divisor is one
             # for every finite allowance and zero just for unlimited.
             emit("DUP1 SLOAD DUP1 1 ADD 0 LT DUP4 DIV SWAP1")
@@ -577,7 +583,7 @@ def joint_replies(rows, joins, *, early_topic=False):
     return shared, gains | dict.fromkeys(grants, -12 if early_topic else -15)
 
 
-def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size_keys):
+def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size_keys, skip_label):
     # Keep [dst, src, (offset, size), amount] bottom first. A zero
     # delegated move did not populate the hash scratch space, so its
     # event starts at 0. Each branch reaches the LOG with its own offset.
@@ -600,7 +606,13 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
             emit(f"DUP1 ISZERO @{layout.empty_exit} JUMPI")
         elif zero:
             emit(f"DUP1 ISZERO @{zero} JUMPI SWAP2 POP {offset} SWAP2")
-        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed, quotient=quotient)
+        branch = None
+        if skip_label and row["tests"][0][0] == "subFinite":
+            branch = (skip_label + ".finite", join[0] if join else skip_label + ".move")
+        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed, quotient=quotient,
+               branch=branch)
+        if branch and not join:
+            emit(f"{branch[1]}: DEST")
     else:
         emit(f"4 LOAD CALLER {window} 36 LOAD")
         if zero:
@@ -666,12 +678,13 @@ class Updates:
         return [name for name, row in self.rows.items() if row["replay"] == mode]
 
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
-             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=False, size_keys=False):
+             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=False, size_keys=False,
+             skip_label=None):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
         if retain_indexed and indexed_log(row):
-            _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys)
+            _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys, skip_label)
             return
         if "pairBase" in row:
             _pair_effects(row, emit, reject)
