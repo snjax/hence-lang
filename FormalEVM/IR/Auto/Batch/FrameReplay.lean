@@ -1,4 +1,4 @@
-import FormalEVM.World.Execution
+import FormalEVM.World.ExecutionOps
 
 /-! Preserve exact call boundaries while running the World machine. No
 additional semantics for instructions or call effects. Erasing the tree
@@ -14,10 +14,24 @@ structure Run where
   result : Outcome
   children : List (Kind × Node)
 
+/-- Avoid a function update of every account on every arithmetic or stack
+instruction. Otherwise a later storage read walks the full instruction
+history, including all previous transactions. -/
+def advanceFrame (p : Process) : Action :=
+  match EVM.step (image p) (Pure.input p.env) p.cpu with
+  | .next cost b => advance p cost 0 b p.journal
+  | _ => step p
+
+theorem advanceFrame_eq (p : Process) : advanceFrame p = step p := by
+  unfold advanceFrame
+  cases h : EVM.step (image p) (Pure.input p.env) p.cpu with
+  | next => exact (step_pure h).symm
+  | halt | exception | unsupported => rfl
+
 def drive (entry : State) : Nat → Process → List (Kind × Node) → Option Run
   | 0, _, _ => none
   | fuel+1, p, cs =>
-    match step p with
+    match advanceFrame p with
     | .next q => drive entry fuel q cs
     | .enter t =>
       if Calls.precompile t.child.codeAt then none else do
@@ -35,7 +49,7 @@ theorem drive_result (j : State) (n : Nat) (p : Process) (cs : List (Kind × Nod
   induction n generalizing j p cs with
   | zero => rfl
   | succ fuel ih =>
-    rw [drive, World.Execution.drive]
+    rw [drive, advanceFrame_eq, World.Execution.drive]
     cases step p with
     | next q => exact ih j q cs
     | enter t =>
