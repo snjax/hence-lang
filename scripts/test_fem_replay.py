@@ -19,7 +19,7 @@ def flags(work):
     out = work / "bad"
     args = ("build", SOURCE, out, "--engine")
     fem(work, *args, "market", "--compare", reject="--compare requires")
-    fem(work, *args, "market", "--trust", "native", reject="kernel replay only")
+    fem(work, *args, "market", "--trust", "z3", reject="kernel replay only")
     for engine in ("fixed", "three-pool"):
         fem(work, *args, engine, "--replay", POOL, reject="--replay requires")
     for engine in ("market", "market-slices", "three-pool-linked"):
@@ -78,6 +78,8 @@ def check(report, folder, market, compare):
         assert "dependencies shares base" in replay["serviceModel"]
         assert any("checkedService" in row["claim"] for row in trust["additional"])
     elif market:
+        assert report["scope"] == "Market.ModelDelivery"
+        assert replay["serviceNetwork"]["roots"] == ["poolA", "poolB"]
         assert replay["serviceModel"] == "DSL.Exchange.Full.program"
     else:
         assert replay["activation"] == dict(theorem="ProjectReplay.FromActivation", transaction=5,

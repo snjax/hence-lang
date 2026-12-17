@@ -9,7 +9,7 @@ import service_network
 import verify
 import service_receipts as receipts
 from service_receipts import ROLES
-from verify_market import literals, load
+from verify_market import MODEL, MODEL_PROOF, literals, load
 
 MODULES = ("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json", *receipts.MODULES,
            "FormalEVM.Market.StateHistory", *service_network.MODULES)
@@ -58,14 +58,17 @@ theorem rootHistory (d : Bundle.Item)
         "(List.getElem_mem (l := plan) (n := {index}) (by decide))) rfl rfl (by decide)")
 
 
-def request(files, pairs, replay, baseline=None):
+def request(files, pairs, replay, baseline=None, *, model=False):
     plan, link = network(replay)
     imports = "".join(f"import {module}\n" for module in MODULES)
+    if model:
+        imports += f"import {MODEL}\n"
+    claim = "Market.ModelDelivery" if model else "Market.Delivery"
     values, extra, proof = receipts.inputs(pairs, replay, baseline)
     expected = imports + OPTIONS + literals(files) + values + plan + f"""
 
 def Required : Prop :=
-  Market.Delivery shares base actions boot body ∧
+  {claim} shares base actions boot body ∧
   TokenPeer.Installed init1 image1 ∧
   TokenPeer.Effects (TokenPeer.entries.map TokenPeer.interface) image1 ∧
   Registry.Certified registry init2 image2 ∧
@@ -86,7 +89,8 @@ theorem delivered : Required := by
     exact TokenPeer.installed
   have provider : Registry.Certified registry init2 image2 :=
     Registry.certify (by decide +kernel) (by native_decide) (by native_decide)
-  refine ⟨Market.delivery, token, ?_, provider, networkDelivery token provider, ?_, ?_⟩
+  have service : {claim} shares base actions boot body := {MODEL_PROOF if model else "Market.delivery"}
+  refine ⟨service, token, ?_, provider, networkDelivery token provider, ?_, ?_⟩
   · rw [h₂]
     exact TokenPeer.effects (by decide +kernel)
   · unfold installed
@@ -102,13 +106,13 @@ def run(source, package, directory, out, *, compare=False):
     return certify(load(source, package), directory, out, compare=compare)
 
 
-def certify(files, directory, out, *, compare=False):
+def certify(files, directory, out, *, compare=False, model=False):
     """Check the same in-memory source, ABI and images as the package verifier."""
     auto_trust.check_output(out, "native")
     pairs, replay, baseline, summary = receipts.prepare(files, directory, compare, "DSL.Exchange.Full.program")
-    expected, binding = request(files, pairs, replay, baseline)
+    expected, binding = request(files, pairs, replay, baseline, model=model)
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build(*MODULES)
+    lake_build.build(*MODULES, *((MODEL,) if model else ()))
     checked, audit = auto_trust.instrument(binding, "native", ("Request",))
     inputs = {"Certificate.lean": "import Expected\n"}
     if "abi.json" in files:

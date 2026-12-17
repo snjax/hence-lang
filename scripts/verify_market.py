@@ -8,11 +8,17 @@ from tempfile import TemporaryDirectory
 
 import lake_build
 import verify
+import auto_trust
 
 ROOT = verify.ROOT
 SOURCES = ("LiquidityToken.fem", "Exchange.fem", "ExchangeActions.fem")
 IMAGES = ("creation.hex", "runtime.hex")
 FILES = {*SOURCES, *IMAGES, "abi.json"}
+MODEL = "FormalEVM.Market.Equivalent"
+MODEL_PROOF = """Market.modelDelivery {
+    token := ⟨by native_decide⟩
+    market := ⟨by native_decide⟩
+    linked := by native_decide }"""
 
 
 def bounded(path, limit):
@@ -58,37 +64,47 @@ def literals(files):
         literal(k, "EVM.Bytes", bs) for k, bs in zip(("boot", "body"), images(files), strict=True))
 
 
-def request(files):
-    expected = f"""import FormalEVM.Market.Delivery
+def request(files, *, model=False):
+    claim = "Market.ModelDelivery" if model else "Market.Delivery"
+    module = MODEL if model else "FormalEVM.Market.Delivery"
+    expected = f"""import {module}
 import FormalEVM.DSL.Service.Json
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {literals(files)}
-def Required : Prop := Market.Delivery shares base actions boot body
+def Required : Prop := {claim} shares base actions boot body
 
 #eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
 end FormalEVM.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 namespace FormalEVM.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
-theorem delivered : Required := Market.delivery
+theorem delivered : Required := {MODEL_PROOF if model else "Market.delivery"}
 #print axioms delivered
 end FormalEVM.Request
 """
     return expected, binding
 
 
-def certify(files):
+def check(files, *, model=False):
     # No module, compiler, Lake project or search path from the shipment is loaded.
     package = {"Certificate.lean": "import Expected\n"}
     if "abi.json" in files:
         package["abi.json"] = files["abi.json"].decode("utf-8")
+    expected, proof = request(files, model=model)
+    checked, audit = auto_trust.instrument(proof, "native" if model else None, ("Request",))
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
-        abi = verify.replay(package, Path(tmp), *request(files))
-    return abi.encode("utf-8")
+        abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit)
+    if audit:
+        auto_trust.bind_proof(expected + proof.removeprefix("import Expected\n"), audit.report)
+    return abi.encode("utf-8"), audit.report if audit else {"policy": "kernel"}
+
+
+def certify(files):
+    return check(files)[0]
 
 
 def load(source, package):
@@ -100,11 +116,37 @@ def load(source, package):
     return files
 
 
+def compile_images(files, *, export):
+    """Untrusted compiler. The independent request checks both byte arrays."""
+    import market_replay as replay
+    sources = [files[name].decode("utf-8") for name in SOURCES]
+    plan, = replay.market.trade_plans([sources])
+    if isinstance(plan, str):
+        raise ValueError(plan)
+    code, labels, _ = replay.market.link_runtime(plan)
+    init = replay.market.lp.creation({"slots": [], "initial": []}, {}, code)
+    if export:
+        for name, image in zip(IMAGES, (init, code), strict=True):
+            files[name] = ("0x" + image.hex() + "\n").encode("ascii")
+    if tuple(images(files)) != (init, code):
+        raise ValueError("Market images differ from recompilation")
+    return sources, plan, code, labels, init
+
+
 def emit(source):
     files = read(source, SOURCES)
-    for name in IMAGES:
-        files[name] = b"0x" + bounded(ROOT / "backend" / f"market.{name}", 100000)
+    compile_images(files, export=True)
     return files
+
+
+def model_delivery(source, folder, create):
+    files = emit(source) if create else load(source, folder)
+    lake_build.build(MODEL, "FormalEVM.DSL.Service.Json")
+    abi, trust = check(files, model=True)
+    if create:
+        files["abi.json"] = abi
+        write(files, folder)
+    return files, trust
 
 
 def write(files, output):

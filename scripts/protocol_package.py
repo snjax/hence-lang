@@ -7,14 +7,14 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOLS = {
-    "market": "Market.Delivery for the reference sources, recorded calls and separated storage",
+    "market": "Market.Delivery for the reference model, recorded calls and separated storage",
     "market-slices": "PARTIAL Market.Replay.Certified for equivalent imports and edited actions, storage history from inputs with reached child results, Program.admits for every successful return, no whole-world lifetime theorem",
     "three-pool-linked": "ThreePool.Linked with one LP and three identical coin runtimes, represented states and separated keys",
     "three-pool": "ThreePool reference lifetime, external interfaces assumed, no linked token images",
 }
 
 
-def selected(engine, source):
+def selected(engine, source, *, model=False):
     import verify_market as market
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
@@ -22,10 +22,11 @@ def selected(engine, source):
             return {pool.RATE: pool.bounded(source, 4096)}
         return pool.approved(source)
     files = market.read(source, market.SOURCES)
-    if engine == "market":
+    if engine == "market" and not model:
         for name, data in market.read(ROOT / "examples/historical", market.SOURCES).items():
             if files[name] != data:
-                raise ValueError(f"{engine} requires the reference {name}")
+                raise ValueError(f"{engine} requires the reference {name} in kernel mode. "
+                                 "Use --trust native to check equivalent DSL sources.")
     return files
 
 
@@ -58,6 +59,14 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
   match DSL.Exchange.Full.elaborateSources shares base actions with
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
   | .error reason => throw (IO.userError reason)
+"""
+        if engine == "market":
+            modules += ("FormalEVM.DSL.Exchange.Full",)
+            program += """
+#eval show IO Unit from do
+  let deps := DSL.Exchange.Full.dependencies shares base
+  unless (DSL.Service.parse actions deps).toOption == some DSL.Exchange.Full.program do
+    throw (IO.userError "Different Exchange model")
 """
     lake_build.build(*modules, stdout=subprocess.DEVNULL)
     imports = "".join(f"import {mod}\n" for mod in modules)
@@ -128,7 +137,7 @@ def linked_pool(source, folder, create, *, gas=False, trace=None):
     return report
 
 
-def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False):
+def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False, model=False):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
@@ -146,10 +155,12 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         report = replay_reference(engine, source, folder, create, gas=gas, trace=trace)
         report["lpRate"] = {"numerator": n, "denominator": d}
         return report
-    return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare)
+    return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare,
+                            model=model)
 
 
-def replay_reference(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False):
+def replay_reference(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False,
+                     model=False):
     if engine == "three-pool-linked":
         return linked_pool(source, folder, create, gas=gas, trace=trace)
     if engine == "market-slices":
@@ -157,19 +168,22 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
         return run(source, folder, export=create, history=history, trace=trace, compare=compare)
     if engine == "market":
         import verify_market as market
-        scope = "Market.Delivery"
+        scope = "Market.ModelDelivery" if model else "Market.Delivery"
         if trace is not None:
             from verify_market_history import certify
-            # The joint statement already includes Market.Delivery. Reuse its
-            # ABI and trust audit instead of proving the same bytes twice.
+            # The joint statement covers the model, images and network.
             files = market.emit(source) if create else market.load(source, folder)
-            abi, summary, trust = certify(files, trace, None, compare=compare)
+            abi, summary, trust = certify(files, trace, None, compare=compare, model=model)
             if create:
                 files["abi.json"] = abi
                 market.write(files, folder)
             return dict(scope=scope, trust=trust,
                         sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()},
                         replay=dict(**summary, certificateSHA256=trust["sourceProofSHA256"]))
+        if model:
+            files, trust = market.model_delivery(source, folder, create)
+            return dict(scope=scope, trust=trust,
+                        sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
         files = market.run(source, folder, create=create)
     else:
         from verify_three_pool import run
@@ -198,14 +212,15 @@ def perform(args):
     for name, value in vars(args).items():
         if name not in supported and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
-    policy = "native" if trace is not None or engine in ("market-slices", "three-pool-linked") else None
+    model = engine == "market" and getattr(args, "trust", None) == "native"
+    policy = "native" if trace is not None or model or engine in ("market-slices", "three-pool-linked") else None
     if args.command != "explain" and args.trust != policy:
         if policy:
             raise ValueError(f"{engine} requires --trust native")
         raise ValueError(f"{engine} uses kernel replay only, omit --trust")
     print(f"Profile  {engine} ({PROTOCOLS[engine]})", flush=True)
     print(f"Trust    {policy or 'kernel'}", flush=True)
-    files = selected(engine, args.source)
+    files = selected(engine, args.source, model=model or args.command == "explain")
     if args.command == "explain":
         return explain(engine, files)
     target = args.package.absolute()
@@ -219,7 +234,7 @@ def perform(args):
             (source / name).write_bytes(data)
         if trace is not None:
             trace = snapshot_trace(engine, trace, source / "receipts", compare)
-        options = dict(gas=gas, history=history, trace=trace, compare=compare)
+        options = dict(gas=gas, history=history, trace=trace, compare=compare, model=model)
         if create:
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:

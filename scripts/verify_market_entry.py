@@ -548,18 +548,8 @@ end FormalEVM.Request
 
 
 def regenerate(files, *, export):
-    sources = [files[name].decode("utf-8") for name in package.SOURCES]
-    plan, = replay.market.trade_plans([sources])
-    if isinstance(plan, str):
-        raise ValueError(plan)
-    code, labels, _ = replay.market.link_runtime(plan)
-    init = replay.market.lp.creation({"slots": [], "initial": []}, {}, code)
-    if export:
-        for name, image in zip(package.IMAGES, (init, code)):
-            files[name] = ("0x" + image.hex() + "\n").encode("ascii")
     # Prevent changes in byte ranges outside the partial proof.
-    if tuple(package.images(files)) != (init, code):
-        raise ValueError("Market images differ from recompilation")
+    sources, plan, code, labels, init = package.compile_images(files, export=export)
     proof = replay.certificate(sources[-1], plan, code, labels, init=init, standalone=False)
     return proof + SOURCE_BINDING
 
