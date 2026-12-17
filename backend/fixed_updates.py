@@ -497,8 +497,8 @@ def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=Fa
 
 
 def needs_sequence(row):
-    """A guarded move can carry either empty or custom revert data."""
-    return bool(row.get("errors")) or "moveBase" in row
+    """Pair writes replay typed failures directly in the local memory trace."""
+    return ("pairBase" not in row and bool(row.get("errors"))) or "moveBase" in row
 
 
 def pair_guard(row, denied):
@@ -525,8 +525,6 @@ def _validate_errors(row):
         raise ValueError("expected a guard error map")
     if not errors:
         return
-    if "pairBase" in row:
-        raise ValueError("typed delegated guards require pair-aware replay")
     if type(row.get("ack", False)) is not bool or row.get("before") or "senderBase" in row:
         raise ValueError("typed guards require an ordinary void or bool update")
     guards = {str(i) for i, (op, _, _) in enumerate(row["tests"]) if op in ("eq", "lt", "le")}
@@ -653,11 +651,24 @@ def _indexed_row(row):
         return row
     grant = (row["types"] == ["address", "uint256"] and not row["tests"]
              and row["writes"] == [[2, ["arg", 1]]])
+    tests = row["tests"]
+    if errors := row.get("errors"):
+        # Only the source balance and the owner's grant are available on
+        # their respective failure edges. Never compile a pseudo-slot as
+        # a scalar storage key, or change the order of the two guards.
+        checks = (["le", ["arg", 2], ["slot", 2]], ["le", ["arg", 2], ["slot", 0]])
+        args = ([["caller", 0], ["slot", 2], ["arg", 2]],
+                [["arg", 0], ["slot", 0], ["arg", 2]])
+        if (len(errors) > 2 or tuple(tests[:len(errors)]) != checks[:len(errors)]
+                or any(errors.get(str(i), {}).get("args") != args[i] for i in range(len(errors)))):
+            raise ValueError("unsupported typed delegated guards")
+        tests = tests[len(errors):]
+        grant = False
     delegated = (row["types"] == ["address", "address", "uint256"]
                  and row["writes"] == [[2, ["temp", 0]]]
-                 and any(row["tests"] == [[op, ["slot", 2], ["arg", 2]]]
+                 and any(tests == [[op, ["slot", 2], ["arg", 2]]]
                          for op in ("sub", "subFinite")))
-    if "senderBase" in row or not (grant or delegated):
+    if "senderBase" in row or "moveBase" in row or not (grant or delegated):
         raise ValueError("unsupported pair update plan")
     # The hash input remains in the first two words through the log.
     return dict(row, log_offset=64)
@@ -698,22 +709,51 @@ def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=Fa
     emit(f"{_debit(reject, compact)} SWAP1 SSTORE")
 
 
-def _pair_effects(row, emit, reject):
+def _guarded_spend(row, emit, reject, prefix):
+    """On success keep [available, key, amount] for the usual checked debit.
+
+    On failure the selected balance is on top. Append the denial after the
+    hash input, preserving the two memory words the lifted trace records.
+    """
+    emit(f"{fixed.pair_key('4 LOAD', 'CALLER')} DUP1 SLOAD")
+    faults = []
+    for i in range(len(row["errors"])):
+        err = row["errors"][str(i)]
+        label = f"{prefix}_{i}"
+        if i:
+            emit(f"4 LOAD {row['pairBase']} ADD SLOAD")
+        emit(f"DUP1 68 LOAD GT @{label} JUMPI")
+        if i:
+            emit("POP")
+        owner = source_word(err["args"][0])
+        faults.append(f"{label}: DEST {err['selector']} 64 STORE {owner} 96 STORE "
+                      "128 STORE 68 LOAD 160 STORE 100 92 REVERT")
+    mask = "DUP2 1 ADD ISZERO 8 SHL SHR " if row["tests"][-1][0] == "subFinite" else ""
+    emit(f"DUP3 {mask}SWAP1 {_debit(reject, False)} SWAP1 SSTORE")
+    return faults
+
+
+def _pair_effects(row, emit, reject, prefix):
     if not row["tests"]:
         emit(f"36 LOAD {fixed.pair_key('CALLER', '4 LOAD')} SSTORE")
-        return
+        return ()
     base = row["pairBase"]
     emit("68 LOAD")
-    _spend(row, emit, reject, "4 LOAD")
+    faults = ()
+    if row.get("errors"):
+        faults = _guarded_spend(row, emit, reject, prefix)
+    else:
+        _spend(row, emit, reject, "4 LOAD")
     debit = f"{checked.GUARDS['SUB!']} {reject} SWAP1 SSTORE"
     emit(f"4 LOAD {base} ADD DUP2 DUP2 SLOAD {debit}")
     # Read after debit, including when owner == dst. All failed checks revert.
     emit(f"36 LOAD {base} ADD SWAP1 DUP2 SLOAD {checked.GUARDS['ADD!']} {reject} SWAP1 SSTORE")
+    return faults
 
 
 def indexed_log(row):
     """Can the arguments used for the writes also feed the final LOG3?"""
-    if len(row["logs"]) != 1 or ("senderBase" not in row and "pairBase" not in row):
+    if row.get("errors") or len(row["logs"]) != 1 or ("senderBase" not in row and "pairBase" not in row):
         return False
     if row.get("log_offset", 0) != (64 if "pairBase" in row else 0):
         return False
@@ -1000,8 +1040,10 @@ class Updates:
             _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys, skip_label, invert_max)
             return
         if "pairBase" in row:
-            _pair_effects(row, emit, reject)
+            faults = _pair_effects(row, emit, reject, f"fault{self.names.index(name)}")
             emit_effects(dict(row, tests=[], writes=[]), emit, reject, done, event)
+            for fault in faults:
+                emit(fault)
             return
         if "senderBase" in row:
             # Read dst after the debit so aliases still check available funds.
