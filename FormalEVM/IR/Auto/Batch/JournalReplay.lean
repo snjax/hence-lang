@@ -252,6 +252,22 @@ def Catalogued (d : Option Deployment) (token : Address) (books : List Book)
       ((catalog dom).covers token (visits qs) = true →
         ServiceReplay.Linked ((catalog dom).peer token ()) initial qs k)
 
+/-- Initial readiness is independent of the choice of methods for the journal. -/
+theorem readyPeer {init rt : Bytes} {peers : Images} {txs : List Transaction}
+    {roots : List Root} {token : Address} {c : Leaf.Catalog Unit} {initial : DSL.State}
+    {a : Deployment} (start : installed init rt peers txs token c = true ∧
+      Initialized init rt peers txs roots token c [] () initial)
+    (deployed : deploy ((init,rt)::peers) txs roots = some a) :
+    (c.peer token ()).ready a.entry initial := by
+  obtain ⟨image,d,s,fee,head,mid,found,created,first,repr,_⟩ := start
+  simp only [installed,found,Option.any_some,decide_eq_true_eq] at image
+  cases Option.some.inj (show some ([],Creation.activate d.request.addr rt s d.peers {}) = _ from first)
+  simp only [deploy,bind,Option.bind,pure,Pure.pure,found,created] at deployed
+  split at deployed <;> try contradiction
+  split at deployed <;> try contradiction
+  cases Option.some.inj deployed
+  exact ⟨image.2.1,(Creation.others image.1).1.trans image.2.2,repr⟩
+
 theorem catalogued {init rt : Bytes} {peers : Images} {txs : List Transaction}
     {roots : List Root} {token : Address} {books : List Book} {catalog : Catalogs} {initial : DSL.State}
     (start : ∀ d, installed init rt peers txs token (catalog d) = true ∧
@@ -263,16 +279,9 @@ theorem catalogued {init rt : Bytes} {peers : Images} {txs : List Transaction}
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp separated).1 token (.head _)⟩
   refine ⟨_,_,_,dom,deployed,played,rfl,?_⟩
   intro covered
-  obtain ⟨image,d,s,fee,head,mid,found,created,first,repr,_⟩ := start dom
-  simp only [installed,found,Option.any_some,decide_eq_true_eq] at image
-  cases Option.some.inj (show some ([],Creation.activate d.request.addr rt s d.peers {}) = _ from first)
-  simp only [deploy,bind,Option.bind,pure,Pure.pure,found,created] at deployed
-  split at deployed <;> try contradiction
-  split at deployed <;> try contradiction
-  cases Option.some.inj deployed
   have visit (f : Frame) (mem : f ∈ visits qs) :=
     of_decide_eq_true (List.all_eq_true.mp covered f mem)
-  refine ServiceReplay.link _ ⟨image.2.1,(Creation.others image.1).1.trans image.2.2,repr⟩ played ?_ ?_
+  refine ServiceReplay.link _ (readyPeer (start dom) deployed) played ?_ ?_
   · exact fun q mem own =>
       ⟨(direct q mem).trans own, visit _ (List.mem_flatMap.mpr ⟨q,mem,.head _⟩) own⟩
   · exact fun q mem o reached =>
