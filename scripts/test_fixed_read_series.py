@@ -30,11 +30,14 @@ def wrong_formula(folder):
     # lift must still prove the checked expression at both continuations.
     discover = fixed_formula.discover
 
-    def change(*args):
-        plans, savings = discover(*args)
+    def change(*args, **kwargs):
+        plans, savings = discover(*args, **kwargs)
         pair, = plans
         assert pair.formula and "997 " in pair.formula.body
-        assert savings == {"quoteX": -21, "quoteY": -21, "sellX": -33, "sellY": -33}
+        # The compact schedule removes two DUP instructions on either path.
+        credit = 6 if pair.formula.retired else 0
+        assert savings == {"quoteX": -21 + credit, "quoteY": -21 + credit,
+                           "sellX": -33 + credit, "sellY": -33 + credit}
         body = pair.formula.body.replace("997 ", "996 ")
         return (replace(pair, formula=replace(pair.formula, body=body)),), savings
 
