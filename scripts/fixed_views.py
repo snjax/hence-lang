@@ -564,12 +564,33 @@ end FormalEVM.FixedRequest
     return boot, proof.replace("decide +kernel", tactics.closed)
 
 
-def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffix=False):
+def image_literals(boot, code, inline):
+    # Expected owns these literals. Certificate has separate declarations, so a
+    # proof for different bytes still fails to inhabit Delivery in Request.
+    if inline:
+        return "", f"{list(boot)} {list(code)}"
+    return (f"def pinnedInit : Bytes := {list(boot)}\ndef pinnedRuntime : Bytes := {list(code)}\n",
+            "pinnedInit pinnedRuntime")
+
+
+def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffix=False,
+                inline_images=False, archive=None):
+    # Accept the previous spelling only on exact equality with a freshly
+    # generated statement. Neither spelling takes Lean text from the package.
+    if archive is not None and (archive / "Expected.lean").is_file():
+        previous = obligations(source, ns, boot, code, remote=remote,
+                               allow_constructor_suffix=allow_constructor_suffix, inline_images=True)
+        data = previous[0].encode()
+        with (archive / "Expected.lean").open("rb") as src:
+            if src.read(len(data) + 1) == data:
+                return previous
+
     # The local source selects the history theorem, irrespective of whether
     # the candidate package supplied its assumptions manifest.
     if pair_layout(source):
         import fixed_pair_certificate
         return fixed_pair_certificate.obligations(source, ns, boot, code, local=not remote,
+                                                  inline_images=inline_images,
                                                   allow_constructor_suffix=allow_constructor_suffix)
     # The trusted proposition pins the opt-in separately from the compiler's
     # proposed plan. Exact packages retain their original obligation and bytes.
@@ -578,17 +599,18 @@ def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffi
     dsl = "_root_." + ns
     goal = "TotalWithPeers" if remote else "Total"
     imports = "".join(f"import FormalEVM.{m}\n" for m in MIXED) if remote else ""
+    declarations, images = image_literals(boot, code, inline_images)
     expected = imports + source + f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
-def Delivery : Prop :=
+{declarations}def Delivery : Prop :=
   ∃ p inv router gs ready,
-    Timed.Certified {list(boot)} {list(code)} p {dsl}.init slots inv router events
+    Timed.Certified {images} p {dsl}.init slots inv router events
       {dsl}.methods gs ready ∧
-    Timed.{goal} {list(boot)} {list(code)} p {dsl}.init slots inv router
+    Timed.{goal} {images} p {dsl}.init slots inv router
       {dsl}.methods gs ready ∧
-    Timed.FixedNetwork.Deployments {list(boot)} {list(code)} p {dsl}.init slots inv router
+    Timed.FixedNetwork.Deployments {images} p {dsl}.init slots inv router
       {dsl}.methods gs ready ∧
 {mode}    (∀ s, inv s → condition s) ∧
     (∀ a s, ready a s → condition a)
@@ -756,7 +778,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False,
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
                      stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
-                     optimize=False, require_guard=False, allowance_history=()):
+                     optimize=False, require_guard=False, allowance_history=(), inline_images=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -814,7 +836,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         if paired:
             raise ValueError("shared arithmetic does not support pair storage")
         import fixed_shared
-        return fixed_shared.package(action, path, directory, trust, source,
+        return fixed_shared.package(action, path, directory, trust, source, inline_images=inline_images,
                                     arithmetic="DSL.Fixed.Arithmetic" in shared,
                                     allow_constructor_suffix=allow_constructor_suffix,
                                     expected_calls=expected_calls, call_weights=call_weights)
@@ -938,7 +960,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     boot, proof = certificate(*args, split=paired or action != "renew", pairs=groups,
                               book=bool(address_modules(program)))
     code = out.code
-    expected, binding = obligations(source, path.stem, boot, code, remote=remote,
+    expected, binding = obligations(source, path.stem, boot, code, remote=remote, inline_images=inline_images,
+                                    archive=directory if action in ("renew", "verify") else None,
                                     allow_constructor_suffix=allow_constructor_suffix)
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": code.hex()+"\n",
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
@@ -1030,7 +1053,7 @@ def _verify(path, directory, trust, program, *, gas=False, requests=None):
     build_modules(*(MIXED if remote or extra else ()), *extra, *shared_modules(program),
                   *address_modules(program), gas=gas)
     expected, binding = obligations(_prelude(path.stem, program), path.stem, boot, code,
-                                    remote=remote, allow_constructor_suffix=_suffix_hint(boot))
+                                    remote=remote, allow_constructor_suffix=_suffix_hint(boot), archive=directory)
 
     def regenerate():
         files = generate_package("verify", path, directory, trust, program, mixed_built=True)

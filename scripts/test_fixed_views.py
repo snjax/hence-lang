@@ -47,6 +47,10 @@ def reject_binding(src, folder):
     boot = bytes.fromhex(files["creation.hex"])
     code = bytes.fromhex(files["runtime.hex"])
     assert boot.endswith(code)
+    expected = files["Expected.lean"]
+    assert expected.count(str(list(boot))) == expected.count(str(list(code))) == 1
+    assert expected.count("pinnedInit pinnedRuntime") == 3
+    assert "pinnedRuntime" not in files["Certificate.lean"]
     # Keep constructor and runtime mutually consistent while reusing the wrong proof.
     bad = bytes([code[0] ^ 1]) + code[1:]
     expected, _ = compiler.obligations(compiler.prelude(src), src.stem,

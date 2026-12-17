@@ -137,7 +137,7 @@ class SharedFiles(dict):
 
 
 def package(action, path, directory, trust, source, *, expected_calls, call_weights, arithmetic=False,
-            allow_constructor_suffix=False):
+            allow_constructor_suffix=False, inline_images=False):
     ns = path.stem
     group, plan, abi, order, getters, updates, methods = propose(source, ns, arithmetic=arithmetic)
     if action == "explain":
@@ -176,7 +176,8 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
     parts = dict(plan)
     del parts["width"]
     boot = constructor.creation(out.code, **parts)
-    expected, binding = views.obligations(source, ns, boot, out.code,
+    expected, binding = views.obligations(source, ns, boot, out.code, inline_images=inline_images,
+                                          archive=directory if match is not None else None,
                                           allow_constructor_suffix=allow_constructor_suffix)
     proof = "import Expected\n"
     proof += image.certificate(out, group, None if arithmetic else image.ramp, namespace="FormalEVM.FixedRequest.Image",

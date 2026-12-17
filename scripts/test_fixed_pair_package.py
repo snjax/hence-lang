@@ -103,6 +103,14 @@ def exercise(folder, name, program, *, remote, cancun):
             check_frames(out, methods, remote)
         files = {k: data for k, data in files.items() if k != "trust.json"}
         expected = files["Expected.lean"]
+        boot, code = (bytes.fromhex(files[k + ".hex"]) for k in ("creation", "runtime"))
+        assert expected.count(str(list(boot))) == expected.count(str(list(code))) == 1
+        assert expected.count("pinnedInit pinnedRuntime") == 4
+        assert "pinnedRuntime" not in files["Certificate.lean"]
+        inline, binding = views.obligations(views.prelude(path), name, boot, code, remote=remote,
+                                            allow_constructor_suffix=remote, inline_images=True)
+        assert inline.count(f"{list(boot)} {list(code)}") == 4
+        assert files["Request.lean"] == binding
         assert "Batch.PairCertificate " in expected and "Batch.PairHistory.Total " in expected
         assert "Batch.PairNetwork.Deployments " in expected
         assert "Batch.PairHistory.Callbacks " in expected
@@ -129,9 +137,16 @@ def exercise(folder, name, program, *, remote, cancun):
             manifest.write_text(json.dumps(weakened, sort_keys=True, indent=2) + "\n")
             reject("assumptions.json differs", generate, action)
             manifest.write_text(files["assumptions.json"])
-            (out / "Expected.lean").write_text(expected.replace("PairHistory.Total", "PairCertificate"))
-            reject("Expected.lean differs", generate, action)
-            (out / "Expected.lean").write_text(expected)
+            target = out / "Expected.lean"
+            target.write_text(inline)
+            assert generate(action) == files | {"Expected.lean": inline}
+            corrupt = bytes([code[0] ^ 1]) + code[1:]
+            for goal in (inline, expected):
+                for altered in (goal.replace("PairHistory.Total", "PairCertificate"),
+                                goal.replace(str(list(code)), str(list(corrupt)), 1), goal + "\n"):
+                    target.write_text(altered)
+                    reject("Expected.lean differs", generate, action)
+            target.write_text(expected)
 
 
 if __name__ == "__main__":

@@ -116,13 +116,16 @@ def network_proof(certificate, mode):
     return f"IR.Auto.Batch.PairNetwork.deployments {certificate} {policy}"
 
 
-def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False, callbacks=True):
+def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False, callbacks=True,
+                inline_images=True):
     """Only the archive reader for pre-v3 releases omits the callback theorem."""
+    from fixed_views import image_literals
     if type(allow_constructor_suffix) is not bool:
         raise ValueError("expected a boolean constructor suffix mode")
     mode, total = entry_proof(code, local)
     dsl = "_root_." + ns
-    inputs = f"""{list(boot)} {list(code)} p {dsl}.init slots pairBase condition
+    declarations, images = image_literals(boot, code, inline_images)
+    inputs = f"""{images} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""
     imports, claim, witness = local_claim(dsl, local)
     module = "Reentry" if callbacks else "PairNetwork"
@@ -132,7 +135,7 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
-def Delivery : Prop :=
+{declarations}def Delivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {inputs} ∧
     Batch.PairHistory.Total {inputs} ∧
