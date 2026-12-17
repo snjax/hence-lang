@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOLS = {
+    "market-factory": "AtomicFactory with a linked reference Market, all CREATE budgets and fresh cold setup",
     "market": "Market.Delivery for the reference model, recorded calls and separated storage",
     "market-slices": "PARTIAL Market.Replay.Certified for equivalent imports and edited actions, storage history from inputs with reached child results, Program.admits for every successful return, no whole-world lifetime theorem",
     "three-pool-linked": "ThreePool.Linked with one LP and three identical coin runtimes, represented states and separated keys",
@@ -22,9 +23,11 @@ def selected(engine, source, *, model=False):
             return {pool.RATE: pool.bounded(source, 4096)}
         return pool.approved(source)
     files = market.read(source, market.SOURCES)
-    if engine == "market" and not model:
+    if engine in ("market", "market-factory") and not model:
         for name, data in market.read(ROOT / "examples/historical", market.SOURCES).items():
             if files[name] != data:
+                if engine == "market-factory":
+                    raise ValueError(f"{engine} requires the reference {name}")
                 raise ValueError(f"{engine} requires the reference {name} in kernel mode. "
                                  "Use --trust native to check equivalent DSL sources.")
     return files
@@ -60,6 +63,13 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
   | .error reason => throw (IO.userError reason)
 """
+        if engine == "market-factory":
+            modules += ("FormalEVM.DSL.AtomicFactory", "FormalEVM.DSL.Json")
+            program += """
+#eval show IO Unit from do
+  let cfg := DSL.AtomicFactory.market
+  IO.println ("FACTORY " ++ (DSL.abiJson {functions := [cfg.lookupABI, cfg.createABI]}).compress)
+"""
         if engine == "market":
             modules += ("FormalEVM.DSL.Exchange.Full", "FormalEVM.IR.Auto.ServiceEquiv")
             program += """
@@ -75,6 +85,9 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
     if result.returncode:
         raise ValueError((result.stdout + result.stderr).strip())
     abi, = [json.loads(line[4:]) for line in result.stdout.splitlines() if line.startswith("ABI ")]
+    if engine == "market-factory":
+        parent, = [json.loads(line[8:]) for line in result.stdout.splitlines() if line.startswith("FACTORY ")]
+        print("Factory  " + ", ".join(e["name"] for e in parent if e["type"] == "function"))
     methods = [e["name"] for e in abi if e["type"] == "function"]
     if any(e["type"] == "receive" for e in abi):
         methods.append("receive()")
@@ -166,6 +179,9 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
                      model=False, requests=None):
     if engine == "three-pool-linked":
         return linked_pool(source, folder, create, gas=gas, trace=trace, requests=requests)
+    if engine == "market-factory":
+        import verify_atomic_factory as factory
+        return factory.package(source, folder, create, history=history)
     if engine == "market-slices":
         from verify_market_entry import run
         return run(source, folder, export=create, history=history, trace=trace, compare=compare)
@@ -208,8 +224,8 @@ def perform(args):
     if compare and (trace is None or engine not in ("market", "market-slices")):
         raise ValueError("--compare requires market or market-slices with --replay DIR")
     if history is not None:
-        if engine != "market-slices":
-            raise ValueError("--history requires --engine market-slices")
+        if engine not in ("market-slices", "market-factory"):
+            raise ValueError("--history requires --engine market-slices or market-factory")
         from verify_market import bounded
         history = bounded(history, 1000000)
     supported = {"source", "command", "engine", "package", "trust", "gas", "history", "replay", "compare", "requests"}
@@ -217,7 +233,7 @@ def perform(args):
         if name not in supported and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
     model = engine == "market" and getattr(args, "trust", None) == "native"
-    policy = "native" if trace is not None or model or engine in ("market-slices", "three-pool-linked") else None
+    policy = "native" if trace is not None or model or engine in ("market-slices", "market-factory", "three-pool-linked") else None
     if args.command != "explain" and args.trust != policy:
         if policy:
             raise ValueError(f"{engine} requires --trust native")

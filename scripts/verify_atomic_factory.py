@@ -23,7 +23,7 @@ import verify_market as market
 ROOT = verify.ROOT
 sys.path.insert(0, str(ROOT))
 MODULES = ("FormalEVM.IR.Auto.AtomicFactory", "FormalEVM.Market.Delivery",
-           "FormalEVM.IR.Auto.FactoryRun", "FormalEVM.DSL.Json", "FormalEVM.DSL.Service.Json")
+           "FormalEVM.Registry.SetupAdapter", "FormalEVM.DSL.Json", "FormalEVM.DSL.Service.Json")
 
 
 def quantity(n, bits=64):
@@ -130,7 +130,8 @@ def Required : Prop :=
   IR.Auto.FactoryEntry.Lookup net.cfg codeFactory {lookup_base} ∧
   IR.Auto.FactoryEntry.Duplicate net.cfg codeFactory {sites["create"][1] + 18} ∧
   IR.Auto.FactoryEntry.ToCreate net.cfg codeFactory boot body {make} ∧
-  IR.Auto.FactoryRun.AllCreates net.cfg codeFactory boot body {make}{history}
+  IR.Auto.FactoryRun.AllCreates net.cfg codeFactory boot body {make} ∧
+  Registry.Setup.Adapter.Creates net.cfg codeFactory boot {make}{history}
 
 #eval IO.println ("ABI " ++ (Lean.Json.mkObj [
   ("factory", DSL.abiJson {{functions := [net.cfg.lookupABI,net.cfg.createABI]}}),
@@ -158,7 +159,8 @@ theorem delivered : Required :=
     exact ⟨Market.delivery,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
       dispatch.duplicate guardOK,toCreate,
-      IR.Auto.FactoryRun.allCreates toCreate copied tailOK createsCONCRETE⟩
+      IR.Auto.FactoryRun.allCreates toCreate copied tailOK creates,
+      Registry.Setup.Adapter.creates creates Registry.setupSelectorCONCRETE⟩
 #print axioms delivered
 end FormalEVM.Request
 """
@@ -182,6 +184,64 @@ def certify(files, boot, code, report, out):
     proof, audit, _ = replay(files, boot, code, report)
     auto_trust.publish(out, proof, audit)
     return audit
+
+
+def encoded(value):
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
+def package(source, folder, create, *, history=None):
+    """Rebuild the obligation from frozen sources and both supplied pairs of images.
+
+    The package certificate is evidence to compare, never input to Lean.
+    A history, when requested, is pinned by the caller independently of the package.
+    """
+    report = json.loads(history, object_pairs_hook=verify.unique) if history is not None else None
+    if history is not None and not isinstance(report, dict):
+        raise ValueError("Expected a factory history object")
+    artifacts = market.read(source, market.SOURCES)
+    if history is not None:
+        artifacts["history.json"] = history
+    if create:
+        from backend.atomic_factory import build
+        files = dict(artifacts)
+        market.compile_images(files, export=True, equivalent=True)
+        boot, code = build(next(market.images(files)), compact=True)
+        for name, image in zip(market.IMAGES, (boot, code), strict=True):
+            artifacts[name] = f"0x{image.hex()}\n".encode()
+        for name in market.IMAGES:
+            artifacts["exchange." + name] = files[name]
+    else:
+        names = {*artifacts, *market.IMAGES, *("exchange." + k for k in market.IMAGES),
+                 "abi.json", "exchange.abi.json", "Certificate.lean", "Certificate.lean.trust.json"}
+        if {p.name for p in folder.iterdir()} != names:
+            raise ValueError("Unexpected factory package contents")
+        snapshot = {k: market.bounded(folder / k, 8_000_000 if k.startswith("Certificate.") else 1_000_000)
+                    for k in names}
+        for name, data in artifacts.items():
+            if data != snapshot[name]:
+                raise ValueError(f"Different factory input {name}")
+        files = dict(artifacts)
+        for name in market.IMAGES:
+            artifacts[name] = snapshot[name]
+            files[name] = artifacts["exchange." + name] = snapshot["exchange." + name]
+        boot, code = market.images(artifacts)
+    _, body = market.images(files)
+    lake_build.build(*MODULES)
+    proof, audit, abi = replay(files, boot, code, report)
+    artifacts.update({"abi.json": encoded(abi["factory"]), "exchange.abi.json": encoded(abi["exchange"]),
+                      "Certificate.lean": proof.encode(), "Certificate.lean.trust.json": encoded(audit)})
+    if create:
+        market.write(artifacts, folder)
+    else:
+        for name, data in artifacts.items():
+            if data != snapshot[name]:
+                raise ValueError(f"Different factory artifact {name}")
+    return dict(scope="Market.Delivery+AtomicFactory.AllCreates", trust=audit,
+                transactions=len(report["calls"]) if report is not None else 0,
+                sha256={k: hashlib.sha256(v).hexdigest() for k, v in artifacts.items()},
+                runtimeSHA256=dict(factory=hashlib.sha256(code).hexdigest(),
+                                   exchange=hashlib.sha256(body).hexdigest()))
 
 
 def main():

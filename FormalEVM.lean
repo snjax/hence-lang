@@ -259,6 +259,7 @@ import FormalEVM.Proof.Ledger.Package
 import FormalEVM.Registry.Anvil
 import FormalEVM.Registry.Market
 import FormalEVM.Registry.Setup
+import FormalEVM.Registry.SetupAdapter
 import FormalEVM.ThreePool.Entry
 import FormalEVM.ThreePool.Math.Pricing
 import FormalEVM.ThreePool.Solvers

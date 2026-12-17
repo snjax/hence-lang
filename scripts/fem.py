@@ -434,7 +434,7 @@ def main():
             cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,
                              help="for market and market-slices with --replay, also check the historical V1 run and prefix costs")
             cmd.add_argument("--history", type=Path, default=argparse.SUPPRESS,
-                             help="market-slices only: include a concrete deployment and request history in the certificate")
+                             help="market-slices or market-factory: include a concrete deployment and request history in the certificate")
             cmd.add_argument("--workload", type=Path,
                              help="auto only: select and replay measured images against weighted transactions")
             cmd.add_argument("--auto-pack", action="store_true",
@@ -569,8 +569,8 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
-    if args.command == "explain" and getattr(args, "trust", None) and args.engine != "market":
-        parser.error("explain --trust native requires --engine market")
+    if args.command == "explain" and getattr(args, "trust", None) and args.engine not in ("market", "market-factory"):
+        parser.error("explain --trust native requires --engine market or market-factory")
     if getattr(args, "rules", None) is not None:
         if len(args.rules) != 1:
             parser.error("specify --rules only once")
@@ -587,8 +587,8 @@ def main():
             parser.error("--requests requires --engine three-pool-linked or --engine fixed")
     if getattr(args, "compare", False) and (args.engine not in ("market", "market-slices") or not getattr(args, "replay", None)):
         parser.error("--compare requires market or market-slices with --replay DIR")
-    if getattr(args, "history", None) is not None and args.engine != "market-slices":
-        parser.error("--history requires --engine market-slices")
+    if getattr(args, "history", None) is not None and args.engine not in ("market-slices", "market-factory"):
+        parser.error("--history requires --engine market-slices or market-factory")
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
     if getattr(args, "call_history", None) is not None:
