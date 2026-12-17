@@ -108,7 +108,52 @@ theorem validates.sound (pass : validates check j f = true) (node : Coverage.Des
 
 end Batch.FrameReplay
 namespace ServiceReplay.ServiceRoots
-open Batch.FrameReplay
+open Batch.FrameReplay Proof
+
+/-- The journal already verifies payment and execution. Check which root was
+    called and its domain at the actual credited entry, even on rollback. -/
+def checkRoots (roots : List Bundle.Item) (admit : EntryCheck) (qs : List RecordedCall) : Bool :=
+  let sites := Bundle.sites roots
+  qs.all fun q => sites.contains q.frame.owner && q.frame.codeAt == q.frame.owner &&
+    admit q.entry q.frame
+
+/-- A completed run covers all reached frames, including discarded children.
+    Precompiles cannot have a successful run in this execution model. -/
+theorem ordinaryOfRun {j : State} {f : Frame} {o : Outcome}
+    (ran : Execution.run j f = some o) : Coverage.Ordinary j f := by
+  intro k g node
+  obtain ⟨_,child⟩ := node.receipt ran
+  exact (watchRun (protect := Executed) (fun _ h => h) rfl child).1.supported
+
+theorem checkRoots.sound {roots qs} {admit : EntryCheck} {allowed : Domain}
+    {j k : State} {inputs : List Request}
+    (domain : ∀ {k f}, admit k f = true → allowed k f)
+    (played : driveJournal j inputs = some (qs,k))
+    (pass : checkRoots roots admit qs = true) :
+    Admits roots allowed Coverage.Ordinary j inputs := by
+  induction inputs generalizing j qs with
+  | nil => trivial
+  | cons i rest ih =>
+    simp only [driveJournal,bind,Option.bind,pure,Pure.pure] at played
+    split at played
+    · contradiction
+    next funded =>
+      split at played
+      · contradiction
+      next o ran =>
+        dsimp only at played
+        split at played
+        · contradiction
+        next result tail =>
+          obtain ⟨_,_⟩ := result
+          cases played
+          simp only [checkRoots,List.all_cons,Bool.and_eq_true,List.contains_iff_mem,
+            beq_iff_eq,Request.record] at pass
+          obtain ⟨⟨⟨member,target⟩,fit⟩,more⟩ := pass
+          refine ⟨Classical.byContradiction funded,member,target,domain fit,ordinaryOfRun ran,?_⟩
+          intro a eq
+          cases Option.some.inj (ran.symm.trans eq)
+          exact ih tail more
 
 /-- A discarded parent, failed visit, or static entry needs no input proof.
     Only check the successful writable visits using the supplied ABI rule. -/

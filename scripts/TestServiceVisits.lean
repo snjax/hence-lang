@@ -6,21 +6,22 @@ namespace FormalEVM.TestServiceVisits
 open World World.Execution Proof IR IR.Auto IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots
 open Market.Replay DSL.Exchange.Full
 
--- A checker suffices in place of a quantified assumption on child inputs.
+-- Root and child inputs both follow from executable checks on the journal.
 example {actions boot base total w p} {d : Bundle.Item} {ds items : List Bundle.Item}
-    {j k : State} {qs : List RecordedCall} {inputs : List Request} {check : Domain}
+    {j k : State} {qs : List RecordedCall} {inputs : List Request}
     {frames : Address → List Frame}
     (h : Checked actions boot d.image base total w)
     (src : DSL.Service.Translation actions imports p) (sep : keysOk (frames d.target) = true)
-    (net : ServiceNetwork d ds j check)
+    (net : ServiceNetwork d ds j Coverage.Ordinary)
     (emptySlots : d.post.current = ({} : EVM.Storage.State).current)
-    (fit : Admits items (fun u f => Inputs (scopeOf (frames f.owner)) u f) check j inputs)
+    (roots : checkRoots items (fun u f => admitsFrame (frames f.owner) u f) qs = true)
     (played : driveJournal j inputs = some (qs,k))
     (children : checkChildren d.target w.preservesSlots (admitsFrame (frames d.target)) qs = true)
     (pass : safeVisits d.target w.preservesSlots qs = true) :
     Stable d.target qs :=
   h.stableOfAdmits (index := fun a => scopeOf (frames a)) src (keysOk.sound sep) net emptySlots
-    fit played (checkChildren.sound admitsFrame.sound children) pass
+    (checkRoots.sound admitsFrame.sound played roots) played
+    (checkChildren.sound admitsFrame.sound children) pass
 
 private def pay (owner value : UInt8) : Bytes :=
   [0x5f,0x5f,0x5f,0x5f,0x60,value,0x60,owner,0x5a,0xf1,0x50]
@@ -69,5 +70,24 @@ private def probe (owner : Address) (n : Nat := 0) (keep := true) :=
 #guard (driveJournal (world 0) [call 202 true]).map (fun (qs,_) =>
   let fs := inputFrames 100 (fun _ => true) qs
   (decide (scopeOf fs 7 8),decide (scopeOf fs 8 7))) == some (true,false)
+
+private def item (a : Address) : Bundle.Item :=
+  {target := a, init := [], image := [], limit := 0, paid := 0}
+
+-- The root checker observes the real balances after earlier settlements.
+-- A discarded predecessor cannot fund a later root. Reverted and discarded
+-- direct roots still require admission.
+private def roots (xs : List Request) :=
+  (driveJournal (world 0) xs).map fun (qs,_) =>
+    (checkRoots [item 200,item 100] (fun _ _ => true) qs,
+     checkRoots [item 200,item 100] (fun k f => f.owner != 100 || k.ledger.balance 100 == 7) qs,
+     checkRoots [item 200] (fun _ _ => true) qs)
+
+#guard roots [call 200 true,call 100 true] == some (true,true,false)
+#guard roots [call 200 false,call 100 true] == some (true,false,false)
+#guard roots [call 203 true] == some (false,false,false)
+#guard roots [call 100 false] == some (true,false,false)
+-- A call using another account's code cannot be accepted as a direct root.
+#guard roots [{frame := ⟨100,200,300,0,[],200000,false⟩}] == some (false,false,false)
 
 end FormalEVM.TestServiceVisits
