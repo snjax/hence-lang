@@ -152,14 +152,15 @@ def controls(linked):
         probes.extend(["ServiceNetwork", "ServiceRoots", "ServiceLeaves", "ServiceSlotPolicy", "ServiceVisits",
                        "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "ServiceRootInputs", "FundedInputs", "TokenPeers", "JournalTree"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity",
-                        "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts", "IR.Auto.Batch.ProjectTemplate",
+                        "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts", "IR.Auto.Batch.ProjectExecution",
+                        "IR.Auto.Batch.ProjectTemplate",
                         "IR.Auto.Batch.ProjectProviders"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
         modules.extend(["IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults"])
         probes.extend(["RoleShares", "RoleSeed", "RoleInventory", "PairDomain", "PairInterleave",
                        "PairMixedResults", "PairNetwork", "ServiceUnlocked", "ProjectNetwork", "ProjectSymbolic",
-                       "ProjectUpgrade", "ProjectContinuation", "ProjectProviders"])
+                       "ProjectUpgrade", "ProjectContinuation", "ProjectProviders", "ProjectExecution"])
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenPeer",
@@ -207,7 +208,7 @@ def main():
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
     for name in ("test_pool_scenario", "test_fixed_move_layout", "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",
-                 "test_fixed_share_payments", "test_value_replay"):
+                 "test_fixed_share_payments", "test_fixed_project_inputs", "test_value_replay"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
         run(sys.executable, "-B", "scripts/test_market_model.py")

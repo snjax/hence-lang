@@ -8,31 +8,27 @@ or external observations are supplied by the receipt. -/
 namespace FormalEVM.IR.Auto.Batch.StaticQueries
 open World
 
-/-- Restrict the dynamic ABI profile to canonical strings of up to two
-words. Never allocate or walk a list based on an unchecked calldata word. -/
+/-- Offsets are relative to the start of the tuple. Two strings may share
+    a slice and neither alignment, padding nor a canonical tail is required.
+    Check ranges in Nat before dropping any number of bytes from the input. -/
 def arguments (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List Nat) := do
   let head := 32 * a.params.length
   if bs.length < head then throw "short writer calldata"
   let mut pos := 0
-  let mut tail := head
   let mut vs := []
   for p in a.params do
     let word := EVM.read 32 (bs.drop pos)
     match p with
     | .scalar => vs := DSL.Bounded.Value.scalar word :: vs
     | .text n =>
-      if n > 64 || word != tail || tail + 32 > bs.length then throw "invalid writer offset"
-      let len := EVM.read 32 (bs.drop tail)
-      tail := tail + 32
+      if n > 64 then throw "unsupported writer capacity"
+      if word ≥ 2^64 || word + 32 > bs.length then throw "invalid writer offset"
+      let slice := bs.drop word
+      let len := EVM.read 32 slice
       if len > n then throw "oversized writer string"
-      let width := 32 * EVM.words len
-      if tail + width > bs.length then throw "truncated writer string"
-      let data := (bs.drop tail).take width
-      if (data.drop len).any (· != 0) then throw "nonzero writer padding"
-      vs := .text (data.take len) :: vs
-      tail := tail + width
+      if word + 32 + len > bs.length then throw "truncated writer string"
+      vs := .text ((slice.drop 32).take len) :: vs
     pos := pos + 32
-  if tail != bs.length then throw "unexpected writer suffix"
   let some args := a.args vs.reverse | throw "invalid writer arguments"
   return args
 

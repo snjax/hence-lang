@@ -210,7 +210,7 @@ def replay_report(history, trust, requests=None):
     if queries := lp_queries(history):
         lp.update(methods=14, excluded=[], queries=dict(
             method="set_name", visits=queries, scope="supplied trace only",
-            requires=["canonical bounded strings", "isolated STATICCALL to deployed pool view"],
+            requires=["ABI-decodable bounded strings", "isolated STATICCALL to deployed pool view"],
             check="executed query, client DSL reply and logical LP string values"))
         writable = lp_history["writable"]
         writable["sampledVisits"] -= queries

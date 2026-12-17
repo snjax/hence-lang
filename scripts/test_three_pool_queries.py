@@ -21,6 +21,11 @@ def rename(title, ticker):
     return f"0xe1430e06{64:064x}{64+len(first)//2:064x}" + first + payload(ticker)
 
 
+def shared(data):
+    # One unaligned slice for both strings, without the right padding.
+    return f"0xe1430e06{65:064x}{65:064x}ff{len(data):064x}" + data.hex()
+
+
 def history(package):
     def read(file):
         return bytes.fromhex(file.read_text().strip().removeprefix("0x"))
@@ -54,8 +59,15 @@ def history(package):
         node.tx(lp, rename(b"short", b"ok"))
         node.tx(lp, "0x06fdde03")
         node.tx(lp, "0x95d89b41")
+        node.tx(lp, shared(b"a\x00\xff"))
+        node.tx(lp, "0x06fdde03")
+        node.tx(lp, "0x95d89b41")
+        node.tx(lp, rename(b"abc", b"xyz")[:-58] + "ff"*30)
+        node.tx(lp, "0x95d89b41")
         rows, gas = record(node.rpc, tuple(codes), codes, methods)
-    assert [r["ok"] for r in rows if r["method"] == "set_name"] == [True, False, True]
+    assert [r["ok"] for r in rows if r["method"] == "set_name"] == [True, False, True, True, True]
+    for row, data in zip((rows[-4], rows[-3], rows[-1]), [b"a\x00\xff", b"a\x00\xff", b"xyz"]):
+        assert row["output"] == f"0x{32:064x}{len(data):064x}" + data.hex().ljust(64, "0")
     assert all(r["children"][0]["type"] == "STATICCALL" for r in rows if r["method"] == "set_name")
     return rows, gas
 
@@ -84,7 +96,7 @@ def inputs(work, package, rows):
     # Change direct requests and caller. Include a discarded success, a denial,
     # then a successful update and reads. None occurs in the recorded trace.
     xs = [call(5), call(9, rename(b"discarded", b"x"), False), call(11),
-          call(10, rename(b"denied", b"z")), call(9, rename(b"another", b"dsl")), call(14)]
+          call(10, rename(b"denied", b"z")), call(9, shared(b"dsl")), call(14)]
     path.write_text(json.dumps(xs))
     standalone = work / "pool"
     standalone.mkdir()
@@ -135,15 +147,15 @@ def test(work, package):
         scope="every direct LP call after any admitted prefix",
         result=["Gate.Intact", "readOnly subtree", "pool StrictStep"], includesReverts=True, model="pool")
     selected = replay["journals"]["inputs"]
-    assert selected["source"] == "trace inputs" and selected["count"] == 10
+    assert selected["source"] == "trace inputs" and selected["count"] == 15
     assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]
-    assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 3
-    assert selected["lp"]["dialogues"]["count"] == 3
+    assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 5
+    assert selected["lp"]["dialogues"]["count"] == 5
     inputs(work, package, rows)
     mixed = replay["activation"]["interleaved"]
-    assert lp["methods"] == 14 and lp["queries"]["visits"] == 3 and lp["excluded"] == []
+    assert lp["methods"] == 14 and lp["queries"]["visits"] == 5 and lp["excluded"] == []
     assert mixed["lp"] == "ABI selectors except set_name"
-    assert mixed["lpAccounting"]["writable"]["sampledVisits"] == 4
+    assert mixed["lpAccounting"]["writable"]["sampledVisits"] == 7
     child, = rows[9]["children"]
     child["type"] = "CALL"
     write(work, rows, gas)

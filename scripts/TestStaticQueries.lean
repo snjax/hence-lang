@@ -160,7 +160,30 @@ private def exercise : Except String Unit := do
   rejected (changedChild (.call 0) child) "expected isolated STATICCALL"
   rejected (changedChild .staticCall (.frame j g r [(.staticCall,child)] z)) "expected isolated STATICCALL"
   rejected (changedChild .staticCall (.frame j g {r with exit := .returned [1]} [] z)) "leaf failure differs"
-  rejected (invokeFrame state {frame with data := frame.data ++ [0]}) "unexpected writer suffix"
+  let _ ← invokeFrame state {frame with data := frame.data ++ [0xff]}
+  let overlap := EVM.write 32 65 ++ EVM.write 32 65 ++ [0xff] ++ EVM.write 32 3 ++ y
+  let shared ← invokeFrame state (call 111 "set_name(string,string)" overlap)
+  let shared ← invokeFrame shared (call 111 "name()" [])
+  let _ ← invokeFrame shared (call 111 "symbol()" [])
+  -- Unaligned, reversed, overlapping, dirty and aliased with the head itself.
+  let decoder := StaticQueries.arguments DSL.CurveLP.rename
+  let same (data a b : Bytes) : Except String Unit := do
+    let decoded ← decoder data
+    if some decoded != DSL.CurveLP.rename.args [.text a,.text b] then throw "wrong string values"
+  same overlap y y
+  same (EVM.write 32 98 ++ EVM.write 32 64 ++ EVM.write 32 1 ++ [3,255] ++
+    EVM.write 32 2 ++ [1,2,7]) [1,2] [3]
+  same (List.replicate 64 0) [] []
+  let mixed := {DSL.CurveLP.rename with params := [.scalar, .text 1, .text 0]}
+  let decoded ← StaticQueries.arguments mixed (EVM.write 32 42 ++ EVM.write 32 128 ++
+    EVM.write 32 96 ++ EVM.write 32 0 ++ EVM.write 32 1 ++ [7,9])
+  if some decoded != mixed.args [.scalar 42,.text [7],.text []] then throw "mixed arguments differ"
+  rejected (decoder (overlap.take 63)) "short writer calldata"
+  rejected (decoder (overlap.dropLast)) "truncated writer string"
+  rejected (decoder (EVM.write 32 (2^256-32) ++ overlap)) "invalid writer offset"
+  rejected (decoder (EVM.write 32 0 ++ EVM.write 32 33)) "invalid writer offset"
+  rejected (decoder (EVM.write 32 0 ++ EVM.write 32 64 ++ EVM.write 32 33 ++ x))
+    "oversized writer string"
   rejected (StaticQueries.arguments DSL.CurveLP.rename (EVM.write 32 64 ++ EVM.write 32 96 ++
     EVM.write 32 (2^256-1))) "oversized writer string"
   let denied ← invokeFrame state {rename x y with sender := 112} false
