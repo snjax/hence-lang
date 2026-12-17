@@ -57,6 +57,7 @@ def source(ns, code, *, shared, paths, files, requests=None):
     audits, output = [], []
     external = fixed_token_gas.enabled(files)
     paired = fixed_action_gas.paired(files)
+    address = not shared and "def fields := infer_address_reads " in files["Certificate.lean"]
     inputs = forecast = ""
     if requests is not None:
         if shared or not external:
@@ -64,11 +65,11 @@ def source(ns, code, *, shared, paths, files, requests=None):
         inputs = fixed_prediction_inputs.render(requests)
         imports += "\nimport Lean.Elab.Tactic.ElabTerm\nimport Lean.Util.CollectAxioms"
         imports += "\nimport FormalEVM." + fixed_token_gas.FORECAST
-        forecast = fixed_token_gas.forecast_source(ns)
+        forecast = fixed_token_gas.forecast_source(ns, address=address)
         audits.append("#print axioms " + fixed_token_gas.THEOREM)
         audits.append(auto_trust.REPORT.replace("FormalEVM.Request.delivered", fixed_token_gas.THEOREM))
         output.append('("forecasts", toJson (answers.map forecastJson))')
-    address = not shared and "def fields := infer_address_reads " in files["Certificate.lean"]
+        output.append('("deployment", toJson (Calls.Forecast.deployment boot code creationPlan forecast))')
     if address:
         selector, getter = "infer_address_read_rows", "infer_address_reads"
         layout = "scalarSlots with_book accountBase"

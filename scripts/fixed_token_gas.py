@@ -104,11 +104,12 @@ def describe(report, data, files):
     }
 
 
-FORECAST = "IR.Auto.Batch.ForecastBatch"
+FORECAST = "IR.Auto.Batch.ForecastLaunch"
 THEOREM = "FormalEVM.FixedGas.verifiedForecast"
 
 
-def forecast_source(ns):
+def forecast_source(ns, *, address=False):
+    slots = "slots, scalarSlots" if address else "slots"
     return f"""
 def forecastRows := Calls.Forecast.certify _root_.{ns}.init forecast
   (Calls.Forecast.table (reads := true) tokenReads (fun h e => Calls.Forecast.ofRead tokenEffects h e))
@@ -117,10 +118,10 @@ def forecastRows := Calls.Forecast.certify _root_.{ns}.init forecast
 def answers := (forecastRows.map Subtype.val).getD []
 
 theorem verifiedForecast :
-    Calls.Forecast.Proven code
-      (Eventful.Ready (fun a => FrameProof.Words slots a ∧ Safe a) slots)
-      _root_.{ns}.init forecast answers :=
-  Calls.Forecast.extract forecastRows (by native_decide)
+    Calls.Forecast.Installed boot code creationPlan _root_.{ns}.init slots forecast answers :=
+  Calls.Forecast.launch (safe := Safe) deployed (by intro a h; first | exact h | exact h.1)
+    (by intro a; simp [{slots}, EVM.modulus]) (by decide +kernel) (by decide +kernel)
+    (Calls.Forecast.extract forecastRows (by native_decide))
 
 def forecastJson (a : Calls.Forecast.Answer) : Json :=
   Json.mkObj [
@@ -137,13 +138,18 @@ def forecast_report(report, data, raw, audit):
     methods = {m["selector"]: m for m in report["methods"] if "prediction" in m}
     if not calls or "token" not in report:
         raise ValueError("Missing certified Fixed token predictions")
+    if type(data["deployment"]) is not int or data["deployment"] <= 0:
+        raise ValueError("Invalid Fixed forecast deployment gas")
     for request, call in zip(inputs["requests"], calls, strict=True):
         method = methods.get(request["data"][:10].lower())
         if not method or any(call[k] != method[k] for k in ("signature", "frame", "requests")):
             raise ValueError("Forecast differs from certified method")
     report["token"]["requests"] = {
         "sha256": hashlib.sha256(raw).hexdigest(),
+        "deployment": data["deployment"],
         "scope": "Independent calls from the constructor result and declared token seeds. "
+                 "Deployment includes intrinsic and deposit, with fresh address, zero value, "
+                 "empty access list and no suffix. The constructor establishes the invariant. "
                  "Each frame budget guarantees success and ABI return words for that input "
                  "under the entry conditions, including the matching token storage cells. "
                  "Does not establish that a live deployment has those balances or allowances.",
