@@ -269,6 +269,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_address_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_upgrade.py")
+        run(sys.executable, "-B", "scripts/test_fixed_pair_reserve.py")
         run("lake", "env", "lean", "--trust=0", "scripts/TestPairExtension.lean")
         run(sys.executable, "-B", "scripts/test_fixed_keep_abi.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_behavior.py", "--linked")

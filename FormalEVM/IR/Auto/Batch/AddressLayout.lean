@@ -13,11 +13,23 @@ structure AddressLayout where
   book : Expr
   limits : Option Expr
   columns : Array (Name × Name × Expr) -- field, projection, canonical type
+  fields : Expr -- scalar projections, before reserved storage
+  reserved : Nat
+  addressMask : Nat -- declaration indices, including the two indexed fields
+
+private def layoutNumber (name : Name) : MetaM Nat := do
+  let some (.defnInfo info) := (← getEnv).find? name | return 0
+  let some n ← getNatValue? (← whnf info.value) | throwError "expected a numeral for {name}"
+  return n
 
 def inspectAddressLayout (type : Expr) (pairs : Bool) : MetaM AddressLayout := do
   let some name := type.constName? | throwError "expected a record type"
   let env ← getEnv
   unless isStructure env name do throwError "expected a structure"
+  let reserved ← layoutNumber (name ++ `__fixedReserved)
+  if reserved > (← MonadRecDepth.getMaxRecDepth) then
+    throwError "storage reservation exceeds maxRecDepth"
+  let addressMask ← layoutNumber (name ++ `__fixedAddressMask)
   let nat := mkConst ``Nat
   let table ← mkArrow nat nat
   let relation ← mkArrow nat table
@@ -47,7 +59,10 @@ def inspectAddressLayout (type : Expr) (pairs : Bool) : MetaM AddressLayout := d
         throwError "expected Nat or Nat[address] storage at {field}"
     let some projection := book | throwError "missing Nat[address] field"
     if pairs && limits.isNone then throwError "missing Nat[address, address] field"
-    return ⟨← mkLambdaFVars #[s] (← mkListLit nat slots.toList), projection, limits, columns⟩
+    let fields ← mkLambdaFVars #[s] (← mkListLit nat slots.toList)
+    let scalars ← if reserved == 0 then pure fields else
+      mkLambdaFVars #[s] (← mkListLit nat (slots.toList ++ List.replicate reserved (mkNatLit 0)))
+    return ⟨scalars, projection, limits, columns, fields, reserved, addressMask⟩
 
 private def addressLayout (σ : Ident) (pairs := false) : Term.TermElabM AddressLayout := do
   inspectAddressLayout (← Term.elabType σ) pairs

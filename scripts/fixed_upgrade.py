@@ -69,18 +69,29 @@ def behavior(old, new, *, address=False, pairs=False):
   {project} b to _root_.{old}.State
 """
     stored = "Later.slots b" if address or pairs else "(Later.slots b).take previous.length"
-    table = "(∀ b, Earlier.pairBase (projectState b) = Later.pairBase b) ∧\n    " if pairs else ""
+    storage = [f"Earlier.slots (projectState b) = {stored}"]
+    if pairs:
+        # New fields can be nonzero after the switch. Compare only the old
+        # scalars and both full functions then, with exactly the same offsets.
+        fields = f"(pair_fields _root_.{old}.State) (projectState b)"
+        storage = [
+            f"if pair_reserved _root_.{old}.State = 0 then {storage[0]}\n"
+            f"      else {fields} = (Later.scalarSlots b).take ({fields}).length",
+            "(Earlier.scalarSlots (projectState b)).length = (Later.scalarSlots b).length",
+            "Earlier.accountBase (projectState b) = Later.accountBase b",
+            "Earlier.pairBase (projectState b) = Later.pairBase b",
+        ]
+    projected = "".join(f"(∀ b, {part}) ∧\n    " for part in storage)
     relation = f"Timed.KeepsBehavior projectState _root_.{old}.methods _root_.{new}.methods"
     claim = f"""(∀ a, projectState (migrate a) = a) ∧
-    (∀ b, Earlier.slots (projectState b) = {stored}) ∧
-    {table}{relation} ∧
+    {projected}{relation} ∧
     """
     proof = f"""
 theorem behaviorPreserved : {relation} := by
   verify_fixed_behavior
 
 """
-    return projection, claim, proof, "(fun _ => rfl), " * (3 if pairs else 2) + "behaviorPreserved, "
+    return projection, claim, proof, "(fun _ => rfl), " * (1 + len(storage)) + "behaviorPreserved, "
 
 
 def pair_upgrade(specs, retention, witness, *, extra=None):
@@ -100,6 +111,13 @@ def pair_upgrade(specs, retention, witness, *, extra=None):
     PairHistory.Total {args} ∧
     p{tag}.allowSuffix = {suffix} ∧""")
         terms.extend(version + "." + n for n in ("creationPlan", "router", "groups", "pairReadIds", "pairWriteIds"))
+        state = f"_root_.{ns}.State"
+        retention += (f"PairHistory.Reserved {version}.slots (pair_fields {state}) "
+                      f"(pair_reserved {state}) ∧\n    ")
+        witness += f"PairHistory.reserved {version}.accountBase (fun _ => rfl), "
+    retention += ("(∀ a, Later.scalarSlots (migrate a) = Earlier.scalarSlots a) ∧\n    "
+                  "(∀ a, Later.accountBase (migrate a) = Earlier.accountBase a) ∧\n    ")
+    witness += "(fun _ => rfl), (fun _ => rfl), "
     layout = "Earlier.slots Later.slots Earlier.pairBase Later.pairBase"
     link = layout + " Earlier.condition Later.condition migrate"
     _, ns, _, code, _ = specs[-1]

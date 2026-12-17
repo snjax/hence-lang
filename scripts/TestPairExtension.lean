@@ -109,4 +109,88 @@ example (a : Single) : (address_field Single) a = a.holdings := rfl
 #guard_msgs (drop info) in
 #check_failure (pair_names Duplicate)
 
+-- Declaration order is intentionally different from physical order.
+-- The fee consumes the first zero slot before the address table.
+contract Padded (s, _msg) {
+  state permits : Nat[address, address]
+  state asset : address
+  state tickets : Nat[address]
+  state issued : Nat
+  reserve 2
+  view total() : uint256 => s.issued
+}
+
+contract WithFee (s, _msg) {
+  state permits : Nat[address, address]
+  state asset : address
+  state tickets : Nat[address]
+  state issued, fee : Nat
+  reserve 1
+  view total() : uint256 => s.issued
+}
+
+def upgrade (a : Padded.State) : WithFee.State := extend_pair_record a to WithFee.State
+example : pair_reserved Padded.State = 2 := rfl
+example : pair_names Padded.State = ["permits","asset","tickets","issued","",""] := rfl
+example (a : Padded.State) : (pair_prefix Padded.State) a = [a.asset, a.issued, 0, 0] := rfl
+example (a : Padded.State) : (upgrade a).fee = 0 := rfl
+example (a : Padded.State) : (upgrade a).tickets = a.tickets := rfl
+example (a : Padded.State) : (upgrade a).permits = a.permits := rfl
+example (b : WithFee.State) : (pair_prefix WithFee.State) b = [b.asset, b.issued, b.fee, 0] := rfl
+example (a : Padded.State) : (project_pair_record (upgrade a) to Padded.State) = a := rfl
+
+open FormalEVM.IR.Auto.Batch
+noncomputable def paddedSlots (a : Padded.State) :=
+  AddressTail.encode ((pair_prefix Padded.State) a) a.tickets
+
+example : PairHistory.Reserved paddedSlots (pair_fields Padded.State) 2 :=
+  PairHistory.reserved Padded.State.tickets (fun _ => rfl)
+
+-- A nonzero physical cell and a shifted address table both invalidate
+-- the encoding used to discharge the generated reservation obligation.
+noncomputable def nonzero (a : Padded.State) :=
+  AddressTail.encode [a.asset, a.issued, 1, 0] a.tickets
+
+#guard_msgs (drop info) in
+#check_failure (PairHistory.reserved Padded.State.tickets (fun _ => rfl) :
+  PairHistory.Reserved nonzero (pair_fields Padded.State) 2)
+#guard_msgs (drop info) in
+#check_failure (PairHistory.reserved Padded.State.tickets (fun _ => rfl) :
+  PairHistory.Reserved paddedSlots (pair_fields Padded.State) 3)
+
+-- No reservation in Earlier. Granting one retroactively would shift balances.
+/-- error: the pair layout must retain the same scalar prefix length -/
+#guard_msgs in
+example (a : Earlier.State) : WithFee.State := extend_pair_record a to WithFee.State
+
+/-- error: a declared field cannot become a reserved slot -/
+#guard_msgs in
+example (a : WithFee.State) : Padded.State := extend_pair_record a to Padded.State
+
+contract AddressFee (s, _msg) {
+  state permits : Nat[address, address]
+  state asset : address
+  state tickets : Nat[address]
+  state issued : Nat
+  state fee : address
+  reserve 1
+  view total() : uint256 => s.issued
+}
+
+/-- error: reserved slot for fee must become a Nat field -/
+#guard_msgs in
+example (a : Padded.State) : AddressFee.State := extend_pair_record a to AddressFee.State
+
+/-- error: slot 4 must retain the type of field fee -/
+#guard_msgs in
+example (a : WithFee.State) : AddressFee.State := extend_pair_record a to AddressFee.State
+
+/-- error: reserve requires both Nat[address] and Nat[address, address] -/
+#guard_msgs in
+contract Unsupported (s, _msg) {
+  state issued : Nat
+  reserve 2
+  view total() : uint256 => s.issued
+}
+
 end TestPairExtension

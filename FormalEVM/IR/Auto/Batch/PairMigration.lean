@@ -8,12 +8,21 @@ open EVM World.Execution DSL.Fixed FrameProof Coverage
 
 variable {α β : Type}
 
+/-- Empty names are reserved zero slots. Only a suffix of such slots can
+be claimed by later declarations. The physical width must remain unchanged. -/
+def retains : List String → List String → Bool
+  | [], [] => true
+  | old :: os, new :: ns =>
+    if old.isEmpty then (os.all String.isEmpty && os.length == ns.length)
+    else old == new && retains os ns
+  | _, _ => false
+
 /-- The two table names count as fields. Only the address table occupies
 consecutive slots. Pair keys lie above the end of this prefix. -/
 structure Migration (previous current : List String) (left : α → List Nat) (right : β → List Nat)
     (leftPairs : α → Nat → Nat → Nat) (rightPairs : β → Nat → Nat → Nat)
     (P : α → Prop) (Q : β → Prop) (extend : α → β) : Prop where
-  names : current = previous
+  names : retains previous current = true
   width : ∀ a, (left a).length = previous.length + (2^160 - 2) ∧ (left a).length ≤ 2^161
   slots : ∀ a, right (extend a) = left a
   pairs : ∀ a, rightPairs (extend a) = leftPairs a
