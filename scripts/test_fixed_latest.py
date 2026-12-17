@@ -44,16 +44,23 @@ class Latest(unittest.TestCase):
                 src = Path(tmp) / "project.json"
                 src.write_text(json.dumps(dict(spec, optimization="auto-latest")))
                 plan = project.read(src)
-                self.assertEqual(plan.profiles, sized)
+                expected = project.automatic_profiles(False, latest=True, paired_client=example == "Pool.json")
+                self.assertEqual(plan.profiles, expected)
                 for i in range(len(plan.paths)):
-                    self.assertEqual(project.generation_options(plan, i, {}), sized["providers" if i else "client"])
+                    self.assertEqual(project.generation_options(plan, i, {}), expected["providers" if i else "client"])
 
     def test_guard_policy(self):
         for guided in (True, False):
             profiles = project.automatic_profiles(guided, latest=True)
             for paired, remote in ((True, True), (False, False), (False, True)):
                 opts = views.automatic_layout(paired=paired, remote=remote, require_guard=False, guided=guided)
-                self.assertEqual(opts, profiles["client"])
+                expected = profiles["client"].copy()
+                if paired and remote:
+                    expected.update(compact_debits=True, compact_indexed=True, fuse_widths=True,
+                                    size_keys=True, early_topic=True)
+                self.assertEqual(opts, expected)
+                self.assertTrue(opts.get("guarded", True))
+                self.assertFalse(opts.get("packed_entry", False))
             provider = profiles["providers"]
             direct = views.automatic_layout(paired=True, remote=False, require_guard=False, guided=guided)
             self.assertEqual(direct, provider)

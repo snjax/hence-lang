@@ -100,7 +100,7 @@ def profiles(spec, *, base=Path()):
     return result
 
 
-def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False, packed=False, stack=False, sized=False, latest=False):
+def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False, packed=False, stack=False, sized=False, latest=False, paired_client=False):
     """Use the linked layout search without asking the author to pick EVM encodings.
 
     Only local, certified pair providers can omit the entry guard. A client can
@@ -128,6 +128,11 @@ def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, gua
         client["compact_sequences"] = True
     if minimax or entry:
         client["minimax_dispatch"] = True
+    if latest and paired_client:
+        # Pair operations can share debit checks, ABI guards and log tails
+        # even in a client that also calls other contracts. Keep its guard.
+        client.update(compact_debits=True, compact_indexed=True, fuse_widths=True,
+                      size_keys=True, early_topic=True)
     providers = dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
                      compact_indexed=True, compact_pairs=True, place_getters=True)
     if entry:
@@ -238,7 +243,9 @@ def read(source):
                 raise ValueError("duplicate set of proof obligations after inferring history scope")
             seen.append(option)
     if auto:
-        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard, memory=memory, packed=packed, stack=stack, sized=sized, latest=latest)
+        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard,
+                                   memory=memory, packed=packed, stack=stack, sized=sized, latest=latest,
+                                   paired_client=latest and views.pair_layout(paths[0].read_text()))
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

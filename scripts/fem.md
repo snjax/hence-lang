@@ -857,6 +857,8 @@ python3 scripts/fem.py verify examples/fixed/Product.lean .work/Weighted --engin
 
 Команды `build` и `certify` для `--engine fixed` принимают `--optimize`. Для проекта тот же поиск включается через `"optimization": "auto-latest"`. По умолчанию компилятор минимизирует стоимость развёртывания. Можно добавить прогноз вызовов через `--expected-calls`, `--call-weight` или `--call-history`. Для локальных таблиц разрешений доступен прямой вход, если это допускает профиль проверки. При `--gas` сохраняется защита входа. Ручные флаги выбора компоновки с `--optimize` несовместимы. Пропуск записи безлимитного разрешения включается отдельно. Команда `verify` восстанавливает выбранные инструкции из байткода без подсказок оптимизатора.
 
+Если контракт одновременно вызывает другие контракты и хранит таблицу `Nat[address,address]`, оптимизатор также ищет общие проверки адресов и списаний, сокращает вычисление ключей и объединяет завершение операций с одинаковым форматом событий. Защита входа сохраняется даже при отсутствии внешних вызовов в прогнозе.
+
 ```sh
 python3 scripts/fem.py build examples/fixed/Token.lean .work/OptimizedToken --engine fixed --optimize --call-history examples/fixed/Token.scope.json --skip-unlimited --gas --trust native
 python3 scripts/fem.py verify examples/fixed/Token.lean .work/OptimizedToken --engine fixed --gas --trust native

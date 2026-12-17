@@ -706,7 +706,7 @@ def automatic_layout(*, paired, remote, require_guard, guided):
     """Choose by inferred external calls, never by the forecast or the contract name."""
     from fixed_project import automatic_profiles
     local = paired and not remote
-    opts = automatic_profiles(guided, latest=True)["providers" if local else "client"]
+    opts = automatic_profiles(guided, latest=True, paired_client=paired and remote)["providers" if local else "client"]
     if local and require_guard:
         opts.update(guarded=True)
         # Both searches assume the dispatcher starts at byte zero.
