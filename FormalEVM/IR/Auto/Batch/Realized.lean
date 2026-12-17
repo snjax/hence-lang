@@ -131,8 +131,8 @@ structure Profile (Scope : Type) where
 
 variable {Scope : Type}
 
-def Profile.Method (p : Profile Scope) (h : Header) : Prop :=
-  ∀ (j : State) (f : World.Frame), World.Calls.precompile f.codeAt = false →
+def Profile.response (p : Profile Scope) (h : Header) (j : State) (f : World.Frame) : Prop :=
+    World.Calls.precompile f.codeAt = false →
     j.ledger.code f.codeAt = p.code →
     let i := World.Pure.input f
     i.value = 0 → 4 + 32*h.layout.length ≤ i.data.length → Region.sig i = methodID h.canonical →
@@ -142,6 +142,9 @@ def Profile.Method (p : Profile Scope) (h : Header) : Prop :=
       p.spec.admits h.name {sender := f.sender.val, args := params h i, read := s, static := f.readOnly}
         [] ans.1 ans.2 ∧
       Receipt (p.repr scope) (p.events (context j f) (project j f.owner)) p.output p.cap j f s ans
+
+def Profile.Method (p : Profile Scope) (h : Header) : Prop :=
+  ∀ j f, p.response h j f
 
 /-- Each advertised header supports every reached child, for arbitrary gas.
 The representation is required at the point of the call. -/

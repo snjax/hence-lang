@@ -93,6 +93,12 @@ private def nested (f : Frame) (answer : Exit) :=
 #guard covers (nested movement .exception)
 #guard !covers (nested grant (.returned (EVM.write 32 1)))
 
+private def restricted := (CurveLP.External.withKeys ⟨[(101,202)],by native_decide⟩).covers 303
+#guard restricted (nested grant (.returned (EVM.write 32 1)))
+#guard restricted (nested grant .exception)
+#guard !restricted (nested {grant with sender := 404} (.returned (EVM.write 32 1)))
+#guard !restricted (nested {grant with sender := 404} .exception)
+
 private def series : List World.Frame := [
   call 101 "mint(address,uint256)" [101,100],
   call 101 "name()" [], call 101 "symbol()" [], call 101 "decimals()" [],

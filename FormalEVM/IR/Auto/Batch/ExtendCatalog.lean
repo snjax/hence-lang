@@ -13,38 +13,49 @@ def Profile.atScope (p : Profile Scope) (live : Scope) : Profile Unit :=
 def Catalog.atScope (c : Catalog Scope) (live : Scope) : Catalog Unit where
   profile := c.profile.atScope live
   entries := c.entries
+  permit := c.permit
   stable := fun _ _ _ _ h eq => c.stable h eq
   implemented := by
-    intro h mem j f native image _ zero size tag clean _ s rep
-    exact c.implemented h mem j f native image zero size tag clean live s rep
+    intro h mem j f ok native image _ zero size tag clean _ s rep
+    exact c.implemented h mem j f ok native image zero size tag clean live s rep
+
+def Catalog.restrict (c : Catalog Scope) (permit : Filter)
+    (narrow : ∀ h f, permit h f = true → c.permit h f = true := by intros; rfl) :
+    Catalog Scope where
+  profile := c.profile
+  entries := c.entries
+  permit := permit
+  stable := c.stable
+  implemented h mem j f ok := c.implemented h mem j f (narrow h f ok)
 
 def Catalog.extend (c : Catalog Scope) (extra : List Header)
-    (certified : ∀ h ∈ extra, c.profile.Method h) : Catalog Scope where
+    (certified : ∀ h ∈ extra, c.profile.Checked c.permit h) : Catalog Scope where
   profile := c.profile
   entries := c.entries ++ extra
+  permit := c.permit
   stable := c.stable
   implemented h mem := (List.mem_append.mp mem).elim (c.implemented h) (certified h)
 
 /-- The profile index prevents mixing receipts from different providers.
 The header is linked to the declaration, including outputs and mutability. -/
-structure Binding {Scope : Type} (p : Profile Scope) where
+structure Binding {Scope : Type} (p : Profile Scope) (permit : Filter := unrestricted) where
   entry : Header
-  checked : p.Method entry
+  checked : p.Checked permit entry
   declared : (p.spec.method entry.name).bind (fun x => header? x.toSignature) = some entry
 
-private theorem bound {p : Profile Scope} (bs : List (Binding p)) :
-    ∀ h ∈ bs.map Binding.entry, p.Method h := by
+private theorem bound {p : Profile Scope} {permit : Filter} (bs : List (Binding p permit)) :
+    ∀ h ∈ bs.map Binding.entry, p.Checked permit h := by
   intro h mem
   obtain ⟨row,_,rfl⟩ := List.mem_map.mp mem
   exact row.checked
 
 def Profile.catalog (p : Profile Scope) (stable : p.Persistent)
-    (bs : List (Binding p))
-    (_fresh : (bs.map (·.entry.name)).Nodup := by decide +kernel) : Catalog Scope :=
-  ⟨p,bs.map Binding.entry,stable,bound bs⟩
+    {permit : Filter} (bs : List (Binding p permit))
+    (_fresh : (bs.map (·.entry.name)).Nodup := by first | decide +kernel | exact of_decide_eq_true rfl) : Catalog Scope :=
+  ⟨p,bs.map Binding.entry,stable,permit,bound bs⟩
 
-def Catalog.add (c : Catalog Scope) (bs : List (Binding c.profile))
-    (_fresh : (c.entries.map (·.name) ++ bs.map (·.entry.name)).Nodup := by decide +kernel) :=
+def Catalog.add (c : Catalog Scope) (bs : List (Binding c.profile c.permit))
+    (_fresh : (c.entries.map (·.name) ++ bs.map (·.entry.name)).Nodup := by first | decide +kernel | exact of_decide_eq_true rfl) :=
   c.extend (bs.map Binding.entry) (bound bs)
 
 end FormalEVM.IR.Auto.Batch.Leaf

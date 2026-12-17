@@ -23,4 +23,8 @@ def plain := profile.atScope Leaf.Ledger.pairs
 def catalog : Leaf.Catalog Unit := plain.catalog (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩)
   (ledger_rows LP DSL.LP [totalSupply,balanceOf,allowance,transfer,decimals])
 
+def withKeys (d : Leaf.Ledger.Domain) : Leaf.Catalog Unit :=
+  (profile.atScope d.live).catalog (fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩)
+    (ledger_rows LP DSL.LP [totalSupply,balanceOf,allowance,transfer,decimals,approve,transferFrom] within d)
+
 end FormalEVM.LP.External

@@ -15,28 +15,41 @@ def matchesHeader (h : Header) (f : Frame) : Bool :=
   decide (i.value = 0 ∧ 4 + 32*h.layout.length ≤ i.data.length ∧
     Region.sig i = EVM.methodID h.canonical ∧ h.accepts (params h i) = true)
 
+/-- ABI eligibility may be restricted to a proved domain of physical keys.
+Only the decoded header and actual frame can influence this decision. -/
+abbrev Filter := Header → Frame → Bool
+
+def unrestricted : Filter := fun _ _ => true
+
+def Profile.Checked {Scope} (p : Profile Scope) (permit : Filter) (h : Header) :=
+  ∀ j f, permit h f = true → p.response h j f
+
 structure Catalog (Scope : Type) where
   profile : Profile Scope
   entries : List Header
   stable : profile.Persistent
-  implemented : ∀ h ∈ entries, profile.Method h
+  permit : Filter
+  implemented : ∀ h ∈ entries, profile.Checked permit h
 
 variable {Scope : Type}
 
+def Catalog.admits (c : Catalog Scope) (f : Frame) :=
+  c.entries.any fun h => matchesHeader h f && c.permit h f
+
 def Catalog.covers (c : Catalog Scope) (token : Address) (fs : List Frame) :=
-  fs.all fun f => decide (f.owner = token → c.entries.any (matchesHeader · f) = true)
+  fs.all fun f => decide (f.owner = token → c.admits f = true)
 
 def Catalog.applied (c : Catalog Scope) (live : Scope) (j : State) (f : Frame)
     (o : Outcome) (s t : DSL.State) :=
   let p := c.profile
-  ∃ h ∈ c.entries, matchesHeader h f = true ∧ ∃ ans : Result,
+  ∃ h ∈ c.entries, matchesHeader h f = true ∧ c.permit h f = true ∧ ∃ ans : Result,
     p.spec.admits h.name {sender := f.sender.val, args := params h (Pure.input f), read := s, static := f.readOnly} [] ans.1 ans.2 ∧
     Summary (p.repr live) (p.events (context j f) (project j f.owner))
       p.output p.cap j f s ans o ∧ t = if o.exit.success then ans.2 else s
 
 def Catalog.peer (c : Catalog Scope) (token : Address) (live : Scope) : LeafSpec DSL.State where
   target := token
-  accepts f := c.entries.any (matchesHeader · f) = true
+  accepts f := c.admits f = true
   ready j s := Calls.precompile token = false ∧ j.ledger.code token = c.profile.code ∧
     c.profile.repr live s (project j token)
   post := c.applied live
@@ -46,15 +59,16 @@ def Catalog.peer (c : Catalog Scope) (token : Address) (live : Scope) : LeafSpec
   certify := by
     rintro j f a s ⟨n,image,rep⟩ own atCode scope actual
     obtain ⟨h,m,hit⟩ := List.any_eq_true.mp scope
+    obtain ⟨hit,permitted⟩ := Bool.and_eq_true _ _ |>.mp hit
     have ok := hit
     simp only [matchesHeader,decide_eq_true_eq] at ok
     obtain ⟨zero,size,tag,clean⟩ := ok
     have pre : c.profile.repr live s (project j f.owner) := by rw [own]; exact rep
-    obtain ⟨ans,adm,bill⟩ := c.implemented h m j f (atCode ▸ n) (atCode ▸ image)
+    obtain ⟨ans,adm,bill⟩ := c.implemented h m j f permitted (atCode ▸ n) (atCode ▸ image)
       zero size tag clean live s pre
     obtain ⟨o,ran,summary⟩ := bill.exec pre
     cases actual.eq_of_run ran
-    refine ⟨summary.leaf,(if a.exit.success then ans.2 else s),⟨h,m,hit,ans,adm,summary,rfl⟩,n,?_,?_⟩
+    refine ⟨summary.leaf,(if a.exit.success then ans.2 else s),⟨h,m,hit,permitted,ans,adm,summary,rfl⟩,n,?_,?_⟩
     · rw [summary.isolated]; exact image
     · rw [← own]; exact summary.post
 

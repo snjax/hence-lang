@@ -1,12 +1,12 @@
-import FormalEVM.IR.Auto.Batch.ExtendCatalog
+import FormalEVM.IR.Auto.Batch.LedgerDomain
 import FormalEVM.DSL.Source
 import FormalEVM.DSL.Bounded
 import FormalEVM.LP.Views
 import FormalEVM.LP.Write
 
 /-! Turn existing storage-level realizations into rows of a history catalog.
-Only local operations with a single word output and no approval writes are
-supported. Each application connects its own dispatch, scope and DSL theorem
+Local operations return one word. Approval writes require a
+checked key domain. Each application connects its own dispatch, scope and DSL theorem
 to an actual World receipt. The elaborator contributes no axioms. -/
 namespace FormalEVM.IR.Auto.Batch.Leaf
 open EVM DSL.Fixed Surface World.Execution
@@ -39,8 +39,6 @@ private theorem typed (ts : List DSL.Ty) (ks : List Atom) (xs : List Nat)
     have tail := ih _ _ hk clean.2
     cases t <;> simp [atom?] at ht <;> subst_vars <;> simp_all [Atom.accepts,DSL.Ty.fits]
 
-def simple (m : Token.Method) := header (LP.method m).toSignature (by cases m <;> decide +kernel)
-
 theorem decoded {m : Token.Method} {i : Input}
     (zero : i.value = 0) (size : 4 + 32*(simple m).layout.length ≤ i.data.length)
     (tag : Region.sig i = methodID (simple m).canonical)
@@ -71,10 +69,10 @@ instance : Published DSL.Bounded.Program where
     header? m
 
 def bind {α : Type} [Published α] (src : α) (p : Profile Unit) (m : Token.Method)
-    (checked : p.Method (simple m))
+    (permit : Filter) (checked : p.Checked permit (simple m))
     (declared : (p.spec.method (simple m).name).bind (fun x => header? x.toSignature) =
       some (simple m))
-    (_wire : Published.lookup src (simple m).name = some (simple m)) : Binding p :=
+    (_wire : Published.lookup src (simple m).name = some (simple m)) : Binding p permit :=
   ⟨simple m,checked,declared⟩
 
 def pairs : LP.Scope := fun _ _ => True
@@ -83,7 +81,8 @@ def pairs : LP.Scope := fun _ _ => True
 -- A shared fragment starts at a certified dispatch handoff. Standalone
 -- implementations instead accept Decodes directly.
 open Lean Elab Meta in
-private def rows (ns dsl : Ident) (methods : Array Ident) (expected : Option Expr) :
+private def rows (ns dsl : Ident) (methods : Array Ident) (domain : Option Ident)
+    (expected : Option Expr) :
     Term.TermElabM Expr := do
   let proj (id : Ident) (n : Name) := mkIdentFrom id (id.getId ++ n)
   let src := proj dsl `program
@@ -95,6 +94,12 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (expected : Option Exp
   let args := proj dsl `View.args
   let validId ← resolveGlobalConstNoOverload valid
   let repId ← resolveGlobalConstNoOverload rep
+  let live ← match domain with
+    | none => `(pairs)
+    | some d => `(Domain.live $d)
+  let permit ← match domain with
+    | none => `(unrestricted)
+    | some d => `(Domain.permit $d)
   let mut rs := #[]
   let mut seen := #[]
   for m in methods do
@@ -106,7 +111,7 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (expected : Option Exp
     let impl := proj ns name
     let id ← resolveGlobalConstNoOverload impl
     let info ← getConstInfo id
-    if info.type.find? (·.isConstOf ``LP.Separate) |>.isSome then
+    if domain.isNone && (info.type.find? (·.isConstOf ``LP.Separate)).isSome then
       throwErrorAt m "allowance updates require a separated key scope"
     let mut call : Term ← `($impl (e := context j f))
     let mut t := info.type
@@ -117,19 +122,28 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (expected : Option Exp
           if ty.isConstOf ``LP.Shared then
             let base := proj ns `fragment.toShared
             `($base:ident)
+          else if ty.isConstOf ``LP.Fragment then
+            let base := proj ns `fragment
+            `($base:ident)
           else if ty.isConstOf ``IR.ReachedFrom then
             `(((LP.beginCall ok (context j f) (project j f.owner)).relax (by decide)))
           else if ty.isConstOf ``LP.Decodes then `(ok)
           else if ty.isConstOf validId then `(pre.1)
           else if ty.isConstOf repId then `(pre.2)
           else if ty.isConstOf ``LT.lt then `(f.sender.isLt)
-          else if ty.isBVar then `(trivial)
+          else if ty.isConstOf ``LP.Separate then
+            let some d := domain | throwErrorAt m "missing separated key scope"
+            `(Domain.separate $d)
+          else if ty.isBVar then
+            match domain with
+            | none => `(trivial)
+            | some d => `(Domain.uses $d (m := $tag) (f := f) j permitted)
           else
             throwErrorAt m "unhandled ledger premise {t.bindingName!} for {id}"
         call ← `($call $arg)
       t := t.bindingBody!
     -- View constructors determine arity. For an action, use the DSL's
-    -- equality for the address/amount form and the exact implementation pair.
+    -- equality for one or two addresses and a final amount.
     let getter := validId.getPrefix ++ `View ++ name
     let specified ← match (← getEnv).find? getter with
       | some ctor =>
@@ -148,11 +162,21 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (expected : Option Exp
             (by simp [$accepts:ident,$args:ident, $[$facts:term],*])).mpr ⟨rfl,rfl⟩)
       | none =>
         let iff := proj dsl (.str .anonymous (name.getString! ++ "_iff"))
-        `(($iff pre.1 f.sender.isLt (ok.first (by simp))
+        let spec ← getConstInfo (← resolveGlobalConstNoOverload iff)
+        let mut num := 0
+        let mut sigType := spec.type
+        while sigType.isForall do
+          if sigType.bindingInfo!.isExplicit then num := num + 1
+          sigType := sigType.bindingBody!
+        match num with
+        | 4 => `(($iff pre.1 f.sender.isLt (ok.first (by simp))
             (show Token.arg i 36 < 2^256 from EVM.read_lt 32 _)).mpr (Prod.eta _))
-    rs := rs.push (← `(bind $src _ $tag (by
-      intro j f native image i zero size tag clean _ s pre
-      change $valid s ∧ $rep pairs (project j f.owner) s at pre
+        | 5 => `(($iff pre.1 f.sender.isLt (ok.first (by simp)) (ok.second (by simp))
+            (show Token.arg i 68 < 2^256 from EVM.read_lt 32 _)).mpr (Prod.eta _))
+        | _ => throwErrorAt m "unsupported ledger transition arity"
+    rs := rs.push (← `(bind $src _ $tag $permit (by
+      intro j f permitted native image i zero size tag clean _ s pre
+      change $valid s ∧ $rep $live (project j f.owner) s at pre
       have ok := decoded (m := $tag) zero size tag clean
       have impl := $call
       refine ⟨_,?_, $receipt native image impl⟩
@@ -162,7 +186,10 @@ private def rows (ns dsl : Ident) (methods : Array Ident) (expected : Option Exp
 /-- Supply the namespace of the compiled provider, its DSL and a list of
 operations. The expected profile fixes the image, representation and cap. -/
 elab "ledger_rows " ns:ident dsl:ident "[" ms:ident,* "]" : term <= expected =>
-  rows ns dsl ms.getElems expected
+  rows ns dsl ms.getElems none expected
+
+elab "ledger_rows " ns:ident dsl:ident "[" ms:ident,* "]" " within " d:ident : term <= expected =>
+  rows ns dsl ms.getElems (some d) expected
 
 end Ledger
 end FormalEVM.IR.Auto.Batch.Leaf
