@@ -292,7 +292,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
           retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False,
           defer_pairs=False, quotient=False, compact_sequences=False, guard_costs=None, size_keys=False,
-          skip_unlimited=False):
+          skip_unlimited=False, invert_max=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -366,7 +366,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         if retain_indexed:
             schedule.update(retain_indexed=True, join=joins.get(name) if joins else None,
                             compact_debits=compact_debits, quotient=quotient, size_keys=size_keys,
-                            skip_label=names[name] if skip_unlimited else None)
+                            skip_label=names[name] if skip_unlimited else None, invert_max=invert_max)
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
                      **schedule)
     if getter_layout == "pair_load_late_index":
@@ -475,7 +475,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
-                    size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False, skip_unlimited=False):
+                    size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -505,6 +505,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     size_keys uses MSIZE to form offsets, lengths and tags for pair hashes.
     skip_unlimited branches around the allowance write for indexed
     subFinite moves. It never changes a plain checked subtraction.
+    invert_max uses NOT for the zero test in compact and branching debits.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
     compact_pairs reuses LOG lengths and prices an SLOAD/RETURN
     at the end of a paired read, shared with ordinary getters.
@@ -529,6 +530,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         raise ValueError("stack_windows is a direct-entry build hint")
     if type(packed_entry) is not bool or (packed_entry and (guarded or match_code is not None)):
         raise ValueError("packed_entry is a direct-entry build hint")
+    if type(invert_max) is not bool or (invert_max and match_code is not None):
+        raise ValueError("invert_max is a boolean build hint")
     if type(skip_unlimited) is not bool or (skip_unlimited and match_code is not None):
         raise ValueError("skip_unlimited is a boolean build hint")
     if type(size_keys) is not bool or (size_keys and match_code is not None):
@@ -625,7 +628,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
                       minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys,
-                      packed_entry, stack_windows, sized_entry, skip_unlimited)
+                      packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -635,7 +638,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
             retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers,
-            guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited):
+            guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max):
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     sources = {}
@@ -648,7 +651,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
                   reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False,
                   retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=False,
-                  literals=(), compact_sequences=False, retain_guards=False, reverse_joint=False, skip_unlimited=False):
+                  literals=(), compact_sequences=False, retain_guards=False, reverse_joint=False, skip_unlimited=False, invert_max=False):
         guard_costs = {} if retain_guards else None
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
@@ -664,7 +667,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              compact_debits=compact_debits or compact_sequences,
                              fuse_widths=fuse_widths, defer_pairs=defer_pairs, quotient=quotient,
                              compact_sequences=compact_sequences, guard_costs=guard_costs, size_keys=size_keys,
-                             skip_unlimited=skip_unlimited)
+                             skip_unlimited=skip_unlimited, invert_max=invert_max)
         if guard_costs and costs is not None:
             for name, saved in guard_costs.items():
                 costs[name] = costs.get(name, 0) + saved
@@ -975,14 +978,20 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         if match_code is not None and any(fixed_updates.indexed_log(row) and
                                           (row["tests"] or "senderBase" in row) for row in updates.rows.values()):
             debit_modes = (True, False)
-        quotient = compact_indexed if match_code is None else b"\x80\x60\x01\x01\x5f\x10\x83\x04" in match_code
-        modes = (True, False) if quotient and match_code is not None else (quotient,)
-        # A hit inside a literal must not exclude pre-branch layouts.
-        skips = (skip_unlimited,)
-        if match_code is not None and b"\x80\x54\x80\x60\x01\x01" in match_code and b"\x57\x50\x50" in match_code:
-            skips = (True, False)
-        kept = [(dict(opts, retain_indexed=True, compact_debits=flag, quotient=mask, skip_unlimited=skip), gains)
-                for flag, mask, skip in product(debit_modes, modes, skips) for opts, gains in latest]
+        guards = [(compact_indexed, skip_unlimited, invert_max)]
+        if match_code is not None:
+            # A hit inside a literal is just a hint. Always try the original
+            # shift mask too, then require exact reproduction of the image.
+            guards = []
+            for inv, prefix in ((True, b"\x80\x54\x80\x19"), (False, b"\x80\x54\x80\x60\x01\x01")):
+                if prefix + b"\x5f\x10\x83\x04" in match_code:
+                    guards.append((True, False, inv))
+                if prefix in match_code and b"\x57\x50\x50" in match_code:
+                    guards.append((False, True, inv))
+            guards.append((False, False, False))
+        kept = [(dict(opts, retain_indexed=True, compact_debits=flag, quotient=mask,
+                      skip_unlimited=skip, invert_max=inv), gains)
+                for flag, (mask, skip, inv) in product(debit_modes, guards) for opts, gains in latest]
         joins, penalties = fixed_updates.joint_moves(updates.rows, size_keys=size_keys)
         joint = [(dict(opts, joins=joins), gains | penalties) for opts, gains in kept] if joins else []
         if packed_entry and joins:

@@ -41,6 +41,27 @@ class SkipUnlimited(unittest.TestCase):
                 for image in (previous, new):
                     self.assertEqual(image, build(**opts, guarded=image.guarded, match_code=image.code))
 
+    def test_complement(self):
+        prefix = bytes.fromhex("80548019")
+        for base, options in CASES:
+            for skip in (False, True):
+                with self.subTest(base=base, skip=skip):
+                    options = dict(options, compact_indexed=True, skip_unlimited=skip)
+                    opts = local(base)
+                    previous = build(**opts, **options)
+                    image = build(**opts, **options, invert_max=True)
+                    self.assertIn(prefix, image.code)
+                    self.assertLessEqual(len(image.code), len(previous.code)-2)
+                    self.assertEqual(image, build(**opts, guarded=image.guarded, match_code=image.code))
+                    wrong = image.code.replace(prefix, prefix[:-1] + b"\x15", 1)
+                    with self.assertRaisesRegex(ValueError, "runtime.hex differs"):
+                        build(**opts, guarded=image.guarded, match_code=wrong)
+        for bad in (None, 1, "false"):
+            with self.assertRaisesRegex(ValueError, "invert_max"):
+                build(**opts, invert_max=bad)
+        with self.assertRaisesRegex(ValueError, "invert_max"):
+            build(**opts, match_code=image.code, invert_max=True)
+
     def test_guard(self):
         _, spend = plans(unlimited=True)
         updates = fixed_updates.Updates([spend, dict(spend, name="debit", selector=0xAABBCCDD)])
@@ -69,6 +90,11 @@ class SkipUnlimited(unittest.TestCase):
                     opts = local(base)
                     before, after = [self.exercise(rpc, opts, base, options, flag) for flag in (False, True)]
                     self.assertLess(after, before)
+                    for skip in (False, True):
+                        compact = dict(options, compact_indexed=True)
+                        old = self.exercise(rpc, opts, base, compact, skip)
+                        new = self.exercise(rpc, opts, base, dict(compact, invert_max=True), skip)
+                        self.assertLess(new, old)
 
     def exercise(self, rpc, opts, base, options, skip):
         code = build(**opts, **options, skip_unlimited=skip).code

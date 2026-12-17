@@ -108,6 +108,11 @@ def _path(code, pc, stack, visited, fuel, terminal, ops, effects, query, reject,
                 raise ValueError(f"expected KECCAK over two words at pc {pc}")
             stack[-2:] = [None]
             hint = ".hashPair"
+        elif op == 0x19:
+            if not stack:
+                raise ValueError(f"underflow at pc {pc}")
+            stack[-1] = None
+            hint = ".inv"
         elif op in (0x17, 0x1b):
             if len(stack) < 2:
                 raise ValueError(f"underflow at pc {pc}")
