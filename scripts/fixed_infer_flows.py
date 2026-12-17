@@ -28,7 +28,24 @@ end
 """
 
 
-def suggest(rows, slots, account, *, fields=None, distinct=()):
+def _quote(row, slots, products):
+    """Use the two reserve reads to propose a direction. Lean checks the actual return."""
+    try:
+        first, second = (row, *row["following"])
+        for step in (first, second):
+            if (type(step["target"]) is not int or step["target"] < 0 or
+                    step["args"] != ["self"] or step["method"] != "balanceOf" or step["tag"] != 0x70A08231):
+                raise ValueError
+        if row["types"] != ["uint256"] or not fixed_infer_product.field_name(row["name"]):
+            raise ValueError
+        targets = slots[first["target"]], slots[second["target"]]
+        match, = (p for p in products if p[1:3] == targets)
+    except (IndexError, KeyError, TypeError, ValueError):
+        raise ValueError(f"cannot infer a unique exchange for remote view {row.get('name')}") from None
+    return row["name"], *match
+
+
+def suggest(rows, slots, account, *, fields=None, distinct=(), remotes=()):
     products, liquidity, used = [], [], set()
     for row in rows:
         product = fixed_infer_product.infer(row, slots)
@@ -54,8 +71,9 @@ def suggest(rows, slots, account, *, fields=None, distinct=()):
     apart = tuple(pair for pair in combinations(tokens, 2) if frozenset(pair) not in given)
     fixed_roles.validate(tokens, (*distinct, *apart), products=products, liquidity=liquidity,
                          token_only=True, external_inventory=True)
+    quotes = tuple(_quote(row, slots, products) for row in remotes)
     return fixed_rules.Rules(None, None, (), (), tokens, apart, tuple(products),
-                             liquidity=tuple(liquidity), complete_flows=True)
+                             liquidity=tuple(liquidity), complete_flows=True, quotes=quotes)
 
 
 def prepare(path, *, fields=None, distinct=()):
@@ -66,7 +84,7 @@ def prepare(path, *, fields=None, distinct=()):
     result, (slots, account) = views.propose(source, path.stem, flow_names=True)
     if len(slots) != result[0]["width"]:
         raise ValueError("inferred layout length differs from constructor")
-    rules = suggest(result[-1], slots, account, fields=fields, distinct=distinct)
+    rules = suggest(result[-1], slots, account, fields=fields, distinct=distinct, remotes=result[5])
     return rules, views.Proposal(path.stem, source, result)
 
 

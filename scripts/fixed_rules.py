@@ -17,6 +17,7 @@ class Rules:
     funded: bool = False
     liquidity: tuple = ()
     complete_flows: bool = False
+    quotes: tuple = ()
 
     def require_model_only(self):
         if self.tokens or self.distinct or self.products or self.liquidity or self.funded:

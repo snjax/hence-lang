@@ -270,6 +270,8 @@ def obligations(rules, requests, peer_requests):
     info = {"distinct": rules.distinct, "product": rules.products, "liquidity": rules.liquidity}
     if rules.complete_flows:
         info["flowCoverage"] = "all sequence methods"
+        info["quoteCoverage"] = "all remote views"
+        info["quote"] = rules.quotes
     for tag, rows in (("client", requests), ("peer", peer_requests)):
         info[tag + "ScopeRequests"] = len(rows or [])
         keys = getattr(rows, "allowances", None)

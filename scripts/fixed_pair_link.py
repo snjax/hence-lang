@@ -22,7 +22,7 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.
 
 def dependencies(rules):
     # Variant callers can request the common dependencies with a bool.
-    inferred = ("IR.Auto.Batch.FlowCoverage",) if getattr(rules, "complete_flows", False) else ()
+    inferred = ("IR.Auto.Batch.FlowCoverage", "IR.Auto.Batch.QuoteCoverage") if getattr(rules, "complete_flows", False) else ()
     return MODULES + inferred + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
                        "IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairSupply",
                        "IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults") if rules else ())
@@ -541,6 +541,11 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                         clauses.append(statement)
                         evidence.append(term)
         if rules.complete_flows:
+            quotes = fixed_product.quote_obligations(rules.quotes, abi[0], client, cert, coverage)
+            claim, witness, lemmas = quotes
+            clauses.append(claim)
+            evidence.append(witness)
+            proofs.extend(lemmas)
             # Reuse each individual Flow witness in a single rule table indexed
             # by the actual sequence groups in the bytecode certificate.
             coverage.sort(key=lambda row: row.index)
@@ -733,6 +738,8 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
         distinct = (*distinct, *rules.distinct)
         if rules.complete_flows:
             print("Verified inferred rules for every sequence method in the bytecode certificate.")
+            for view, trade, *_ in rules.quotes:
+                print(f"Verified {view} and {trade} agree for equal observed reserves and received amount.")
         print("Verified rules on actual requests, replies and client storage for",
               ", ".join([r[0] for r in rules.products] + [r[1] for r in rules.liquidity]))
         print("Verified balanceOf and exact per-account deltas for successful transfer and transferFrom "

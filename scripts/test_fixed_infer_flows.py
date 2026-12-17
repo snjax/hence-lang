@@ -43,13 +43,29 @@ class InferFlows(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "infer=true"):
                     project.read(path)
 
+    def test_quote_direction(self):
+        def read(slot):
+            return dict(target=slot, method="balanceOf", tag=0x70A08231, args=["self"])
+        quote = dict(read(3), name="price", types=["uint256"], following=[read(1)])
+        inferred = suggest([swap()], self.slots, "shares", remotes=[quote])
+        self.assertEqual(inferred.quotes, (("price", "swap", "asset", "cash", "73", "80"),))
+        for malformed in (dict(quote, target=1), dict(quote, args=["sender"]),
+                          dict(quote, tag=0), dict(quote, types=["address"]),
+                          dict(quote, following=[]), dict(quote, target=1, following=[read(3)])):
+            with self.assertRaisesRegex(ValueError, "unique exchange"):
+                suggest([swap()], self.slots, "shares", remotes=[malformed])
+        with self.assertRaisesRegex(ValueError, "unique exchange"):
+            suggest([swap(), dict(swap(), name="other")], self.slots, "shares", remotes=[quote])
+
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for Lean")
     def test_projects(self):
         for name in ("Pool", "Market"):
             with self.subTest(name=name):
                 explicit = project.read(EXAMPLES / f"{name}.json")
                 plan = project.read(EXAMPLES / f"{name}Inferred.json")
-                self.assertEqual(explicit.rules, replace(plan.rules, complete_flows=False))
+                self.assertEqual(explicit.rules, replace(plan.rules, complete_flows=False, quotes=()))
+                self.assertEqual(plan.rules.quotes, tuple((f"quote{side}", *p)
+                                                        for side, p in zip("XY", explicit.rules.products, strict=True)))
                 self.assertEqual(plan.roles, explicit.roles)
                 self.assertEqual(plan.indices, explicit.indices)
                 self.assertIn("flowCoverage", project.obligations(plan.rules, None, None))

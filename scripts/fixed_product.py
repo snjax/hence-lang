@@ -61,3 +61,35 @@ theorem {name} : Timed.ProductRule {base}.code {base}.router {client}.methods
 """
         witness = f"{base}.certified.productHistory fixed routed providers catalog ordered (by rfl) {name}"
         yield claim, witness, lemma
+
+
+def quote_obligations(quotes, abi, client, cert, coverage):
+    """Cover the bytecode's remote group, including the empty-group case."""
+    methods = [row for row in abi if row["type"] == "function"]
+    entries, terms, lemmas = [], [], []
+    for i, (view, trade, x, y, fee, scale) in enumerate(quotes):
+        hits = [j for j, m in enumerate(methods) if m["name"] == view]
+        if len(hits) != 1 or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", view):
+            raise ValueError(f"expected one quote method named {view}")
+        index, = hits
+        h = methods[index]
+        if (h.get("stateMutability") != "view" or [a["type"] for a in h["inputs"]] != ["uint256"] or
+                [a["type"] for a in h["outputs"]] != ["uint256"]):
+            raise ValueError(f"expected view {view}(uint256) returning uint256")
+        swap, = (r for r in coverage if r.rule == "exchange" and methods[r.index]["name"] == trade)
+        if swap.inputs != (x, y) or swap.params != f"{client}.State.{x} {client}.State.{y} {int(fee)} {int(scale)}":
+            raise ValueError(f"quote for {view} differs from exchange rule")
+        endpoint = f"{client}.methods[{index}]"
+        entries.append(f'⟨"{view}", "{trade}", {client}.State.{x}, {client}.State.{y}, {int(fee)}, {int(scale)}⟩')
+        terms.append(f"⟨{endpoint}, rfl, {cert}.quoted ordered (List.getElem_mem _) (by rfl) "
+                     f"({swap.proof}) quote{i}⟩")
+        lemmas.append(f"""
+theorem quote{i} : Timed.QuoteRule {endpoint} {swap.params} := by
+  first
+  | verify_quote {client}.methods
+  | fail "could not verify {view} against {trade} at {fee}/{scale}"
+""")
+    claim = (f"Batch.PairHistory.CompleteQuotes {client}.methods Client.slots Client.pairBase "
+             f"gs0 [{', '.join(entries)}]")
+    proof = "⟨" + ", ".join([*terms, "True.intro"]) + "⟩" if terms else "True.intro"
+    return claim, proof, lemmas

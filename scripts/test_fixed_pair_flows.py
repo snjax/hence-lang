@@ -109,7 +109,7 @@ class Documents(unittest.TestCase):
 class PairFlows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        modules = (*link.dependencies(True), *link.views.MIXED, *link.views.MODULES,
+        modules = (*link.dependencies(True), "IR.Auto.Batch.QuoteCoverage", *link.views.MIXED, *link.views.MODULES,
                    *link.views.address_modules(POOL.read_text()), "DSL.Fixed.Peer", "DSL.Fixed.CheckedMax",
                    "DSL.Fixed.Balances")
         lake_build.build(*(f"FormalEVM.{name}" for name in dict.fromkeys(modules)))
@@ -226,11 +226,29 @@ class PairFlows(unittest.TestCase):
         self.assertIn("import FormalEVM.IR.Auto.Batch.FlowCoverage", expected)
         self.assertIn(f"Batch.PairHistory.CompleteFlows {CLIENT}.methods Client.slots Client.pairBase gs0",
                       statement)
+        self.assertIn(f"Batch.PairHistory.CompleteQuotes {CLIENT}.methods Client.slots Client.pairBase gs0",
+                      statement)
+        self.assertEqual(proof.count("Client.certified.quoted ordered"), 2)
+        self.assertIn('⟨"quoteX", "sellX",', statement)
+        self.assertIn('⟨"quoteY", "sellY",', statement)
         self.assertEqual(statement.count("Timed.DeployedApart "), 1)
         self.assertEqual(statement.count("Batch.Asset.MixedHistory "), 5)
         self.assertEqual(proof.count("], rfl, Client.certified.flow (flow :="), 5)
         self.assertIn("Batch.PairScope.Covered ", statement)
         self.assertIn("Batch.PairScope.VisitScope ", statement)
+
+    def test_quote_price_follows_exchange(self):
+        expected, proof = self.generate("--infer-flows")
+        self.replay_rules(expected, proof)
+        # Both views now overstate a quote. Keep the original exchange price,
+        # reserve directions, valid ABI and all proof terms unchanged.
+        call = "    price(first, reserve, n)"
+        self.assertEqual(expected.count(call), 1)
+        changed = expected.replace(call, "    let net ← checked (n * 998)\n"
+                                         "    let dy ← checked (net * reserve / (first * 1000 + net))\n"
+                                         "    return dy")
+        self.replay_rules(changed, proof, ["could not verify quoteX against sellX at 997/1000",
+                                          "could not verify quoteY against sellY at 997/1000"])
 
     def test_wrong_fee_and_side(self):
         with TemporaryDirectory() as tmp:
