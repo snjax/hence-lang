@@ -3,6 +3,7 @@ import lake_build
 
 
 IMPORTS = ("FormalEVM.IR.Auto.Batch.PairInvariant", "FormalEVM.IR.Auto.Batch.AddressLayout",
+           "FormalEVM.IR.Auto.Batch.PairProxyWidth", "FormalEVM.IR.Auto.Batch.LocalSeries",
            "FormalEVM.IR.Auto.ActionTable")
 
 CHECKS = """
@@ -60,12 +61,53 @@ example : Stable (fun a => ∀ x y, pairBase a x y < 2^256) wide ∨ True := by
 #print axioms keep
 #print axioms word
 end TestPairInvariant
+
+namespace TestGuardedPair
+open IR.Auto IR.Auto.Batch IR.Auto.Batch.PairProxy
+set_option maxHeartbeats 8000000
+
+def pairBase := pair_field _root_.Token.State
+#guard Token.methods.map (·.header.name) ==
+  ["totalSupply", "balanceOf", "allowance", "transfer", "approve", "transferFrom"]
+
+example : Stable (fun a => ∀ x y, pairBase a x y < 2^256) _root_.Token.methods := by
+  verify_pair_bounds pairBase
+example : PairInvariant.Preserves pairBase (FrameProof.pick _root_.Token.methods [0,1,3]) := by
+  verify_pair_unchanged pairBase
+example : PairInvariant.Preserves pairBase (FrameProof.pick _root_.Token.methods [5]) ∨ True := by
+  fail_if_success (left; verify_pair_unchanged pairBase; done)
+  exact Or.inr True.intro
+example (groups : List (Coverage.Group _root_.Token.State)) :
+    Coverage.NoPeers _root_.Token.methods groups := by
+  verify_no_peers _root_.Token.methods
+
+-- The two typed guards can return 100 bytes even when a successful
+-- transferFrom returns just one word. Both proxy limits must see this.
+example : ReplyBound (FrameProof.pick _root_.Token.methods [5]) 100 := by verify_reply_bound
+example : Replies (FrameProof.pick _root_.Token.methods [5]) ∨ True := by
+  fail_if_success (left; verify_proxy_replies; done)
+  exact Or.inr True.intro
+end TestGuardedPair
 """
 
 
 def regression():
     source = (lake_build.ROOT / "examples/fixed/SharePool.lean").read_text()
-    return "".join(f"import {module}\n" for module in IMPORTS) + source + "\n" + CHECKS
+    token = (lake_build.ROOT / "examples/fixed/Token.lean").read_text()
+    token = token[token.index("contract Token"):]
+    token = token.replace("  constructor", """  error Denied(address, uint256, uint256)
+  error Insufficient(address, uint256, uint256)
+  constructor""")
+    for owner in ("msg.sender", "owner"):
+        update = f"    update s {{ balances[{owner}] -= n"
+        assert token.count("=>\n" + update) == 1
+        guards = (f"    require (n ≤ s.balances {owner}) else "
+                  f"Insufficient({owner}, s.balances {owner}, n)\n")
+        if owner == "owner":
+            guards = ("    require (n ≤ s.limits owner msg.sender) else "
+                      "Denied(msg.sender, s.limits owner msg.sender, n)\n" + guards)
+        token = token.replace("=>\n" + update, "=> do\n" + guards + update)
+    return "".join(f"import {module}\n" for module in IMPORTS) + source + "\n" + token + "\n" + CHECKS
 
 
 if __name__ == "__main__":
