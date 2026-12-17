@@ -1,4 +1,5 @@
 import FormalEVM.DSL.Source.Round
+import FormalEVM.DSL.Width
 
 namespace FormalEVM.DSL.Source
 
@@ -138,13 +139,11 @@ private def requirements (types : Catalog) (env : Bindings) (ts : Tokens) :
     if (types.formulas.lookup "fits").isNone && (types.relations.lookup "fits").isNone &&
         (types.entities.lookup "fits").isNone then
       let ty :: "," :: more := args | throw "expected fits(uintN, expression, ...)"
-      let some bytes := (List.range' 1 32).find? (fun n => ty == s!"uint{8*n}")
+      let some bits := unsignedWidth? ty
         | throw "fits expects uint8 through uint256 in multiples of 8"
       let (vs,rest) ← argumentsM (valueP types env) ("(" :: more)
       if vs.isEmpty then throw "fits needs at least one Nat expression"
-      if vs.length > 1 && rest.head? == some "else" then
-        throw "use separate guards for typed errors on multiple fits operands"
-      let bound := Expr.lit (2^(8*bytes))
+      let bound := Expr.lit (2^bits)
       for _ in vs.drop 1 do Work.step
       let tests ← vs.mapM fun v => do
         Work.expression bound
@@ -152,6 +151,22 @@ private def requirements (types : Catalog) (env : Bindings) (ts : Tokens) :
       return (tests,rest)
   let (test,rest) ← conditionP types env ts
   return ([test],rest)
+
+/-- Keep the short-circuit order. A trailing error belongs to all terms
+    in the conjunction, as in the Lean contract macro. -/
+private def requireChain (types : Catalog) (env : Bindings) :
+    Nat → Tokens → Parsing (List Expr × Tokens)
+  | 0, _ => throw "require exceeds 128 conditions"
+  | fuel+1, ts => do
+    let (tests,rest) ← requirements types env ts
+    match rest with
+    | "&&" :: "call" :: _ => return (tests,rest)
+    | "&&" :: more =>
+      Work.step
+      let (tail,rest) ← requireChain types env fuel more
+      unless tests.length + tail.length ≤ 128 do throw "require exceeds 128 conditions"
+      return (tests ++ tail, rest)
+    | _ => return (tests,rest)
 
 def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
     Parsing (List Rule × Bindings × Nat × Tokens) := do
@@ -167,8 +182,11 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
     let (why,rest) ← reason types env rest
     return ([⟨[],.call i⟩,⟨[],.require (.response calls) why⟩],env,calls+1,rest)
   | "require" :: more =>
-    let (tests,rest) ← requirements types env more
+    let (tests,rest) ← requireChain types env 128 more
     let (why,rest) ← reason types env rest
+    if let some error := why then
+      for _ in tests.drop 1 do
+        for arg in error.args do Work.expression arg
     let rest := match rest with | "&&" :: ts => "require" :: ts | _ => rest
     return (tests.map (fun test => ⟨[],.require test why⟩),env,calls,rest)
   | "emit" :: name :: more =>

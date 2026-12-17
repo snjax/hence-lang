@@ -140,8 +140,8 @@ def controls(linked):
                     "IR.Auto.Batch.FixedBooks", "IR.Auto.Batch.QueryNetwork", "IR.Auto.Batch.JournalReplay",
                     "IR.Auto.Batch.JournalPartition", "IR.Auto.Batch.JournalDirect",
                     "IR.Auto.Batch.ProjectInputs", "IR.Auto.Batch.JournalReport", "IR.Auto.Batch.JournalDialogue"])
-    modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport"])
-    probes = ["ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
+    modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport", "DSL.Exchange.Actions", "DSL.Syntax"])
+    probes = ["SourceFits", "ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]
     modules.extend(["IR.Auto.WorldProperty", "IR.Auto.FrameGas", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
@@ -279,6 +279,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_infer_coverage.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_flows.py")
         run(sys.executable, "-B", "scripts/test_pair_replay.py")
+        run(sys.executable, "-B", "scripts/test_fixed_pair_invariant.py")
         run(sys.executable, "-B", "scripts/test_fixed_link_scope.py")
         run(sys.executable, "-B", "scripts/test_fixed_project.py", "--linked", "--checks",
             *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))

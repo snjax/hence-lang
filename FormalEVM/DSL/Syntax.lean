@@ -1,5 +1,6 @@
 import Lean.Elab.Tactic.ElabTerm
 import FormalEVM.DSL.Check
+import FormalEVM.DSL.Width
 
 namespace FormalEVM.DSL.Syntax
 open Lean
@@ -295,6 +296,21 @@ private def rule (s : Env) (cl : Term) : MacroM Term := do
 private def predicate (s : Env) (e : E) : MacroM Term := do
   checkTy e (← expr s e) .bool
 
+private def requirements (s : Env) (e : E) : MacroM (Array Term) := do
+  if let `(fExp| $fn:ident($args,*)) := e then
+    if fn.getId == `fits && !s.relations.contains fn.getId && s.objectName != some fn.getId then
+      let terms := args.getElems
+      unless 2 ≤ terms.size && terms.size ≤ 17 do
+        Macro.throwErrorAt e "fits expects an unsigned type and 1 to 16 Nat expressions"
+      let `(fExp| $t:ident) := terms[0]! | Macro.throwErrorAt e "expected uintN"
+      let some bits := unsignedWidth? t.getId.toString
+        | Macro.throwErrorAt t "fits expects uint8 through uint256 in multiples of 8"
+      let bound := number (2^bits)
+      return ← (terms.extract 1 terms.size).mapM fun v => do
+        let operand ← checkTy v (← expr s v) .uint
+        `(Expr.lt $operand (Expr.lit $bound))
+  return #[← predicate s e]
+
 private def write (s : Env) (x : E) (effect : Term) : MacroM Term := do
   match x with
   | `(fExp| $n:ident) =>
@@ -432,7 +448,8 @@ private partial def block (env : Env) (xs : Array R) (ret : Option E) :
         | some n,some values => `(some $(← notice s n values.getElems))
         | _,_ => `(none)
       for condition in #[p] ++ ps do
-        rules := rules.push (← rule s (← `(Clause.require $(← predicate s condition) $failure)))
+        for test in ← requirements s condition do
+          rules := rules.push (← rule s (← `(Clause.require $test $failure)))
       continue
     if let `(fRule| let $id:ident : $t:ident = $op:fCall) := x then
       let ty ← typ s t

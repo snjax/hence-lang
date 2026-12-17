@@ -1,4 +1,6 @@
 import FormalEVM.DSL.Exchange.Actions
+import FormalEVM.DSL.Semantics
+import FormalEVM.DSL.Syntax
 
 namespace TestSourceFits
 open FormalEVM.DSL
@@ -43,6 +45,20 @@ private def same (before after : String) : Bool :=
 #guard (List.range' 1 32).all fun i =>
   same s!"x < 2^{8*i}" s!"fits(uint{8*i}, x)"
 
+-- One typed error applies to the entire conjunction. The first failed
+-- requirement must exit without evaluating a later partial expression.
+private def outcome (guard : String) (x y : Nat) := do
+  let p ← parse guard
+  let method ← p.contract.method "check"
+  return (← method.execute {args := [x,y]}).result
+
+#guard outcome "x > 0 && 100 / x > 0 else Large(x)" 0 1 == some (.failure (.typed "Large" [0]))
+#guard outcome "x > 0 && 100 / x > 0 else Large(x)" 101 1 == some (.failure (.typed "Large" [101]))
+#guard same "x < 256 else Large(x) require y < 256 else Large(x)" "fits(uint8, x, y) else Large(x)"
+#guard outcome "fits(uint8, x, y) else Large(x)" 256 0 == some (.failure (.typed "Large" [256]))
+#guard outcome "fits(uint8, x, y) else Large(x)" 255 256 == some (.failure (.typed "Large" [255]))
+#guard outcome "fits(uint8, x, y) else Large(x)" 255 255 == some (.success 255)
+
 private def many (n : Nat) := parse ("fits(uint32, " ++
   String.intercalate ", " (List.replicate n "x") ++ ")")
 #guard (many 16).isSome && (many 17).isNone
@@ -51,12 +67,26 @@ private def many (n : Nat) := parse ("fits(uint32, " ++
     "fits(uint, x)", "fits(uint0, x)", "fits(uint7, x)", "fits(uint08, x)",
     "fits(uint255, x)", "fits(uint264, x)", "fits(address, x)", "fits(Nat, x)",
     "fits(uint160, msg.sender)", "fits(uint8, x, true)", "fits(uint8, uint8(1))",
-    "fits(uint8, x, y) else Large(x)"].all fun s => (parse s).isNone
+    "fits(uint8, x, y) else Large(msg.sender)"].all fun s => (parse s).isNone
 
 -- The shorthand must not reinterpret existing user-defined calls.
 #guard (Source.parse (raw "contract Test {
   formula fits(a: Nat, b: Nat) = a + b
   external check(x: Nat) { require fits(x, 1) < 10 return x }
 }")).toOption.isSome
+
+open scoped FormalEVM.DSL.Syntax
+
+contract Guarded {
+  error Large(Nat)
+  external check(x: Nat, y: Nat) {
+    require x > 0 && fits(uint8, x, 100 / x, y) else Large(x)
+    return x
+  }
+}
+
+-- Compare actual method bodies emitted by both frontends.
+#guard (parse "x > 0 && fits(uint8, x, 100 / x, y) else Large(x)").any fun p =>
+  p.contract.methods == Guarded.methods
 
 end TestSourceFits
