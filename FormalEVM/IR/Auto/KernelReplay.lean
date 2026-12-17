@@ -14,9 +14,8 @@ open EVM DSL.Fixed
     (liftM none : DSL.Fixed.Flow α) = .fail := rfl
 
 macro "replay_queries" "[" rules:ident,* "]" : tactic => `(tactic|
-  (repeat
-    apply addWrite
-    · intro j f a s ready
+  (replay_each_endpoint
+      intro j f a s ready
       obtain ⟨fits,bounds⟩ := ready
       rw [expand fits]
       try simp only [Nat.reducePow, modulus, $[$rules:ident],*] at bounds
@@ -31,7 +30,6 @@ macro "replay_queries" "[" rules:ident,* "]" : tactic => `(tactic|
       -- Use the branch conditions and the bounds on the loaded words.
       all_goals try simp (disch := omega) [ite_eq_left, ite_eq_right,
         Storage.State.touch, DSL.Fixed.Flow.bind]
-      all_goals first | assumption | omega
-   exact True.intro))
+      all_goals first | assumption | omega))
 
 end FormalEVM.IR.Auto.FrameProof

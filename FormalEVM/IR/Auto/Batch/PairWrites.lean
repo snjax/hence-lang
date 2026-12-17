@@ -193,9 +193,8 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
     then pure false else Meta.canUnfoldDefault cfg info
   Meta.withCanUnfoldPred unfoldKey do
     evalTactic (← `(tactic|
-    (repeat
-      apply addWrite
-      · constructor
+    (replay_each_endpoint
+        constructor
         · check_widths [ackAction]
         intro j f a s ready valid
         have fits := ready.1.1
@@ -243,7 +242,6 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
           all_goals try
             run_tac do unless (← getMainTarget).isAppOf ``LT.lt do failure
             split <;> first | assumption | (apply bounds.2; assumption) | exact Nat.mod_lt _ (by decide)
-          all_goals try finish_events
-     exact True.intro)))
+          all_goals try finish_events)))
 
 end FormalEVM.IR.Auto.Batch.PairWrites

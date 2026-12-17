@@ -1,5 +1,6 @@
 import FormalEVM.IR.Auto.Batch.PairLayout
 import FormalEVM.IR.Auto.OffsetGuard
+import FormalEVM.IR.Auto.ReplayRows
 import FormalEVM.LP.Layout
 
 /-! Local reads from a table indexed by two addresses. The dispatcher, address
@@ -178,14 +179,12 @@ theorem certify {queries : List Emit} (pairs : σ → Nat → Nat → Nat)
   certifyAt pairs ok scan wire count code replay
 
 macro "replay_pair_reads" : tactic => `(tactic|
-  (repeat
-    apply FrameProof.addWrite
-    · refine ⟨rfl, ?_⟩
+  (replay_each_endpoint
+      refine ⟨rfl, ?_⟩
       intro w i e s Q fetch
       -- Keep symbolic hash inputs opaque, including on mismatches.
       simp [Surface.fetch, LP.limit, modulus, ReadMemory.eval, EmitOp.eval, WP.Op.exec] at fetch ⊢
-      with_reducible assumption
-   exact True.intro))
+      with_reducible assumption))
 
 end PairQuery
 end FormalEVM.IR.Auto.Batch

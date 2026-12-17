@@ -68,9 +68,8 @@ unused overflowing result must roll back the whole action. -/
 macro "replay_ready_with" "[" rules:ident,* "]" "(" reduce:ident "," expected:ident ")"
     " finish " w:ident f:ident " => " close:tacticSeq :
     tactic => `(tactic|
-  (repeat
-    apply addWrite
-    · factor_words
+  (replay_each_endpoint
+      factor_words
       constructor
       · check_widths [ackAction]
       intro j $f:ident a s ready input
@@ -93,7 +92,7 @@ macro "replay_ready_with" "[" rules:ident,* "]" "(" reduce:ident "," expected:id
           Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone, Normalize.liftSome,
           timeBound, guardThenFail, arguments, accepted, $[$rules:ident],*]
         ($close:tacticSeq)
-   exact True.intro))
+        replay_complete))
 
 macro "replay_ready" "[" rules:ident,* "]" : tactic =>
   `(tactic| replay_ready_with [$[$rules:ident],*] (symbolic, expectation) finish w f => finish_events)

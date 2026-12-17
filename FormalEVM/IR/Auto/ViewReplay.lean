@@ -27,9 +27,8 @@ end Query
 
 macro "replay_views" "[" inv:ident,* "]" "using" "[" ops:ident,* "]"
     "model" "[" rules:ident,* "]" : tactic => `(tactic|
-  (repeat
-     apply addWrite
-     · intro j f a s ready
+  (replay_each_endpoint
+       intro j f a s ready
        obtain ⟨fits,bounds⟩ := ready
        apply Query.arbitrary
        intro w word
@@ -48,7 +47,6 @@ macro "replay_views" "[" inv:ident,* "]" "using" "[" ops:ident,* "]"
        all_goals first | omega | (
          refine ⟨_,?_,rfl,?_⟩
          · omega
-         repeat' first | rfl | (split <;> try omega) | simp [DSL.Fixed.Flow.bind])
-   exact True.intro))
+         repeat' first | rfl | (split <;> try omega) | simp [DSL.Fixed.Flow.bind])))
 
 end FormalEVM.IR.Auto.FrameProof

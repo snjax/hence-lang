@@ -2,7 +2,7 @@ import Lean.Util.ForEachExpr
 import Lean.Elab.Tactic.Basic
 import FormalEVM.IR.Auto.Eventful
 import FormalEVM.IR.Auto.GuardArithmetic
-import FormalEVM.IR.Auto.ActionTable
+import FormalEVM.IR.Auto.ReplayRows
 
 namespace FormalEVM.IR.Auto.FrameProof
 open EVM DSL.Fixed
@@ -91,15 +91,13 @@ macro "normalize_events" "[" rules:ident,* "]" : tactic =>
   `(tactic| normalize_event_terms (true) [$[$rules:ident],*])
 
 macro "replay_events" "[" rules:ident,* "]" : tactic => `(tactic|
-  (repeat
-    apply addWrite
-    · intro j f a s ready
+  (replay_each_endpoint
+      intro j f a s ready
       obtain ⟨fits,bounds⟩ := ready
       rw [expand fits]
       try simp only [$[$rules:ident],*] at bounds
       normalize_events [$[$rules:ident],*]
-      finish_events
-   exact True.intro))
+      finish_events))
 
 def arguments (h : Header) (word : Nat → Nat) :=
   (List.range h.layout.length).map fun n => word (4+32*n)
@@ -165,9 +163,8 @@ elab "factor_words" : tactic => withMainContext do
 /-- Pair fixed-width calldata checks with rollback, storage and events for every
 method. No source-specific sequence of branches or program counters is supplied. -/
 macro "replay_guarded" "[" rules:ident,* "]" : tactic => `(tactic|
-  (repeat
-    apply addWrite
-    · factor_words
+  (replay_each_endpoint
+      factor_words
       constructor
       · check_widths []
       intro j f a s fits input
@@ -184,6 +181,6 @@ macro "replay_guarded" "[" rules:ident,* "]" : tactic => `(tactic|
         normalize_events [Field.decode,Atom.decode,List.range_succ,
           carry,unwrapped,timeBound,checkedAdd,guardThenFail,arguments,accepted,$[$rules:ident],*]
         finish_events
-   exact True.intro))
+        replay_complete))
 
 end FormalEVM.IR.Auto.FrameProof
