@@ -1,4 +1,4 @@
-"""Check LP exhaustion before any query using only deployments and request inputs.
+"""Check LP exhaustion before and after owner() using deployments and request inputs.
 
     python3 -B scripts/test_three_pool_exhaustion.py .work/BareThreePool02
 """
@@ -33,10 +33,19 @@ def history(package):
     probes = [(data, limit, error) for data in (short, unknown, balance)
               for limit, error in ((80, "out of gas"), (81, "execution reverted"))]
     probes.append((change, 500, "out of gas"))
-    with curve.anvil() as node:
+    # At 8000 owner() succeeds before a failing SLOAD. At 21000 two LP
+    # stores finish before the third runs out of gas. Both must roll back.
+    partial = {8000: (0, "SLOAD"), 21000: (2, "SSTORE")}
+    probes.extend((change, limit, "out of gas") for limit in partial)
+    with curve.anvil("--steps-tracing") as node:
         codes, lp, pool = deploy_pool(node, package)
         node.tx(lp, handoff + curve.words(pool))
         node.tx(lp, name)
+
+        def root():
+            return node.rpc("eth_getProof", lp, [], "latest")["storageHash"]
+
+        before = root()
         for data, limit, _ in probes:
             node.timestamp += 10
             node.rpc("evm_setNextBlockTimestamp", node.timestamp)
@@ -48,22 +57,35 @@ def history(package):
                 sleep(0.01)
             else:
                 raise TimeoutError(h)
+            if limit in partial:
+                steps = node.rpc("debug_traceTransaction", h, {"disableStorage": True})["structLogs"]
+                stores = sum(s["op"] == "SSTORE" and s["depth"] == 1 for s in steps[:-1])
+                assert (stores, steps[-1]["op"]) == partial[limit]
+                assert root() == before
         node.tx(lp, name)
         node.tx(lp, change)
+        assert root() != before
         node.tx(lp, name)
         rows, gas = record(node.rpc, tuple(codes), codes, methods)
+
+    def check_owner(call):
+        child, = call["children"]
+        assert (child["type"], child["from"], child["to"], child["input"]) == ("STATICCALL", lp, pool, "0x8da5cb5b")
+        assert child["error"] is None and child["output"] == "0x" + curve.words(node.sender)
 
     calls = rows[len(codes):]
     for i, (data, limit, error) in enumerate(probes, 2):
         call = calls[i]
         assert (call["input"], frame_gas(call), call["error"]) == (data, limit, error), call
-        assert not call["ok"] and call["output"] == "0x" and not call["children"] and not call["logs"]
+        assert not call["ok"] and call["output"] == "0x" and not call["logs"]
         assert gas[len(codes)+i] == call["gasLimit"]
+        if limit in partial:
+            check_owner(call)
+        else:
+            assert not call["children"]
     assert calls[1]["output"] == calls[-3]["output"] != calls[-1]["output"]
     assert calls[-1]["output"] == "0x" + curve.words(32, 5) + b"right".hex().ljust(64, "0")
-    child, = calls[-2]["children"]
-    assert (child["type"], child["from"], child["to"], child["input"]) == ("STATICCALL", lp, pool, "0x8da5cb5b")
-    assert child["error"] is None and child["output"] == "0x" + curve.words(node.sender)
+    check_owner(calls[-2])
     return rows[:len(codes)], calls, gas
 
 
@@ -90,10 +112,11 @@ def test(work, package):
              children=len(t["children"]), logs=len(t["logs"]), gasUsed=cost)
         for t, r, cost in zip(calls, requests, gas[len(creates):], strict=True)]
     lp = report["lp"]
-    assert lp["combined"]["covered"] and lp["setName"] == 4 and lp["malformed"] == 4
+    assert lp["combined"]["covered"] and lp["setName"] == 6 and lp["malformed"] == 4
     d = lp["dialogues"]
     assert d["theorem"] == "JournalReplay.Dialogues" and d["includesDiscarded"]
-    assert (d["exhaustedBeforeQuery"], d["rejectedBeforeQuery"], d["count"], d["noCode"]) == (2, 1, 1, 0)
+    assert (d["exhaustedBeforeQuery"], d["rejectedBeforeQuery"], d["noCode"]) == (2, 1, 0)
+    assert (d["count"], d["exhaustedAfterQuery"]) == (3, 2)
 
 
 if __name__ == "__main__":
