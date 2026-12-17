@@ -501,7 +501,7 @@ class Bundle(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Incomplete ThreePoolGas coverage"):
                 export(dict(report, methods=bad))
 
-    def test_three_pool_export(self):
+    def three_pool_fixture(self):
         texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.fem")
         loops = ("Invariant.fem", "Reserve.fem")
         files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
@@ -514,6 +514,46 @@ class Bundle(unittest.TestCase):
                 self.write("FormalEVM/DSL/ThreePool/" + key, text)
         hashes = {k: release.sha(v.encode()) for k, v in files.items()}
         evidence = ["Replayed ThreePool. SHA256 " + json.dumps(hashes, sort_keys=True)]
+        return texts, loops, files, evidence
+
+    def test_linked_three_pool_journals(self):
+        _, _, files, evidence = self.three_pool_fixture()
+        self.write("scripts/check.py", f"print({evidence[0]!r})\nprint('Replayed 1 local modules')\n")
+        peers = {"curve_lp.runtime.hex": "01\n", "token.runtime.hex": "02\n"}
+        for name, text in peers.items():
+            self.write("backend/" + name, text)
+        scripts = [f"scripts/test_three_pool_{case}.py" for case in ("queries", "empty", "owner")]
+        original = self.root / ".work/ThreePool"
+        seen = []
+
+        def inspect(cmd, *, cwd, check):
+            self.assertTrue(check)
+            self.assertEqual(cwd, self.root)
+            self.assertEqual(cmd[:2], [release.sys.executable, "-B"])
+            script, package = cmd[2:]
+            self.assertNotEqual(package, original)
+            self.assertEqual({p.name: p.read_text() for p in package.iterdir()}, files | peers)
+            seen.append((script, package))
+
+        with (redirect_stdout(io.StringIO()), patch.object(release, "verify_linkers", return_value=[]),
+              patch.object(release.subprocess, "run", side_effect=inspect) as run):
+            for script in scripts[:-1]:
+                self.write(script, "")
+            release.verify_source(self.root, linked=True)  # Earlier revision
+            self.write(scripts[-1], "")
+            release.verify_source(self.root)
+            run.assert_not_called()
+            release.verify_source(self.root, linked=True)
+            self.assertEqual([script for script, _ in seen], scripts)
+            self.assertEqual(len({package for _, package in seen}), 1)
+            self.assertFalse(seen[0][1].exists())
+            run.side_effect = subprocess.CalledProcessError(1, scripts[0])
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.verify_source(self.root, linked=True)
+        self.assertEqual({p.name: p.read_text() for p in original.iterdir()}, files)
+
+    def test_three_pool_export(self):
+        texts, loops, files, evidence = self.three_pool_fixture()
         with tempfile.TemporaryDirectory() as tmp:
             image = release.export_three_pool(self.root, Path(tmp), evidence)
             self.assertEqual(image["runtime"]["sha256"], release.sha(bytes([1])))

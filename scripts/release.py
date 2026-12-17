@@ -650,6 +650,19 @@ def bench_tools(source, *, compiler_only):
         shutil.rmtree(target)
 
 
+def verify_three_pool_journals(source, evidence):
+    """Reuse the standalone proof bytes without adding peers to the exported package."""
+    with TemporaryDirectory(dir=source / ".work") as tmp:
+        export_three_pool(source, Path(tmp), evidence)
+        package = Path(tmp) / "ThreePool"
+        for name in ("curve_lp.runtime.hex", "token.runtime.hex"):
+            shutil.copyfile(source / "backend" / name, package / name)
+        for case in ("queries", "empty", "owner"):
+            script = f"scripts/test_three_pool_{case}.py"
+            print(f"Checking {script}", flush=True)
+            subprocess.run([sys.executable, "-B", script, package], cwd=source, check=True)
+
+
 def verify_source(source, *, linked=False):
     evidence = []
     with subprocess.Popen([sys.executable, "-u", "scripts/check.py", "--bundle"], cwd=source,
@@ -662,6 +675,9 @@ def verify_source(source, *, linked=False):
             raise SystemExit("Source checks failed")
     if not evidence or not re.fullmatch(r"Replayed \d+ local modules", evidence[-1]):
         raise SystemExit("Missing Lean replay")
+    # Earlier --revision targets do not have the live ownership suite.
+    if linked and (source / "scripts/test_three_pool_owner.py").is_file():
+        verify_three_pool_journals(source, evidence)
     evidence.extend(verify_linkers(source, linked))
     return sorted(set(evidence))
 
