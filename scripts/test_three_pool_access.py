@@ -14,6 +14,10 @@ def main(package):
     assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (64, 47, 6143985)
     assert replay["journals"]["contracts"] == ["pool", "lp", "coin0", "coin1", "coin2"]
     assert replay["journals"]["selectors"] == "all"
+    joint = replay["journals"]["inputs"]["jointHistory"]
+    assert joint["theorem"] == "JournalReplay.JointHistory"
+    assert joint["coins"] == "Accounted or TokenConflict"
+    assert joint["lp"] == "AuthoredHistory or allowance collision"
     assert report["trust"]["sourceProofSHA256"] == replay["certificateSHA256"]
     print("Verified 64 ThreePool receipts including access-list fees, 47 children and 6143985 gas")
 

@@ -11,18 +11,22 @@ variable {scope : Type} {token : Address} {catalog : Catalogs} {initial : DSL.St
   {p : Dynamic.TextSource scope} {accepts : ExceptionSet}
   {init rt : Bytes} {peers : Images} {txs : List Transaction} {roots : List Root}
 
-def PrefixHistory (dep : Option Deployment) (token : Address) (catalog : Catalogs)
-    (initial : DSL.State) (p : Dynamic.TextSource scope) (accepts : ExceptionSet)
-    (rejection : Rejects catalog accepts) : Prop :=
-  ∃ a, dep = some a ∧ ∀ xs, direct a xs = true →
-    let (qs,k) := inspect a.entry xs
-    complete a (xs.take qs.length) = true ∧ driveJournal a.entry (xs.take qs.length) = some (qs,k) ∧
+def AuthoredHistory (token : Address) (catalog : Catalogs) (initial : DSL.State)
+    (p : Dynamic.TextSource scope) (accepts : ExceptionSet) (rejection : Rejects catalog accepts)
+    (qs : List RecordedCall) (k : State) : Prop :=
     let keys := Leaf.Ledger.collect token (visits qs)
     if Leaf.Ledger.separated keys then
       ∃ d : Leaf.Ledger.Domain, d.keys = keys ∧ (catalog d).profile.spec = p.program.runtime ∧
         let l := Leaf.Ledger.peerWithMiss (catalog d) token () (rejection d)
         ∃ t, Extended l accepts (Authored p) initial qs t ∧ l.ready k t
     else ∃ x ∈ keys, ∃ y ∈ keys, LP.limit x.1 x.2 = LP.limit y.1 y.2 ∧ x ≠ y
+def PrefixHistory (dep : Option Deployment) (token : Address) (catalog : Catalogs)
+    (initial : DSL.State) (p : Dynamic.TextSource scope) (accepts : ExceptionSet)
+    (rejection : Rejects catalog accepts) : Prop :=
+  ∃ a, dep = some a ∧ ∀ xs, direct a xs = true →
+    let (qs,k) := inspect a.entry xs
+    complete a (xs.take qs.length) = true ∧ driveJournal a.entry (xs.take qs.length) = some (qs,k) ∧
+    AuthoredHistory token catalog initial p accepts rejection qs k
 
 theorem prefixHistory {layout : Dynamic.TextLayout} {price fee : Nat} {meter : Writer.Meter}
     (rejection : Rejects catalog accepts)
@@ -44,6 +48,7 @@ theorem prefixHistory {layout : Dynamic.TextLayout} {price fee : Nat} {meter : W
   obtain ⟨qs,k,seen,good,ran,_⟩ := all xs ok
   rw [seen]
   refine ⟨good,ran,?_⟩
+  unfold AuthoredHistory
   dsimp only
   split
   next sep =>
@@ -69,5 +74,57 @@ theorem prefixHistory {layout : Dynamic.TextLayout} {price fee : Nat} {meter : W
       exact .inl (allowed _ (List.mem_flatMap.mpr ⟨q,m,.tail _ (List.mem_map.mpr ⟨x,reached,rfl⟩)⟩)
         own (foreign a image _ _ _ inputs fit ran q m other x reached own))
   next bad => exact PairScope.conflict (Bool.eq_false_iff.mpr bad)
+
+variable {σ : Type} {plan : Timed.Plan} {ctor : DSL.Fixed.Constructor σ}
+    {encode : σ → List Nat} {inv : σ → Prop} {router : Bucket.Plan}
+    {ds : List (DSL.Fixed.Endpoint σ)} {groups : List (IR.Auto.Coverage.Group σ)}
+    {pre : σ → EVM.Storage.State → Prop} {books : List Book}
+
+/-- A single machine trace and a single final ledger for every component.
+    Neither completion nor key separation is required to obtain this result.
+    If the next frame is unsupported it is excluded from every projection. -/
+def JointHistory (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constructor σ)
+    (encode : σ → List Nat) (inv : σ → Prop) (router : Bucket.Plan) (ds : List (DSL.Fixed.Endpoint σ))
+    (groups : List (IR.Auto.Coverage.Group σ)) (pre : σ → EVM.Storage.State → Prop)
+    (peers : Images) (txs : List Transaction) (roots : List Root)
+    (token : Address) (books : List Book) (catalog : Catalogs) (initial : DSL.State)
+    (p : Dynamic.TextSource scope) (accepts : ExceptionSet) (rejection : Rejects catalog accepts) : Prop :=
+  let c := Timed.FixedNetwork.checks (Timed.FixedNetwork.spec init plan ctor encode inv router ds groups pre)
+    trivial (fun _ _ => trivial)
+  let d := deploy ((init,rt)::peers) txs roots
+  ∃ a item, d = some a ∧ a.network = item :: roots.map (peer a.entry) ∧
+    ∀ xs, direct a xs = true →
+      let (qs,k) := inspect a.entry xs
+      let ys := xs.take qs.length
+      driveJournal a.entry ys = some (qs,k) ∧
+      c.Projected [item] a.network a.entry ys qs k ∧
+      (∀ b ∈ books, if TokenPeers.separate (TokenPeers.cells b.token b.creator [] qs)
+        then TokenPeers.Accounted b.token b.creator a.entry qs k else TokenConflict b qs) ∧
+      AuthoredHistory token catalog initial p accepts rejection qs k ∧
+      (if ledgerKeys [token] books qs then Eligible d (ledgerKeys [token] books) ys
+       else Collision [token] books qs) ∧
+      (∀ i, xs[qs.length]? = some i →
+        World.Execution.run (i.credit k) i.frame = none ∧
+        ∃ z g, Coverage.Descendant (i.credit k) i.frame z g ∧ Calls.precompile g.codeAt = true)
+
+theorem jointHistory {rejection : Rejects catalog accepts}
+    (network : Explained init rt plan ctor encode inv router ds groups pre peers txs roots [token] books complete)
+    (probe : Diagnosed (deploy ((init,rt)::peers) txs roots) token accepts p.key)
+    (ledger : PrefixHistory (deploy ((init,rt)::peers) txs roots) token catalog initial p accepts rejection) :
+    JointHistory init rt plan ctor encode inv router ds groups pre peers txs roots token books
+      catalog initial p accepts rejection := by
+  obtain ⟨a,item,image,links,account⟩ := network
+  obtain ⟨b,check,history⟩ := ledger
+  obtain ⟨c,see,diagnose⟩ := probe
+  cases Option.some.inj (image.symm.trans check)
+  cases Option.some.inj (image.symm.trans see)
+  refine ⟨a,item,image,links,?_⟩
+  intro xs directInputs
+  obtain ⟨qs,k,observed,good,ran,stop⟩ := diagnose xs directInputs
+  have lp := history xs directInputs
+  rw [observed] at lp ⊢
+  obtain ⟨_,_,played,projected,tokens,keys⟩ := account _ good
+  cases Option.some.inj (ran.symm.trans played)
+  exact ⟨ran,projected,tokens,lp.2.2,keys,fun i h => ⟨(stop i h).2.1,(stop i h).2.2.1⟩⟩
 
 end FormalEVM.IR.Auto.Batch.JournalReplay

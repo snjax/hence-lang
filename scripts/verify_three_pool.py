@@ -260,6 +260,12 @@ def replay_report(history, trust, requests=None):
         authority="current issuer, actual STATICCALL response",
         callbacks="entire static subtree on the ledger before the write",
         stop="JournalReplay.Diagnosed")
+    inputs["jointHistory"] = dict(
+        theorem="JournalReplay.JointHistory", domain="JournalReplay.direct",
+        scope="every maximal executed prefix from activation", value=0, fee=None, keep=[True, False],
+        calldata="any on pool, coins and LP", shared=["requests", "machine journal", "final ledger"],
+        pool="Projected", coins="Accounted or TokenConflict", lp="AuthoredHistory or allowance collision",
+        stop="first unsupported request reaches a precompile")
     inputs["probed"] = dict(
         inputs["automatic"], domain="JournalReplay.complete", calldata="any on pool, coins and LP",
         selected=True, diagnostic=dict(
@@ -411,6 +417,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   JournalReplay.Diagnosed deployment lpAddress (CurveLP.Accepts .set_name) CurveLP.textSource.key ∧
   JournalReplay.PrefixHistory deployment lpAddress CurveLP.External.withKeys journalInitial
     CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
+  JournalReplay.JointHistory boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
   deployment.any (fun a => JournalReplay.complete a journalInputs) = true ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
@@ -526,8 +536,16 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
       [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 lpAddress CurveLP.code = true)
     ThreePool.authorizedByPool
   have probe := IR.Auto.Batch.JournalReplay.probed (providers := [lpAddress]) journals origins query checked
+  have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog) ThreePool.certified
+    ThreePool.fixedPeers services active journals present (by native_decide)
+  have cert := CurveLP.installedText
+  unfold CurveLP.InstalledText at cert
+  have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory (fun _ => CurveLP.External.rejection)
+    probe.2 foreign startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
+    IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
-    localProof, probe.1, ?_, ?_, selectedJournal.probed, admissible, catalog,
+    localProof, probe.1, ?_, ?_, IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix,
+    selectedJournal.probed, admissible, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -541,13 +559,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     exact probe.2
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
-    have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog) ThreePool.certified
-      ThreePool.fixedPeers services active journals present (by native_decide)
-    have cert := CurveLP.installedText
-    unfold CurveLP.InstalledText at cert
-    exact IR.Auto.Batch.JournalReplay.prefixHistory (fun _ => CurveLP.External.rejection)
-      probe.2 foreign startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
-      IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
+    exact certifiedPrefix
   · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined

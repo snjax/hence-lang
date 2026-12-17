@@ -146,6 +146,14 @@ def inputs(work, package, rows):
     assert extra["prefixHistory"]["methods"] == extra["localHistory"]["methods"] + ["set_name"]
     assert extra["prefixHistory"]["domain"] == "JournalReplay.direct"
     assert extra["prefixHistory"]["stop"] == "JournalReplay.Diagnosed"
+    joint = extra["jointHistory"]
+    assert joint["theorem"] == "JournalReplay.JointHistory"
+    assert joint["domain"] == "JournalReplay.direct" and joint["value"] == 0 and joint["fee"] is None
+    assert joint["keep"] == [True, False]
+    assert joint["shared"] == ["requests", "machine journal", "final ledger"]
+    assert joint["stop"] == "first unsupported request reaches a precompile"
+    assert "JournalReplay.JointHistory boot body" in proof.read_text()
+    assert "JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix" in proof.read_text()
     assert "lpTags.eraseDups.length = 13" in proof.read_text()
     assert ".mergeSort = lpTags.mergeSort" in proof.read_text()
     assert extra["automatic"]["calldata"] == "any on pool and coins, local selectors on LP"
