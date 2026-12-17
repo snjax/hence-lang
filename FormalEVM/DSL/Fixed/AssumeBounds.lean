@@ -31,7 +31,7 @@ macro "assumed_scalar " "[" defs:ident,* "]" " finish " close:tacticSeq : tactic
     simp only [Inputs, Field.Legal, Atom.Legal, Field.Denote, Atom.Denote]
     intros
     try simp only [All, restrict_bind, restrict_pure, restrict_lift,
-      restrict_require, restrict_insist, restrict_ite]
+      restrict_require, restrict_insist, restrict_requireOr, restrict_ite]
     derive_with [readWordBound, Optional.exactAdd, Optional.exactSub, Property.exactMul,
       Property.exactDiv]
     all_goals try dsimp only

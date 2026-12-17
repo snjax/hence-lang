@@ -49,6 +49,11 @@ theorem restrict_require (law : Request → Nat → Prop) (p : Prop) [Decidable 
 theorem restrict_insist (law : Request → Nat → Prop) (p : Prop) [Decidable p] (msg : String) :
     restrict law (insist p msg) = insist p msg := by unfold insist; split <;> rfl
 
+theorem restrict_requireOr (law : Request → Nat → Prop) (p : Prop) [Decidable p]
+    (decl : ErrorDecl) (values : List Nat) :
+    restrict law (requireOr p decl values) = requireOr p decl values :=
+  requireOr_cases (P := fun h => restrict law h = h) (fun _ => rfl) rfl (fun _ => rfl)
+
 /-- Restriction cannot create new successful transcripts. -/
 theorem success {m : Flow α} {tr : Transcript} {x : α}
     (ok : (restrict law m).replay tr = some (.success x)) : m.replay tr = some (.success x) := by

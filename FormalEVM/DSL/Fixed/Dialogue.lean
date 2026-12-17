@@ -113,6 +113,10 @@ theorem Strict.guard {p : Prop} [Decidable p] : Strict (require p) := by
   · exact .done
   · exact .fail
 
+theorem Strict.typedGuard {p : Prop} [Decidable p] {decl : ErrorDecl} {values : List Nat} :
+    Strict (requireOr p decl values) :=
+  requireOr_cases (P := Strict) (fun _ => .done) .fail (fun _ => .reason)
+
 theorem Strict.insist {p : Prop} [Decidable p] {m : String} :
     Strict (DSL.Fixed.insist p m) := by
   unfold DSL.Fixed.insist
@@ -164,6 +168,7 @@ macro "verify_dialogue" : tactic =>
       | (with_reducible exact Strict.read)
       | (with_reducible exact Strict.guard)
       | (with_reducible exact Strict.insist)
+      | (with_reducible exact Strict.typedGuard)
       | (with_reducible exact Strict.optional)
       | (with_reducible exact Strict.ret)
       | (with_reducible exact Strict.done)

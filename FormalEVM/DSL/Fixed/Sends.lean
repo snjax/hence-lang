@@ -85,6 +85,11 @@ theorem All.insisted {p : Prop} [Decidable p] {message : String} {k : Unit → F
   · exact rest ‹_›
   · exact .reason
 
+theorem All.requireOrBind {p : Prop} [Decidable p]
+    {decl : ErrorDecl} {values : List Nat} {k : Unit → Flow α}
+    (rest : p → All Q (k ())) : All Q (requireOr p decl values >>= k) :=
+  requireOr_cases (P := fun h => All Q (h >>= k)) rest .failed (fun _ => .reason)
+
 theorem All.branch {p : Prop} [Decidable p] {yes no : Flow α}
     (a : p → All Q yes) (b : ¬p → All Q no) : All Q (if p then yes else no) := by
   split
@@ -126,6 +131,7 @@ macro "verify_fixed_sends " "with " "[" defs:ident,* "]" " finish " close:tactic
       | (with_reducible refine All.ret ?_)
       | (with_reducible refine All.done ?_)
       -- The Decidable instance may still refer to a decoded ABI field type.
+      | (refine All.requireOrBind ?_; intro)
       | (refine All.branch ?_ ?_ <;> intro)
     all_goals try simp only [InWord, Context.Canonical, PostExpr.word, PostExpr.payment, PostExpr.collect, $[$defs:ident],*] at *
     all_goals try simp only [List.cons.injEq, Request.mk.injEq]

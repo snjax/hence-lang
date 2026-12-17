@@ -1,3 +1,8 @@
+import FormalEVM.IR.Auto.Batch.Invariant
+import FormalEVM.DSL.Fixed.AssumeBounds
+import FormalEVM.DSL.Fixed.Describe
+import FormalEVM.DSL.Fixed.Requests
+import FormalEVM.DSL.Fixed.Ordered
 import FormalEVM.IR.Auto.Batch.JournalReplay
 import FormalEVM.IR.Auto.Batch.PairProxyReturns
 import FormalEVM.IR.Auto.Remote.Sequence.Linear
@@ -107,5 +112,74 @@ example (n : Nat) (ok : insufficient.accepts [101,7,n] = true) :
 example (n : Nat) (_ok : insufficient.accepts [101,7,n] = true) : True := by
   fail_if_success have _tooShort : ReplyBound (symbolic n _ok) 99 := by verify_reply_bound
   trivial
+
+-- Every bound needs the guard. Even the 256-bit slot would overflow at maxUint.
+private def tooWide : ErrorDecl := ⟨"TooWide", [.scalar .uint]⟩
+private def narrow (n : Nat) := n < 2^160
+private def setters : List (Endpoint Nat) :=
+  [action "set" [.scalar .uint] fun _ _ n =>
+    show Flow (Result Nat) from do
+      requireOr (n+1 < 2^160) tooWide [n]
+      return {state := n+1}]
+
+private def slots (n : Nat) := [n]
+private def fields : List (Surface.FieldRead Nat) := [Surface.scalar "owner" 0 .address id]
+
+private def makeOwner : Constructor Nat := boot [.scalar .uint] fun _ n => show Flow Nat from do
+  requireOr (n < 2^160) tooWide [n]
+  return n
+
+example : Initially narrow makeOwner := by verify_initial makeOwner with [narrow]
+example : Assumed.Starts makeOwner narrow ∧ Assumed.Preserves (fun _ _ => True) narrow setters := by
+  verify_assumed_invariant makeOwner, setters with [narrow] finish omega
+example (n : Nat) (R : Transcript → Unit → Prop) :
+    Dialogue.Describe (requireOr (n < 2^160) tooWide [n]) R ↔ n < 2^160 ∧ R [] () := by
+  describe_dialogue [tooWide]
+
+example : Invariant narrow setters := by verify_preservation setters with [narrow]
+example : Stable narrow setters := by verify_state_invariant narrow finish omega
+example : Stable (FrameProof.Words slots) setters := by verify_slot_bounds slots
+example : Stable (Surface.Narrow fields) setters := by verify_field_bounds fields with []
+example : Surface.Projection fields slots := by verify_projection fields
+example : ReplyBound setters 36 := by verify_reply_bound
+example : Dependencies (fun _ _ => False) setters := by verify_requests setters with []
+example : ∀ d ∈ setters, Dialogue.Ordered d := by verify_dialogues setters
+example : Sends.Ordered setters[0] := by verify_ordered_action
+example : Sends.Claim narrow setters "set" (fun _ _ _ _ => []) := by
+  verify_fixed_sends with [] finish omega
+
+-- Accepting the largest address as input lets the sum carry into bit 160.
+private def weakened : List (Endpoint Nat) :=
+  [action "set" [.scalar .uint] fun _ _ n =>
+    show Flow (Result Nat) from do
+      requireOr (n < 2^160) tooWide [n]
+      return {state := n+1}]
+
+example : Stable (FrameProof.Words slots) weakened := by verify_slot_bounds slots
+#guard_msgs (drop info) in
+#check_failure (show Stable narrow weakened from by verify_state_invariant narrow finish omega)
+#guard_msgs (drop info) in
+#check_failure (show Stable (Surface.Narrow fields) weakened from by verify_field_bounds fields with [])
+
+-- The request check must keep analysing the continuation after a typed guard.
+private def pay : List (Endpoint Nat) :=
+  [action "pay" [.scalar .uint] fun _ c n =>
+    show Flow (Result Nat) from do
+      requireOr (n = 71) tooWide [n]
+      transfer n c.sender 1
+      return {state := n}]
+
+example : Dependencies (fun _ r => r.target = 71) pay := by verify_requests pay with [transfer,send]
+#guard_msgs (drop info) in
+#check_failure (show Dependencies (fun _ _ => False) pay from by verify_requests pay with [transfer,send])
+
+-- A symbolic field bound may depend on taking the negative branch.
+example (a : World.Address) (n m : Nat) (h : n < 2^256) :
+    ¬(2^256 ≤ m) → insufficient.accepts [a.val,n,m] = true := by sequence_error_fit
+#guard_msgs (drop info) in
+#check_failure (show ∀ (a : World.Address) (n m : Nat), n < 2^256 →
+    ¬(2^256 < m) → insufficient.accepts [a.val,n,m] = true from by
+  intro a n m h
+  sequence_error_fit)
 
 end FormalEVM.TestFixedErrors

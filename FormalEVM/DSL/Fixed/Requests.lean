@@ -91,6 +91,9 @@ theorem required {p : Prop} [Decidable p] : Flow.Requests P (require p) := by
 theorem insisted {p : Prop} [Decidable p] {msg : String} :
     Flow.Requests P (insist p msg) := by
   unfold insist; split <;> trivial
+theorem typedGuard {p : Prop} [Decidable p] {decl : ErrorDecl} {values : List Nat} :
+    Flow.Requests P (requireOr p decl values) :=
+  requireOr_cases (P := Flow.Requests P) (fun _ => by trivial) (by trivial) (fun _ => by trivial)
 theorem optional {v : Option α} : Flow.Requests P (liftM v : Flow α) := by
   cases v <;> trivial
 
@@ -111,6 +114,11 @@ theorem requireBind {p : Prop} [Decidable p] {k : Unit → Flow α}
   split
   · exact next ‹_›
   · trivial
+
+theorem requireOrBind {p : Prop} [Decidable p] {decl : ErrorDecl} {values : List Nat}
+    {k : Unit → Flow α} (next : p → (k ()).Requests P) :
+    Flow.Requests P (requireOr p decl values >>= k) :=
+  requireOr_cases (P := fun h => Flow.Requests P (h >>= k)) next (by trivial) (fun _ => by trivial)
 
 theorem insistBind {p : Prop} [Decidable p] {msg : String} {k : Unit → Flow α}
     (next : p → (k ()).Requests P) : Flow.Requests P (insist p msg >>= k) := by
@@ -138,6 +146,7 @@ macro "check_requests " "[" defs:ident,* "]" : tactic =>
     repeat' first
       | (with_reducible refine Flow.Requests.requireBind ?_; intro)
       | (with_reducible refine Flow.Requests.insistBind ?_; intro)
+      | (with_reducible refine Flow.Requests.requireOrBind ?_; intro)
       | (with_reducible refine Flow.Requests.indexBind ?_; intro _ _)
       | (with_reducible refine Flow.Requests.bind ?_ (fun _ => ?_))
       | (with_reducible refine Flow.Requests.call ?_ (fun _ => ?_))
@@ -147,6 +156,7 @@ macro "check_requests " "[" defs:ident,* "]" : tactic =>
       | (with_reducible exact Flow.Requests.reason)
       | (with_reducible exact Flow.Requests.required)
       | (with_reducible exact Flow.Requests.insisted)
+      | (with_reducible exact Flow.Requests.typedGuard)
       | (with_reducible exact Flow.Requests.optional)
       | (with_reducible refine Flow.Requests.branch ?_ ?_ <;> intro)
       | split
