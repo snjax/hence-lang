@@ -1,0 +1,93 @@
+"""Emit a checked CREATE plan and an arbitrary-request theorem per service root.
+
+The caller supplies Lean templates for each kind of constructor and for
+the service interface. Only numeric data is interpolated from the workload.
+"""
+from value_replay import account, uint
+
+MODULES = ("FormalEVM.Proof.Bundle", "FormalEVM.IR.Auto.ServiceNetwork")
+OPEN = "open Proof IR.Auto.ServiceReplay\n"
+
+
+def generate(replay, roles, constructors, root_index, *, arguments, properties, prove, root_proof):
+    """Connect one domain's history theorem to every deployment of its image."""
+    names, items, receipts, roots = [], [], [], []
+    for i, (role, image) in enumerate(roles.items()):
+        name = f"site{i}"
+        names.append(name)
+        if image == root_index:
+            roots.append(i)
+        target = account(replay.addresses[role])
+        limit = uint(replay.rows[i]["gasLimit"], 64)
+        paid = uint(replay.used[i], 64)
+        post, proof = constructors[image]
+        state = f"(EVM.Deployment.initial ({target} : World.Address).val [])"
+        items.append(f"""def {name} : Bundle.Item where
+  target := {target}
+  init := init{image}
+  image := image{image}
+  limit := {limit}
+  paid := {paid}
+  post := {post.format(target=target, initial=state)}
+""")
+        receipts.append(f"  have receipt{i} : {name}.Receipt creator :=\n    {proof.format(site=name)}\n")
+    if not roots:
+        raise ValueError("deployment has no service root")
+    # Positional witnesses avoid reducing equality of whole runtime images
+    # (and function-valued postconditions) while searching for a duplicate.
+    goals = " ∧\n  ".join(f"Histories {names[i]}" for i in roots)
+    calls = ",\n    ".join(root_proof.format(site=names[i], index=i) for i in roots)
+    creator = account(replay.rows[0]["from"])
+    declarations = OPEN + f"def creator : World.Address := {creator}\n" + "".join(items) + f"""
+def plan : List Bundle.Item := [{", ".join(names)}]
+
+def matchesPlan (txs : List ValueReplay.Transaction) (ds : List Bundle.Item) : Bool :=
+  let rows := txs.take ds.length
+  rows.length == ds.length && (rows.zip ds).all fun (t,d) =>
+    t.sender == creator && t.target == d.target && t.limit == d.limit && t.used == d.paid &&
+    t.value == 0 && t.input.isEmpty && t.logs == d.post.logs && t.children.isEmpty &&
+    t.result == .returned d.image && (t.deploy.bind fun i => images[i]?) == some (d.init,d.image)
+
+-- The CREATE prefix pays actual fees in the finite replay. For subsequent
+-- service invocations only, start with the checked ETH balances and the
+-- creator liveness marker. Bundle installs code, storage and contract nonces.
+def settled : Bundle.Ledger where
+  state := {{}}
+  balance := fun a =>
+    let book := ((trace.take plan.length).getLast?.map (·.balances)).getD []
+    (book.lookup a).getD 0
+  nonce := fun a => if a = creator then 1 else 0
+
+def launched := Bundle.result settled plan
+
+{properties}
+
+def NetworkDelivery : Prop :=
+  matchesPlan trace plan = true ∧
+  Bundle.Certified creator 0 plan ∧
+  Bundle.Deployed creator settled plan launched ∧
+  {goals}
+"""
+    valid = "Bundle.receiptsNil"
+    for i in reversed(range(len(names))):
+        valid = f"(Bundle.receiptsCons receipt{i} {valid})"
+    binding = OPEN + f"""
+{prove}
+
+theorem networkDelivery {arguments} : NetworkDelivery := by
+{''.join(receipts)}  have cert : Bundle.Certified creator 0 plan :=
+    Bundle.Valid.certify (sender := creator) (nonce := 0) (ds := plan)
+      ⟨by unfold Bundle.Placed; native_decide, {valid}⟩
+  have free : Bundle.Free settled plan := by
+    intro a mem
+    have different : a ≠ creator := fun eq => cert.valid.1.2.2.2.1 (eq ▸ mem)
+    exact ⟨ite_eq_right different, rfl⟩
+  have checked : (plan.map Bundle.Item.image ++ []).all World.Execution.Coverage.accepts = true :=
+    by native_decide
+  have linked (d : Bundle.Item) (mem : d ∈ plan) :
+      ServiceNetwork d plan launched World.Execution.Coverage.Ordinary :=
+    ServiceNetwork.dynamic cert free mem (extra := []) (fun _ _ => .inl rfl) checked
+  exact ⟨by native_decide, cert, cert.deployed settled free,
+    {calls}⟩
+"""
+    return declarations, binding
