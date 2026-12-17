@@ -289,6 +289,24 @@ class Dispatch(unittest.TestCase):
                 self.assertLess(count, calls.call_count)
             self.assertEqual(getters(tags, match_code=image.code), image)
 
+    def test_filter_wrong_bodies_before_ranking(self):
+        # Include an unsized selector ending in zero, mixed PUSH1/2 PCs,
+        # bucket collisions, scaled destinations and a direct entry.
+        for n, calls, guarded in ((3, 100, True), (13, 0, True), (15, 10000, True),
+                                  (23, 0, False), (37, 1000, True), (64, 10000, False)):
+            tags = [0] + [(0xab54cd91*i + 0xb4652539) % 2**32 for i in range(1, n)]
+            with self.subTest(n=n):
+                image = getters(tags, expected_calls=calls, mixed_jumps=True, guarded=guarded)
+                self.assertEqual(getters(tags, match_code=image.code, guarded=guarded), image)
+                stub, miss = fixed_update_image._body_hint(image.code, {str(t): (t, 0, True) for t in tags}, guarded)
+                self.assertEqual(image.code[miss:miss+4], bucket.refusal(None))
+                self.assertEqual(len(stub), min(pc - (8 if tag % 256 == 0 else 0)
+                                                for tag, pc, *_ in image.arms))
+                wrong = image.code[:-1] + bytes([image.code[-1] ^ 1])
+                with patch.object(fixed_dispatch, "choose", side_effect=AssertionError("priced a wrong body")):
+                    with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                        getters(tags, match_code=wrong, guarded=guarded)
+
     def test_skewed_chains(self):
         # Four hot methods lead the four short chains. Cold hits can
         # cost more, so both the depth bound and the forecast matter.

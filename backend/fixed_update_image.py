@@ -147,6 +147,36 @@ def _prefix(targets, mode, width, absolute, guarded=True, wide=()):
     return bytes(code) + bucket.refusal(None)
 
 
+def _body_hint(code, methods, guarded):
+    """Infer the only possible relocation base for an ordinary Fixed image.
+
+    This is a rejection filter only. Even a hit must pass the ordinary linker
+    (including dispatch policy) and then the Lean checker. No jump target or
+    label address is imported from the package.
+    """
+    if code is None:
+        return None
+    tags = dict.fromkeys((tag for tag, _, _ in methods.values()), 0)
+    start = 5 if guarded else 0
+    widths = fixed_dispatch.linear_widths(code, len(tags), guarded=guarded)
+    if widths:
+        miss = start + 5 + sum(9 + w for w in widths)
+        return bytes(miss + len(bucket.refusal(None))), miss
+    # The six-byte prologue and PUSH32 table precede the four-byte index
+    # expression. Bucket sizes and padding depend on membership, never order.
+    pick = code[start + 38:start + 42]
+    for mode in bucket.MODES:
+        if bucket.front(mode, [])[6:10] != pick:
+            continue
+        for absolute in (True, False):
+            try:
+                stub = _prefix(tags, mode, 0, absolute, guarded)
+                return stub, bucket.table_miss(guarded, absolute)
+            except bucket.BranchOverflow:
+                continue
+    return None
+
+
 def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True,
           mixed_jumps=False, place_methods=False, minimax_dispatch=False, price_headers=False):
     tags = [tag for tag, _, _ in methods.values()]
@@ -610,6 +640,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     sources = {}
     replay_stack = not guarded and match_code is not None and fixed_stack.hint(match_code)
+    hint = None if packed_entry else _body_hint(match_code, methods, guarded)
 
     def candidate(lock_local, *, costs=None, windows=False, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -672,6 +703,11 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                     recovered = fixed_sized.recover(match_code, source, methods, names, guarded, _assemble)
                     if recovered is not None:
                         return recovered
+                if hint is not None:
+                    stub, miss = hint
+                    data, _, _ = bucket.fixed_layout(source, methods, stub, names, reject_pc=miss)
+                    if len(data) != len(match_code) or data[len(stub):] != match_code[len(stub):]:
+                        return None
                 result = _link(source, methods, names, expected_calls, match_code, creation_plan,
                                call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch, price_headers)
                 if sized_entry and fold and result[3] == "absolute":
