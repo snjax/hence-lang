@@ -1,0 +1,99 @@
+import FormalEVM.CurveLP.Code
+import FormalEVM.CurveLP.Replay
+import FormalEVM.ThreePool.Code
+
+/-! Exercise the real LP and pool images. Only concrete frame replay opts
+into bounded writers. The local selector profile remains unchanged. -/
+namespace TestStaticQueries
+open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+
+private def localModel := CurveLP.Replay.model 2 []
+  "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0
+private def lp := CurveLP.Replay.withQueries localModel
+
+#guard (tags localModel).length == 13 && (tags lp).length == 14
+
+private def boot : Except String (State × Books) := do
+  let .created code post gas := Creation.run CurveLP.init ⟨0,101,303,0,12000000,[]⟩
+    | throw "LP creation failed"
+  if code != CurveLP.code then throw "LP runtime differs"
+  let t : ProjectReplay.Transaction :=
+    ⟨some 2,101,303,[],12000000,gas,0,.returned code,post.logs,[]⟩
+  let j := Creation.activate 303 code post {state := {}} {}
+  let books ← inspect [lp] t j none []
+  let args := [111,401,402,403,303,100,4000000,0].flatMap (EVM.write 32)
+  let .created pool s _ := Creation.run (ThreePool.init ++ args) ⟨0,101,202,0,12000000,[]⟩
+    | throw "pool creation failed"
+  if pool != ThreePool.code then throw "pool runtime differs"
+  return (Creation.activate 202 pool s j.ledger {},books)
+
+private def call (sender : Address) (sig : String) (args : Bytes) : Frame :=
+  ⟨303,303,sender,0,EVM.write 4 (EVM.methodID sig) ++ args,400000,false⟩
+
+private def payload (bs : Bytes) :=
+  EVM.write 32 bs.length ++ bs ++ List.replicate (32 * EVM.words bs.length - bs.length) 0
+private def rename (x y : Bytes) :=
+  call 111 "set_name(string,string)"
+    (EVM.write 32 64 ++ EVM.write 32 (64 + (payload x).length) ++ payload x ++ payload y)
+
+private def invokeFrame (start : State × Books) (f : Frame) (success := true) :
+    Except String (State × Books) := do
+  let some (o,node) := LeafReplay.run (Opening.enter {} start.1) f | throw "unsupported frame"
+  if o.exit.success != success then throw s!"unexpected outcome for {EVM.read 4 f.data}"
+  return (o.pending,← visit 16 start.2 node)
+
+private def rejected {α : Type} (x : Except String α) (reason : String) : Except String Unit := do
+  let .error msg := x | throw s!"accepted {reason}"
+  if msg != reason then throw msg
+
+/-- Keep the outer ABI and bytes identical. Only change the source interaction. -/
+private def replaceQuery (books : Books) (q : DSL.Interaction) : Except String Books := do
+  let some i := books.lookup 303 | throw "missing LP"
+  let a := DSL.CurveLP.rename
+  let m := {a.method with body := ⟨[],.call q⟩ :: a.method.body.tail}
+  let p := {DSL.CurveLP.program with writers := [{a with method := m}]}
+  if !p.runtime.valid || p.abi != DSL.CurveLP.program.abi then throw "invalid DSL variant"
+  let model := {lp with program := .bounded p}
+  return [(303,{i with model, dispatch := routes model.program true})]
+
+private def exercise : Except String Unit := do
+  let start ← boot
+  let x := List.replicate 64 (0x80 : UInt8)
+  let y := [0,0xff,0]
+  let before ← invokeFrame start (rename x y) false
+  let state ← invokeFrame before (call 101 "set_minter(address)" (EVM.write 32 202))
+  let some (_,node) := LeafReplay.run (Opening.enter {} state.1) (rename x y) | throw "missing rename"
+  let .frame initial frame o [(.staticCall, child)] writes := node | throw "missing STATICCALL"
+  let .frame j g r [] z := child | throw "missing owner"
+  if g.codeAt != 202 || g.sender != 303 || r.exit != .returned (EVM.write 32 111) then
+    throw "owner result differs"
+  let q : DSL.Interaction := ⟨.scalar "issuer",DSL.CurveLP.owner,[],.abi,.closed⟩
+  let wrongTarget ← replaceQuery state.2 {q with target := .addr 101}
+  rejected (visit 16 wrongTarget node) "query frame differs"
+  let wrongSig ← replaceQuery state.2 {q with method := {q.method with name := "admin"}}
+  rejected (visit 16 wrongSig node) "query frame differs"
+  let wrongDependency ← replaceQuery state.2 {q with dependency := .certified "owner"}
+  rejected (visit 16 wrongDependency node) "unsupported query policy"
+  let changedChild := fun k tree => visit 16 state.2 (.frame initial frame o [(k,tree)] writes)
+  rejected (changedChild (.call 0) child) "expected isolated STATICCALL"
+  rejected (changedChild .staticCall (.frame j g r [(.staticCall,child)] z)) "expected isolated STATICCALL"
+  rejected (changedChild .staticCall (.frame j g {r with exit := .returned [1]} [] z)) "leaf failure differs"
+  rejected (invokeFrame state {frame with data := frame.data ++ [0]}) "unexpected writer suffix"
+  rejected (StaticQueries.arguments DSL.CurveLP.rename (EVM.write 32 64 ++ EVM.write 32 96 ++
+    EVM.write 32 (2^256-1))) "oversized writer string"
+  let denied ← invokeFrame state {rename x y with sender := 112} false
+  let denied ← invokeFrame denied {rename x y with readOnly := true} false
+  let changed ← invokeFrame denied (rename x y)
+  let changed ← invokeFrame changed (call 112 "name()" [])
+  let changed ← invokeFrame changed (call 112 "symbol()" [])
+  let short ← invokeFrame changed (rename [0xff] [])
+  let short ← invokeFrame short (call 112 "name()" [])
+  let short ← invokeFrame short (call 112 "symbol()" [])
+  if short.1.ledger.state.current 303 CurveLP.extraKey == 0 then throw "expected stale physical tail"
+  let again ← invokeFrame short (rename (List.replicate 33 65) (List.replicate 32 0))
+  let _ ← invokeFrame again (call 112 "name()" [])
+  pure ()
+
+example : exercise.toOption.isSome = true := by native_decide
+
+end TestStaticQueries

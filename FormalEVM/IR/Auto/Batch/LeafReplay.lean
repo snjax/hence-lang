@@ -3,12 +3,12 @@ import FormalEVM.IR.Auto.Batch.FrameReplay
 import FormalEVM.IR.Auto.Batch.ServiceState
 import FormalEVM.IR.Auto.Spec
 import FormalEVM.DSL.Bounded
-import FormalEVM.World.Boundary
+import FormalEVM.IR.Auto.Batch.StaticQueries
 
 /-! Finite replay of local, zero-value providers in a linked network.
 Each deployment starts a separate book. Updates from successful siblings
 compose, while failure of any enclosing frame rolls back its entire subtree.
-Only declared scalar ABI methods and bounded readers are accepted. -/
+Opt-in bounded writers may query isolated ABI views before the first effect. -/
 namespace FormalEVM.IR.Auto.Batch.LeafReplay
 open World World.Execution
 open ServiceState (Book read)
@@ -33,6 +33,10 @@ structure Model where
   slot : DSL.Key → Option Nat
   packed : List (Nat × List DSL.Key × (DSL.State → Nat)) := []
   observed : List DSL.Key := []
+  /-- Separate from local route eligibility in universal history proofs. -/
+  staticQueries : Bool := false
+  /-- A dormant second word of a short string may retain its prior value. -/
+  lazyTail : List DSL.Bounded.Field := []
 
 def Model.prepare (m : Model) : Model :=
   let slots := m.observed.map fun k => (k,m.slot k)
@@ -40,16 +44,22 @@ def Model.prepare (m : Model) : Model :=
     | some v => v
     | none => m.slot k}
 
-abbrev Route := DSL.Method ⊕ DSL.Bounded.Field
+inductive Route where
+  | method (m : DSL.Method)
+  | reader (field : DSL.Bounded.Field)
+  | writer (a : DSL.Bounded.Action)
 
-def routes (p : Source) : List (Nat × Route) :=
-  p.base.methods.map (fun m => (EVM.methodID m.toSignature.canonical,.inl m)) ++
+def routes (p : Source) (staticQueries := false) : List (Nat × Route) :=
+  p.base.methods.map (fun m => (EVM.methodID m.toSignature.canonical,.method m)) ++
   match p with
   | .contract _ => []
-  | .bounded b => b.readers.map fun (name,field) =>
-      (EVM.methodID (DSL.Signature.mk name [] .string .view).canonical,.inr field)
+  | .bounded b =>
+    (b.readers.map fun (name,field) =>
+      (EVM.methodID (DSL.Signature.mk name [] .string .view).canonical,.reader field)) ++
+    if staticQueries then b.writers.map fun a => (EVM.methodID a.abi.canonical,.writer a)
+    else []
 
-def tags (m : Model) := (routes m.program).map Prod.fst
+def tags (m : Model) := (routes m.program m.staticQueries).map Prod.fst
 
 structure Instance where
   model : Model
@@ -74,7 +84,11 @@ def storage (i : Instance) (current : Nat → Nat) (writes : List Nat := [])
     if derived.contains key then continue
     let some slot := i.model.slot key | throw "missing leaf slot"
     if slot >= EVM.modulus || used.contains slot then throw "invalid or aliased leaf slot"
-    if current slot != read i.book key then throw s!"leaf slot {slot} differs"
+    let dormant := i.model.lazyTail.any fun field =>
+      key == .scalar (field.name ++ "$1") && read i.book (.scalar field.name) ≤ 32
+    if dormant && read i.book key != 0 then throw "noncanonical string tail"
+    if (!dormant || writes.contains slot) && current slot != read i.book key then
+      throw s!"leaf slot {slot} differs"
     used := slot :: used
   for k in writes.eraseDups do
     if !used.contains k && current k != initial k then
@@ -86,11 +100,19 @@ private def validate (books : Books) (j : State) : Except String Unit := do
 /-- The solver is shared with service replay, including simultaneous credits
 and conservation equations. A failed frame commits neither updates nor logs. -/
 private def applyPlan (c : DSL.Contract) (owner : Address) (s : Book) (m : DSL.Method)
-    (ctx : DSL.Context) (result : Exit) (logs : List EVM.Storage.Log) : Except String Book := do
-  let some plan := m.execute {ctx with read := read s} | throw "undefined leaf method"
+    (ctx : DSL.Context) (result : Exit) (logs : List EVM.Storage.Log)
+    (queries : Option (Frame × StaticQueries.Children) := none) : Except String Book := do
+  let entry := {ctx with read := read s}
+  let plan ← match queries with
+    | some (f,cs) => StaticQueries.execute m entry f cs
+    | none => do
+      let some plan := m.execute entry | throw "undefined leaf method"
+      pure plan
   let mut journal := []
   for e in plan.trace do
-    let .log name args := e | throw "non-local leaf plan"
+    let .log name args := e | do
+      if queries.isNone then throw "non-local leaf plan"
+      continue
     let [ev] := c.events.filter (·.name == name) | throw "unknown or ambiguous event"
     if ev.indexed.length != ev.inputs.length || ev.indexed.count true > 3 ||
         (Wire.arguments ev.inputs args).isNone then throw "invalid event arguments"
@@ -121,7 +143,7 @@ private def applyPlan (c : DSL.Contract) (owner : Address) (s : Book) (m : DSL.M
 def create (m : Model) (sender owner : Address) (input : Bytes) (logs : List EVM.Storage.Log) :
     Except String Instance := do
   if !input.isEmpty then throw "expected a specialized leaf constructor"
-  let rs := routes m.program
+  let rs := routes m.program m.staticQueries
   let abi := match m.program with
     | .contract c => c.abi
     | .bounded b => b.abi
@@ -129,13 +151,14 @@ def create (m : Model) (sender owner : Address) (input : Bytes) (logs : List EVM
   if !m.program.runtime.valid || !allTags.Nodup then throw "invalid leaf program"
   let book ← match m.program with
     | .contract c => do
-      if !m.arguments.isEmpty then throw "unexpected leaf arguments"
+      if !m.arguments.isEmpty || !m.lazyTail.isEmpty then throw "unexpected leaf arguments"
       -- Contract.initializes imposes the invariant on the post-state.
       -- A nonzero fixed supply need not hold before minting.
       applyPlan c owner [] c.initializer {sender := sender.val} (.returned []) logs
     | .bounded p => do
       if !p.creation.valid || p.constructor.method.name != "constructor" ||
-          p.readers.any (fun (_,f) => f.capacity > 64 || !p.fields.contains f) then
+          p.readers.any (fun (_,f) => f.capacity > 64 || !p.fields.contains f) ||
+          m.lazyTail.any (fun f => f.capacity ≤ 32 || f.capacity > 64 || !p.fields.contains f) then
         throw "invalid leaf program"
       let some args := p.constructor.args m.arguments | throw "invalid leaf arguments"
       ServiceState.validate p.creation {self := owner.val, balance := 0} []
@@ -150,18 +173,27 @@ private def stringResult (field : DSL.Bounded.Field) (s : Book) : Except String 
     throw "invalid bounded string"
   return EVM.write 32 32 ++ EVM.write 32 n ++ data.take (32 * ((n + 31) / 32))
 
-def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Storage.Log) :
+def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Storage.Log)
+    (children : StaticQueries.Children := []) :
     Except String Instance := do
   if f.value != 0 || f.data.length < 4 then throw "unsupported leaf envelope"
   let some route := i.dispatch.lookup (EVM.read 4 f.data) | throw "unsupported leaf selector"
+  if !children.isEmpty && !i.model.staticQueries then throw "unexpected leaf child"
+  let queries := if children.isEmpty then none else some (f,children)
   match route with
-  | .inl m =>
+  | .method m =>
     if f.data.length < 4 + 32 * m.inputs.length then throw "short leaf calldata"
     let args := decode m.inputs.length (f.data.drop 4)
     let book ← applyPlan i.model.program.runtime f.owner i.book m
-      {sender := f.sender.val,args,static := f.readOnly} result logs
+      {sender := f.sender.val,args,static := f.readOnly} result logs queries
     return {i with book}
-  | .inr field =>
+  | .writer a =>
+    let args ← StaticQueries.arguments a (f.data.drop 4)
+    let book ← applyPlan i.model.program.runtime f.owner i.book a.method
+      {sender := f.sender.val,args,static := f.readOnly} result logs queries
+    return {i with book}
+  | .reader field =>
+    if !children.isEmpty then throw "unexpected reader child"
     if result != .returned (← stringResult field i.book) || !logs.isEmpty then
       throw "leaf string differs"
     return i
@@ -173,11 +205,14 @@ def visit : Nat → Books → FrameReplay.Node → Except String Books
     validate books entry
     let mut next := books
     if let some i := books.lookup f.owner then
-      if !children.isEmpty then throw "unexpected leaf child"
+      for (_, .frame opening child outcome _ _) in children do
+        if (books.lookup child.owner).isSome then throw "query into tracked provider"
+        validate books opening
+        validate books outcome.pending
       let before := entry.ledger.state.logs
       let after := o.pending.ledger.state.logs
       if after.take before.length != before then throw "prior journal changed"
-      let updated ← invoke i f o.exit (after.drop before.length)
+      let updated ← invoke i f o.exit (after.drop before.length) children
       next := (f.owner, updated) :: books.filter (·.1 != f.owner)
     else
       for (kind,child) in children do

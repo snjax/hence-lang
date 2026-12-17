@@ -38,4 +38,9 @@ def model (image : Nat) (txs : List ProjectReplay.Transaction) (name symbol : Wo
       fun s => packed (s (.scalar "precision")) (s (.scalar "tokenName")) (s (.scalar "tokenSymbol")))],
    observed := ((ProjectReplay.requests txs image).flatMap watched).eraseDups}
 
+/-- The external writer is checked only during actual frame replay. Keep
+the local selector whitelist for arbitrary mixed histories unchanged. -/
+def withQueries (m : LeafReplay.Model) : LeafReplay.Model :=
+  {m with staticQueries := true, lazyTail := [DSL.CurveLP.title]}
+
 end FormalEVM.CurveLP.Replay
