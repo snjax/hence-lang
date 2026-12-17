@@ -502,35 +502,76 @@ def _validate_errors(row):
                 raise ValueError("invalid guard error source")
 
 
-def _typed_effects(row, emit, reject, done, prefix, *, reuse_bounds=True):
-    """Emit tests in source order. Each failure sees the stack at its own guard."""
-    faults = []
+def _typed_parts(row, reject, done, prefix, reuse_bounds, keep):
+    """Bind repeated reads only on paths that already need the first read."""
+    parts, faults, saved = [], [], {}
+    emit = parts.append
+
+    def resolve(src):
+        return saved.get(tuple(src), src)
     # No SSTORE, external call or mutable temporary occurs in this prefix.
     # A comparison that fell through dominates all subsequent subtractions.
     funded = set()
-    depth = 0
-    for i, test in enumerate(row["tests"]):
+    depth = result = 0
+    for i, (op, a, b) in enumerate(row["tests"]):
+        for word in (tuple(b), tuple(a)):
+            if word in keep and word not in saved:
+                emit(source_word(word))
+                saved[word] = ["temp", depth]
+                depth += 1
         target = reject
         if (err := row["errors"].get(str(i))) is not None:
             label = f"{prefix}_{i}"
-            faults.append((label, err, depth))
+            # A failure can only use bindings present at this branch.
+            faults.append((label, err["selector"], list(map(resolve, err["args"])), depth))
             target = f"@{label} JUMPI"
-        op, a, b = test
+        a, b = resolve(a), resolve(b)
+        test = [op, a, b]
         covered = op == "sub" and (tuple(a), tuple(b)) in funded
         for part in requirements([test], target, depth, compact_debits=covered, funded=funded):
             emit(part)
         if reuse_bounds and op == "le":
             funded.add((tuple(b), tuple(a)))
-        depth += results([test])
-    for part in _effects(row["writes"], row["logs"], depth, row.get("log_offset", 0)):
-        emit(part)
+        if results([test]):
+            saved["temp", result] = ["temp", depth]
+            depth += 1
+            result += 1
+    writes = [(k, resolve(v)) for k, v in row["writes"]]
+    logs = [dict(log, args=[(idx, resolve(v)) for idx, v in log["args"]]) for log in row["logs"]]
+    parts.extend(_effects(writes, logs, depth, row.get("log_offset", 0), reuse=bool(keep)))
     emit(done)
-    for label, err, depth in faults:
+    end = len(parts)
+    for label, selector, args, depth in faults:
         # The last four bytes of the selector word precede the aligned arguments.
-        emit(f"{label}: DEST {err['selector']} 0 STORE")
-        for i, src in enumerate(err["args"], 1):
+        emit(f"{label}: DEST {selector} 0 STORE")
+        for i, src in enumerate(args, 1):
             emit(f"{source_word(src, depth)} {32*i} STORE")
-        emit(f"{4 + 32*len(err['args'])} 28 REVERT")
+        emit(f"{4 + 32*len(args)} 28 REVERT")
+    return parts, end
+
+
+def _typed_effects(row, emit, reject, done, prefix, *, reuse_bounds=True, cache=True):
+    """Compare successful gas and complete size, including all failure blocks."""
+    def variant(keep):
+        parts, end = _typed_parts(row, reject, done, prefix, reuse_bounds, keep)
+        return parts, local_cost(" ".join(parts[:end]))[0], local_cost(" ".join(parts))[1]
+
+    best, gas, size = variant(set())
+    if cache:
+        counts = Counter(tuple(w) for _, a, b in row["tests"] for w in (a, b))
+        slots = {w for w, n in counts.items() if w[0] == "slot" and n > 1}
+        args = {w for w, n in counts.items() if w[0] == "arg" and n > 1}
+        for keep in (slots, slots | args) if args else (slots,):
+            if not keep or len(keep) + results(row["tests"]) > 16:
+                continue
+            try:
+                parts, g, n = variant(keep)
+            except ValueError:
+                continue  # snapshot would put a source out of reach
+            if g <= gas and n <= size and (g < gas or n < size):
+                best, gas, size = parts, g, n
+    for part in best:
+        emit(part)
 
 
 def _indexed_row(row):
@@ -873,8 +914,9 @@ class Updates:
     # Streaming writes requires literal slot indices and the ordinary LOG layout.
     supports_staging = True
 
-    def __init__(self, rows, *, plans=None, reuse_bounds=True):
+    def __init__(self, rows, *, plans=None, reuse_bounds=True, cache_typed=True):
         self.reuse_bounds = reuse_bounds
+        self.cache_typed = cache_typed
         self.plans = plans or {}
         self.rows = {r["name"]: _indexed_row(r) for r in rows}
         if len(self.rows) != len(rows):
@@ -896,7 +938,7 @@ class Updates:
             arm(name)
             emit(address_checks(row["types"], reject))
             return _typed_effects(row, emit, reject, done, f"fault{self.names.index(name)}",
-                                  reuse_bounds=self.reuse_bounds)
+                                  reuse_bounds=self.reuse_bounds, cache=self.cache_typed)
         arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
         if retain_indexed and indexed_log(row):
             _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys, skip_label, invert_max)
