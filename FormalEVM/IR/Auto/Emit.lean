@@ -100,7 +100,7 @@ def Emit.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat) (Q
     (ops : Emit) (xs : List Nat) (t : Storage.State) :=
   ops.evalFrom data i e time Q xs t []
 
-variable {held ack : Bool} {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
+variable {held ack : Bool} {denial : EVM.Bytes} {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
     {t : Storage.State} {Q : LocalPost} {ops : Emit}
 
 theorem payload_msize {c : Bytes} {i : Input} {ws xs : List Nat} {pc : Nat}
@@ -114,8 +114,8 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
-    (cont : ∀ ys u zs, tail ys u zs → AtMem j f (op.after pc) ys u zs Q held ack) :
-    AtMem j f pc xs t ws Q held ack := by
+    (cont : ∀ ys u zs, tail ys u zs → AtMem j f (op.after pc) ys u zs Q held ack denial) :
+    AtMem j f pc xs t ws Q held ack denial := by
   cases op
   case next op =>
     rw [eval] at proof
@@ -198,7 +198,7 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
       have tail := cont _ _ _ proof
       have eq := List.take_append_drop start ws
       have ret := AtMem.log (front := ws.take start) (ws := ws.drop start) ok.1 ok.2
-        present lim rw (by rw [eq]; exact tail : AtMem j f _ _ _ _ Q held ack)
+        present lim rw (by rw [eq]; exact tail : AtMem j f _ _ _ _ Q held ack denial)
       rw [eq] at ret
       exact ret
   case go d =>

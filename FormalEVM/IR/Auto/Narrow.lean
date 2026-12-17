@@ -46,7 +46,8 @@ def ImplementsFor (pre : InputPre σ) (post : PostFor σ)
 abbrev Implements (pre : σ → Storage.State → Prop) := ImplementsFor (fun _ => pre)
 
 def LinkedFor (c : Bytes) (p : Bucket.Plan) (pre : InputPre σ) (post : PostFor σ)
-    (d : Endpoint σ) (ack : Bool) (guarded : Bool := true) :=
+    (d : Endpoint σ) (ack : Bool) (guarded : Bool := true)
+    (why : Endpoint σ → σ → Context → Input → Bytes := fun _ _ _ _ => []) :=
   ∃ ts, Faithful d.header ts ∧
   ∀ (j : State) (f : World.Frame) a, j.ledger.code f.codeAt = c →
     World.Calls.precompile f.codeAt = false →
@@ -58,6 +59,7 @@ def LinkedFor (c : Bytes) (p : Bucket.Plan) (pre : InputPre σ) (post : PostFor 
         if accepted d.header (World.Pure.input f) then
           if f.readOnly then run j f = some ⟨j,.exception,0,[]⟩
           else Receipt j f (post d a (Surface.message j f) (World.Pure.input f) (project j f.owner)) ack
+            (why d a (Surface.message j f) (World.Pure.input f))
         else run j f = refused j f (FixedEntry.fee p f d.header guarded + charge (World.Pure.input f) ts)
       else run j f = refused j f (FixedEntry.fee p f d.header guarded))
 
