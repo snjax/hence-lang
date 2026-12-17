@@ -1,7 +1,7 @@
 import FormalEVM.Registry.Launch
 import FormalEVM.Market.Local
 
-/-! Exact cold setup, with the same dispatcher and SSTORE guards as Market. -/
+/-! Exact setup for arbitrary initial slot warmth, with the same dispatcher and SSTORE guards as Market. -/
 namespace FormalEVM.Registry.Setup
 open EVM IR Market
 open Exchange (factorySlot configured)
@@ -29,9 +29,16 @@ theorem decodes (asset : World.Address) : Exchange.Decodes .setup (input asset) 
 
 variable {asset : World.Address} {e : Storage.Env} {s : Storage.State}
 
-theorem first (asset : World.Address) (e : Storage.Env) (s : Storage.State)
-    (cold : s.warm 0 = false) :
-    Storage.Plain code (input asset) e origin s 2224 ⟨954,[s.current 0,asset.val],[]⟩ (s.touch 0) := by
+/-- The two loads warm both keys before either store. Prewarming therefore
+    affects only the two load fees, independently of all other warm slots. -/
+def setupCost (warm : Nat → Bool) : Nat :=
+  40296 + Storage.sloadCost (warm 0) + Storage.sloadCost (warm factorySlot)
+
+def repeatCost (warm : Nat → Bool) : Nat := 266 + Storage.sloadCost (warm 0)
+
+theorem first (asset : World.Address) (e : Storage.Env) (s : Storage.State) :
+    Storage.Plain code (input asset) e origin s (124 + Storage.sloadCost (s.warm 0))
+      ⟨954,[s.current 0,asset.val],[]⟩ (s.touch 0) := by
   have ok := decodes asset
   have p := guarded (m:=.setup) (tagHit ok) e s
   rw [ite_eq_left ok.2.1] at p
@@ -44,7 +51,6 @@ theorem first (asset : World.Address) (e : Storage.Env) (s : Storage.State)
   rw [arg,Nat.shiftRight_eq_div_pow,ite_eq_left (Nat.div_eq_zero_iff_lt (by decide : 0 < 2^160) |>.mpr asset.isLt)] at clean
   have load := Storage.loadStep (i:=input asset) (e:=e) (code:=code) (pc:=953) (mem:=[])
     (key:=0) (s:=s) (stk:=[asset.val]) (by decide +kernel) (by simp)
-  rw [cold] at load
   exact Storage.join (Storage.join (Storage.join p clean) (Paths.getAsset _ _ _ _)) load
 
 theorem firstWrite (e : Storage.Env) (s : Storage.State) (k v pc : Nat)
@@ -59,17 +65,25 @@ theorem firstWrite (e : Storage.Env) (s : Storage.State) (k v pc : Nat)
   rw [price] at q
   exact q
 
+/-- Keep the symbolic SLOAD fees from the path and normalize the total
+    separately so changes to the joined blocks are checked automatically. -/
+private theorem priced {cpu : Frame} {post : Storage.State} {actual expected : Nat}
+    (path : Storage.Plain code (input asset) e origin s actual cpu post)
+    (price : actual = expected) :
+    Storage.Plain code (input asset) e origin s expected cpu post :=
+  price ▸ path
+
 theorem writes (nonzero : asset.val ≠ 0) (who : e.caller ≠ 0)
-    (fresh : s.current = fun _ => 0) (cold : s.warm = fun _ => false)
+    (fresh : s.current = fun _ => 0)
     (original : e.original = fun _ => 0) (rw : e.static = false) :
-    Storage.Plain code (input asset) e origin s 44381
+    Storage.Plain code (input asset) e origin s (setupCost s.warm - 115)
       ⟨978,[],[]⟩ (configured s e asset.val) := by
-  have p := Storage.join (first asset e s (by rw [cold])) (Paths.unused _ _ _ _ _)
+  have p := Storage.join (first asset e s) (Paths.unused _ _ _ _ _)
   rw [fresh,ite_eq_left (by simp [flag,nonzero])] at p
   have read := Storage.loadStep (i:=input asset) (e:=e) (code:=code) (pc:=965) (mem:=[])
     (key:=factorySlot) (s:=s.touch 0) (stk:=[asset.val]) (by decide +kernel) (by simp)
-  rw [show (s.touch 0).warm factorySlot = false by
-      simp [Storage.State.touch,cold,show factorySlot ≠ 0 by decide],show (s.touch 0).current factorySlot = 0 by
+  rw [show (s.touch 0).warm factorySlot = s.warm factorySlot by
+      simp [Storage.State.touch,show factorySlot ≠ 0 by decide],show (s.touch 0).current factorySlot = 0 by
       change s.current _ = _; rw [fresh]] at read
   have t := Storage.join (Storage.join p (Paths.getCreator _ _ _ _)) read
   have q := Storage.join (Storage.join t (Paths.fresh _ _ _ _ _)) (Paths.assetUpdate _ _ _ _)
@@ -80,17 +94,21 @@ theorem writes (nonzero : asset.val ≠ 0) (who : e.caller ≠ 0)
       rw [Storage.State.store_other _ _ (by decide)]
       change s.current _ = _
       rw [fresh]) (by rw [original]) (by rfl') who rw (by decide +kernel)
-  exact Storage.join (Storage.join (Storage.join q u) (Paths.creatorUpdate _ _ _)) w
+  refine priced (Storage.join (Storage.join (Storage.join q u) (Paths.creatorUpdate _ _ _)) w) ?_
+  unfold setupCost
+  omega
 
-theorem repeatPath (present : s.current 0 ≠ 0) (cold : s.warm 0 = false) :
-    Storage.Plain code (input asset) e origin s 2251
+theorem repeatPath (present : s.current 0 ≠ 0) :
+    Storage.Plain code (input asset) e origin s (repeatCost s.warm - 115)
       ⟨66,[0,0,asset.val],[]⟩ (s.touch 0) := by
-  have p := Storage.join (first asset e s cold) (Paths.unused _ _ _ _ _)
+  have p := Storage.join (first asset e s) (Paths.unused _ _ _ _ _)
   rw [ite_eq_right (by simp [Nat.or_eq_zero_iff,present])] at p
   have q : Path code (input asset) ⟨63,[asset.val],[]⟩ 5 ⟨66,[0,0,asset.val],[]⟩ := by
     refine Path.first (g:=1) (b:=⟨64,[asset.val],[]⟩) (by rfl') (by simp) ?_
     refine Path.first (g:=2) (b:=⟨65,[0,asset.val],[]⟩) (by rfl') (by simp) ?_
     exact Path.first (g:=2) (by rfl') (by simp) (.refl _)
-  exact Storage.join p (Storage.Path.ofPure q)
+  refine priced (Storage.join p (Storage.Path.ofPure q)) ?_
+  unfold repeatCost
+  omega
 
 end FormalEVM.Registry.Setup

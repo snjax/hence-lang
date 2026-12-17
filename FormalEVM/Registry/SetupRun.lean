@@ -37,6 +37,31 @@ theorem lift {cost : Nat} {rev : Bool} {post : EVM.Storage.State} {cpu : EVM.Fra
 def configured (j : State) (f : Frame) (asset : Address) :=
   patch j f.owner (Exchange.configured (project j f.owner) (context j f) asset.val)
 
+theorem liftAt {cost : Nat} {rev : Bool} {post : EVM.Storage.State} {cpu : EVM.Frame}
+    (img : j.ledger.code f.codeAt = Market.code) (ordinary : Calls.precompile f.codeAt = false)
+    (free : j.ledger.state.transient f.owner 0 = 0) (req : Pure.input f = input asset)
+    (minimum : 115 ≤ cost)
+    (path : EVM.Storage.Plain Market.code (input asset) (context j f) Market.origin
+      (project j f.owner) (cost-115) cpu post)
+    (stop : EVM.Storage.step Market.code (input asset) (context j f) cpu post =
+      .halt 0 rev []) :
+    run j f = some (if f.gas < cost then ⟨j,.exception,0,[]⟩ else
+      ⟨if rev then j else patch j f.owner post,
+       if rev then .reverted [] else .returned [],f.gas-cost,[]⟩) := by
+  have lifted := lift img ordinary free req path stop
+  rw [Nat.add_sub_of_le minimum] at lifted
+  exact lifted
+
+theorem freshCallAt (img : j.ledger.code f.codeAt = Market.code)
+    (ordinary : Calls.precompile f.codeAt = false) (free : j.ledger.state.transient f.owner 0 = 0)
+    (req : Pure.input f = input asset) (nonzero : asset.val ≠ 0) (who : f.sender.val ≠ 0)
+    (fresh : j.ledger.state.current f.owner = fun _ => 0)
+    (original : j.ledger.state.original f.owner = fun _ => 0) (rw : f.readOnly = false) :
+    run j f = some (if f.gas < setupCost (j.warmSlot f.owner) then ⟨j,.exception,0,[]⟩ else
+      ⟨configured j f asset,.returned [],f.gas-setupCost (j.warmSlot f.owner),[]⟩) :=
+  liftAt (cost:=setupCost (j.warmSlot f.owner)) (rev:=false) img ordinary free req
+    (by unfold setupCost; omega) (writes nonzero who fresh original rw) (by rfl')
+
 theorem freshCall (img : j.ledger.code f.codeAt = Market.code)
     (ordinary : Calls.precompile f.codeAt = false) (free : j.ledger.state.transient f.owner 0 = 0)
     (req : Pure.input f = input asset) (nonzero : asset.val ≠ 0) (who : f.sender.val ≠ 0)
@@ -44,16 +69,28 @@ theorem freshCall (img : j.ledger.code f.codeAt = Market.code)
     (cold : j.warmSlot f.owner = fun _ => false)
     (original : j.ledger.state.original f.owner = fun _ => 0) (rw : f.readOnly = false) :
     run j f = some (if f.gas < 44496 then ⟨j,.exception,0,[]⟩ else
-      ⟨configured j f asset,.returned [],f.gas-44496,[]⟩) :=
-  lift (rev:=false) img ordinary free req
-    (writes nonzero who fresh cold original rw) (by rfl')
+      ⟨configured j f asset,.returned [],f.gas-44496,[]⟩) := by
+  have path := freshCallAt img ordinary free req nonzero who fresh original rw
+  rw [cold] at path
+  exact path
+
+theorem repeatCallAt (img : j.ledger.code f.codeAt = Market.code)
+    (ordinary : Calls.precompile f.codeAt = false) (free : j.ledger.state.transient f.owner 0 = 0)
+    (req : Pure.input f = input asset)
+    (present : j.ledger.state.current f.owner 0 ≠ 0) :
+    run j f = some (if f.gas < repeatCost (j.warmSlot f.owner) then ⟨j,.exception,0,[]⟩ else
+      ⟨j,.reverted [],f.gas-repeatCost (j.warmSlot f.owner),[]⟩) :=
+  liftAt (cost:=repeatCost (j.warmSlot f.owner)) (rev:=true) img ordinary free req
+    (by unfold repeatCost; omega) (repeatPath present) (by rfl')
 
 theorem repeatCall (img : j.ledger.code f.codeAt = Market.code)
     (ordinary : Calls.precompile f.codeAt = false) (free : j.ledger.state.transient f.owner 0 = 0)
     (req : Pure.input f = input asset)
     (present : j.ledger.state.current f.owner 0 ≠ 0) (cold : j.warmSlot f.owner 0 = false) :
     run j f = some (if f.gas < 2366 then ⟨j,.exception,0,[]⟩ else
-      ⟨j,.reverted [],f.gas-2366,[]⟩) :=
-  lift (rev:=true) img ordinary free req (repeatPath present cold) (by rfl')
+      ⟨j,.reverted [],f.gas-2366,[]⟩) := by
+  have path := repeatCallAt img ordinary free req present
+  rw [repeatCost,cold] at path
+  exact path
 
 end FormalEVM.Registry.Setup
