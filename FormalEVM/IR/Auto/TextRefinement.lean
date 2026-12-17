@@ -113,7 +113,7 @@ theorem TextSource.prove (binding : p.Bound l)
     split at h <;> cases h <;> contradiction
   | some xs =>
     let target : Address := ⟨p.target s,binding.owner valid⟩
-    obtain ⟨q,_,ledger,env,_,_,h⟩ :=
+    obtain ⟨q,_,ledger,env,_,_,_,_,h⟩ :=
       w.2.2 j f native img accept xs decoded target (binding.stored rep)
     rw [ran] at h
     split at h

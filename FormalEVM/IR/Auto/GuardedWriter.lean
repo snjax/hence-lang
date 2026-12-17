@@ -101,6 +101,7 @@ def InstalledWrites (code : Bytes) (accepts : EVM.Input → Prop) (a : DSL.Bound
     let cost := prefixCost j f price fee key
     ∃ q : Process, Gate.Linear (start j f) cost q ∧ q.journal.ledger = j.ledger ∧
       q.env = {f with gas := f.gas-cost} ∧ q.cpu.pc = pc ∧
+      q.journal = (prepared j f key cost).journal ∧ q.observations = [] ∧
       StaticRead.Site q target (payload sig) xs ∧
       if f.gas < cost then run j f = some ⟨j,.exception,0,[]⟩
       else QueryReceipt j q target (payload sig) xs effect (run j f)
@@ -110,11 +111,11 @@ theorem linkWrites (g : InstalledGuard code accepts a name sig key price fee pc 
     InstalledWrites code accepts a name sig key price fee pc dst effect := by
   refine ⟨g,Writer.install w,?_⟩
   intro j f native img accept xs decoded target addr
-  obtain ⟨p,lin,ledger,env,atPC,site,_,exec⟩ :=
+  obtain ⟨p,lin,ledger,env,atPC,pre,trace,site,_,exec⟩ :=
     g.2.2.2 j f native img accept xs decoded target addr
   have size : xs.length = 2 * (fields a.params).length := by simpa using Dynamic.width decoded
   have same : image p = code := by rw [image,ledger,env]; exact img
-  refine ⟨p,lin,ledger,env,atPC,site,?_⟩
+  refine ⟨p,lin,ledger,env,atPC,pre,trace,site,?_⟩
   rw [exec]
   split
   · rfl

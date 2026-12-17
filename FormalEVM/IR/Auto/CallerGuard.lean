@@ -169,6 +169,7 @@ def InstalledGuard (code : Bytes) (accepts : EVM.Input → Prop) (a : DSL.Bounde
     let cost := prefixCost j f price fee key
     ∃ q : Process, Gate.Linear (start j f) cost q ∧ q.journal.ledger = j.ledger ∧
       q.env = {f with gas := f.gas-cost} ∧ q.cpu.pc = pc ∧
+      q.journal = (prepared j f key cost).journal ∧ q.observations = [] ∧
       StaticRead.Site q target (payload sig) xs ∧
       (∀ ctx : DSL.Context, ctx.sender = f.sender.val → ctx.read (.scalar name) = target.val →
         Wire.frame Wire.ethereum (query name sig) ctx f (StaticRead.grant q target) =
@@ -186,12 +187,12 @@ theorem linkGuard (inst : InstalledQuery code accepts a name sig key price fee p
     InstalledGuard code accepts a name sig key price fee pc dst := by
   refine ⟨inst,rule,out,?_⟩
   intro j f native img accept xs decoded target addr
-  obtain ⟨p,lin,ledger,env,atPC,site,wire,exec⟩ :=
+  obtain ⟨p,lin,ledger,env,atPC,pre,trace,site,wire,exec⟩ :=
     inst.2 j f native img accept xs decoded target addr
   have size : xs.length = 2 * (fields a.params).length := by simpa using width decoded
   have same : image p = code := by rw [image,ledger,env]; exact img
   rw [← size,←same] at g
-  refine ⟨p,lin,ledger,env,atPC,site,?_,?_⟩
+  refine ⟨p,lin,ledger,env,atPC,pre,trace,site,?_,?_⟩
   · intro ctx sender src
     refine ⟨wire ctx src,?_⟩
     intro ex
