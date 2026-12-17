@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fixed_prediction_inputs import render
+from gas_meter import intrinsic
 from test_fixed_constructor_cli import FIXED, ROOT, fem
 
 CLIENT, CREATOR, TRADER, X, Y = 300, 100, 400, 200, 201
@@ -109,6 +110,32 @@ def touched(steps, children):
     return slots
 
 
+def receipt_details(tx, steps, receipt, children):
+    def octets(value):
+        return list(bytes.fromhex(value[2:]))
+
+    def child(c):
+        assert c["type"] in ("CALL", "STATICCALL") and int(c.get("value", "0x0"), 16) == 0
+        assert not c.get("error") and not c.get("calls")
+        return dict(sender=int(c["from"], 16), target=int(c["to"], 16), static=c["type"] == "STATICCALL",
+                    data=octets(c["input"]), output=octets(c.get("output", "0x")),
+                    gas=int(c["gas"], 16), used=int(c["gasUsed"], 16))
+
+    # The outer frame already pays for its children. The receipt includes the
+    # transaction intrinsic and subtracts the capped refund.
+    base = intrinsic(bytes.fromhex(tx["data"][2:]))
+    frame = int(str(steps[0]["gas"]), 0)
+    assert frame + base == int(tx["gas"], 16)
+    left = int(str(steps[-1]["gas"]), 0) - int(str(steps[-1]["gasCost"]), 0)
+    gross = base + frame - left
+    used = int(receipt["gasUsed"], 16)
+    assert 0 <= gross - used <= gross // 5
+    logs = [dict(address=int(log["address"], 16), topics=[int(t, 16) for t in log["topics"]],
+                 data=octets(log["data"])) for log in receipt["logs"]]
+    return dict(intrinsic=base, gross=gross, refund=gross - used, used=used,
+                children=list(map(child, children)), logs=logs)
+
+
 def exercise(rpc, package, batch, result):
     from allowance_fixture import create, encode, hexfile
     from fixed_token_fixture import TRUE, check_call
@@ -168,6 +195,10 @@ def exercise(rpc, package, batch, result):
             trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
             children = check_call(trace, "CALL", trader, client, row["data"], "0x" + encode(call["returns"]))
             assert [c["input"][:10] for c in children] == [data(sig) for sig in schedule]
+            for key, actual in receipt_details(tx, steps, receipt, children).items():
+                # Keep JSON booleans distinct from numeric 0/1.
+                assert json.dumps(call[key], sort_keys=True) == json.dumps(actual, sort_keys=True), (
+                    call["signature"], key, call[key], actual)
             observed = touched(steps, children)
             reported = {(cell["token"], cell["slot"]) for cell in call["cells"]}
             assert observed == reported, (observed, reported)
