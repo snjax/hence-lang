@@ -80,28 +80,32 @@ def check_source(bundle, revision, files, original, *, linked=False, trusted=Fal
 def compiler_scope(bundle, pinned):
     scope = release.COMPILER_SCOPES[pinned["TRUSTED_FORMAT"]]
     scope += release.SHARE_POOL_SCOPES.get(release.share_pool_format(pinned), "")
-    if release.market_project_format(pinned, bundle):
-        scope += release.MARKET_PROJECT_SCOPE
+    scope += release.MARKET_PROJECT_SCOPES.get(release.market_project_format(pinned, bundle), "")
     return scope
 
 
 def market_project_profile(bundle, files, pinned, manifest):
-    folder = bundle / "artifacts/MarketProfiled"
     version = release.market_project_format(pinned, bundle) if manifest.get("compilerOnly") is True else 0
+    for other, spec in release.MARKET_PROJECT_SOURCES.items():
+        if other != version and (bundle / "artifacts" / Path(spec).stem).exists():
+            raise ValueError(f"Unexpected {Path(spec).stem} extension")
     if not version:
-        if "marketProject" in manifest or folder.exists():
-            raise ValueError("Unexpected MarketProfiled extension")
+        if "marketProject" in manifest:
+            raise ValueError("Unexpected market project extension")
         return ""
+    name = Path(release.MARKET_PROJECT_SOURCES[version]).stem
     record = manifest.get("marketProject")
     if not isinstance(record, dict) or manifest.get("scope") != compiler_scope(bundle, pinned):
-        raise ValueError("Missing or mismatched MarketProfiled compiler coverage")
-    prefix = "artifacts/MarketProfiled/"
+        raise ValueError(f"Missing or mismatched {name} compiler coverage")
+    prefix = f"artifacts/{name}/"
     if {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)} != record.get("files"):
-        raise ValueError("Mismatched MarketProfiled inventory")
-    expected = release.market_project_record(folder, bundle)
+        raise ValueError(f"Mismatched {name} inventory")
+    expected = release.market_project_record(bundle / prefix, bundle, version)
     if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
-        raise ValueError("Mismatched MarketProfiled dependencies, inputs or bytecode")
-    return ", profiled LiquidityMarket with interleaved token calls"
+        raise ValueError(f"Mismatched {name} dependencies, inputs or bytecode")
+    if version == 1:
+        return ", profiled LiquidityMarket with interleaved token calls"
+    return ", LiquidityMarket with interleaved token calls and two receipt and gas replays"
 
 
 def share_pool_profile(bundle, files, pinned, manifest):
@@ -337,7 +341,10 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
                 print("Assumptions", *pool["assumptions"], sep="\n  ")
             if compiler_only and release.market_project_format(pinned, source):
                 project = json.loads((source / "artifacts/manifest.json").read_bytes())["marketProject"]
-                print("MarketProfiled", project["theorem"], project["facts"], project["obligations"])
+                print(Path(project["source"]).stem, project["theorem"], project["facts"], project["obligations"])
+                for i, row in enumerate(project["project"].get("history", {}).get("replays", [])):
+                    print(f"Trace {i} verified {row['transactions']} receipts, {row['nested']} children "
+                          f"and {row['gasUsed']} gas, including deployment.")
                 print("Assumptions", *project["assumptions"], sep="\n  ")
             checks = json.loads((source / "artifacts/Trusted/manifest.json").read_bytes())
             peer = checks["composition"]["CertifiedPeer"]

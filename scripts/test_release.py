@@ -769,27 +769,29 @@ class Bundle(unittest.TestCase):
                              verifier.digest(source / "artifacts/Trusted/manifest.json"))
 
             if version == release.TRUSTED_FORMAT:
-                for extension, project in ((1, False), (2, False), (2, True)):
+                for extension, project in ((1, 0), (2, 0), (2, 1), (2, 2)):
                     suffix = release.SHARE_POOL_SCOPES[extension]
                     source = self.root / f"with-pairs-{extension}-{project}"
                     (source / "scripts").mkdir(parents=True)
-                    spec = source / release.MARKET_PROJECT_SOURCE
-                    spec.parent.mkdir(parents=True)
-                    spec.touch()
-                    marker = "MARKET_PROJECT_FORMAT = 1\n" if project else ""
+                    for path in release.MARKET_PROJECT_SOURCES.values():
+                        spec = source / path
+                        spec.parent.mkdir(parents=True, exist_ok=True)
+                        spec.touch()
+                    marker = f"MARKET_PROJECT_FORMAT = {project}\n" if project else ""
                     (source / "scripts/release.py").write_text(f"SHARE_POOL_FORMAT = {extension}\n" + marker)
                     (source / "lean-toolchain").write_text("toolchain")
                     with patch.object(release.subprocess, "run", side_effect=suite), \
                             patch("liquidity_bundle.record", side_effect=lambda root, src, key: pools[key]), \
-                            patch.object(release, "build_market_project", return_value={"format": 1}) as market_build, \
+                            patch.object(release, "build_market_project", return_value={"format": project}) as market_build, \
                             patch.object(release, "build_share_pool", return_value={"format": extension}) as build:
                         release.build_artifacts(source, self.revision, trusted=True, compiler_only=True)
                     build.assert_called_once_with(source, source / "artifacts/SharePool", extension)
                     manifest = json.loads((source / "artifacts/manifest.json").read_bytes())
                     if project:
-                        market_build.assert_called_once_with(source, source / "artifacts/MarketProfiled")
-                        self.assertEqual(manifest["marketProject"], {"format": 1})
-                        suffix += release.MARKET_PROJECT_SCOPE
+                        name = ("MarketProfiled", "MarketReplay")[project-1]
+                        market_build.assert_called_once_with(source, source / "artifacts" / name, project)
+                        self.assertEqual(manifest["marketProject"], {"format": project})
+                        suffix += release.MARKET_PROJECT_SCOPES[project]
                     else:
                         market_build.assert_not_called()
                         self.assertNotIn("marketProject", manifest)
@@ -797,29 +799,47 @@ class Bundle(unittest.TestCase):
                     self.assertEqual(manifest["sharePool"], {"format": extension})
 
     def test_market_project_release(self):
+        self.market_package(1)
+
+    def test_market_replay_release(self):
+        self.assertEqual(release.MARKET_PROJECT_FORMAT, 2)
+        self.assertEqual(release.MARKET_PROJECT_SOURCE, "examples/fixed/MarketReplay.json")
+        self.market_package(2)
+
+    def market_package(self, version):
         import fixed_pair_scope
         import fixed_project
 
-        pinned = dict(TRUSTED_FORMAT=22, SHARE_POOL_FORMAT=2, MARKET_PROJECT_FORMAT=1)
+        pinned = dict(TRUSTED_FORMAT=22, SHARE_POOL_FORMAT=2, MARKET_PROJECT_FORMAT=version)
         scope = release.COMPILER_SCOPES[22] + release.SHARE_POOL_LINKED_SCOPE
-        folder = self.root / "artifacts/MarketProfiled"
-        spec = self.root / release.MARKET_PROJECT_SOURCE
-        self.assertEqual(release.market_project_format(pinned, self.root), 0)
-        for bad in (True, "1", 2):
-            with self.assertRaisesRegex(ValueError, "MarketProfiled"):
+        spec = self.root / release.MARKET_PROJECT_SOURCES[version]
+        folder = self.root / "artifacts" / spec.stem
+        if version == 1:
+            self.assertEqual(release.market_project_format(pinned, self.root), 0)
+        else:
+            with self.assertRaisesRegex(ValueError, "Missing MarketReplay"):
+                release.market_project_format(pinned, self.root)
+        for bad in (True, "1", 3):
+            with self.assertRaisesRegex(ValueError, "Unsupported market project"):
                 release.market_project_format(dict(MARKET_PROJECT_FORMAT=bad), self.root)
-        spec.parent.mkdir(parents=True)
-        for name in (spec.name, "LiquidityMarket.lean", "Token.lean",
-                     "LiquidityMarket.peers.rules", "LiquidityInterleave.scope.json"):
-            shutil.copyfile(release.ROOT / "examples/fixed" / name, spec.parent / name)
+        inputs = [f"examples/fixed/{name}" for name in
+                  (spec.name, "LiquidityMarket.lean", "Token.lean", "LiquidityMarket.peers.rules")]
+        if version == 1:
+            inputs.append("examples/fixed/LiquidityInterleave.scope.json")
+        else:
+            inputs.extend(f"bench/results/project_market/{name}" for name in
+                          ("history.jsonl", "guided/gas.tsv", "holdout/history.jsonl", "holdout/gas.tsv"))
+        for name in inputs:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(release.ROOT / name, self.root / name)
         self.assertEqual(release.market_project_format({}, self.root), 0)
-        self.assertEqual(release.market_project_format(pinned, self.root), 1)
+        self.assertEqual(release.market_project_format(pinned, self.root), version)
         plan = fixed_project.read(spec)
         images, lines = {}, []
         for i, key in enumerate(("client", "provider1")):
             (folder / key).mkdir(parents=True)
-            for name in ("abi.json", "assumptions.json"):
-                release.dump(folder / key / name, {})
+            release.dump(folder / key / "abi.json", [])
+            release.dump(folder / key / "assumptions.json", {})
             path = plan.paths[i]
             image = images[key] = dict(contract=path.stem, sourceSHA256=release.sha(path.read_bytes()))
             for part, prefix, code in (("creation", "init", bytes([1, i])), ("runtime", "image", bytes([i]))):
@@ -828,61 +848,137 @@ class Bundle(unittest.TestCase):
                 lines.append(f"def {prefix}{i} : Bytes := {list(code)}")
         info = dict(trust="native", roles=plan.roles, images=images, compilerOptions=plan.profiles,
                     distinct=plan.rules.distinct, product=plan.rules.products, liquidity=plan.rules.liquidity,
-                    clientScopeRequests=0, peerScopeRequests=8)
-        release.dump(folder / "project.json", info)
+                    clientScopeRequests=0, peerScopeRequests=8 if version == 1 else 139)
         lines.append(f"def peerInputs : List PairScope.Request := [\n  {fixed_pair_scope.literals(plan.peer_requests)}]")
-        lines.extend(["def Delivery : Prop :=", "Batch.PairScope.VisitScope X", "Batch.Asset.MixedComplete X",
-                      "Batch.Asset.MixedCheckedStock X", *(["Batch.Asset.MixedHistory X"] * 2),
-                      *(["Batch.Asset.MixedTripleHistory X"] * 3), "theorem delivered : Delivery := PairLink.verified"])
+        claims = ["Batch.PairScope.VisitScope X", "Batch.Asset.MixedComplete X", "Batch.Asset.MixedCheckedStock X",
+                  *(["Batch.Asset.MixedHistory X"] * 2), *(["Batch.Asset.MixedTripleHistory X"] * 3)]
+        proofs = []
+        facts = ["claim"]
+        if version == 2:
+            history = info["history"] = plan.history.report()
+            history["forecasts"] = {}
+            for i, (key, name, tag) in enumerate((("client", "seed", 0x166a00e4), ("provider1", "approve", 0x095ea7b3))):
+                release.dump(folder / key / "abi.json", [dict(type="function", name=name)])
+                proofs.append(f"def tags : List Nat := [{tag}]")
+                workload = fixed_project.generation_options(plan, i, {})["workload"]
+                history["forecasts"][key] = workload({name: (tag, 2, False)})
+            for i, replay in enumerate(plan.history.replays):
+                definition, claim, theorem, _ = replay.render(
+                    i, plan.rules.tokens, plan.indices, "_root_.ClientDSL.LiquidityMarket", "native_decide")
+                lines.append(definition)
+                claims.append(claim)
+                proofs.append(theorem)
+            lines.append("def observed1 : List PairScope.Request := ProjectReplay.requests trace0 1 ++ "
+                         "ProjectReplay.requests trace1 1")
+            claims.append("Batch.PairScope.Contains _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs observed1")
+            facts = [f"FormalEVM.{ns}.{tag}._native.native_decide.ax_1_{n}"
+                     for ns, tags in [
+                         ("Client", "certified destinations entries entries entries selector0 wired"),
+                         ("PairLink", "leaf1 matches0 matches1 matches2 observedScope1 scope1 supplied trace0Checked trace1Checked"),
+                         ("Provider1", "destinations entries entries entries pairQueries wired")]
+                     for n, tag in enumerate(tags.split())]
+        release.dump(folder / "project.json", info)
+        lines.extend(["def Delivery : Prop :=", *claims, "#eval IO.println", *proofs,
+                      "theorem delivered : Delivery := PairLink.verified"])
         proof = "\n".join(lines).encode()
         (folder / "Linked.lean").write_bytes(proof)
         audit = dict(theorem="FormalEVM.Request.delivered", policy="native",
                      standard=["Classical.choice", "Quot.sound", "propext"], sourceProofSHA256=release.sha(proof),
-                     additional=[dict(name="claim", claim="claim", provider="native_decide")])
+                     additional=[dict(name=name, claim="claim", provider="native_decide") for name in facts])
         release.dump(folder / "Linked.lean.trust.json", audit)
 
         with patch.object(release.subprocess, "run") as run:
-            record = release.build_market_project(self.root, folder)
+            record = release.build_market_project(self.root, folder, version)
             run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "build",
-                                         release.MARKET_PROJECT_SOURCE, folder, "--engine", "project",
+                                         release.MARKET_PROJECT_SOURCES[version], folder, "--engine", "project",
                                          "--trust", "native"], cwd=self.root, check=True)
+        self.assertEqual(record["format"], version)
         self.assertEqual(len(record["files"]), 11)
-        self.assertEqual(len(record["inputs"]), 5)
-        self.assertEqual(record["facts"], {"native_decide": 1})
-        manifest = dict(compilerOnly=True, scope=scope + release.MARKET_PROJECT_SCOPE, marketProject=record)
+        self.assertEqual(record["inputs"], {name: verifier.digest(self.root / name) for name in inputs})
+        self.assertEqual(record["facts"], {"native_decide": 1 if version == 1 else 22})
+        manifest = dict(compilerOnly=True, scope=scope + release.MARKET_PROJECT_SCOPES[version], marketProject=record)
         files = release.inventory(self.root)
         check = verifier.market_project_profile
         self.assertIn("LiquidityMarket", check(self.root, files, pinned, manifest))
-        with self.assertRaisesRegex(ValueError, "Unexpected MarketProfiled"):
+        with self.assertRaisesRegex(ValueError, "Unexpected " + spec.stem):
             check(self.root, files, {}, manifest)
-        with self.assertRaisesRegex(ValueError, "Unexpected MarketProfiled"):
+        with self.assertRaisesRegex(ValueError, "Unexpected " + spec.stem):
             check(self.root, files, pinned, dict(manifest, compilerOnly=False))
-        with self.assertRaisesRegex(ValueError, "MarketProfiled inventory"):
+        with self.assertRaisesRegex(ValueError, spec.stem + " inventory"):
             check(self.root, {}, pinned, manifest)
-        for change in (dict(scope=scope), dict(marketProject=None), dict(marketProject=record | {"facts": {}})):
-            with self.assertRaisesRegex(ValueError, "MarketProfiled"):
+        for change in (dict(scope=scope), dict(marketProject=None), dict(marketProject=record | {"facts": {}}),
+                       dict(marketProject=record | {"format": 3 - version})):
+            with self.assertRaisesRegex(ValueError, spec.stem):
                 check(self.root, files, pinned, manifest | change)
-        scope_file = spec.parent / "LiquidityInterleave.scope.json"
-        original = scope_file.read_bytes()
-        release.dump(scope_file, list(reversed(json.loads(original))))
-        with self.assertRaisesRegex(ValueError, "peer scope"):
-            release.market_project_record(folder, self.root)
-        scope_file.write_bytes(original)
+
+        def reject(message):
+            with self.assertRaisesRegex(ValueError, message):
+                release.market_project_record(folder, self.root, version)
+
+        if version == 1:
+            scope_file = spec.parent / "LiquidityInterleave.scope.json"
+            original = scope_file.read_bytes()
+            release.dump(scope_file, list(reversed(json.loads(original))))
+            reject("peer scope")
+            scope_file.write_bytes(original)
+        else:
+            self.assertEqual(release.market_project_record(folder, self.root), record)
+            history = record["project"]["history"]
+            self.assertEqual([(r["transactions"], r["nested"], r["gasUsed"]) for r in history["replays"]],
+                             [(63, 112, 3749019), (117, 313, 6306827)])
+            self.assertEqual(record["obligations"]["Batch.ProjectReplay.firstDivergence"], 2)
+            self.assertEqual(record["obligations"]["Batch.ProjectReplay.binds"], 2)
+            self.assertEqual(record["obligations"]["Batch.PairScope.Contains"], 1)
+            self.assertEqual(history["forecasts"]["provider1"]["expected_calls"], 43)
+            for i, name in enumerate(path for path in inputs if path.endswith("history.jsonl")):
+                path = self.root / name
+                original = path.read_bytes()
+                rows = original.splitlines(keepends=True)
+                rows[0] = json.dumps(dict(json.loads(rows[0]), timestamp=987654321)).encode() + b"\n"
+                path.write_bytes(b"".join(rows))
+                reject(f"trace{i}")
+                path.write_bytes(original)
+            original = spec.read_bytes()
+            spec.write_bytes(original.replace(b"MarketGuided", b"MarketShared", 1))
+            reject("Unexpected MarketReplay inputs")
+            spec.write_bytes(original.replace(b"holdout/history.jsonl", b"history.jsonl"))
+            reject("Unexpected MarketReplay inputs")
+            spec.write_bytes(original)
+            for i, name in enumerate(path for path in inputs if path.endswith("gas.tsv")):
+                gas = self.root / name
+                original = gas.read_bytes()
+                rows = original.splitlines(keepends=True)
+                cells = rows[1].split(b"\t")
+                column = rows[0].split(b"\t").index(b"MarketGuided")
+                cells[column] = str(int(cells[column]) + 1).encode()
+                rows[1] = b"\t".join(cells)
+                gas.write_bytes(b"".join(rows))
+                reject(f"trace{i}")
+                gas.write_bytes(original)
+            release.dump(folder / "Linked.lean.trust.json", audit | dict(
+                additional=[r for r in audit["additional"] if "trace1Checked" not in r["name"]]))
+            reject("native trust dependencies")
+            release.dump(folder / "Linked.lean.trust.json", audit)
+            for before, after, reason in ((b"trace1 = none", b"trace0 = none", "trace1"),
+                                          (b"ProjectReplay.requests trace1", b"ProjectReplay.requests trace0", "scope"),
+                                          (b"Batch.PairScope.Contains", b"Other", "history, stock or scope")):
+                changed = proof.replace(before, after, 1)
+                (folder / "Linked.lean").write_bytes(changed)
+                release.dump(folder / "Linked.lean.trust.json", audit | dict(sourceProofSHA256=release.sha(changed)))
+                reject(reason)
+            (folder / "Linked.lean").write_bytes(proof)
+            release.dump(folder / "Linked.lean.trust.json", audit)
         release.dump(folder / "project.json", info | dict(roles={"shares": "client"}))
-        with self.assertRaisesRegex(ValueError, "project metadata"):
-            release.market_project_record(folder, self.root)
+        reject("project metadata")
         release.dump(folder / "project.json", info)
         (folder / "provider1/runtime.hex").write_text("00")
-        with self.assertRaisesRegex(ValueError, "provider1 runtime"):
-            release.market_project_record(folder, self.root)
+        reject("provider1 runtime")
         (folder / "provider1/runtime.hex").write_text("01")
         changed = proof.replace(b"MixedCheckedStock", b"Other")
         (folder / "Linked.lean").write_bytes(changed)
-        with self.assertRaisesRegex(ValueError, "proof digest"):
-            release.market_project_record(folder, self.root)
+        reject("proof digest")
         release.dump(folder / "Linked.lean.trust.json", audit | dict(sourceProofSHA256=release.sha(changed)))
-        with self.assertRaisesRegex(ValueError, "history, stock or scope"):
-            release.market_project_record(folder, self.root)
+        reject("history, stock or scope")
 
     def test_share_pool_controls_and_profile_gate(self):
         package = self.root / "artifacts/SharePool"

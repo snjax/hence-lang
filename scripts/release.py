@@ -16,9 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 TRUSTED_FORMAT = 22  # add the two-token pool with internal shares
 # Version the compiler-only extensions separately from the shared trusted suite.
-MARKET_PROJECT_FORMAT = 1
-MARKET_PROJECT_SOURCE = "examples/fixed/MarketProfiled.json"
-MARKET_PROJECT_SCOPE = " and the profiled LiquidityMarket project with interleaved token calls"
+MARKET_PROJECT_FORMAT = 2
+MARKET_PROJECT_SOURCES = {1: "examples/fixed/MarketProfiled.json", 2: "examples/fixed/MarketReplay.json"}
+MARKET_PROJECT_SCOPES = {
+    1: " and the profiled LiquidityMarket project with interleaved token calls",
+    2: " and the LiquidityMarket project with interleaved token calls and two receipt and gas replays",
+}
+MARKET_PROJECT_SOURCE = MARKET_PROJECT_SOURCES[MARKET_PROJECT_FORMAT]
+MARKET_PROJECT_SCOPE = MARKET_PROJECT_SCOPES[MARKET_PROJECT_FORMAT]
 SHARE_POOL_FORMAT = 2
 SHARE_POOL_SOURCE = "examples/fixed/SharePool.lean"
 SHARE_POOL_RULES = "examples/fixed/SharePool.rules"
@@ -1381,27 +1386,98 @@ def build_share_pool(source, folder, version=SHARE_POOL_FORMAT):
 def market_project_format(pinned, source):
     """Older revisions may already have the example but no release extension."""
     version = pinned.get("MARKET_PROJECT_FORMAT", 0)
-    if type(version) is not int or version not in (0, MARKET_PROJECT_FORMAT):
-        raise ValueError("Unsupported MarketProfiled format")
-    return version if (source / MARKET_PROJECT_SOURCE).is_file() else 0
+    if type(version) is not int or version not in (0, *MARKET_PROJECT_SOURCES):
+        raise ValueError("Unsupported market project format")
+    if not version or (source / MARKET_PROJECT_SOURCES[version]).is_file():
+        return version
+    if version == 1:  # The original extension was optional if the example was absent.
+        return 0
+    raise ValueError("Missing MarketReplay source")
 
 
-def market_project_record(folder, source):
+def market_project_inputs(source, version):
+    spec = source / MARKET_PROJECT_SOURCES[version]
+    names = dict(client="LiquidityMarket.lean", providers="Token.lean", rules="LiquidityMarket.peers.rules")
+    extra = []
+    if version == 1:
+        names["peerScope"] = "LiquidityInterleave.scope.json"
+    expected = dict(names)
+    if version == 2:
+        # The first workload steers compilation. The holdout is replayed only.
+        base = "bench/results/project_market"
+        paths = ("history.jsonl", "guided/gas.tsv", "holdout/history.jsonl", "holdout/gas.tsv")
+        extra = [source / base / path for path in paths]
+        history, gas, holdout, fees = (f"../../{base}/{path}" for path in paths)
+        expected["history"] = dict(file=history, clientRole="market", optimize=True, replay=[
+            dict(gas=gas, column="MarketGuided"), dict(file=holdout, gas=fees, column="MarketGuided")])
+    inputs = [spec, *(spec.parent / name for name in names.values()), *extra]
+    if any(p.is_symlink() or not p.is_file() for p in inputs):
+        raise ValueError(f"Missing {spec.stem} inputs")
+    config = json.loads(spec.read_bytes())
+    if (not isinstance(config, dict) or config.keys() != {*expected, "optimization"}
+            or any(config[k] != value for k, value in expected.items())):
+        raise ValueError(f"Unexpected {spec.stem} inputs")
+    return inputs
+
+
+def market_replay_history(folder, plan, proof, delivery, facts):
+    """Bind both concrete traces to the public statement and the native audit."""
+    import fixed_project_history
+
+    history = plan.history
+    if not plan.guided or plan.requests or len(history.replays) != 2:
+        raise ValueError("Unexpected MarketReplay history profile")
+    for i, replay in enumerate(history.replays):
+        definition, claim, theorem, _ = replay.render(
+            i, plan.rules.tokens, plan.indices, "_root_.ClientDSL.LiquidityMarket", "native_decide")
+        if definition not in proof or claim not in delivery or theorem not in proof:
+            raise ValueError(f"Missing or mismatched MarketReplay trace{i}")
+    if ("def observed1 : List PairScope.Request := ProjectReplay.requests trace0 1 ++ "
+            "ProjectReplay.requests trace1 1\n" not in proof or
+            "Batch.PairScope.Contains _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs observed1" not in delivery):
+        raise ValueError("MarketReplay peer scope does not cover both traces")
+
+    tags = {
+        "Client": "certified destinations entries entries entries selector0 wired",
+        "PairLink": ("leaf1 matches0 matches1 matches2 observedScope1 scope1 supplied "
+                     "trace0Checked trace1Checked"),
+        "Provider1": "destinations entries entries entries pairQueries wired",
+    }
+    expected = [f"FormalEVM.{ns}.{tag}" for ns, names in tags.items() for tag in names.split()]
+    if (len(set(facts)) != len(facts) or len(facts) != len(expected)
+            or any(not re.fullmatch(re.escape(tag) + r"\._native\.native_decide\.ax(?:_\d+)+", name)
+                   for tag, name in zip(expected, facts))):
+        raise ValueError("Unexpected MarketReplay native trust dependencies")
+
+    # The two wired selector lists are in DSL declaration order, as are ABI
+    # functions. Recompute the forecasts from the first trace, never the holdout.
+    report = history.report()
+    forecasts = report["forecasts"] = {}
+    selectors = re.findall(r"^def tags : List Nat := (\[.*\])$", proof, re.MULTILINE)
+    for i, (key, row) in enumerate(zip(("client", "provider1"), selectors, strict=True)):
+        abi = json.loads((folder / key / "abi.json").read_bytes())
+        if not isinstance(abi, list) or not all(isinstance(method, dict) for method in abi):
+            raise ValueError(f"Invalid MarketReplay {key} ABI")
+        names = [method.get("name") for method in abi if method.get("type") == "function"]
+        tags = json.loads(row)
+        if (not names or not all(isinstance(name, str) and name for name in names)
+                or not all(type(tag) is int and 0 <= tag < 2**32 for tag in tags)
+                or len(set(tags)) != len(tags) or len(set(names)) != len(names)):
+            raise ValueError(f"Invalid MarketReplay {key} methods")
+        methods = {name: (tag, None, None) for name, tag in zip(names, tags, strict=True)}
+        copies = plan.indices.count(i) if i else 1
+        forecasts[key] = fixed_project_history.forecast(history.requests[i], copies, methods)
+    return report
+
+
+def market_project_record(folder, source, version=MARKET_PROJECT_FORMAT):
     """Check the project as data. The independent rebuild replays the joint proof."""
     import fixed_pair_scope
     import fixed_project
     import liquidity_bundle
 
-    spec = source / MARKET_PROJECT_SOURCE
-    names = dict(client="LiquidityMarket.lean", providers="Token.lean",
-                 rules="LiquidityMarket.peers.rules", peerScope="LiquidityInterleave.scope.json")
-    config = json.loads(spec.read_bytes())
-    if not isinstance(config, dict) or config.keys() != {*names, "optimization"} or any(
-            config[k] != name for k, name in names.items()):
-        raise ValueError("Unexpected MarketProfiled inputs")
-    inputs = [spec, *(spec.parent / name for name in names.values())]
-    if any(p.is_symlink() or not p.is_file() for p in inputs):
-        raise ValueError("Missing MarketProfiled inputs")
+    inputs = market_project_inputs(source, version)
+    spec = inputs[0]
     plan = fixed_project.read(spec)
     pool = liquidity_bundle.Pool("LiquidityMarket")
     methods = (("seed", "seed"), *liquidity_bundle.LIQUIDITY)
@@ -1409,7 +1485,7 @@ def market_project_record(folder, source):
     if (plan.roles != dict.fromkeys(pool.tokens, "provider1") or plan.rules.distinct != pool.pairs
             or plan.rules.products != MARKET_PRODUCTS or plan.rules.liquidity != liquidity
             or not plan.peer_requests or plan.profiles.get("providers", {}).get("guarded") is not False):
-        raise ValueError("Unexpected MarketProfiled rules or scope")
+        raise ValueError(f"Unexpected {spec.stem} rules or scope")
 
     layout = {"project.json", "Linked.lean", "Linked.lean.trust.json"}
     keys = ("client", "provider1")
@@ -1417,19 +1493,24 @@ def market_project_record(folder, source):
                   for name in ("creation.hex", "runtime.hex", "abi.json", "assumptions.json"))
     if (folder.is_symlink() or any(p.is_symlink() for p in folder.rglob("*"))
             or set(files := inventory(folder)) != layout):
-        raise ValueError("Unexpected MarketProfiled file inventory")
+        raise ValueError(f"Unexpected {spec.stem} file inventory")
     proof = (folder / "Linked.lean").read_text()
     facts = token_dependencies(folder / "Linked.lean.trust.json", files["Linked.lean"])
     requests = fixed_pair_scope.literals(plan.peer_requests)
     if f"def peerInputs : List PairScope.Request := [\n  {requests}]\n" not in proof:
-        raise ValueError("MarketProfiled proof differs from the peer scope")
+        raise ValueError(f"{spec.stem} proof differs from the peer scope")
     obligations = {"Batch.Asset.MixedComplete": 1, "Batch.Asset.MixedCheckedStock": 1,
                    "Batch.Asset.MixedHistory": 2, "Batch.Asset.MixedTripleHistory": 3,
                    "Batch.PairScope.VisitScope": 1}
     delivery, found, _ = proof.partition("def Delivery : Prop :=\n")[2].partition(
         "theorem delivered : Delivery := PairLink.verified")
+    if version == 2:
+        # Exclude the proof section. Each claim occurs there again as a theorem.
+        delivery = delivery.partition("#eval IO.println")[0]
+        obligations.update({"Batch.ProjectReplay.binds": 2, "Batch.ProjectReplay.firstDivergence": 2,
+                            "Batch.PairScope.Contains": 1})
     if not found or any(delivery.count(tag + " ") != count for tag, count in obligations.items()):
-        raise ValueError("Missing MarketProfiled history, stock or scope obligations")
+        raise ValueError(f"Missing {spec.stem} history, stock or scope obligations")
 
     images = {}
     for i, (key, path) in enumerate(zip(keys, plan.paths, strict=True)):
@@ -1437,15 +1518,17 @@ def market_project_record(folder, source):
         for part, literal in (("creation", "init"), ("runtime", "image")):
             code = bytes.fromhex((folder / key / (part + ".hex")).read_text())
             if not code or f"def {literal}{i} : Bytes := {list(code)}\n" not in proof:
-                raise ValueError(f"MarketProfiled proof differs from {key} {part}")
+                raise ValueError(f"{spec.stem} proof differs from {key} {part}")
             image[part] = dict(bytes=len(code), sha256=sha(code))
     info = dict(trust="native", images=images, roles=plan.roles, distinct=plan.rules.distinct,
                 product=plan.rules.products, liquidity=plan.rules.liquidity, compilerOptions=plan.profiles,
                 clientScopeRequests=0, peerScopeRequests=len(plan.peer_requests))
+    if version == 2:
+        info["history"] = market_replay_history(folder, plan, proof, delivery, facts)
     metadata = (folder / "project.json").read_bytes()
     if metadata != (json.dumps(info, indent=2, sort_keys=True) + "\n").encode():
-        raise ValueError("Mismatched MarketProfiled project metadata")
-    return dict(format=MARKET_PROJECT_FORMAT, source=MARKET_PROJECT_SOURCE, files=files,
+        raise ValueError(f"Mismatched {spec.stem} project metadata")
+    return dict(format=version, source=MARKET_PROJECT_SOURCES[version], files=files,
                 inputs={p.relative_to(source).as_posix(): sha(p.read_bytes()) for p in inputs},
                 project=json.loads(metadata), facts={"native_decide": len(facts)},
                 obligations=obligations, theorem="FormalEVM.Request.delivered",
@@ -1454,13 +1537,14 @@ def market_project_record(folder, source):
                     "Represented initial token states and separated allowance keys covering all accesses.",
                     "Direct calls outside the pool must make no external calls.",
                     "Payments are conditional on success. Calls can revert. No gas sufficiency claim.",
-                ])
+                ] + (["Exact receipts and gas apply only to the two recorded histories, including deployments."]
+                     if version == 2 else []))
 
 
-def build_market_project(source, folder):
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", MARKET_PROJECT_SOURCE, folder,
+def build_market_project(source, folder, version=MARKET_PROJECT_FORMAT):
+    subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", MARKET_PROJECT_SOURCES[version], folder,
                     "--engine", "project", "--trust", "native"], cwd=source, check=True)
-    return market_project_record(folder, source)
+    return market_project_record(folder, source, version)
 
 
 def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_only=False):
@@ -1537,9 +1621,11 @@ def build_artifacts(source, revision, *, linked=False, trusted=False, compiler_o
                 if extension:
                     manifest["sharePool"] = build_share_pool(source, target / "SharePool", extension)
                     manifest["scope"] += SHARE_POOL_SCOPES[extension]
-                if market_project_format(pinned, source):
-                    manifest["marketProject"] = build_market_project(source, target / "MarketProfiled")
-                    manifest["scope"] += MARKET_PROJECT_SCOPE
+                project = market_project_format(pinned, source)
+                if project:
+                    name = Path(MARKET_PROJECT_SOURCES[project]).stem
+                    manifest["marketProject"] = build_market_project(source, target / name, project)
+                    manifest["scope"] += MARKET_PROJECT_SCOPES[project]
         dump(target / "manifest.json", manifest)
 
 
