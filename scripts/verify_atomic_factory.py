@@ -2,6 +2,8 @@
 
 The deployment and dispatch theorems are universal. End-to-end creation
 and registration are checked on the supplied rows, including failed calls.
+JSON row labels are descriptive only. Validate redundant frame charges,
+image lengths and first address against the data bound into the theorem.
 """
 import argparse
 import json
@@ -12,6 +14,7 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import auto_entry
+import gas_meter
 import lake_build
 import verify
 import verify_market as market
@@ -42,20 +45,52 @@ def payload(x):
     return list(bytes.fromhex(x[2:]))
 
 
+def fields(data, expected, *, optional=()):
+    if not isinstance(data, dict) or data.keys() - set(optional) != set(expected.split()):
+        raise ValueError(f"expected fields {expected}")
+
+
+def child(c, op):
+    fields(c, "op gas used error")
+    if c["op"] != op or c["error"] not in (None, "out of gas"):
+        raise ValueError(f"unexpected {op} receipt")
+    return f'(some ⟨{quantity(c["gas"])}, {quantity(c["used"])}, {flag(c["error"] is None)}⟩)'
+
+
 def row(r, factory):
+    fields(r, "tx output success used frame frameUsed children")
     tx = r["tx"]
-    if quantity(tx["to"], 160) != factory or tx.keys() - {"from", "to", "value", "gas", "data"}:
-        raise ValueError("unexpected request target or fields")
-    setup = "none"
+    fields(tx, "from to gas data", optional=("value",))
+    if quantity(tx["to"], 160) != factory:
+        raise ValueError("unexpected request target")
+    data = payload(tx["data"])
+    base = gas_meter.intrinsic(bytes(data))
+    gas, used = quantity(tx["gas"]), quantity(r["used"])
+    if (int(gas) != base + int(quantity(r["frame"])) or
+            int(used) != base + int(quantity(r["frameUsed"]))):
+        raise ValueError("incorrect frame gas")
     calls = r["children"]
-    if [x["op"] for x in calls] not in ([], ["CREATE"], ["CREATE", "CALL"]):
+    if not isinstance(calls, list) or len(calls) > 2:
         raise ValueError("unexpected children")
-    if len(calls) == 2:
-        c = calls[-1]
-        setup = f'(some ⟨{quantity(c["gas"])}, {quantity(c["used"])}, {flag(c["error"] is None)}⟩)'
+    created = child(calls[0], "CREATE") if calls else "none"
+    setup = child(calls[1], "CALL") if len(calls) == 2 else "none"
     return (f'⟨{quantity(tx["from"], 160)}, {quantity(tx.get("value", 0), 256)}, '
-            f'{payload(tx["data"])}, {quantity(tx["gas"])}, {quantity(r["used"])}, '
-            f'{flag(r["success"])}, {payload(r["output"])}, {setup}⟩')
+            f'{data}, {gas}, {used}, {flag(r["success"])}, {payload(r["output"])}, {created}, {setup}⟩')
+
+
+def records(report, boot, code):
+    fields(report, "sender factory creationBytes runtimeBytes deploy calls first")
+    if quantity(report["creationBytes"]) != str(len(boot)) or quantity(report["runtimeBytes"]) != str(len(code)):
+        raise ValueError("incorrect factory image lengths")
+    if not isinstance(report["calls"], dict):
+        raise ValueError("expected calls by label")
+    factory = quantity(report["factory"], 160)
+    calls = report["calls"].values()
+    rows = ",\n  ".join(row(r, factory) for r in calls)
+    first = next((r for r in calls if r["success"] and r["children"]), None)
+    if first is None or bytes(payload(first["output"])) != int(quantity(report["first"], 160)).to_bytes(32, "big"):
+        raise ValueError("incorrect first installed address")
+    return rows
 
 
 def request(files, boot, code, report):
@@ -65,7 +100,7 @@ def request(files, boot, code, report):
     get, make = ('⟨%d,%d⟩' % sites[k] for k in ('lookup', 'create'))
     sender = quantity(report["sender"], 160)
     factory = quantity(report["factory"], 160)
-    rows = ",\n  ".join(row(r, factory) for r in report["calls"].values())
+    rows = records(report, boot, code)
     expected = "".join(f"import {m}\n" for m in MODULES) + f"""
 namespace FormalEVM.Request
 open IR.Auto.AtomicFactory

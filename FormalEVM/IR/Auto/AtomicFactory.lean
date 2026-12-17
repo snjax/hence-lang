@@ -2,6 +2,7 @@ import FormalEVM.DSL.AtomicFactory
 import FormalEVM.IR.Auto.CreateBoot
 import FormalEVM.World.LocalCreate
 import FormalEVM.IR.Auto.ServiceJournal
+import FormalEVM.IR.Auto.Batch.LeafBudget
 
 /-! Concrete histories for dynamically installed exchanges. All CALL frames run
     the account's actual code. The expected response, gas and setup observations
@@ -23,7 +24,9 @@ theorem install {boot code : Bytes}
     (h : Proof.Inventory.Boot.checked CreateBoot.emptyPlan CreateBoot.noSlot boot code = true) :
     Installation boot code := fun _ _ _ => CreateBoot.step h
 
-structure Setup where
+/-- Anvil child receipt. This profile accepts only success or demonstrated
+    exhaustion. An arbitrary exception or a child revert cannot stand for OOG. -/
+structure Child where
   gas : Nat
   used : Nat
   success : Bool
@@ -36,7 +39,8 @@ structure Row where
   used : Nat
   success : Bool
   reply : Bytes
-  setup : Option Setup
+  created : Option Child
+  setup : Option Child
 
 structure Network where
   cfg : Config
@@ -91,13 +95,54 @@ def observe (net : Network) (addr : Address) (r : Row) (obs : List Observation) 
 def vacant (j : State) (a : Address) :=
   j.ledger.nonce a == 0 && (j.ledger.code a).isEmpty && j.ledger.balance a == 0
 
-def advance (net : Network) (keys : List Nat) (s : Snapshot) (r : Row) :
+/-- Read the child budget before CREATE and the actual charge after it. The
+    checked zero-value constructor succeeds iff it covers execution and deposit. -/
+private def creationMatches (boot code : Bytes) (p q : Process) (c : Child) : Bool :=
+  match p.cpu.stack with
+  | 0 :: off :: size :: _ =>
+    let budget := p.env.gas - LocalCreate.cost p.cpu.memory off size
+    let need := CreateBoot.need code
+    CreateBoot.admissible p && size == boot.length && EVM.slice p.cpu.memory off size == boot &&
+    c.gas == Calls.forwarded budget budget && c.used == min c.gas need &&
+    c.success == decide (need ≤ c.gas) && budget == q.env.gas + c.used &&
+    q.cpu.stack.head? == some (if c.success then (CreateBoot.destination p).val else 0)
+  | _ => false
+
+/-- LocalCreate.run remains authoritative for state, effects and settlement.
+    Its ordinary observations omit CREATE. Walk the same steps to check even
+    discarded attempts and distinguish actual setup exhaustion from a trap. -/
+private def childrenMatch (boot code : Bytes) : Nat → Process → Option Child → Option Child → Bool
+  | 0, _, _, _ => false
+  | fuel+1, p, created, setup =>
+    match LocalCreate.step p with
+    | .next q =>
+      if (image p)[p.cpu.pc]?.getD 0 == 0xf0 then
+        match created with
+        | none => false
+        | some c => creationMatches boot code p q c && childrenMatch boot code fuel q none setup
+      else childrenMatch boot code fuel q created setup
+    | .enter t =>
+      match created, setup, Batch.FrameReplay.run t.entry t.child with
+      | none, some c, some r =>
+        (if c.success then r.result.exit.success else Batch.LeafBudget.check t.entry t.child r.writes) &&
+        childrenMatch boot code fuel (resume t r.result) none none
+      | _, _, _ => false
+    | .halt .. => created.isNone && setup.isNone
+    | .unsupported => false
+
+def advance (net : Network) (childBoot : Bytes) (keys : List Nat) (s : Snapshot) (r : Row) :
     Option Snapshot := do
   let f := net.factory
   let i := request f r
   let addr := EVM.Create.address f (s.state.ledger.nonce f)
   guard (i.limit == r.gas && decide (i.payable s.state) && vacant s.state addr)
-  let o ← LocalCreate.run (i.credit s.state) i.frame
+  -- Only a permitted deployment can enter a child, even on rollback.
+  guard (r.setup.isNone || r.created.map Child.success == some true)
+  if r.created.isSome then
+    let some (.deploy _) := (decode net.cfg r.data r.value).bind (plan net.cfg s.book) | none
+  let entry := i.credit s.state
+  let o ← LocalCreate.run entry i.frame
+  guard (childrenMatch childBoot net.child (i.frame.gas+1) (start entry i.frame) r.created r.setup)
   let j := i.settle s.state o
   guard (o.exit.success == r.success && Calls.data o.exit == r.reply && i.used o j == r.used)
   let effects ← observe net addr r o.observed
@@ -111,9 +156,6 @@ def advance (net : Network) (keys : List Nat) (s : Snapshot) (r : Row) :
       | .create t => pure {state := j,book,pools := (t,addr)::s.pools}
     else do
       guard (r.reply.isEmpty && vacant j addr)
-      -- Rejection by the ABI or an economic guard must precede setup.
-      let allowed := (decode net.cfg r.data r.value).bind (plan net.cfg s.book)
-      guard (allowed.isSome || effects.isEmpty)
       pure {s with state := j}
   guard (agrees net keys next)
   return next
@@ -124,7 +166,7 @@ def checked (net : Network) (sender : Address) (childBoot : Bytes) (rows : List 
   net.code.drop (net.code.length - childBoot.length) == childBoot &&
   net.tokenSlot != net.factorySlot &&
   let keys := rows.map fun r => EVM.read 32 (r.data.drop 4)
-  match rows.foldlM (advance net keys) (seed net sender) with
+  match rows.foldlM (advance net childBoot keys) (seed net sender) with
   | none => false
   | some last => !last.pools.isEmpty
 
