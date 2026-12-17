@@ -1,5 +1,6 @@
 """Compose mixed-table packages. Prove each role against its own DSL and actual image."""
 import json
+import re
 from contextlib import ExitStack
 from dataclasses import dataclass
 from itertools import combinations
@@ -195,6 +196,15 @@ def local_branch(i, images, closed):
     return branch
 
 
+def catalogues(items, versions, names):
+    # Regenerate declarations from local sources, never from ABI JSON supplied
+    # by a package. Preserve the certificate text for clients without errors.
+    typed = [bool(re.search(r"\berror\b", source)) for source, _, _ in items]
+    interfaces = [views.abi_expression(ns, v + ".") if errors else v + ".abi.json"
+                  for v, ns, errors in zip(versions, names, typed, strict=True)]
+    return typed[0], interfaces
+
+
 def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None, observed=None):
     import fixed_pair_certificate
     if rules:
@@ -213,6 +223,7 @@ def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_re
     imports, parts, proofs, specs, names, abi = fixed_upgrade.scope(items, versions, MODULES)
     closed = auto_trust.Tactics(trust).closed
     client = "_root_." + names[0]
+    typed_errors, interfaces = catalogues(items, versions, names)
     actions = fixed_roles.ACTIONS
     prefix, layout = views.inference_layout("Client", not scalar)
     cert = "Client.paired" if scalar else "Client.certified"
@@ -294,7 +305,7 @@ theorem routed : Routes roles targets {client}.methods := by
         statement = f"""def {delivery} : Prop :=
   ∃ {" ".join(binders)},
     {claim}
-#eval IO.println ("ABI " ++ (Lean.toJson [{", ".join(v + ".abi.json" for v in versions)}]).compress)
+#eval IO.println ("ABI " ++ (Lean.toJson [{", ".join(interfaces)}]).compress)
 end FormalEVM.Request
 """
         witnesses = ",\n    ".join(evidence)
@@ -454,7 +465,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
     if observed:
         for k, replay in enumerate(observed.replays):
             definition, claim, proof, term = replay.render(
-                k, fields, indices, client, closed, tables=not scalar,
+                k, fields, indices, client, closed, tables=not scalar, typed_errors=typed_errors,
                 slots="Client.slots" if scalar else "Client.scalarSlots")
             parts.append(definition)
             clauses.append(claim)
