@@ -73,7 +73,8 @@ def role_claims(path, tokens, distinct, products=(), funded=False):
 def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), funded=False, pair_scope=None, rules=None,
            expected_calls=None, call_weights=None, allow_constructor_suffix=False,
            guarded=True, zero_transfer_percent=0, mixed_jumps=False, compact_debits=False,
-           fuse_widths=False, compact_indexed=False, compact_pairs=False, place_methods=False, call_history=None):
+           fuse_widths=False, compact_indexed=False, compact_pairs=False, place_methods=False, call_history=None,
+           skip_unlimited=False):
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("expected the certify output directory, without symlinks")
     candidate = bundle.resolve()
@@ -105,7 +106,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
                                   guarded=guarded, zero_transfer_percent=zero_transfer_percent,
                                   mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                                   fuse_widths=fuse_widths, compact_indexed=compact_indexed,
-                                  compact_pairs=compact_pairs, place_methods=place_methods,
+                                  compact_pairs=compact_pairs, place_methods=place_methods, skip_unlimited=skip_unlimited,
                                   call_history=call_history,
                                   allow_constructor_suffix=allow_constructor_suffix)
         compare(reference, bundle)
@@ -149,6 +150,7 @@ def main():
     parser.add_argument("--call-weight", action="append", metavar="METHOD=N")
     parser.add_argument("--place-methods", action="store_true", help="price shared block placement")
     parser.add_argument("--compact-pairs", action="store_true", help="share pair read exits and hash constants")
+    parser.add_argument("--skip-unlimited", action="store_true", help="skip redundant unlimited allowance writes")
     parser.add_argument("--compact-indexed", action="store_true", help="price shared log and getter tails")
     parser.add_argument("--fuse-widths", action="store_true", help="share width checks for local addresses")
     parser.add_argument("--compact-debits", action="store_true", help="check balances before subtraction")
@@ -167,6 +169,7 @@ def main():
                mixed_jumps=args.mixed_jumps, compact_debits=args.compact_debits,
                fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                compact_pairs=args.compact_pairs, place_methods=args.place_methods, call_history=args.call_history,
+               skip_unlimited=args.skip_unlimited,
                allow_constructor_suffix=args.allow_constructor_suffix)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"verify_pair_bundle: {exc}\n")

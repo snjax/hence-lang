@@ -21,6 +21,14 @@ POOL = EXAMPLES / "Pool.json"
 
 
 class TestProject(unittest.TestCase):
+    def test_skip_unlimited_profile(self):
+        self.assertEqual(project.profiles({"providers": {"skipUnlimited": True}}),
+                         {"providers": {"skip_unlimited": True}})
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            project.profiles({"providers": {"skipUnlimited": 1}})
+        with self.assertRaisesRegex(ValueError, "unsupported client"):
+            project.profiles({"client": {"skipUnlimited": True}})
+
     def test_memory_profile(self):
         for guided in (True, False):
             expected = project.automatic_profiles(guided, guard=True)

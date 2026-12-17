@@ -226,12 +226,13 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --place-methods, --share-payments "
+            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --skip-unlimited, --place-methods, --share-payments "
                              "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
                                guarded=not getattr(args, "direct_entry", False),
                                compact_pairs=getattr(args, "compact_pairs", False),
+                               skip_unlimited=getattr(args, "skip_unlimited", False),
                                place_methods=getattr(args, "place_methods", False),
                                call_history=(fixed_views.call_counts(args.call_history)
                                              if getattr(args, "call_history", None) else None),
@@ -365,6 +366,8 @@ def main():
                          help="Fixed: price shared block placement and deeper collision chains.")
         cmd.add_argument("--compact-pairs", action="store_true",
                          help="Fixed: share pair and scalar read exits and reuse hash scratch constants.")
+        cmd.add_argument("--skip-unlimited", action="store_true",
+                         help="Fixed: skip the allowance write for unlimited indexed transfers.")
         cmd.add_argument("--compact-indexed", action="store_true",
                          help="Fixed: price shared exits, compact allowances and precomputed hot pair masks.")
         cmd.add_argument("--fuse-widths", action="store_true",
@@ -573,6 +576,8 @@ def main():
         parser.error("--place-methods requires --engine fixed")
     if getattr(args, "compact_pairs", False) and args.engine != "fixed":
         parser.error("--compact-pairs requires --engine fixed")
+    if getattr(args, "skip_unlimited", False) and args.engine != "fixed":
+        parser.error("--skip-unlimited requires --engine fixed")
     if getattr(args, "compact_indexed", False) and args.engine != "fixed":
         parser.error("--compact-indexed requires --engine fixed")
     if getattr(args, "share_payments", False) and args.engine != "fixed":
@@ -630,6 +635,7 @@ def main():
                                          fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                                          share_payments=args.share_payments,
                                          compact_pairs=args.compact_pairs, place_methods=args.place_methods,
+                                         skip_unlimited=args.skip_unlimited,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),

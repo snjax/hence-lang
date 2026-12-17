@@ -46,13 +46,15 @@ def profiles(spec, *, base=Path()):
             fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets", "compactSequences", "guardArgs", "sizedEntry"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
-                           "compactPairs", "placeGetters", "earlyTopic", "sizeKeys", "packedEntry", "stackWindows"))
+                           "compactPairs", "placeGetters", "earlyTopic", "sizeKeys", "packedEntry", "stackWindows",
+                           "skipUnlimited"))
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
         for flag, arg in (("placeMethods", "place_methods"), ("mixedJumps", "mixed_jumps"),
                           ("sizeKeys", "size_keys"), ("packedEntry", "packed_entry"), ("stackWindows", "stack_windows"),
                           ("sizedEntry", "sized_entry"),
+                          ("skipUnlimited", "skip_unlimited"),
                           ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("borrowTargets", "borrow_targets"), ("minimaxDispatch", "minimax_dispatch"),

@@ -47,12 +47,13 @@ def regression(ns, program, grant, spend, unlimited):
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
     def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, pairs=False,
-                      size_keys=False, expected=100):
+                      size_keys=False, expected=100, skip=False):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
             expected_calls=expected, creation_plan=plan, compact_debits=compact,
-            fuse_widths=fuse, compact_indexed=indexed, compact_pairs=pairs, size_keys=size_keys)
+            fuse_widths=fuse, compact_indexed=indexed, compact_pairs=pairs, size_keys=size_keys,
+            skip_unlimited=skip)
 
     def trace(image, name):
         i = pair_ids[name]
@@ -129,6 +130,19 @@ theorem combined : {prop} (pick {methods_ref} [{pair_ids[spend]}]) fused := by
     wrong = replace(fused, code=fused.code[:pc+4] + bytes([4]) + fused.code[pc+5:])
     request += reject("missingWidth", spend, wrong)
     if v.fixed_updates.indexed_log(updates.rows[spend]):
+        branched = compile_image(compact=True, fuse=True, indexed=True, pairs=True, size_keys=True, skip=True)
+        branch = trace(branched, spend)
+        assert ".branch " in branch and branch.count(".store") == 5
+        request += f"""
+def branching : List WidthGuard.Trace := [{branch}]
+theorem waived : {prop} (pick {methods_ref} [{pair_ids[spend]}]) branching := by
+  {TACTIC}
+#print axioms waived
+"""
+        # Change the wraparound test to exempt MAX - 1 instead of MAX.
+        pc = branched.code.index(bytes.fromhex("805480600101"), branched.body_pc[pair_ids[spend]]) + 4
+        wrong = replace(branched, code=branched.code[:pc] + b"\x02" + branched.code[pc+1:])
+        request += reject("wrongWaiver", spend, wrong)
         compact = compile_image(compact=True)
         short = trace(compact, spend)
         assert short.count(".deny ") == short.count(".binary .sub") == 2

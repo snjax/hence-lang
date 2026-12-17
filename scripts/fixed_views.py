@@ -709,7 +709,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      place_methods=False, call_history=None, share_reads=False, retire_formula=False,
                      place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False,
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
-                     stack_windows=False, sized_entry=False):
+                     stack_windows=False, sized_entry=False, skip_unlimited=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -722,6 +722,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     paired = pair_layout(program)
     if size_keys and (action != "build" or not paired):
         raise ValueError("sizeKeys applies to Fixed builds with pair storage")
+    if skip_unlimited and (action != "build" or not paired):
+        raise ValueError("--skip-unlimited applies to Fixed builds with pair storage")
     if sized_entry and (action != "build" or shared_modules(program)):
         raise ValueError("sizedEntry applies to Fixed builds without shared arithmetic")
     if guard_args and (action != "build" or shared_modules(program)):
@@ -853,7 +855,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              borrow_targets=borrow_targets, minimax_dispatch=minimax_dispatch,
                                              compact_sequences=compact_sequences, early_topic=early_topic,
                                              price_headers=price_headers, guard_args=guard_args, size_keys=size_keys,
-                                             packed_entry=packed_entry, stack_windows=stack_windows, sized_entry=sized_entry)
+                                             packed_entry=packed_entry, stack_windows=stack_windows, sized_entry=sized_entry,
+                                             skip_unlimited=skip_unlimited)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
@@ -1036,7 +1039,8 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
 
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
         allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
-        fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None):
+        fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None,
+        skip_unlimited=False):
     validate(action, path, directory, trust)
     if not guarded and gas:
         raise ValueError("--gas does not yet support --direct-entry")
@@ -1056,7 +1060,7 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                              mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                              share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
-                             compact_pairs=compact_pairs, place_methods=place_methods)
+                             compact_pairs=compact_pairs, place_methods=place_methods, skip_unlimited=skip_unlimited)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))
