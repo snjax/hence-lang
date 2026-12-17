@@ -1,4 +1,5 @@
 """Compare methods of pinned project images against each compiler's lowest call total."""
+import argparse
 import csv
 from pathlib import Path
 
@@ -11,12 +12,24 @@ def rows(directory, name):
         return list(csv.DictReader(f, delimiter="\t"))
 
 
-def report(directory):
+def references(directory, *, frontier=False):
+    """Allow the full base Cartesian product and holdout's pinned pairs."""
     gas, settings = rows(directory, "gas"), rows(directory, "settings")
+    if frontier and directory == BASE:
+        settings = [dict(r, image=r["pair"]) for r in rows(directory / "frontier", "settings")]
+        for receipt in rows(directory / "frontier", "receipts"):
+            for row in gas:
+                row[receipt["pair"]] = receipt[row["index"]]
+    best = [min((row for row in settings if row["client"].startswith(comp + "/")
+                 and row["token"].startswith(comp + "/")), key=lambda row: int(row["calls"]))
+            for comp in ("solc", "solar", "lithe")]
+    return gas, best
+
+
+def report(directory, *, entry=False):
     # One measured binary pair per compiler and workload, even for losing methods.
-    best = [min((row for row in settings if row["client"].startswith(comp + "/")),
-                key=lambda row: int(row["calls"])) for comp in ("solc", "solar", "lithe")]
-    layouts = ("compact", "topic")
+    gas, best = references(directory, frontier=entry)
+    layouts = ("compact", "topic", "entry") if entry else ("compact", "topic")
     for layout in layouts:
         extra, = rows(directory / layout, "settings")
         best.append(extra)
@@ -25,16 +38,16 @@ def report(directory):
             if any(row[k] != other[k] for k in KEYS):
                 raise ValueError(f"{directory} {layout} receipt {row['index']} differs")
             row[name] = other[name]
-    for entry in best:
-        name = entry["image"]
+    for image in best:
+        name = image["image"]
         deploy = sum(int(r[name]) for r in gas if r["method"] == "constructor")
         total = sum(int(r[name]) for r in gas)
-        if (deploy, total-deploy, total) != tuple(int(entry[k]) for k in ("deploy", "calls", "total")):
+        if (deploy, total-deploy, total) != tuple(int(image[k]) for k in ("deploy", "calls", "total")):
             raise ValueError(f"{directory} {name} inconsistent settings")
     cols = [e["image"] for e in best]
     groups = {}
     for row in gas:
-        delta = int(row[cols[-1]]) - int(row[cols[-2]])
+        delta = int(row["MarketTopic"]) - int(row["MarketLeanOps"])
         expected = -3 if row["method"] == "approve" and row["ok"] == "True" else 0
         if delta != expected:
             raise ValueError(f"{directory} unexpected topic delta {delta} on receipt {row['index']}")
@@ -50,5 +63,9 @@ def report(directory):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--entry", action="store_true",
+                        help="include MarketEntry and select base competitors from the Cartesian product")
+    args = parser.parse_args()
     for path in (BASE, BASE / "holdout"):
-        report(path)
+        report(path, entry=args.entry)

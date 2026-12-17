@@ -12,17 +12,20 @@ def measure(name, package):
     versions = pm.toolchain.activate()
     market = name.startswith("Market")
     minimax = name.endswith("Minimax")
+    entry = name.endswith("Entry")
     topic = name.endswith("Topic")
     compact = topic or name.endswith("LeanOps")
     folder = pm.OUT if market else pp.OUT
     variant = "minimax" if minimax else ("compact" if compact else "auto")
     client = "fixed/auto" if variant == "auto" else "fixed/auto-" + variant
     token = "fixed/auto"
+    if entry:
+        variant, token, client = "entry", "fixed/auto+early-topic+header", "fixed/auto-entry"
     if topic:
         variant, token = "topic", "fixed/auto+early-topic"
     source = pm.EXAMPLES / (name + ".json")
     plan = pm.fixed_project.read(source)
-    expected = pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact)
+    expected = pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact, entry=entry)
     if topic:
         expected["providers"]["early_topic"] = True
     assert plan.guided and plan.profiles == expected
@@ -56,7 +59,7 @@ def measure(name, package):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=("MarketAuto", "PoolAuto", "MarketMinimax", "PoolMinimax",
-                                         "MarketLeanOps", "PoolLeanOps", "MarketTopic"))
+                                         "MarketLeanOps", "PoolLeanOps", "MarketTopic", "MarketEntry"))
     parser.add_argument("package", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")

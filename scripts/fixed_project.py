@@ -41,7 +41,7 @@ def profiles(spec, *, base=Path()):
         raise ValueError("optimization accepts client and providers profiles")
     result = {}
     for key, hints in spec.items():
-        fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods", "minimaxDispatch"}
+        fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods", "minimaxDispatch", "priceHeaders"}
         if key == "client":
             fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets", "compactSequences"))
         if key == "providers":
@@ -54,6 +54,7 @@ def profiles(spec, *, base=Path()):
                           ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("borrowTargets", "borrow_targets"), ("minimaxDispatch", "minimax_dispatch"),
+                          ("priceHeaders", "price_headers"),
                           ("compactSequences", "compact_sequences"), ("earlyTopic", "early_topic"),
                           ("shareReads", "share_reads"), ("retireFormula", "retire_formula"),
                           ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
@@ -91,23 +92,27 @@ def profiles(spec, *, base=Path()):
     return result
 
 
-def automatic_profiles(guided, *, minimax=False, compact=False):
+def automatic_profiles(guided, *, minimax=False, compact=False, entry=False):
     """Use the linked layout search without asking the author to pick EVM encodings.
 
     Only local, certified pair providers can omit the entry guard. A client can
     have outbound calls even if the recorded workload never reached one.
     """
     common = dict(mixed_jumps=True, place_methods=True)
+    if entry:
+        common["price_headers"] = True
     if not guided:
         common["expected_calls"] = 0
     client = dict(**common, share_payments=True, share_reads=True, retire_formula=True, borrow_targets=True)
-    if compact:
+    if compact or entry:
         client["compact_sequences"] = True
-    if minimax:
+    if minimax or entry:
         client["minimax_dispatch"] = True
-    return dict(client=client,
-                providers=dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
-                               compact_indexed=True, compact_pairs=True, place_getters=True))
+    providers = dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
+                     compact_indexed=True, compact_pairs=True, place_getters=True)
+    if entry:
+        providers["early_topic"] = True
+    return dict(client=client, providers=providers)
 
 
 def read(source):
@@ -158,7 +163,8 @@ def read(source):
             checks[name] = option
     minimax = spec.get("optimization") == "auto-minimax"
     compact = spec.get("optimization") == "auto-compact"
-    auto = minimax or compact or spec.get("optimization") == "auto"
+    entry = spec.get("optimization") == "auto-entry"
+    auto = entry or minimax or compact or spec.get("optimization") == "auto"
     hints = {} if auto else profiles(spec.get("optimization", {}), base=source.parent)
     history, guided = None, False
     if "history" in spec:
@@ -195,7 +201,7 @@ def read(source):
                 raise ValueError("duplicate set of proof obligations after inferring history scope")
             seen.append(option)
     if auto:
-        hints = automatic_profiles(guided, minimax=minimax, compact=compact)
+        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry)
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

@@ -21,6 +21,19 @@ POOL = EXAMPLES / "Pool.json"
 
 
 class TestProject(unittest.TestCase):
+    def test_entry_profile(self):
+        plan = project.read(EXAMPLES / "MarketEntry.json")
+        self.assertTrue(plan.guided)
+        self.assertEqual(plan.profiles, project.automatic_profiles(True, entry=True))
+        expected = project.automatic_profiles(True, compact=True)
+        expected["client"].update(minimax_dispatch=True, price_headers=True)
+        expected["providers"].update(early_topic=True, price_headers=True)
+        self.assertEqual(expected, plan.profiles)
+        for part in ("client", "providers"):
+            self.assertEqual(project.profiles({part: {"priceHeaders": True}}), {part: {"price_headers": True}})
+            with self.assertRaisesRegex(ValueError, "boolean"):
+                project.profiles({part: {"priceHeaders": 1}})
+
     def test_topic_profile(self):
         plan = project.read(EXAMPLES / "MarketTopic.json")
         expected = project.automatic_profiles(True, compact=True)

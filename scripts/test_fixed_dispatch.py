@@ -1,5 +1,6 @@
 """Short Fixed dispatch, relocation at PC 256 and indexed short-input rejection."""
 from hashlib import sha256
+from itertools import permutations
 import os
 from pathlib import Path
 import sys
@@ -108,7 +109,9 @@ class Dispatch(unittest.TestCase):
                 source.append(f"example : GatedBucket.check (c{slot}.set {pc} {out.code[pc] ^ 1}) "
                               f"p{slot} = false := by decide +kernel")
         for n, out in enumerate((getters([0]), boundary(256, 0x12345600),
-                                 getters([*TAGS[:3], 0x12340000]))):
+                                 getters([*TAGS[:3], 0x12340000]),
+                                 getters([0x25000001, 0x44000002, 0x75000003, 0x12000000],
+                                         price_headers=True, minimax_dispatch=True))):
             rows = ", ".join(f"⟨{t}, {pc}⟩" for t, pc, *_ in out.arms)
             tag, pc, *_ = out.arms[0]
             width = 1 if out.encoding == "linear8" else 2
@@ -359,6 +362,41 @@ class Dispatch(unittest.TestCase):
         # A fresh SLOAD must keep its guard, even at the original index.
         with patch.object(fixed_update_image.fixed_sends, "_mixed_slots", return_value=set()):
             self.assertTrue(guarded(n, slot))
+
+    def test_header_order(self):
+        # Force a conflict between the cheapest hit order and the smallest
+        # maximum over landed methods. Exhaust all orders for this small API.
+        tags = [0x12000000, 0x12000020, 0x12000040, 0x15000000, 0x12000041]
+        weights = dict(zip(tags, (1, 7, 14, 2, 2)))
+        arms = [(t, 0, 0, w) for t, w in zip(tags, (36, 4, 4, 4, 68))]
+        fees = fixed_dispatch.header_prices(arms)
+        self.assertEqual([fees[t] for t in tags], [51, 18, 18, 40, 29])
+        for mode, encoding in (("high", "linear8"), ("high", "absolute"),
+                               ("low", "indexed"), (5, "absolute")):
+            for minimax in (False, True):
+                def objective(order):
+                    cost = fixed_dispatch.hits(order, mode, encoding, weights)
+                    if not minimax:
+                        return 0, cost
+                    hits = [(fixed_dispatch.hits(order, mode, encoding, dict.fromkeys(tags, 0) | {t: 1})
+                             + fees[t]) for t in order]
+                    peak = max(fixed_dispatch.worst(order, mode, encoding), max(hits))
+                    self.assertEqual(fixed_dispatch.header_peak(order, mode, encoding, arms), peak)
+                    return peak, cost
+
+                chosen = fixed_dispatch.rank_headers(tags, mode, encoding, arms, weights, minimax)
+                self.assertEqual(objective(chosen), min(map(objective, permutations(tags))))
+
+    def test_header_dispatch(self):
+        for tags in ([1, 2, 0x100], [*TAGS, 0x12000000], [*SHORT, 0x70000000]):
+            out = getters(tags, price_headers=True, minimax_dispatch=True, call_weights={"g0": 50})
+            self.assertEqual(getters(tags, match_code=out.code), out)
+            with self.assertRaisesRegex(ValueError, "build hint"):
+                getters(tags, price_headers=True, match_code=out.code)
+        self.assertEqual(getters([0x100, 1, 2], price_headers=True).dispatch_tags, (0x100, 2, 1))
+        self.assertEqual(getters([0x100, 1, 2], expected_calls=0).dispatch_tags, (2, 1, 0x100))
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            getters(SHORT, price_headers=1)
 
     def test_minimax_dispatch(self):
         # Ensure the profile only influences compilation. The three-method

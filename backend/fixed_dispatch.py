@@ -110,6 +110,58 @@ def worst(tags, mode, encoding):
     return max(misses) - (6 if encoding == "absolute" else 0)
 
 
+def header_prices(arms):
+    """Gas from a hit landing through the size/value checks, excluding body.
+
+    A selector ending in zero can also match short, right-padded calldata.
+    Such landings have an extra size check before the normal prologue.
+    """
+    return {tag: (29 if width > 4 else 18) + (22 if tag % 256 == 0 else 0)
+            for tag, _, _, width in arms}
+
+
+def _lines(tags, mode, encoding):
+    if encoding.startswith("linear"):
+        return 11, [tags]
+    base = (37 if type(mode) is int else 35) + (6 if encoding == "indexed" else 0)
+    return base, bucket.groups(tags, mode, sized_arms=True)
+
+
+def header_peak(tags, mode, encoding, arms, *, reorder=False):
+    """Worst charge through a valid header or to the common miss landing."""
+    peak = worst(tags, mode, encoding)
+    prices = header_prices(arms)
+    base, lines = _lines(tags, mode, encoding)
+    for line in lines:
+        # Putting more expensive landings first minimizes the maximum by
+        # pairwise exchange. No change to the set or cost of misses.
+        costs = [prices[tag] for tag in line]
+        if reorder:
+            costs.sort(reverse=True)
+        for rank, cost in enumerate(costs, 1):
+            peak = max(peak, base + 22 * rank + cost)
+    return peak
+
+
+def rank_headers(tags, mode, encoding, arms, weights, minimax):
+    """Minimize weighted routing, optionally under the optimal peak bound."""
+    prices = header_prices(arms)
+    base, lines = _lines(tags, mode, encoding)
+    bound = header_peak(tags, mode, encoding, arms, reorder=True) if minimax else None
+    ordered = list(tags)
+    positions = {tag: i for i, tag in enumerate(tags)}
+    for line in lines:
+        pending = list(line)
+        # Fill the last position with the least frequent eligible selector.
+        # Swapping the previous occupant earlier cannot violate the bound.
+        for rank in range(len(line), 0, -1):
+            feasible = (t for t in pending if bound is None or base + 22 * rank + prices[t] <= bound)
+            chosen = min(feasible, key=lambda t: (weights[t], prices[t], -positions[t]))
+            ordered[positions[line[rank-1]]] = chosen
+            pending.remove(chosen)
+    return ordered
+
+
 def linear_widths(code, count, *, guarded=True):
     """Read only structural hints. Never trust a destination from this image."""
     pc = 10 if guarded else 5
@@ -187,7 +239,8 @@ def alternatives(tags, default, assemble, *, hybrid=False):
             yield assemble(mode, 0)
 
 
-def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True, hybrid=False, minimax=False):
+def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True, hybrid=False, minimax=False,
+           price_headers=False):
     """Choose by deployment + N * average routing gas, breaking ties by routing gas.
 
     During package verification, recover only the selector order and infer
@@ -228,18 +281,26 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
     # A table minimizing the longest chain can lose the uniform-cost
     # comparison for every N. Admit its own canonical winners on replay.
     fastest = []
+    fastest_headers = []
     if check_peak and linear_fits(len(tags)):
         peaks = [worst(tags, image[1], image[3]) for _, _, image in options]
         bound = min(peaks)
         fastest = [row for row, peak in zip(options, peaks) if peak == bound]
 
+        if price_headers or match_code is not None:
+            peaks = [header_peak(tags, image[1], image[3], image[2], reorder=True)
+                     for _, _, image in options]
+            bound = min(peaks)
+            fastest_headers = [row for row, peak in zip(options, peaks) if peak == bound]
+
     def eligible(cost, hit, image):
         if not linear_fits(len(tags)) or additional(image):
             return True
         return (can_win(cost, hit, image, classic)
-                or (bool(fastest) and can_win(cost, hit, image, fastest)))
+                or (bool(fastest) and can_win(cost, hit, image, fastest))
+                or (bool(fastest_headers) and can_win(cost, hit, image, fastest_headers)))
 
-    if minimax and weights is None:
+    if (minimax or price_headers) and weights is None:
         weights = dict.fromkeys(tags, 1)
     if weights is not None:
         # Sorting within each chain is optimal for its fixed layout.
@@ -251,13 +312,15 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
             if image != default and not eligible(*row):
                 continue
             linear = image[3].startswith("linear")
-            ranked = (sorted(tags, key=lambda t: -weights[t]) if linear
+            ranked = (rank_headers(tags, image[1], image[3], image[2], weights, minimax) if price_headers
+                      else sorted(tags, key=lambda t: -weights[t]) if linear
                       else chain_order(tags, image[1], weights=weights))
             if ranked != tags:
                 image = assemble(image[1], int(linear), ranked)
             code, mode, _, encoding, order = image
             cost = routing(order, mode, encoding, weights)
-            peak = worst(order, mode, encoding) if minimax else 0
+            peak = (header_peak(order, mode, encoding, image[2]) if price_headers
+                    else worst(order, mode, encoding)) if minimax else 0
             ranked_options.append((peak, volume * deployment(code, plan) + calls * cost, cost, image))
         return min(ranked_options, key=lambda row: row[:3])[3]
     if calls is not None:
@@ -277,7 +340,8 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
     return None
 
 
-def prefer_direct(shared, direct, methods, plan, calls, weights, savings, *, minimax=False):
+def prefer_direct(shared, direct, methods, plan, calls, weights, savings, *, minimax=False,
+                  price_headers=False):
     """Compare linked images, including the forecast's hit and miss paths.
 
     The savings are per completed method. A known selector that fails its
@@ -285,8 +349,10 @@ def prefer_direct(shared, direct, methods, plan, calls, weights, savings, *, min
     """
     if minimax:
         # Different bodies can leave different headroom under EIP-170.
-        a = worst(shared[4], shared[1], shared[3])
-        b = worst(direct[4], direct[1], direct[3])
+        def peak(image):
+            _, mode, arms, encoding, tags = image
+            return header_peak(tags, mode, encoding, arms) if price_headers else worst(tags, mode, encoding)
+        a, b = peak(shared), peak(direct)
         if a != b:
             return b < a
     delta = deployment(direct[0], plan) - deployment(shared[0], plan)

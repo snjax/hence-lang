@@ -1,0 +1,88 @@
+{
+  "compilerOptions": {
+    "client": {
+      "borrow_targets": true,
+      "compact_sequences": true,
+      "minimax_dispatch": true,
+      "mixed_jumps": true,
+      "place_methods": true,
+      "price_headers": true,
+      "retire_formula": true,
+      "share_payments": true,
+      "share_reads": true
+    },
+    "providers": {
+      "compact_debits": true,
+      "compact_indexed": true,
+      "compact_pairs": true,
+      "early_topic": true,
+      "fuse_widths": true,
+      "guarded": false,
+      "mixed_jumps": true,
+      "place_getters": true,
+      "place_methods": true,
+      "price_headers": true
+    }
+  },
+  "forecasts": {
+    "client": {
+      "call_weights": {
+        "addLiquidity": 7,
+        "quoteX": 3,
+        "quoteY": 3,
+        "removeLiquidity": 11,
+        "seed": 5,
+        "sellX": 6,
+        "sellY": 4,
+        "totalShares": 2
+      },
+      "expected_calls": 41,
+      "zero_transfer_percent": 0
+    },
+    "provider1": {
+      "call_weights": {
+        "allowance": 2,
+        "approve": 10,
+        "balanceOf": 69,
+        "totalSupply": 2,
+        "transfer": 20,
+        "transferFrom": 27
+      },
+      "expected_calls": 43,
+      "zero_transfer_percent": 0
+    }
+  },
+  "hardfork": "Cancun",
+  "historySHA256": "3efc56628ee2d71e3df1f4255dbf09bb43d6e37b649d7a20a47f7b41256665bc",
+  "images": {
+    "MarketEntry": {
+      "client": {
+        "creation": {
+          "bytes": 1101,
+          "sha256": "a04693c9633aa1bfbaef1ceb6b36c25379c64ec4a9cab3c2b6ca73e91deb8fb0"
+        },
+        "runtime": {
+          "bytes": 986,
+          "sha256": "a8ed1dc2c01accd919b43d04dc1f35710845a823ca9c75f215aa337dc5ad2248"
+        }
+      },
+      "provider1": {
+        "creation": {
+          "bytes": 482,
+          "sha256": "456075a5dfce83f0e43f389314f081ec1d9df61e959a6e69525226e33d49fb64"
+        },
+        "runtime": {
+          "bytes": 438,
+          "sha256": "f9df914175d9232949c544e52b940c8dda3858a29ecbd92480914f2592a9b4e0"
+        }
+      }
+    }
+  },
+  "profileSHA256": "6ba11a9d687ced2bebf23caf1ea287fee5a661f007e92b2bcbc5e79d21ccba44",
+  "versions": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  }
+}

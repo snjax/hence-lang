@@ -708,7 +708,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False,
                      place_methods=False, call_history=None, share_reads=False, retire_formula=False,
                      place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False,
-                     early_topic=False):
+                     early_topic=False, price_headers=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -719,6 +719,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
     paired = pair_layout(program)
+    if price_headers and (action != "build" or shared_modules(program)):
+        raise ValueError("priceHeaders applies to Fixed builds without shared arithmetic")
     if early_topic and (action != "build" or shared_modules(program)):
         raise ValueError("earlyTopic applies to Fixed builds without shared arithmetic")
     if compact_sequences and (action != "build" or shared_modules(program)):
@@ -842,7 +844,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              compact_pairs=compact_pairs, place_methods=place_methods, share_reads=share_reads,
                                              retire_formula=retire_formula, place_getters=place_getters,
                                              borrow_targets=borrow_targets, minimax_dispatch=minimax_dispatch,
-                                             compact_sequences=compact_sequences, early_topic=early_topic)
+                                             compact_sequences=compact_sequences, early_topic=early_topic,
+                                             price_headers=price_headers)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
