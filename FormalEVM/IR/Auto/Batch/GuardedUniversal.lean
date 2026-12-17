@@ -20,7 +20,8 @@ theorem Implementations.afterCreate {peers : World.Calls.Ledger Accounts}
 /-- For every successful creation and admissible sequence of inputs, the
     proxy produces a series starting at the DSL constructor state on the
     earlier implementation. Readiness describes external call support. -/
-def GuardedUniversal (d : Config) (wrapper : Bytes) (plan : Timed.Plan) (ctor : Constructor α)
+def GuardedUniversalFor (accepted : World.Address → State → List ServiceReplay.Request → Prop)
+    (d : Config) (wrapper : Bytes) (plan : Timed.Plan) (ctor : Constructor α)
     (left : Model α) (right : Model β) (extend : α → β) : Prop :=
   ∀ (req : Creation.Request) (data rt : Bytes) (s : Storage.State) (fee : Nat)
     (peers : World.Calls.Ledger Accounts),
@@ -29,15 +30,19 @@ def GuardedUniversal (d : Config) (wrapper : Bytes) (plan : Timed.Plan) (ctor : 
     Implementations d req.addr left.code right.code peers →
     rt = d.gatedRuntime ∧ ∃ a, Timed.invoke ctor req (decode plan.types.length data) = .done a ∧
       Timed.Exact (left.slots a) s ∧
-      ∀ xs, Requests req.addr xs → apart (footprint left right xs) = true →
+      ∀ xs, accepted req.addr j xs → apart (footprint left right xs) = true →
         ReadySeries left right extend d req.addr (footprint left right xs) j xs a →
           GatedExecutes left right extend d req.addr (footprint left right xs) j xs (.inl a)
 
-theorem Delivers.universal {wrapper : Bytes} {plan : Timed.Plan} {ctor : Constructor α}
+abbrev GuardedUniversal := @GuardedUniversalFor α β (fun addr _ xs => Requests addr xs)
+
+abbrev GuardedPayable := @GuardedUniversalFor α β PayableRequests
+
+theorem Delivers.payableUniversal {wrapper : Bytes} {plan : Timed.Plan} {ctor : Constructor α}
     (h : Delivers left right d extend) (earlier : left.Verified)
     (installed : Timed.Verified wrapper d.gatedRuntime plan ctor left.slots
       (fun a => left.safe a ∧ left.pairs a = fun _ _ => 0)) :
-    GuardedUniversal d wrapper plan ctor left right extend := by
+    GuardedPayable d wrapper plan ctor left right extend := by
   intro req data rt s fee peers j created code
   obtain ⟨_,_,img,a,source,exactSlots,valid,good,zero⟩ := installed.deployed created
   refine ⟨img,a,source,exactSlots,?_⟩
@@ -50,7 +55,16 @@ theorem Delivers.universal {wrapper : Bytes} {plan : Timed.Plan} {ctor : Constru
       rw [exactSlots,overlay,List.getElem?_eq_none (Nat.le_trans (cert.disjoint a) (by decide))]
       rfl
     · rw [zero]; exact fun _ _ => (by decide : 0 < modulus)
-  exact h.series (origin := a) (j := j) code.afterCreate (Creation.activated.1.trans img) ok
+  exact h.payableSeries (origin := a) (j := j) code.afterCreate (Creation.activated.1.trans img) ok
     (requests.inputs left right) (before.same Creation.activated.2) DSL.Fixed.History.nil ready
+
+theorem Delivers.universal {wrapper : Bytes} {plan : Timed.Plan} {ctor : Constructor α}
+    (h : Delivers left right d extend) (earlier : left.Verified)
+    (installed : Timed.Verified wrapper d.gatedRuntime plan ctor left.slots
+      (fun a => left.safe a ∧ left.pairs a = fun _ _ => 0)) :
+    GuardedUniversal d wrapper plan ctor left right extend := by
+  intro req data rt s fee peers j created code
+  obtain ⟨img,a,source,exactSlots,run⟩ := h.payableUniversal earlier installed req data rt s fee peers created code
+  exact ⟨img,a,source,exactSlots,fun xs requests => run xs (requests.payable j)⟩
 
 end FormalEVM.IR.Auto.Batch.PairProxy

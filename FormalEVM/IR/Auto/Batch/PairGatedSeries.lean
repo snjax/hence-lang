@@ -51,23 +51,61 @@ def GatedExecutes (left : Model α) (right : Model β) (extend : α → β) (d :
     Tracks left right (PairScope.scope entries) last (project k addr) ∧
     ∀ origin, Source left right extend origin z → Source left right extend origin last
 
-private theorem prepend (free : i.free) (ran : World.Execution.run (i.credit j) i.frame = some o)
+/-- Solvency is tested before credit at the actual balance after each
+    reached prefix. This does not assume that the next call succeeds. -/
+def PayableRequests (addr : World.Address) (j : State) (xs : List ServiceReplay.Request) :=
+  (∀ i ∈ xs, i.opening.isSome = true ∧ Coverage.Direct addr i.frame) ∧
+  ∀ before i after qs k, xs = before ++ i :: after →
+    driveJournal j before = some (qs,k) → i.payable k
+
+def PayableInputs (addr : World.Address) (left : Model α) (right : Model β)
+    (entries : List PairScope.Key) (j : State) (xs : List ServiceReplay.Request) :=
+  PayableRequests addr j xs ∧ ∀ i ∈ xs, Supports left right entries i.frame
+
+theorem Requests.payable (j : State) (h : Requests addr xs) : PayableRequests addr j xs := by
+  refine ⟨fun i mem => (h i mem).2,?_⟩
+  intro before i after _ k splitAt _
+  have mem : i ∈ xs := by
+    rw [splitAt]
+    exact List.mem_append_right _ (.head _)
+  exact (h _ mem).1.payable k
+
+theorem Inputs.payable (j : State) (h : Inputs addr left right entries xs) :
+    PayableInputs addr left right entries j xs :=
+  ⟨Requests.payable j (fun i mem =>
+    ⟨(h i mem).1,(h i mem).2.1,(h i mem).2.2.1⟩),fun i mem => (h i mem).2.2.2⟩
+
+theorem PayableRequests.inputs (left : Model α) (right : Model β)
+    (h : PayableRequests addr j xs) : PayableInputs addr left right (footprint left right xs) j xs :=
+  ⟨h,fun i mem =>
+    ⟨fun _ key => List.mem_flatMap.mpr ⟨i,mem,List.mem_append_left _ key⟩,
+     fun _ key => List.mem_flatMap.mpr ⟨i,mem,List.mem_append_right _ key⟩⟩⟩
+
+private theorem prepend (pay : i.payable j) (ran : World.Execution.run (i.credit j) i.frame = some o)
     (tailRun : driveJournal (i.settle j o) xs = some (qs,k)) :
     driveJournal j (i::xs) = some (i.record j o::qs,k) := by
-  simp only [driveJournal,free.payable j,not_true_eq_false,ite_false,ran,bind,
+  simp only [driveJournal,pay,not_true_eq_false,ite_false,ran,bind,
     Option.bind,tailRun,pure,Pure.pure]
 
+private theorem PayableInputs.tail (h : PayableInputs addr left right entries j (i::xs))
+    (pay : i.payable j) (ran : World.Execution.run (i.credit j) i.frame = some o) :
+    PayableInputs addr left right entries (i.settle j o) xs :=
+  ⟨⟨fun _ mem => h.1.1 _ (.tail _ mem),
+    fun before next after _ k splitAt played =>
+      h.1.2 (i::before) next after _ k (congrArg (List.cons i) splitAt) (prepend pay ran played)⟩,
+    fun _ mem => h.2 _ (.tail _ mem)⟩
+
 private theorem ReadySeries.tail (ready : ReadySeries left right extend d addr entries j (i::xs) origin)
-    (free : i.free) (ran : World.Execution.run (i.credit j) i.frame = some o) :
+    (pay : i.payable j) (ran : World.Execution.run (i.credit j) i.frame = some o) :
     ReadySeries left right extend d addr entries (i.settle j o) xs origin := by
   intro before next after qs k z splitAt played code
   exact ready (i::before) next after _ k z (congrArg (List.cons i) splitAt)
-    (prepend free ran played) (code.trans (ServiceReplay.Request.installed ran))
+    (prepend pay ran played) (code.trans (ServiceReplay.Request.installed ran))
 
-theorem Delivers.series (h : Delivers left right d extend)
+theorem Delivers.payableSeries (h : Delivers left right d extend)
     (code : Implementations d addr left.code right.code j.ledger)
     (host : j.ledger.code addr = d.gatedRuntime)
-    (ok : apart entries = true) (inputs : Inputs addr left right entries xs)
+    (ok : apart entries = true) (inputs : PayableInputs addr left right entries j xs)
     (initial : Tracks left right (PairScope.scope entries) z (project j addr))
     (past : Source left right extend origin z)
     (ready : ReadySeries left right extend d addr entries j xs origin) :
@@ -75,7 +113,9 @@ theorem Delivers.series (h : Delivers left right d extend)
   induction xs generalizing j z with
   | nil => exact ⟨[],j,z,rfl,rfl,by simp [GatedControlled],.nil,initial,fun _ path => path⟩
   | cons i xs ih =>
-    obtain ⟨free,fresh,⟨image,owner⟩,keys⟩ := inputs i (.head _)
+    obtain ⟨fresh,⟨image,owner⟩⟩ := inputs.1.1 i (.head _)
+    have pay := inputs.1.2 [] i xs [] j rfl rfl
+    have keys := inputs.2 i (.head _)
     obtain ⟨a,b,c,native,one,two,first,second⟩ := code
     have start : Tracks left right (PairScope.scope entries) z (project (i.credit j) i.frame.owner) :=
       initial.same (by simp only [project,i.slots,owner])
@@ -100,9 +140,9 @@ theorem Delivers.series (h : Delivers left right d extend)
     have images := ServiceReplay.Request.installed ran
     obtain ⟨qs,k,last,played,order,control,path,endReady,source⟩ :=
       ih ⟨a,b,c,native,one,two,by rw [images,first],by rw [images,second]⟩
-        (by rw [images,host]) (fun _ mem => inputs _ (.tail _ mem)) nextTracks
-        (advance _ past) (ready.tail free ran)
-    refine ⟨i.record j o :: qs,k,last,prepend free ran played,congrArg (List.cons (i.frame,i.keep)) order,
+        (by rw [images,host]) (inputs.tail pay ran) nextTracks
+        (advance _ past) (ready.tail pay ran)
+    refine ⟨i.record j o :: qs,k,last,prepend pay ran played,congrArg (List.cons (i.frame,i.keep)) order,
       ?_,.cons start step post path,endReady,fun x history => source x (advance x history)⟩
     intro q mem hit
     rcases List.mem_cons.mp mem with rfl|tail
@@ -112,5 +152,15 @@ theorem Delivers.series (h : Delivers left right d extend)
       rw [Option.some.inj (ran.symm.trans admin)]
       exact gated_activate_iff d _ _ hit
     · exact control q tail hit
+
+theorem Delivers.series (h : Delivers left right d extend)
+    (code : Implementations d addr left.code right.code j.ledger)
+    (host : j.ledger.code addr = d.gatedRuntime)
+    (ok : apart entries = true) (inputs : Inputs addr left right entries xs)
+    (initial : Tracks left right (PairScope.scope entries) z (project j addr))
+    (past : Source left right extend origin z)
+    (ready : ReadySeries left right extend d addr entries j xs origin) :
+    GatedExecutes left right extend d addr entries j xs z :=
+  h.payableSeries code host ok (inputs.payable j) initial past ready
 
 end FormalEVM.IR.Auto.Batch.PairProxy
