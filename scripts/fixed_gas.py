@@ -154,6 +154,26 @@ end FormalEVM.FixedGas
 """
 
 
+def _forecast_audit(output, facts, trust):
+    if (trust or {}).get("policy") != "native":
+        raise ValueError("Fixed token forecast requires --trust native")
+    audit = auto_trust.Audit("native", namespaces=("FixedGas", "FixedRequest"))
+    audit.collect(facts, "", output)
+    audit.report["theorem"] = fixed_token_gas.THEOREM
+    # All imported native claims must agree with the independently replayed
+    # certificate. The only new decision is the success of Forecast.certify.
+    base = {row["name"]: row for row in trust.get("additional", [])}
+    decisions = []
+    for row in audit.report["additional"]:
+        if row["name"].startswith(fixed_token_gas.THEOREM + "._native."):
+            decisions.append(" ".join(row["claim"].split()))
+        elif row != base.get(row["name"]):
+            raise ValueError("Unexpected Fixed forecast assumption")
+    if decisions != ["decide (FormalEVM.FixedGas.forecastRows.isSome = true) = true"]:
+        raise ValueError("Missing or unexpected Fixed forecast decision")
+    return audit.report
+
+
 def parse(output, files, trust, *, shared, requests=None):
     # Any native facts must already have been audited on the base certificate.
     roots = re.findall(r"^'FormalEVM\.FixedGas\.(\w+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
@@ -172,12 +192,7 @@ def parse(output, files, trust, *, shared, requests=None):
         raise ValueError(f"Unexpected Fixed gas axioms: {sorted(used - allowed)}")
     if requests is not None:
         facts = {item.strip() for item in dict(roots)["verifiedForecast"].split(",")}
-        audit = auto_trust.Audit("native", namespaces=("FixedGas", "FixedRequest"))
-        audit.collect(facts, "", output)
-        audit.report["theorem"] = fixed_token_gas.THEOREM
-        if any(f not in allowed and not f.startswith(fixed_token_gas.THEOREM + "._native.")
-               for f in facts):
-            raise ValueError("Unexpected Fixed forecast assumption")
+        audit = _forecast_audit(output, facts, trust)
         used.update(facts)
     data = json.loads(lines[0], object_pairs_hook=verify.unique)
     methods = data["methods"]
@@ -256,7 +271,7 @@ def parse(output, files, trust, *, shared, requests=None):
     if fixed_token_gas.enabled(files):
         fixed_token_gas.describe(report, data, files)
     if requests is not None:
-        fixed_token_gas.forecast_report(report, data, requests, audit.report)
+        fixed_token_gas.forecast_report(report, data, requests, audit)
     return report
 
 

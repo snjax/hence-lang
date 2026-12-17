@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from backend import fixed, fixed_remote
+from bundle import fields, nat
 import verify
 
 
@@ -80,7 +81,7 @@ def check_requests(files, data):
 def describe(report, data, files):
     check_requests(files, data)
     code = bytes.fromhex((verify.ROOT / "backend/token.runtime.hex").read_text().strip().removeprefix("0x"))
-    if list(code) != data["tokenRuntime"]:
+    if list(code) != data["tokenRuntime"] or any(type(b) is not int for b in data["tokenRuntime"]):
         raise ValueError("Fixed token image differs from certified Token.code")
     if not any("prediction" in h for h in report["methods"]):
         return
@@ -135,6 +136,7 @@ def forecastJson (a : Calls.Forecast.Answer) : Json :=
 def forecast_report(report, data, raw, audit):
     calls = data["forecasts"]
     inputs = json.loads(raw, object_pairs_hook=verify.unique)
+    peers = {seed["address"] for seed in inputs["certifiedTokens"]}
     methods = {m["selector"]: m for m in report["methods"] if "prediction" in m}
     if not calls or "token" not in report:
         raise ValueError("Missing certified Fixed token predictions")
@@ -142,8 +144,16 @@ def forecast_report(report, data, raw, audit):
         raise ValueError("Invalid Fixed forecast deployment gas")
     for request, call in zip(inputs["requests"], calls, strict=True):
         method = methods.get(request["data"][:10].lower())
-        if not method or any(call[k] != method[k] for k in ("signature", "frame", "requests")):
+        if (not method or type(call.get("frame")) is not int or
+                any(call.get(k) != method[k] for k in ("signature", "frame", "requests"))):
             raise ValueError("Forecast differs from certified method")
+        if not isinstance(call.get("cells"), list):
+            raise ValueError("Missing Fixed forecast token cells")
+        for cell in call["cells"]:
+            fields(cell, ("token", "slot"))
+            if nat(cell["token"], 160) not in peers:
+                raise ValueError("Unlisted Fixed forecast token")
+            nat(cell["slot"], 256)
     report["token"]["requests"] = {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "deployment": data["deployment"],
