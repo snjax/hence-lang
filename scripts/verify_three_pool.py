@@ -89,7 +89,8 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
-                     "FormalEVM.IR.Auto.Batch.JournalWriter", "FormalEVM.CurveLP.Text",
+                     "FormalEVM.IR.Auto.Batch.JournalPartition", "FormalEVM.IR.Auto.Batch.JournalDirect",
+                     "FormalEVM.CurveLP.Text",
                      "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalDialogue",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport")
 
@@ -235,6 +236,10 @@ def replay_report(history, trust, requests=None):
     inputs = dict(afterCreate=start["index"], domain="JournalReplay.Eligible",
                   universal=dict(theorem="JournalReplay.Linked", client="pool",
                                  tokens=list(ROLES[1:]), scope="all eligible requests"),
+                  automatic=dict(theorem="JournalReplay.Explained", domain="JournalReplay.requests",
+                                 value=0, fee=None, direct=True, keep=[True, False],
+                                 calldata="any on pool and coins, local selectors on LP",
+                                 result=["driveJournal", "pool projection", "token accounting or key conflict"]),
                   audit="JournalReplay.divergence", models=["ThreePool", "CurveLP"],
                   scope="selected request sequence", answers="executed",
                   keys=["Leaf.Ledger.separated", "TokenPeers.separate"])
@@ -243,10 +248,11 @@ def replay_report(history, trust, requests=None):
     else:
         inputs.update(source="requests", count=len(requests[0]), sha256=requests[1])
     count = journal_queries(history, requests)
+    malformed = history.malformed
     inputs["lp"] = dict(theorem="JournalReplay.Catalogued", methods=LP_WRITABLE,
                         requires="every LP frame covered by the local catalog",
-                        selected="JournalReplay.Classified", covered=count == 0,
-                        setName=count, keys="actual root and nested frames")
+                        selected="JournalReplay.Partitioned", covered=count == 0 and malformed == 0,
+                        setName=count, malformed=malformed, keys="actual root and nested frames")
     inputs["lp"]["combined"] = dict(
         theorem="JournalReplay.Writable", selected="JournalReplay.SelectedWriter",
         methods=LP_WRITABLE + ["set_name"], covered=True,
@@ -363,10 +369,12 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     ThreePool.authorized ∧
   JournalReplay.Linked boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books ∧
+  JournalReplay.Explained boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
-  JournalReplay.Classified deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
-    (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
+  JournalReplay.Partitioned deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
+    DSL.CurveLP.program (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
   JournalReplay.Writable deployment lpAddress books CurveLP.External.withKeys journalInitial
     CurveLP.textSource (CurveLP.Accepts .set_name) ∧
   JournalReplay.SelectedWriter deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
@@ -445,7 +453,13 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     unfold CurveLP.InstalledText at cert
     exact IR.Auto.Batch.JournalReplay.writable IR.Auto.Batch.Leaf.Ledger.Domain.live
       (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert.success) startLP
-  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, admissible, catalog, ?_, combined, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+  have installed := admissible.installed
+  unfold deployment init0 image0 at installed
+  rw [bootBytes,bodyBytes] at installed
+  have direct := IR.Auto.Batch.JournalReplay.automatic (providers := [lpAddress]) (books := books)
+    mixed installed
+  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, direct.explain journals origins,
+    admissible, catalog, ?_, combined, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
@@ -453,7 +467,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · exact IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals
       (by native_decide) (by native_decide) ThreePool.authorizedByPool
   · exact IR.Auto.Batch.JournalReplay.linked journals origins
-  · exact catalog.classified admissible (by native_decide)
+  · exact catalog.partitioned admissible (by native_decide)
   · exact combined.selected admissible (by native_decide)
   · native_decide
   · exact IR.Auto.Batch.JournalReplay.dialogues (by native_decide)
@@ -478,7 +492,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     materialize = "import FormalEVM.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n" if requests is not None else ""
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
-            "import FormalEVM.IR.Auto.Batch.JournalWriter\n"
+            "import FormalEVM.IR.Auto.Batch.JournalPartition\n"
+            "import FormalEVM.IR.Auto.Batch.JournalDirect\n"
             "import FormalEVM.IR.Auto.Batch.QueryNetwork\n"
             "import FormalEVM.IR.Auto.Batch.JournalDialogue\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
@@ -575,6 +590,13 @@ theorem delivered : Required := by
 #print axioms delivered
 end FormalEVM.Request
 """
+    if history is not None:
+        binding += """namespace FormalEVM.Request
+#eval IO.println ("FEM_PARTITION " ++ toString
+  (((IR.Auto.Batch.JournalReplay.partition deployment journalInputs lpAddress CurveLP.External.withKeys
+      DSL.CurveLP.program (EVM.methodID "set_name(string,string)")).map (fun p => [p.1,p.2])).getD []))
+end FormalEVM.Request
+"""
     if requests is not None:
         binding += """namespace FormalEVM.Request
 #eval IO.println ("FEM_JOURNAL " ++ (IR.Auto.Batch.JournalReplay.report deployment journalInputs).compress)
@@ -636,6 +658,14 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     else:
         checked = binding
     def computed(report):
+        part, = (x for x in report.splitlines() if x.startswith("FEM_PARTITION "))
+        counts = json.loads(part.removeprefix("FEM_PARTITION "))
+        if (not isinstance(counts, list) or len(counts) != 2 or
+                any(type(n) is not int or n < 0 for n in counts) or counts[0] != journal_queries(history, requests)):
+            raise ValueError("invalid LP request partition")
+        history.malformed = counts[1]
+        if requests is None:
+            return
         line, = (x for x in report.splitlines() if x.startswith("FEM_JOURNAL "))
         data = json.loads(line.removeprefix("FEM_JOURNAL "), object_pairs_hook=verify.unique)
         if not isinstance(data, dict) or len(data["calls"]) != len(requests[0]):
@@ -644,7 +674,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
 
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit,
-                            diagnostics=computed if requests is not None else None).encode()
+                            diagnostics=computed if history is not None else None).encode()
     if "abi.json" in files and files["abi.json"] != abi:
         raise ValueError("ABI differs from the canonical DSL interface")
     if audit and (publish or history is not None):

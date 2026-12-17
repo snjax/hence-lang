@@ -113,6 +113,9 @@ def inputs(work, package, rows):
     # then a successful update and reads. None occurs in the recorded trace.
     xs = [call(5), call(9, rename(b"discarded", b"x"), False), call(11),
           call(10, rename(b"denied", b"z")), call(9, shared(b"dsl")), call(14)]
+    # Unknown and short selectors, missing balanceOf argument, dirty address.
+    xs[0:0] = [call(14, raw) for raw in
+               ("0x12345678", "0x1234", "0x70a08231", "0x70a08231" + "ff" * 32)]
     xs.extend([call(14, invalid()[2], False), call(14, invalid()[5]), call(14)])
     path.write_text(json.dumps(xs))
     standalone = work / "pool"
@@ -131,6 +134,8 @@ def inputs(work, package, rows):
     assert extra["count"] == len(xs) and extra["audit"] == "JournalReplay.divergence"
     assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
+    assert extra["automatic"]["theorem"] == "JournalReplay.Explained"
+    assert extra["lp"]["malformed"] == 4
     assert not extra["lp"]["covered"] and extra["lp"]["setName"] == 5
     combined = extra["lp"]["combined"]
     assert combined["covered"] and combined["selected"] == "JournalReplay.SelectedWriter"
@@ -139,6 +144,8 @@ def inputs(work, package, rows):
     assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
     assert dialogue["rejectedBeforeQuery"] == 2
     attempts = extra["execution"]["calls"]
+    assert all(t["status"] == "reverted" and t["output"] == "0x" and not t["logs"] and
+               not t["children"] for t in attempts[:4])
     assert attempts[-4] == attempts[-1]
     assert all(t["status"] == "reverted" and t["output"] == "0x" and not t["logs"] and
                not t["children"] for t in attempts[-3:-1])
@@ -150,7 +157,8 @@ def inputs(work, package, rows):
     assert "JournalReplay.SelectedWriter deployment journalInputs lpAddress" in proof.read_text()
     assert "ThreePool.authorized ∧" in proof.read_text()
     assert "ThreePool.authorizedByPool" in proof.read_text()
-    assert "JournalReplay.Classified deployment" in proof.read_text()
+    assert "JournalReplay.Partitioned deployment" in proof.read_text()
+    assert "JournalReplay.Explained boot body" in proof.read_text()
     assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
     cli = fem(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",

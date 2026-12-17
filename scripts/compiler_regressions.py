@@ -138,7 +138,7 @@ def controls(linked):
                     "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
     modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens", "IR.Auto.ServiceEquiv",
                     "IR.Auto.Batch.FixedBooks", "IR.Auto.Batch.QueryNetwork", "IR.Auto.Batch.JournalReplay",
-                    "IR.Auto.Batch.JournalWriter",
+                    "IR.Auto.Batch.JournalPartition", "IR.Auto.Batch.JournalDirect",
                     "IR.Auto.Batch.ProjectInputs", "IR.Auto.Batch.JournalReport", "IR.Auto.Batch.JournalDialogue"])
     modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport"])
     probes = ["ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
@@ -148,7 +148,7 @@ def controls(linked):
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
         modules.extend(["CurveLP.Text", "CurveLP.Catalog"])
-        probes.append("JournalWriter")
+        probes.extend(["JournalWriter", "JournalPartition", "JournalDirect"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
         modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.RootInputs"])
@@ -172,9 +172,10 @@ def controls(linked):
                        "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "ExtractGetter", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
         modules.extend(["ThreePool.Code", "CurveLP.Code", "CurveLP.Replay", "CurveLP.Bootstrap", "CurveLP.Catalog", "LP.Catalog"])
         modules.extend(["IR.Auto.ProxyJournal", "IR.Auto.Batch.PairProxyTemplate", "IR.Auto.Batch.PairProxyLaunch"])
-        modules.extend(["IR.Auto.Batch.GuardedRoles", "IR.Auto.Batch.GuardedUpgrade"])
+        modules.extend(["IR.Auto.Batch.GuardedNetwork", "IR.Auto.Batch.GuardedUpgrade",
+                        "IR.Auto.Batch.GuardedFunding"])
         probes.extend(["PairGate", "PairRelay", "PairRelayStep", "PairProxyReturns", "GuardedUpgrade",
-                       "ProxyAdmin", "PairGatedSeries", "GuardedUniversal"])
+                       "ProxyAdmin", "PairGatedSeries", "GuardedUniversal", "GuardedFunding"])
         probes.extend(["LeafReplay", "StaticQueries", "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))
@@ -208,6 +209,7 @@ def main():
     run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade,
         *(["--unscoped"] if args.linked else []), *(["--gated-proxy"] if args.linked and upgrade else []))
     run(sys.executable, "-B", "scripts/test_proxy_relay.py")
+    run(sys.executable, "-B", "scripts/test_guarded_providers.py", *(["--lean"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_pair_preflight.py")
     run(sys.executable, "-B", "scripts/proxy_admin.py", "--check")
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
@@ -289,6 +291,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_address_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_reserve.py")
+        run(sys.executable, "-B", "scripts/test_fixed_table_migration.py")
         for proof in ("tests/FixedExtension.lean", "tests/FixedAddressExtension.lean",
                       "scripts/TestPairExtension.lean"):
             lake_build.run(ROOT, "env", "lean", "--trust=0", proof, check=True)
