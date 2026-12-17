@@ -195,6 +195,15 @@ def controls(linked):
     check.lean_suite(("--trust=0", f"scripts/Test{probe}.lean") for probe in probes)
 
 
+def typed_error_suite():
+    import check
+
+    # This entry point also runs directly, outside check.py's frozen build.
+    # Resolve all imports once before starting independent read-only workers.
+    lake_build.build("FormalEVM")
+    check.fixed_suite(check.FIXED_TYPED_TESTS)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true",
@@ -307,12 +316,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_pool_scenario.py", "--linked")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_multi_events.py")
-            run(sys.executable, "-B", "scripts/test_fixed_errors.py")
-            run(sys.executable, "-B", "scripts/test_fixed_error_bounds.py")
-            run(sys.executable, "-B", "scripts/test_fixed_indexed_errors.py")
-            run(sys.executable, "-B", "scripts/test_fixed_move_guards.py")
-            run(sys.executable, "-B", "scripts/test_fixed_send_errors.py", "--liquidity")
-            run(sys.executable, "-B", "scripts/test_fixed_send_error_links.py")
+            typed_error_suite()
             run(sys.executable, "-B", "scripts/test_fixed_conserve.py")
             run(sys.executable, "-B", "scripts/test_fixed_issuance.py")
             run(sys.executable, "-B", "scripts/test_fixed_scalar_conserve.py")

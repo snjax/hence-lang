@@ -1143,8 +1143,15 @@ FIXED_TESTS = (
 )
 
 
-def fixed_suite():
-    parallel_tests((("scripts/check_fixed.py", name) for name in FIXED_TESTS), lean_workers())
+# The linked compiler suite schedules these after preparing its imports.
+# Start the longest Anvil/Lean histories first.
+FIXED_TYPED_TESTS = (
+    "send_error_links", "errors", "move_guards", "send_errors", "indexed_errors", "error_bounds",
+)
+
+
+def fixed_suite(cases=FIXED_TESTS):
+    parallel_tests((("scripts/check_fixed.py", name) for name in cases), lean_workers())
 
 
 def checks(args):
