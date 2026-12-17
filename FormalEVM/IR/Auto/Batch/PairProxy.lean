@@ -248,7 +248,7 @@ theorem activated (ok : (adminReceipt d j f).exit.success = true) :
     exact congrArg Storage.State.current (project_patch _ _ _)
   next => split at ok <;> contradiction
 
-private theorem adminOnly (routed : route d j f = some .admin) :
+theorem adminOnly (routed : route d j f = some .admin) :
     EVM.read 4 f.data = Proof.Account.Proxy.selector := by
   unfold route at routed
   split at routed
@@ -293,6 +293,28 @@ theorem childEntry {m : Model σ} {v : Bool}
   · rw [child_owner]
     exact Ready.same pre (starts d j f)
 
+/-- Both local-only and gated hosts commit the child's projection exactly
+    when the entire relay, including the return-data copy, succeeds. -/
+theorem forwardedOf {m : Model σ} {v : Bool}
+    (stored : q.before.current tag = v.toNat)
+    (routed : route d q.entry q.frame = some (.delegated o))
+    (result : q.receipt = relay d q.entry q.frame o)
+    (success : q.receipt.exit.success = true)
+    (effect : ∃ b, m.Step (ticket d q.entry q.frame).entry (child d q.entry q.frame) o a b ∧
+      m.tracks live b (project o.pending (child d q.entry q.frame).owner) ∧
+      (project o.pending (child d q.entry q.frame).owner).current tag =
+        (project (ticket d q.entry q.frame).entry (child d q.entry q.frame).owner).current tag) :
+    ∃ b, Forward m d q a b ∧ q.atExit.current tag = v.toNat ∧ m.tracks live b q.atExit := by
+  have slots := starts d q.entry q.frame
+  obtain ⟨b,step,post,bit⟩ := effect
+  rw [child_owner] at post bit
+  have saved : q.atExit.current = (project o.pending q.frame.owner).current := by
+    rw [result] at success
+    rw [RecordedCall.atExit,result]
+    exact congrFun (acceptedOnly success) q.frame.owner
+  exact ⟨b,⟨o,routed,result,step⟩,(congrFun saved tag).trans
+    (bit.trans ((congrFun slots tag).trans stored)),Ready.same post saved⟩
+
 private theorem forwarded {m : Model σ} {v : Bool} {entries : List PairScope.Key}
     (cert : m.Verified) (ok : m.compatible = true)
     (sep : LP.Separate live) (reserved : Reserved live tag)
@@ -306,18 +328,11 @@ private theorem forwarded {m : Model σ} {v : Bool} {entries : List PairScope.Ke
     (result : q.receipt = relay d q.entry q.frame o)
     (success : q.receipt.exit.success = true) :
     ∃ b, Forward m d q a b ∧ q.atExit.current tag = v.toNat ∧ m.tracks live b q.atExit := by
-  have slots := starts d q.entry q.frame
   obtain ⟨img,nat,unlocked,start⟩ := childEntry (v := v) (d := d) (j := q.entry)
     (f := q.frame) stored pre image native free
-  obtain ⟨b,step,post,bit⟩ := Model.delegated (entries := entries) (f := child d q.entry q.frame)
+  apply forwardedOf (v := v) stored routed result success
+  exact Model.delegated (entries := entries) (f := child d q.entry q.frame)
     (a := a) (o := o) (j := (ticket d q.entry q.frame).entry) cert ok sep reserved img nat unlocked start scope domain (ProxyJournal.entered routed).2.1
-  rw [child_owner] at post bit
-  have saved : q.atExit.current = (project o.pending q.frame.owner).current := by
-    rw [result] at success
-    rw [RecordedCall.atExit,result]
-    exact congrFun (acceptedOnly success) q.frame.owner
-  exact ⟨b,⟨o,routed,result,step⟩,(congrFun saved tag).trans
-    (bit.trans ((congrFun slots tag).trans stored)),Ready.same post saved⟩
 
 variable {entries : List PairScope.Key} {z : Sum α β}
 
@@ -378,13 +393,17 @@ theorem Checked.next (h : Checked left right extend entries)
           h.sep h.reserved pre.1 pre.2 two nat2 free scope.2 rfl routed out success
         exact ⟨_,.later step,post⟩
 
-theorem settled (ran : World.Execution.run q.entry q.frame = some q.receipt)
+theorem settledOf (back : q.receipt.exit.success = false → q.receipt.pending = q.entry)
     (keep : q.keep = true) : q.after = q.atExit := by
   rw [RecordedCall.after,ite_eq_left keep,RecordedCall.atExit]
   unfold World.Attempt.finish
   cases exit : q.receipt.exit.success with
   | true => rfl
-  | false => rw [(Rollback.ofRun ran exit).pending]; rfl
+  | false => rw [back exit]; rfl
+
+theorem settled (ran : World.Execution.run q.entry q.frame = some q.receipt)
+    (keep : q.keep = true) : q.after = q.atExit :=
+  settledOf (fun failed => (Rollback.ofRun ran failed).pending) keep
 
 private theorem subset_union {x y z : List PairScope.Key} :
     x ++ y ⊆ z ↔ x ⊆ z ∧ y ⊆ z := by
