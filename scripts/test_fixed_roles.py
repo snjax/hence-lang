@@ -19,6 +19,7 @@ def controls(package, provider, proof):
         items.append(((BASE / f"{name}.lean").read_text(), name, files))
     statement = proof.read_text().split("def Delivery : Prop :=")[-1].split("#eval", 1)[0]
     definitions = proof.read_text().split("def Delivery : Prop :=")[0]
+    assert statement.count("Timed.FixedNetwork.Deployments") == len(items)
     for goal in ("Timed.Calls.GetterAnswers s.counter role0", "Timed.Calls.TokenAnswers s.token role1",
                  "Batch.Local.getterLaw image0", "TokenPeer.law tokenBody"):
         assert goal in definitions, goal

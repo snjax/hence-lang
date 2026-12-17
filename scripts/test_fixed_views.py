@@ -95,6 +95,7 @@ def main():
         first = priced("build", src, limits, getters)
         assert not (limits / "trust.json").exists()
         assert "Timed.Total" in (limits / "Expected.lean").read_text()
+        assert "Timed.FixedNetwork.Deployments" in (limits / "Expected.lean").read_text()
         reject_binding(src, limits)
         registry = work / "registry"
         src = base / "Registry.lean"

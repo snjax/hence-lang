@@ -227,6 +227,9 @@ def requests :=
               f"Routes roles targets {client}.methods"]
     variables = ["pc ic rc gc"]
     witnesses = [f"{base}.certified", "fun _ h => h.2", "fixed", "routed"]
+    claims.append(f"""Timed.FixedNetwork.Deployments {boot} {code} pc {client}.init {base}.slots ic rc
+      {client}.methods gc (Views.ready {base}.slots ic)""")
+    witnesses.append(f"Timed.FixedNetwork.deployments {base}.certified")
     glue = [f"""
 namespace FormalEVM.RoleLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
@@ -251,10 +254,13 @@ def layout{i} := infer_reads ({model}.methods.filter fun d => d.header.view) usi
                    f"(∀ a, i{i} a → {peer}.condition a)",
                    f"""Timed.Total {init} image{i} p{i} {model}.init {peer}.slots i{i} r{i}
       {model}.methods g{i} (Views.ready {peer}.slots i{i})""",
+                   f"""Timed.FixedNetwork.Deployments {init} image{i} p{i} {model}.init {peer}.slots i{i} r{i}
+      {model}.methods g{i} (Views.ready {peer}.slots i{i})""",
                    f"Surface.Projection layout{i} {peer}.slots",
                    f"(∀ a s, Views.ready {peer}.slots i{i} a s → Surface.Represents layout{i} a s)",
                    f"Batch.Local.GetterValues {role} image{i} layout{i} {model}.methods"]
         witnesses += [f"{peer}.certified", "fun _ h => h.2", f"{peer}.total",
+                      f"Timed.FixedNetwork.deployments {peer}.certified",
                       f"bound{i}", f"represents{i}", f"values{i}"]
         glue.append(f"""
 open {peer} in
