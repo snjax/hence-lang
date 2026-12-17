@@ -359,6 +359,8 @@ def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
     if (failures and book) or any("senderBase" in row for row in sends):
         replay = (replay[:-1] + ", scalarSlots, accountBase, AddressTail.store, AddressTail.index, "
                   "AddressTail.indexR, AddressTail.writeR, AddressTail.limits, Remote.addrBound]")
+    if failures and book and narrow:
+        replay = replay[:-1] + ", AddressTail.keyOf]"
     if any(row.get("reads") for row in sends):
         replay = replay[:-1] + ", DSL.Fixed.readWord]"
     intermediate = any(step.get("before") for row in sends for step in row.get("following", ()))
@@ -582,7 +584,7 @@ end FormalEVM.FixedRequest
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay\n" + proof
     if out.round_up:
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
-    if address and writes:
+    if address and (writes or failures):
         if not remote:
             proof = "import FormalEVM.IR.Auto.Remote.Replay\n" + proof
         proof = "import FormalEVM.IR.Auto.Batch.AddressLocal\n" + proof
