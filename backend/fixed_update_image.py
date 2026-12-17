@@ -473,7 +473,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
-                    size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False):
+                    size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
+                    allowance_mix=None):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -529,6 +530,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         raise ValueError("stack_windows is a direct-entry build hint")
     if type(packed_entry) is not bool or (packed_entry and (guarded or match_code is not None)):
         raise ValueError("packed_entry is a direct-entry build hint")
+    if allowance_mix is not None and (match_code is not None or skip_unlimited or
+                                       not (compact_debits and compact_indexed and invert_max)):
+        raise ValueError("allowance_mix requires a compact automatic build")
     if type(invert_max) is not bool or (invert_max and match_code is not None):
         raise ValueError("invert_max is a boolean build hint")
     if type(skip_unlimited) is not bool or (skip_unlimited and match_code is not None):
@@ -627,7 +631,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
                       minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys,
-                      packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max)
+                      packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max, allowance_mix)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -637,7 +641,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
             retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers,
-            guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max):
+            guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max, allowance_mix):
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     sources = {}
@@ -995,6 +999,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                                           (row["tests"] or "senderBase" in row) for row in updates.rows.values()):
             debit_modes = (True, False)
         guards = [(compact_indexed, skip_unlimited, invert_max)]
+        if allowance_mix:
+            # Compare both with the same base penalties. Account for
+            # MAX, zero exits and joint destinations once per final layout.
+            guards.append((compact_indexed, True, invert_max))
         if match_code is not None:
             # A hit inside a literal is just a hint. Always try the original
             # shift mask too, then require exact reproduction of the image.
@@ -1136,6 +1144,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 linked = choice
                 break
             continue
+        if allowance_mix and layout.get("skip_unlimited"):
+            for name, mix in allowance_mix.items():
+                move = layout.get("joins", {}).get(name, fixed_updates.MoveLayout())
+                gains[name] = gains.get(name, 0) + mix.savings(move)
         difference = {name: gains.get(name, 0) - best.get(name, 0) for name in gains.keys() | best.keys()}
         if linked is None or fixed_dispatch.prefer_direct(
                 linked, choice, methods, creation_plan, expected_calls, call_weights, difference,

@@ -21,6 +21,7 @@ class Workload:
     trace: list
     roles: dict
     replays: list = field(default_factory=list)
+    targets: list = field(default_factory=list)
 
     def summary(self):
         return dict(sha256=self.digest, addresses=self.addresses, transactions=self.rows,
@@ -58,6 +59,7 @@ def read(path, client, fields, indices, *, static_from=()):
     roles[client] = 0
     dest, addresses, counts = {}, {}, Counter()
     requests = [[] for _ in range(1 + max(indices))]
+    targets = [[] for _ in requests]
     data = path.read_bytes()
     nested = rows = 0
     trace = []
@@ -96,6 +98,7 @@ def read(path, client, fields, indices, *, static_from=()):
               row["type"] not in ("CALL", "STATICCALL") or (row["type"] == "STATICCALL" and request[1])):
             raise ValueError("expected a child call from the client to a provider")
         requests[roles[role]].append(request)
+        targets[roles[role]].append(target)
         counts[role] += 1
 
     for rows, line in enumerate(data.splitlines(), 1):
@@ -110,7 +113,7 @@ def read(path, client, fields, indices, *, static_from=()):
             nested += 1
     if addresses.keys() != roles.keys() or not all(requests):
         raise ValueError("history needs all deployments and at least one call to every image")
-    return Workload(sha256(data).hexdigest(), addresses, requests, counts, nested, rows, trace, roles)
+    return Workload(sha256(data).hexdigest(), addresses, requests, counts, nested, rows, trace, roles, targets=targets)
 
 
 def forecast(rows, copies, methods):

@@ -5,6 +5,7 @@ consume the original endpoint and the linked image independently.
 """
 from collections import Counter
 from dataclasses import dataclass, replace
+from fractions import Fraction
 
 if __package__:
     from . import checked, fixed
@@ -493,6 +494,69 @@ class MoveLayout:
     reply: tuple[str, bool] | None = None
     empty_exit: str | None = None
     early_topic: bool = False
+
+
+@dataclass
+class AllowanceMix:
+    calls: int = 0
+    unlimited: int = 0
+    finite: int = 0
+    unlimited_zero: int = 0
+    finite_zero: int = 0
+
+    def savings(self, move):
+        """Branch versus compact quotient, averaged over all selector hits."""
+        high, low = self.unlimited, self.finite
+        if move.zero or move.empty_exit:
+            high -= self.unlimited_zero
+            low -= self.finite_zero
+        # At MAX replace the quotient, checked debit and warm unchanged
+        # SSTORE (144) with two jumps and two POPs (28). The shared tail
+        # may save another PUSH/JUMP. Finite pays 20 instead of 16 and
+        # needs a private JUMPDEST unless the joint move supplies one.
+        bonus = 11 if move.joint and not move.joint[1] else 0
+        dest = int(not move.joint)
+        return Fraction((116 + bonus - dest) * high - (4 + dest) * low, self.calls)
+
+
+def allowance_mix(rows, methods, history):
+    """Estimate MAX usage from ordered requests, scoped to each deployment.
+
+    This is a build hint only. Assume well-formed grants succeed and unknown
+    keys are finite. Do not use claimed receipts or infer any proof facts.
+    """
+    pairs = {methods[name][0]: (name, row) for name, row in rows.items() if "pairBase" in row}
+    stats, high = {}, set()
+    for target, sender, value, data in history:
+        pair = pairs.get(int.from_bytes(data[:4].ljust(4, b"\0"), "big"))
+        if pair is None:
+            continue
+        name, row = pair
+        op = row["tests"][0][0] if row["tests"] else None
+        candidate = op == "subFinite" and indexed_log(row)
+        if candidate:
+            mix = stats.setdefault(name, AllowanceMix())
+            mix.calls += 1
+        width = 4 + 32 * len(row["types"])
+        if value or len(data) < width or any(data[4:16]) or (op and any(data[36:48])):
+            continue
+        first = int.from_bytes(data[16:36], "big")
+        n = int.from_bytes(data[width - 32:width], "big")
+        if not op:
+            key = target, sender, first
+            (high.add if n == 2**256 - 1 else high.discard)(key)
+            continue
+        key = target, first, sender
+        if op == "sub" and n:
+            high.discard(key)
+        if candidate:
+            if key in high:
+                mix.unlimited += 1
+                mix.unlimited_zero += n == 0
+            else:
+                mix.finite += 1
+                mix.finite_zero += n == 0
+    return stats if any(m.unlimited for m in stats.values()) else {}
 
 
 def joint_moves(rows, *, size_keys=False, delegated_first=False, skip_unlimited=False):

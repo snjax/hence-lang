@@ -310,6 +310,9 @@ def generation_options(plan, i, forecasts):
             forecasts[i] = fixed_project_history.forecast(plan.history.requests[i], n, methods)
             return forecasts[i]
         options["workload"] = forecast
+        if options.get("invert_max") and options.get("compact_indexed"):
+            options["allowance_history"] = ((target, *request) for target, request in
+                                            zip(plan.history.targets[i], plan.history.requests[i], strict=True))
     return options
 
 
@@ -348,7 +351,8 @@ def generate_many(sources, trust, *, extra_modules=()):
             for i, (path, program) in enumerate(zip(plan.paths, group, strict=True)):
                 # The forecast is a function of the method table, these requests
                 # and the number of deployments sharing this image.
-                workload = ((plan.indices.count(i) if i else 1, tuple(plan.history.requests[i]))
+                workload = ((plan.indices.count(i) if i else 1, tuple(plan.history.requests[i]),
+                             tuple(plan.history.targets[i]))
                             if plan.guided else None)
                 profile = plan.profiles.get("providers" if i else "client", {})
                 key = (path.stem, program, json.dumps(profile, sort_keys=True), workload)

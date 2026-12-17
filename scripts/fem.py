@@ -236,7 +236,7 @@ def perform(args, source):
                                skip_unlimited=getattr(args, "skip_unlimited", False),
                                optimize=getattr(args, "optimize", False),
                                place_methods=getattr(args, "place_methods", False),
-                               call_history=(fixed_views.call_counts(args.call_history)
+                               call_history=(fixed_views.call_rows(args.call_history)
                                              if getattr(args, "call_history", None) else None),
                                compact_indexed=getattr(args, "compact_indexed", False),
                                share_payments=getattr(args, "share_payments", False),
@@ -366,7 +366,7 @@ def main():
         cmd.add_argument("--optimize", action="store_true",
                          help="Fixed: use auto-latest. Minimize deployment unless a call forecast is given. "
                               "Use direct entry only for local pair tables when the proof permits it. "
-                              "Pass --skip-unlimited separately to skip unlimited allowance writes.")
+                              "With --call-history also price skipping unlimited allowance writes. Use --skip-unlimited to force it.")
         cmd.add_argument("--share-payments", action="store_true",
                          help="Fixed: price a common strict CALL and acknowledgement across input widths.")
         cmd.add_argument("--place-methods", action="store_true",
@@ -670,7 +670,7 @@ def main():
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),
-                                         call_history=(fixed_views.call_counts(args.call_history)
+                                         call_history=(fixed_views.call_rows(args.call_history)
                                                        if args.call_history else None),
                                          call_weights=method_weights(args.call_weight))
         if args.command == "link-token":

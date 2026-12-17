@@ -31,6 +31,12 @@ def token_cli(action, folder, *args):
 
 
 class Latest(unittest.TestCase):
+    def test_history_selector_compatibility(self):
+        scope = EXAMPLES / "Token.scope.json"
+        requests = views.call_rows(scope)
+        self.assertEqual(views.selector_counts(requests), views.call_counts(scope))
+        self.assertEqual(sum(views.call_counts(scope).values()), len(requests))
+
     def test_manifest_and_profiles(self):
         for guided in (True, False):
             sized = project.automatic_profiles(guided, sized=True)

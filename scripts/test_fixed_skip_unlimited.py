@@ -29,6 +29,41 @@ SPLIT = bytes.fromhex("805480600101")  # DUP1 SLOAD DUP1 PUSH1 1 ADD
 
 
 class SkipUnlimited(unittest.TestCase):
+    def test_ordered_grants(self):
+        opts = local(3)
+        grant, spend = [opts["updates"].rows[name] for name in ("approve", "transferFrom")]
+        rows = {"permit": grant, "take": spend}
+        methods = {"permit": (1, 2, False), "take": (2, 3, False)}
+
+        def data(tag, *args):
+            return tag.to_bytes(4, "big") + b"".join(n.to_bytes(32, "big") for n in args)
+
+        give = data(1, 7, 2**256 - 1)
+        move = data(2, 5, 8, 1)
+        history = [(0, 7, 0, move), (0, 5, 0, give + b"x"), (1, 7, 0, move),
+                   (0, 6, 0, move), (0, 7, 0, move + b"x"), (0, 7, 0, data(2, 5, 8, 0)),
+                   (0, 7, 1, move), (0, 7, 0, data(2, 5, 2**160, 0)), (0, 7, 0, move[:-1]),
+                   (0, 5, 0, data(1, 7, 6)), (0, 5, 1, give), (0, 5, 0, data(1, 2**160+7, 2**256-1)),
+                   (0, 7, 0, data(2, 5, 8, 0))]
+        self.assertEqual(fixed_updates.allowance_mix(rows, methods, history[:4]), {})
+        mix = fixed_updates.allowance_mix(rows, methods, history)
+        self.assertEqual(mix, {"take": fixed_updates.AllowanceMix(9, 2, 4, 1, 1)})
+        self.assertEqual(mix["take"].savings(fixed_updates.MoveLayout()) * 9, 210)
+        self.assertEqual(mix["take"].savings(fixed_updates.MoveLayout(("join", False), "zero")) * 9, 115)
+
+    def test_break_even(self):
+        opts = local(3)
+        opts.update(compact_indexed=True, compact_debits=True, invert_max=True,
+                    call_weights={"approve": 1, "transferFrom": 9})
+        stats = {"transferFrom": fixed_updates.AllowanceMix(9, 2, 7)}
+        for count, skip in ((10, False), (100000, True)):
+            chosen = build(**opts, expected_calls=count, allowance_mix=stats)
+            self.assertEqual(chosen, build(**opts, expected_calls=count, skip_unlimited=skip))
+            self.assertNotEqual(chosen, build(**opts, expected_calls=count, skip_unlimited=not skip))
+            self.assertEqual(chosen, build(**local(3), match_code=chosen.code))
+            with self.assertRaisesRegex(ValueError, "allowance_mix"):
+                build(**local(3), match_code=chosen.code, allowance_mix=stats)
+
     def test_match_code(self):
         for base, options in CASES:
             with self.subTest(base=base):

@@ -310,6 +310,14 @@ class TestProject(unittest.TestCase):
         self.assertEqual(list(map(len, observed.requests)), [41, 130])
         self.assertEqual((observed.rows, observed.nested), (63, 112))
         self.assertEqual(observed.counts, dict(coinX=60, coinY=51, shares=19, market=41))
+        self.assertEqual(list(map(len, observed.targets)), [41, 130])
+        self.assertEqual(set(observed.targets[1]),
+                         {observed.addresses[key] for key in ("coinX", "coinY", "shares")})
+        latest = project.read(EXAMPLES / "MarketAuto.json")
+        latest.profiles["providers"].update(invert_max=True)
+        history = list(project.generation_options(latest, 1, {})["allowance_history"])
+        self.assertEqual([target for target, *_ in history], observed.targets[1])
+        self.assertEqual([tuple(args) for _, *args in history], observed.requests[1])
         forecasts = {}
         result = project.generation_options(plan, 1, forecasts)["workload"]({})
         self.assertEqual(result, forecasts[1])

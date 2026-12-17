@@ -700,15 +700,22 @@ def _suffix_hint(boot):
     return boot[:1] == b"\x61" and boot[3:5] == b"\x38\x10"
 
 
-def call_counts(path):
-    """Count right-padded selectors at the routing boundary, including reverts."""
-    from collections import Counter
+def call_rows(path):
     import fixed_pair_scope
     try:
-        rows = fixed_pair_scope.read(path)
+        return fixed_pair_scope.read(path)
     except ValueError as exc:
         raise ValueError(str(exc).replace("--pair-scope", "--call-history")) from exc
+
+
+def selector_counts(rows):
+    """Count right-padded selectors at the routing boundary, including reverts."""
+    from collections import Counter
     return dict(Counter("0x" + data[:4].ljust(4, b"\0").hex() for _, _, data in rows))
+
+
+def call_counts(path):
+    return selector_counts(call_rows(path))
 
 
 def automatic_layout(*, paired, remote, require_guard, guided):
@@ -749,7 +756,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False,
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
                      stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
-                     optimize=False, require_guard=False):
+                     optimize=False, require_guard=False, allowance_history=()):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -820,6 +827,9 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         zero_transfer_percent = stats["zero_transfer_percent"]
     if call_history is not None:
         names = {f"0x{tag:08x}": name for name, (tag, _, _) in methods.items()}
+        if not isinstance(call_history, dict):
+            allowance_history = ((0, *request) for request in call_history)
+            call_history = selector_counts(call_history)
         call_weights = {names.get(key, key): value for key, value in call_history.items()}
     if action == "explain":
         suffix = " scalar words and one address table" if address_modules(program) else " storage words"
@@ -904,6 +914,9 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         layout.update(options)
     if layout["invert_max"]:
         layout["invert_max"] = indexed_finite(updates)
+        if (layout["invert_max"] and layout["compact_indexed"] and layout["compact_debits"]
+                and not skip_unlimited and allowance_history):
+            layout["allowance_mix"] = fixed_updates.allowance_mix(updates.rows, methods, allowance_history)
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
                                              order=list(methods), remotes=reads, sends=sends,
                                              expected_calls=expected_calls, match_code=match_code,
