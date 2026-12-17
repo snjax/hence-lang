@@ -1,6 +1,7 @@
 """Replay both complete V1 markets from CREATE on a fresh Cancun Anvil."""
 import argparse
 from copy import deepcopy
+from functools import partial
 import hashlib
 import json
 from pathlib import Path
@@ -121,7 +122,11 @@ def error(expected):
 
 
 class Market:
-    def __init__(self, rpc, info, token, exchange, *, minimum_initial=10**9):
+    def __init__(self, rpc, info, token, exchange, *, minimum_initial=10**9, fee=(997, 1000)):
+        net, scale = fee
+        if type(net) is not int or type(scale) is not int or not 0 < net < scale:
+            raise ValueError("Expected a positive swap fee")
+        self.quote = partial(quote, net=net, scale=scale)
         self.minimum_initial = minimum_initial
         self.rpc, self.s, self.info = rpc, info["selectors"], info
         self.users = a, b, c = [int(x, 16) for x in info["users"]]
@@ -342,7 +347,7 @@ class Market:
                 x, y = self.eth[p], self.reserve(i)
                 if "TokenToEth" in name:
                     x, y = y, x
-                price = quote("Output" in name, x, y, n)
+                price = self.quote("Output" in name, x, y, n)
                 if price is not None:
                     expected = result(price)
             self.tx("prices", name, tag, self.users[2], p, (n,), expected,
@@ -361,7 +366,7 @@ class Market:
         n = 0 if case == "zero" else UNIT
         if not buy:
             x, y = y, x
-        price = quote(output, x, y, n) if n else 0
+        price = self.quote(output, x, y, n) if n else 0
         sold, bought = (price, n) if output else (n, price)
         limit = (sold if output else bought) + ((-1 if output else 1) if case == "limit" else 0)
         if output and buy and case == "refund":
@@ -406,12 +411,12 @@ class Market:
         r, s = self.eth[q], self.erc[1][q]
         if output:
             bought = UNIT
-            eth = quote(True, r, s, bought)
-            sold = quote(True, x, y, eth)
+            eth = self.quote(True, r, s, bought)
+            sold = self.quote(True, x, y, eth)
         else:
             sold = UNIT
-            eth = quote(False, x, y, sold)
-            bought = quote(False, r, s, eth)
+            eth = self.quote(False, x, y, sold)
+            bought = self.quote(False, r, s, eth)
         token_limit = (sold if output else bought) + ((-1 if output else 1) if case == "limit" else 0)
         eth_limit = eth + ((-1 if output else 1) if case == "eth-limit" else 0)
         args = (UNIT, token_limit, eth_limit, FUTURE)

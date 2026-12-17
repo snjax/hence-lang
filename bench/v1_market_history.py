@@ -39,7 +39,7 @@ def manifest(paths, images):
             for pair, image in zip(paths, images, strict=True)]
 
 
-def replay(historical, *, package=None, minimum_initial=10**9):
+def replay(historical, *, package=None, minimum_initial=10**9, fee=(997, 1000)):
     name = "V1" if historical else "Market"
     paths = [[ROOT / f"backend/{label}.{part}.hex" for part in PARTS] for label in ("market", "token")]
     paths.append([OUT / f"registry.{part}.hex" for part in PARTS])
@@ -48,7 +48,7 @@ def replay(historical, *, package=None, minimum_initial=10**9):
     elif package is not None:
         paths[0] = [package / f"{part}.hex" for part in PARTS]
     if package is None or historical:
-        assert minimum_initial == 10**9
+        assert minimum_initial == 10**9 and fee == (997, 1000)
     pinned = json.loads((v1.OUT / "record.json").read_bytes())
     with v1.chain.anvil() as base:
         v1.check_gas_schedule(base)
@@ -57,7 +57,7 @@ def replay(historical, *, package=None, minimum_initial=10**9):
         orig, token, info = v1.images(rpc)
         exchange = orig if historical else tuple(map(v1.hexfile, paths[0]))
         info["users"] = rpc.call("eth_accounts")[:3]
-        trial = v1.Market(rpc, info, token, exchange, minimum_initial=minimum_initial)
+        trial = v1.Market(rpc, info, token, exchange, minimum_initial=minimum_initial, fee=fee)
         trial.run(historical)
         expected = pinned["deployed"][name.lower()]
         if package is None or historical:

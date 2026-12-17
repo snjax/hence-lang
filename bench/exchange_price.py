@@ -29,14 +29,14 @@ def cases():
         yield x, y, n
 
 
-def quote(output, x, y, n):
+def quote(output, x, y, n, *, net=997, scale=1000):
     assert n > 0
     if output:
-        a, b = x*n*1000, (y-n)*997
+        a, b = x*n*scale, (y-n)*net
         if x > 0 and n < y and a <= MAX and b <= MAX:
             return a//b+1
     else:
-        a, b = n*997*y, x*1000+n*997
+        a, b = n*net*y, x*scale+n*net
         if x > 0 and y > 0 and a <= MAX and b <= MAX:
             return a//b
     return None
