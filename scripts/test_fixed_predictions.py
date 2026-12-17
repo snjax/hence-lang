@@ -1,4 +1,4 @@
-"""Forecast independent Fixed calls with a fresh token book for each request."""
+"""Check independent or sequential Fixed forecasts against certified token calls."""
 import argparse
 from contextlib import nullcontext
 from hashlib import sha256
@@ -65,7 +65,7 @@ def parser_checks():
     bad = [dict(batch, client=True), dict(batch, creator=-1), dict(batch, timestamp=2**256),
            dict(batch, args="1"), dict(batch, args=[2**256]), dict(batch, requests=[]),
            dict(batch, certifiedTokens=[]), dict(batch, certifiedTokens=[token, token]),
-           dict(batch, storage={})]
+           dict(batch, storage={}), dict(batch, sequential=1)]
     bad.extend(dict(batch, requests=[dict(call, **patch)]) for patch in (
         dict(data="0x0"), dict(data="0x00\n#eval 3"), dict(data=[1]), dict(sender=2**160),
         dict(timestamp=True), dict(returns=[7]), dict(gas=1000)))
@@ -180,11 +180,13 @@ def exercise(rpc, package, batch, result):
         rpc.check([("eth_call", [{"to": dst, "data": call}, "latest"], "0x" + encode([value]))
                    for dst, call, value in checks], "forecast balances, allowance and local state")
 
+    sequential = batch.get("sequential", False)
+    spent = 0
     for row, call in zip(batch["requests"], result["calls"], strict=True):
         frame, schedule = call["frame"], call["requests"]
         tx = bound_transaction(addr(row["sender"]), client, row["data"], frame)
-        state(0)
-        with isolated(rpc):
+        state(spent)
+        with nullcontext() if sequential else isolated(rpc):
             steps = rpc.call("debug_traceCall", tx, "latest", {"disableStorage": True})["structLogs"]
             logs = check_trace(rpc, call["signature"], tx, frame, len(schedule))
             rpc.call("evm_setNextBlockTimestamp", row["timestamp"])
@@ -204,17 +206,39 @@ def exercise(rpc, package, batch, result):
             assert observed == reported, (observed, reported)
             if len(assets) == 2 and PULL in schedule:
                 assert [c["output"] for c in children] == ["0x"+encode([n]) for n in (1000, 2000, 1, 1100, 1)]
-            state(100 if PULL in schedule else 0)
-    state(0)
+            after = spent + (100 if PULL in schedule else 0)
+            state(after)
+            if sequential:
+                spent = after
+    state(spent)
+    if sequential and len(assets) == 1:
+        # The exact same collect was valid before the first debit. The new
+        # transaction reverts without undoing earlier successful transactions.
+        row, call = batch["requests"][1], result["calls"][1]
+        tx = bound_transaction(trader, client, row["data"], call["frame"])
+        rpc.call("evm_setNextBlockTimestamp", batch["requests"][-1]["timestamp"] + 1)
+        receipt = rpc.send(tx)
+        assert receipt["status"] == "0x0" and not receipt["logs"]
+        trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+        child, = check_call(trace, "CALL", trader, client, row["data"], ok=False)
+        error = data("ERC20InsufficientAllowance(address,uint256,uint256)", client, 0, 100)
+        assert not check_call(child, "CALL", client, x, data(PULL, trader, client, 100), error, ok=False)
+        state(spent)
 
 
 def check_cli(work, name, batch, expected, negatives, rpc=None):
     source = ROOT / "examples/fixed" / (name + ".lean")
     path, package = work / (name + ".json"), work / name
-    if rpc is not None:
-        batch["timestamp"] = 4_000_000_000 + 86400 * len(batch["args"])
-        for row in batch["requests"]:
-            row["timestamp"] = batch["timestamp"] + 100
+    sequential = batch.get("sequential", False)
+
+    def timed(inputs):
+        if rpc is None and not sequential:
+            return inputs
+        start = 4_000_000_000 + 86400 * len(inputs["args"]) if rpc is not None else inputs["timestamp"]
+        rows = [dict(row, timestamp=start + 100 + i) for i, row in enumerate(inputs["requests"])]
+        return dict(inputs, timestamp=start, requests=rows)
+
+    batch = timed(batch)
     path.write_bytes(encoded(batch))
     args = (source, package, *FIXED, "--trust", "native", "--gas", "--requests", path)
 
@@ -224,6 +248,10 @@ def check_cli(work, name, batch, expected, negatives, rpc=None):
     report = run("build")
     assert run("verify") == report
     result = report["token"]["requests"]
+    if sequential:
+        assert result["sequential"] is True
+    else:
+        assert "sequential" not in result
     assert result["sha256"] == sha256(path.read_bytes()).hexdigest() and result["scope"]
     assert type(result["deployment"]) is int and result["deployment"] > 53000
     trust = result["trust"]
@@ -237,16 +265,18 @@ def check_cli(work, name, batch, expected, negatives, rpc=None):
     if rpc is not None:
         exercise(rpc, package, batch, result)
     for invalid, reason in negatives:
-        path.write_bytes(encoded(invalid))
+        path.write_bytes(encoded(timed(invalid)))
         error = fem("verify", *args, reject=reason)
         assert "FIXED_GAS " not in error and "FEM_AXIOM " not in error, error
-    print(f"{name} checked {len(expected)} independent predictions and {len(negatives)} refusals")
+    mode = "sequential" if sequential else "independent"
+    print(f"{name} checked {len(expected)} {mode} predictions and {len(negatives)} refusals")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--anvil", action="store_true", help="check every forecast on a fresh Cancun snapshot")
+    parser.add_argument("--sequential", action="store_true", help="carry state across requests in each batch")
+    modes.add_argument("--anvil", action="store_true", help="check actual transactions on Cancun")
     modes.add_argument("--parser-only", action="store_true", help="skip certificate builds")
     if not __debug__:
         parser.error("assertions are required")
@@ -261,18 +291,32 @@ def main():
         one = deploy_assets(rpc, 1) if rpc else (CLIENT, CREATOR, TRADER, X)
         batch = collection(addresses=one)
         refused = "Fixed token forecast failed"
-        other = collection(addresses=one)
-        other["certifiedTokens"][0]["approvals"][0]["spender"] = one[1]
-        check_cli(work, "Collection", batch,
-                  [("balance()", [7], [BALANCE]), ("collect(uint256)", [], [PULL])] * 2,
-                  [(collection(allowance=99, addresses=one), refused), (other, refused),
-                   (dict(batch, requests=[request("0xce3f865f", sender=one[2])]), refused),
-                   (dict(batch, certifiedTokens=batch["certifiedTokens"] * 2), "Duplicate certified token address")], rpc)
+        expected = [("balance()", [7], [BALANCE]), ("collect(uint256)", [], [PULL])]
+        if args.sequential:
+            exhausted = dict(batch, sequential=True)
+            batch = dict(exhausted, requests=batch["requests"][:3])
+            expected.append(("balance()", [107], [BALANCE]))
+            negatives = [(exhausted, refused)]
+        else:
+            expected *= 2
+            other = collection(addresses=one)
+            other["certifiedTokens"][0]["approvals"][0]["spender"] = one[1]
+            negatives = [(collection(allowance=99, addresses=one), refused), (other, refused),
+                         (dict(batch, requests=[request("0xce3f865f", sender=one[2])]), refused),
+                         (dict(batch, certifiedTokens=batch["certifiedTokens"] * 2), "Duplicate certified token address")]
+        check_cli(work, "Collection", batch, expected, negatives, rpc)
+
         two = deploy_assets(rpc, 2) if rpc else (CLIENT, CREATOR, TRADER, X, Y)
-        check_cli(work, "SharePool", share_pool(addresses=two),
-                  [("quoteX(uint256)", [181], [BALANCE, BALANCE]),
-                   ("sellX(uint256,uint256)", [], [BALANCE, BALANCE, PULL, BALANCE, SEND])],
-                  [(share_pool(minimum=182, addresses=two), refused)], rpc)
+        batch, invalid = share_pool(addresses=two), share_pool(minimum=182, addresses=two)
+        expected = [("quoteX(uint256)", [181], [BALANCE, BALANCE]),
+                    ("sellX(uint256,uint256)", [], [BALANCE, BALANCE, PULL, BALANCE, SEND])]
+        if args.sequential:
+            for data in (batch, invalid):
+                data["sequential"] = True
+                data["requests"].append(data["requests"][0])
+            # Post-sale reserves are 1100 X and 1819 Y.
+            expected.append(("quoteX(uint256)", [151], [BALANCE, BALANCE]))
+        check_cli(work, "SharePool", batch, expected, [(invalid, refused)], rpc)
 
 
 if __name__ == "__main__":
