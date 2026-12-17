@@ -16,7 +16,7 @@ ALTERED = NEW.replace("total += n", "total += 1")
 REFUSED = "could not preserve the behavior of a published method"
 
 
-def sample(k, old, new, checks=""):
+def sample(k, old, new, checks="", *, layout_only=False):
     # A fresh pair of DSL modules for each attempt, even when names coincide.
     imports, parts = [], []
     for label, source in zip(("A", "B"), (old, new)):
@@ -32,6 +32,9 @@ def sample(k, old, new, checks=""):
         layout = up.views.declarations(ns, address=paired, pairs=paired)
         parts.append(layout.replace("FormalEVM.FixedRequest", f"FormalEVM.V{k}.{version}"))
     extend, columns = ("extend_pair_record", "pair_names") if paired else ("extend_record", "field_names")
+    # A refused layout cannot supply the projection required by the behavior proof.
+    behavior = "" if layout_only else f"""{proof}
+example : {claim}True := ⟨{witness}True.intro⟩"""
     parts.append(f"""namespace FormalEVM.V{k}
 open IR.Auto.Batch
 set_option maxHeartbeats 16000000
@@ -41,19 +44,18 @@ def migrate (a : {earlier}.State) : {later}.State := {extend} a to {later}.State
 def previous := {columns} {earlier}.State
 {checks}
 {up.ABI_PROOF}
-{proof}
-example : {claim}True := ⟨{witness}True.intro⟩
+{behavior}
 end FormalEVM.V{k}
 """)
     return imports, parts
 
 
-def check_variants(pairs):
+def check_variants(pairs, *, layout_only=False):
     imports = ["import FormalEVM.IR.Auto.Batch.Extension", "import FormalEVM.IR.Auto.Batch.Behavior"]
     imports.extend("import FormalEVM." + module for module in PAIR_MODULES)
     parts = []
     for k, variant in enumerate(pairs):
-        more, body = sample(k, *variant)
+        more, body = sample(k, *variant, layout_only=layout_only)
         imports.extend(more)
         parts.extend(body)
     program = "\n".join([*dict.fromkeys(imports), *parts])
@@ -66,6 +68,10 @@ def quick():
     event = COUNT.replace("  view count", "  event Add(indexed uint256)\n  view count").replace(
         "total += n }", "total += n } emit Add(n)")
     more = CACHE.replace("saved, counter :", "saved, counter, extra :")
+    address = CACHE.replace("  state saved, counter : Nat\n  invariant s.counter < 2^160",
+                            "  state saved : Nat\n  state counter : address")
+    appended = address.replace("  constructor", "  state extra : Nat\n  constructor")
+    assert address != CACHE and appended != address
     # A boolean acknowledgement wraps a checked update, even on a flat record.
     def ack(source):
         entry = "external increase(n : uint256)"
@@ -80,7 +86,16 @@ def quick():
     extended = "#guard Earlier.abi.methods.length == 13\n#guard Later.abi.methods.length == 14"
     same = "#guard Earlier.abi = Later.abi"
     check_variants([(COUNT, NEW), (COUNT, reordered), (event, event), (CACHE, more),
-                    (ack(COUNT), ack(NEW)), (POOL, with_supply, extended)])
+                    (address, appended, same), (ack(COUNT), ack(NEW)), (POOL, with_supply, extended)])
+    # Even with identical ABI and bounds, an address cannot become a Nat.
+    try:
+        check_variants([(address, CACHE, same)], layout_only=True)
+    except RuntimeError as e:
+        reason = "error: slot 1 must retain the type of field counter"
+        if str(e).count(reason) != 2 or str(e).count("error: ") != 2:
+            raise
+    else:
+        raise AssertionError("accepted changed storage type in migration or projection")
     mutations = [(COUNT, ALTERED), (COUNT, NEW.replace(getter, getter.replace("s.total", "s.checkpoint"))),
                  (event, event.replace("emit Add(n)", "emit Add(s.total)")),
                  (CACHE, more.replace('s.counter "count"', 's.extra "count"')),

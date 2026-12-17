@@ -23,18 +23,23 @@ elab "field_names " σ:ident : term => do
   mkListLit (mkConst ``String) (fields.toList.map fun f => mkStrLit f.1.toString)
 
 private def resizeRecord (s : Expr) (σ : TSyntax `ident) (adding : Bool) : Term.TermElabM Expr := do
-  let src ← columns (← instantiateMVars (← inferType s))
+  let source ← instantiateMVars (← inferType s)
+  let src ← columns source
   let type ← Term.elabType σ
   let dst ← columns type
   if adding then
     unless src.size ≤ dst.size do throwErrorAt σ "migration would drop storage fields"
   else
     unless dst.size ≤ src.size do throwErrorAt σ "projection requires the old slot prefix"
+  let srcAddresses ← layoutNumber (source.constName! ++ `__fixedAddressMask)
+  let dstAddresses ← layoutNumber (type.constName! ++ `__fixedAddressMask)
   let mut args := #[]
   for i in [:min src.size dst.size] do
     let (field, proj) := src[i]!
     unless field == dst[i]!.1 do
       throwErrorAt σ "slot {i} must retain field {field}, found {dst[i]!.1}"
+    unless srcAddresses.testBit i == dstAddresses.testBit i do
+      throwErrorAt σ "slot {i} must retain the type of field {field}"
     args := args.push (← mkAppM proj #[s])
   let ctor := getStructureCtor (← getEnv) type.constName!
   return mkAppN (mkConst ctor.name type.constLevels!)

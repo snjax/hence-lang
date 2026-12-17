@@ -17,11 +17,6 @@ structure AddressLayout where
   reserved : Nat
   addressMask : Nat -- declaration indices, including the two indexed fields
 
-private def layoutNumber (name : Name) : MetaM Nat := do
-  let some (.defnInfo info) := (← getEnv).find? name | return 0
-  let some n ← getNatValue? (← whnf info.value) | throwError "expected a numeral for {name}"
-  return n
-
 def inspectAddressLayout (type : Expr) (pairs : Bool) : MetaM AddressLayout := do
   let some name := type.constName? | throwError "expected a record type"
   let env ← getEnv

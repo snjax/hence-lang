@@ -38,14 +38,13 @@ private def checkParams (context : Array Ident) (args : Array Ident) : MacroM Un
 /-- Preserve slot order across declarations. An address is a Nat whose
 width the compiler must prove initially and after every successful action. -/
 private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
-    MacroM (Array Ident × Array Term × Array Term × Array Term × Nat × Bool × Bool) := do
+    MacroM (Array Ident × Array Term × Array Term × Array Term × Nat × Bool) := do
   let mut fields : Array Ident := #[]
   let mut bounds := #[]
   let mut types := #[]
   let mut defaults := #[]
   let mut addressMask := 0
   let mut book := false
-  let mut pairs := false
   for row in rows do
     let (names, ty, arity) ← match row with
       | `(wireState| state $ks:ident,* : $t:ident) => pure (ks, t, 0)
@@ -60,7 +59,6 @@ private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
         pure (ks, t, 2)
       | _ => Macro.throwUnsupported
     book := book || arity == 1
-    pairs := pairs || arity == 2
     let kind := ty.getId.eraseMacroScopes
     unless kind == `Nat || kind == `address do
       Macro.throwErrorAt ty "expected Nat or address for a state field"
@@ -75,7 +73,7 @@ private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
       if kind == `address then
         addressMask := addressMask + 2 ^ (fields.size - 1)
         bounds := bounds.push (← `($s.$k < 2^160))
-  return (fields, types, defaults, bounds, addressMask, book, pairs)
+  return (fields, types, defaults, bounds, addressMask, book)
 
 -- Elaborate the helper once, outside all endpoint argument scopes. The
 -- compiler sees the original Flow syntax after beta reduction, including
@@ -226,7 +224,7 @@ macro_rules
       helpers := helpers.push ⟨name,id,args.getElems,rt.isSome,b⟩
     let ms ← ms.mapM (bindMethod helpers keys decls s c)
     let ty := mkIdent `State
-    let (fields, types, defaults, bounds, addressMask, book, pairs) ← stateFields s rows
+    let (fields, types, defaults, bounds, addressMask, book) ← stateFields s rows
     let ps := bounds ++ ps
     let start ← `(namespace $ns)
     let decl ← `(structure $ty:ident where
@@ -237,7 +235,7 @@ macro_rules
         Macro.throwErrorAt n "reserve requires a Nat[address] table"
       cmds := cmds.push (← `(def $(mkIdent `State.__fixedReserved) : Nat := $n:num)).raw
     -- Both scalar types elaborate to Nat. Retain the address positions for upgrades.
-    if (book || pairs) && addressMask != 0 then
+    if addressMask != 0 then
       let mask := Syntax.mkNumLit (toString addressMask)
       cmds := cmds.push (← `(def $(mkIdent `State.__fixedAddressMask) : Nat := $mask:num)).raw
     if let some first := ps[0]? then

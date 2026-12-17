@@ -75,4 +75,34 @@ variable (a : Old.State) (b : New.State) (x : Bad)
 #guard_msgs in
 #check field_names Nat
 
+-- A DSL address and Nat use the same Lean carrier. Even a widening from
+-- address to Nat must not silently change an existing declaration.
+contract Addressed (s, _msg) {
+  state manager : address
+  state cash : Nat
+  view available() : uint256 => s.cash
+}
+
+contract AddressedV2 (s, _msg) {
+  state manager : address
+  state cash, debt : Nat
+  state next : address
+  view available() : uint256 => s.cash
+}
+
+def addFields (a : Addressed.State) := extend_record a to AddressedV2.State
+example (a : Addressed.State) : (flat_slots AddressedV2.State) (addFields a) =
+    [a.manager, a.cash, 0, 0] := rfl
+example (a : Addressed.State) : (project_record (addFields a) to Addressed.State) = a := rfl
+
+/-- error: slot 0 must retain the type of field manager -/
+#guard_msgs in
+example (s : Addressed.State) : New.State := extend_record s to New.State
+/-- error: slot 0 must retain the type of field manager -/
+#guard_msgs in
+example (s : New.State) : Addressed.State := project_record s to Addressed.State
+/-- error: slot 0 must retain the type of field manager -/
+#guard_msgs in
+example (s : Old.State) : AddressedV2.State := extend_record s to AddressedV2.State
+
 end FixedExtension
