@@ -83,7 +83,12 @@ def check(report, folder, market, compare):
         assert "safeVisits" in network["interleaved"]["sufficientForStability"]
         assert any(".networkDelivery." in row["name"] for row in trust["additional"])
     if report["scope"] == "market-linked-slices":
-        assert network["interleaved"]["slotPolicy"]["theorem"] == "Market.Replay.SlotAudits"
+        assert network["interleaved"]["slotPolicy"]["theorem"] == "Market.Replay.RootSlotAudits"
+        policy = network["interleaved"]["projection"]
+        assert policy["theorem"] == "Market.Replay.Automatic" and policy["inputs"] == 168
+        assert {"FrameReplay.validates", "TokenPeers.deployed"} <= set(policy["checked"])
+        assert policy["transactionFees"] and policy["closingBalances"]
+        assert any("workload" in row["claim"] for row in trust["additional"])
         assert "ServiceReplay.FundedHistory" in network["interleaved"]["auditGuarantees"]
         assert "dependencies shares base" in replay["serviceModel"]
         assert any("checkedService" in row["claim"] for row in trust["additional"])

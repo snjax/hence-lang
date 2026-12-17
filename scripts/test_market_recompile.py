@@ -36,6 +36,8 @@ def main():
         replay = report["replay"]
         assert replay["certificateSHA256"] == report["trust"]["sourceProofSHA256"]
         assert (replay["transactions"], replay["nested"]) == (173, 188)
+        policy = replay["serviceNetwork"]["interleaved"]["projection"]
+        assert policy["theorem"] == "Market.Replay.Automatic" and policy["inputs"] == 168
         comparison = replay["comparison"]
         assert comparison["differences"] == [172, 173]
         assert comparison["deploy"]["count"] == 5 and comparison["calls"]["count"] == 166

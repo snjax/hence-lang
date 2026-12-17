@@ -12,7 +12,7 @@ ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 
 MODULES = ("FormalEVM.Registry.Certified", "FormalEVM.IR.Auto.Batch.TokenPeer",
            "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceLeaves")
-SLICES_MODULES = (*MODULES, *service_network.MODULES, "FormalEVM.Market.NetworkPolicy")
+SLICES_MODULES = (*MODULES, *service_network.MODULES, "FormalEVM.Market.AutoNetwork")
 
 
 @dataclass(frozen=True)
@@ -116,20 +116,33 @@ def batch(files, directory, *, base, total, compare=False):
     pairs, replay, baseline, summary = prepare(files, directory, compare, model)
     values, extra, proof = inputs(pairs, replay, baseline)
     args = f"shares base actions boot body {base} {total}"
+    tokens = ", ".join(f"site{i}.target" for i, idx in enumerate(ROLES.values()) if idx == 1)
     plan, link = service_network.market(replay, ROLES,
         "service.installation.receipt creator {site}.target {site}.limit (by decide)",
         extra=f" (service : Market.Replay.Required {args})",
-        properties=f"def serviceSpec := Market.Replay.networkSpec {args}",
+        properties=f"""def serviceSpec := Market.Replay.networkSpec {args}
+def tokenSites := [{tokens}]
+def workload := FundedInputs.requests (trace.drop plan.length)
+def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
         prove="", root_proof="service.networkRule {site} rfl rfl",
-        extension=(f"Market.Replay.SlotAudits {args} serviceRoots plan launched World.Execution.Coverage.Ordinary",
-                   """service.slotAudits audits (fun d mem => linked d (subset mem))
-      (by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor)"""))
+        extension=(f"""Market.Replay.RootSlotAudits {args} serviceRoots plan launched World.Execution.Coverage.Ordinary ∧
+  Market.Replay.Automatic {args} serviceRoots plan creator tokenSites launched workload closingBalances""",
+                   """service.rootSlotAudits
+      (serviceSpec.rootAudits
+        (ServiceRoots.certify (cert.deployed settled free).installed linked (fun _ mem => mem)) subset rules)
+      (fun d mem => linked d (subset mem))
+      (by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor),
+    Market.Replay.automatic (cert.deployed settled free).installed linked subset rules (by native_decide)"""))
     summary["serviceNetwork"] = service_network.report(replay, ROLES, audit="ServiceReplay.Audit",
         guarantees=("ServiceReplay.AllOutcomes", "ServiceReplay.RevertHistory",
                     "ServiceReplay.FundedHistory"))
     summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
-        theorem="Market.Replay.SlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
+        theorem="Market.Replay.RootSlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
         permits=["getter", "quote", "direct", "routed", "receive"], scope="persistent storage")
+    summary["serviceNetwork"]["interleaved"]["projection"] = dict(
+        theorem="Market.Replay.Automatic", inputs=len(replay.rows) - len(ROLES),
+        checked=["ServiceRoots.checkRoots", "Market.Replay.keysOk", "FrameReplay.validates",
+                 "TokenPeers.deployed"], transactionFees=True, closingBalances=True)
     expected = f"""
 open IR.Auto.Batch
 {values}
