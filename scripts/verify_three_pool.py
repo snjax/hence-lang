@@ -272,6 +272,11 @@ def replay_report(history, trust, requests=None):
         pool="Projected", coins="Accounted or TokenConflict", lp="AuthoredHistory or allowance collision",
         stop="first unsupported request reaches a precompile",
         onlyAt=dict(target="lp", method="set_name", issuer="different from pool"))
+    inputs["selectedNetwork"] = dict(
+        theorem="JournalReplay.SelectedNetwork",
+        scope="all selected requests", shared=["machine journal", "final ledger"],
+        pool="Projected", coins="Accounted", lp="Extended",
+        separation="verified on reached keys", requiresSetup=False)
     inputs["stableRole"] = dict(
         theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
         setup="successful retained LP call assigning issuer to pool after activation",
@@ -452,6 +457,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
   {witness}deployment.any (fun a => JournalReplay.complete a journalInputs) = true ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
+  JournalReplay.SelectedNetwork boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) journalInputs ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
   JournalReplay.Partitioned deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
     DSL.CurveLP.program (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
@@ -594,7 +603,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     localProof, probe.1, ?_, ?_, joint, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
-    """ + ("?_, " if confirmed else "") + """selectedJournal.probed, admissible, catalog,
+    """ + ("?_, " if confirmed else "") + """selectedJournal.probed, admissible, ?_, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -612,7 +621,11 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
     exact stable
-""" + ("  · native_decide\n" if confirmed else "") + """  · unfold deployment init0 image0 at combined ⊢
+""" + ("  · native_decide\n" if confirmed else "") + """  · have completed := selectedJournal.probed
+    unfold deployment init0 image0 at completed admissible
+    rw [bootBytes,bodyBytes] at completed admissible
+    exact IR.Auto.Batch.JournalReplay.selectedNetwork joint completed admissible
+  · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)

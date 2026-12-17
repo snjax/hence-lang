@@ -156,6 +156,9 @@ def inputs(work, package, rows):
     # The reference trace starts with setup. The selected requests start with
     # malformed calls and establish a role later, so only the prefix rule applies.
     assert extra["afterSetup"]["appliesToInputs"] is False
+    assert extra["selectedNetwork"]["theorem"] == "JournalReplay.SelectedNetwork"
+    assert "JournalReplay.SelectedNetwork boot body" in proof.read_text()
+    assert "JournalReplay.selectedNetwork joint completed admissible" in proof.read_text()
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}

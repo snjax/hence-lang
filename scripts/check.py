@@ -66,6 +66,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Batch.Timed.FixedNetwork.deployments", "IR.Auto.Batch.PairNetwork.deployments",
     "IR.Auto.Batch.PairHistory.Total.reentry", "IR.Auto.Batch.PairHistory.WithRoles.reentry",
     "IR.Auto.Batch.JournalReplay.stableRole", "IR.Auto.Batch.JournalReplay.afterSetup",
+    "IR.Auto.Batch.JournalReplay.selectedNetwork",
     "IR.Auto.Coverage.StrictStep.exception", "IR.Auto.Coverage.StrictStep.noRevert",
     "IR.Auto.Coverage.Complete.progress", "IR.Auto.Coverage.StrictStep.progress",
     "IR.Auto.Batch.Timed.Extension.resumeWithPeers",
