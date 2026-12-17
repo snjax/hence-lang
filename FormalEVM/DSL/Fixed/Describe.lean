@@ -70,6 +70,14 @@ theorem Describe.insist {condition : Prop} [Decidable condition] {msg}
   unfold DSL.Fixed.insist
   split <;> simp [Describe, *]
 
+theorem Describe.typedGuard {condition : Prop} [Decidable condition] {decl values}
+    {post : Transcript → Unit → Prop} :
+    Describe (requireOr condition decl values) post ↔ condition ∧ post [] () := by
+  unfold requireOr
+  split
+  · simp [Describe, *]
+  · split <;> simp [Describe, *]
+
 theorem Describe.checked {condition : Prop} [Decidable condition] {x : α} :
     Describe (liftM (if condition then some x else none)) Q ↔ condition ∧ Q [] x := by
   split <;> simp [*] <;> first | rfl | exact id
@@ -107,7 +115,7 @@ macro "describe_dialogue" "[" rules:ident,* "]" loc:(location)? : tactic =>
        List.getElem_cons_succ, action, ackAction, query, applyArgs,
        Field.decode, Atom.decode, Field.layout, List.headD_cons, List.length_cons, List.length_nil,
        List.drop_succ_cons, List.drop_zero, transfer, transferFrom, unchanged,
-       ↓Describe.bind, Describe.sent, Describe.read, Describe.guard, Describe.insist,
+       ↓Describe.bind, Describe.sent, Describe.read, Describe.guard, Describe.insist, Describe.typedGuard,
        Checked.add, Checked.mul, Checked.sub, Describe.checked, Describe.div, Describe.ret,
        Describe.branch, Describe.failed, Describe.reason, Describe.done,
        List.nil_append, List.cons_append] $[$loc]?))

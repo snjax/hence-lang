@@ -235,6 +235,23 @@ theorem Flow.All.insisted {P : α → Prop} {p : Prop} [Decidable p]
   · exact rest ‹_›
   · trivial
 
+/-- Success-only analyses can use the guard without reducing the error ABI.
+    Bytecode replay separately checks the error payload on rejection. -/
+theorem requireOr_cases {p : Prop} [Decidable p] {decl : ErrorDecl} {values : List Nat}
+    {P : Flow Unit → Prop} (ok : p → P (.done ())) (failed : P .fail)
+    (reason : ∀ r, P (.reason r)) : P (requireOr p decl values) := by
+  unfold requireOr
+  split
+  · exact ok ‹_›
+  · split
+    · exact reason _
+    · exact failed
+
+theorem Flow.All.requireOrBind {P : α → Prop} {p : Prop} [Decidable p]
+    {decl : ErrorDecl} {values : List Nat} {k : Unit → Flow α}
+    (rest : p → Flow.All P (k ())) : Flow.All P (requireOr p decl values >>= k) :=
+  requireOr_cases (P := fun h => Flow.All P (h >>= k)) rest (by trivial) (fun _ => by trivial)
+
 theorem Flow.All.ret {P : α → Prop} {x : α} (h : P x) :
     Flow.All P (pure x) := h
 
@@ -261,6 +278,7 @@ macro "preserve_flow " "[" pre:ident,* "]" " [" rules:ident,* "]" : tactic =>
     repeat' first
       | (with_reducible refine Flow.All.required ?_; intro)
       | (with_reducible refine Flow.All.insisted ?_; intro)
+      | (with_reducible refine Flow.All.requireOrBind ?_; intro)
       | (with_reducible refine Flow.All.bind ?_; intro)
       | (with_reducible refine Flow.All.call ?_; intro)
       | (with_reducible refine Flow.All.ret ?_)

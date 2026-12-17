@@ -156,6 +156,7 @@ macro "derive_with " "[" rules:term,* "]" : tactic =>
       | (with_reducible intro)
       | (with_reducible refine Flow.All.required ?_; intro)
       | (with_reducible refine Flow.All.insisted ?_; intro)
+      | (with_reducible refine Flow.All.requireOrBind ?_; intro)
       | (with_reducible refine Flow.All.ret ?_)
       | (with_reducible refine Flow.All.lift ?_)
       | (with_reducible exact Flow.All.fail)
