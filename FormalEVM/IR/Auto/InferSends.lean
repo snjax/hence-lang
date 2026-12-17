@@ -182,36 +182,40 @@ private partial def sequence (ctx : Expr) (slots operands : Array Expr) (params 
   else
     resume (mkConst ``Unit.unit) temps
 
-/-- Recognize the point update from the Fixed macro on a fresh key. Specialize
-only this candidate to the caller. Replay still compares every storage cell. -/
-private def callerValue (book state post sender : Expr) : MetaM Expr := do
+/-- Specialize a point update to one of the permitted addresses. Test the
+entire function on a fresh key before projecting it to the operand columns.
+Independent replay still checks every storage cell. -/
+private def bookValues (book state post : Expr) (owners : Array Expr) : MetaM (Array Expr) := do
   let before := mkApp book state
   let after := mkApp book post
-  if ← isDefEq before after then return mkApp before sender
+  let cells := owners.map (mkApp before)
+  if ← isDefEq before after then return cells
   withLocalDeclD `key (mkConst ``Nat) fun key => do
     let rhs ← normalize (mkApp (← whnf after) key)
     unless rhs.isAppOfArity ``ite 5 do
-      throwError "expected a point update at msg.sender, got {rhs}"
-    unless (← isDefEq rhs.getAppArgs[1]! (← mkEq key sender)) &&
-        (← isDefEq rhs.appArg! (mkApp before key)) do
-      throwError "expected a single update at msg.sender preserving all other keys, got {rhs}"
-    let value ← mkLambdaFVars #[key] rhs.appFn!.appArg!
-    return (mkApp value sender).headBeta
+      throwError "expected a point update, got {rhs}"
+    unless ← isDefEq rhs.appArg! (mkApp before key) do
+      throwError "expected a single point update preserving all other keys, got {rhs}"
+    for owner in owners, i in [:owners.size] do
+      if ← isDefEq rhs.getAppArgs[1]! (← mkEq key owner) then
+        let value ← mkLambdaFVars #[key] rhs.appFn!.appArg!
+        return cells.set! i (mkApp value owner).headBeta
+    throwError "expected a supported address key, got {rhs.getAppArgs[1]!}"
 
-/-- Use a single symbolic slot after the scalar prefix. This is an operand
-index, not a storage layout or a bound on the domain of the book. -/
+/-- Symbolic columns after the scalar prefix index operands, not physical
+storage. External actions use only the sender column. -/
 private def lowerBook (book state ctx encode d result : Expr) (args operands temps : Array Expr)
-    (allowEmpty := true) : MetaM Expr := do
-  let sender := mkApp (mkConst ``Context.sender) ctx
+    (allowEmpty := true) (addresses : Array Expr := #[]) : MetaM Expr := do
+  let owners := #[mkApp (mkConst ``Context.sender) ctx] ++ addresses
   Update.withTemps ctx args operands temps result fun values tests body => do
     let done ← whnf body
     unless done.isAppOf ``Flow.done do throwError "expected a local result after external calls"
     let post ← mkAppM ``Result.state #[done.appArg!]
     let fields ← elements (mkApp encode post)
-    let cell ← callerValue book state post sender
+    let cells ← bookValues book state post owners
     -- The terminal state is now known on the same temporary symbols. Feed
     -- the specialized post-state to the normal write and log lowering.
-    let encoded ← mkListLit (mkConst ``Nat) (fields.push cell).toList
+    let encoded ← mkListLit (mkConst ``Nat) (fields ++ cells).toList
     let terminal := Lean.mkLambda `_ .default (← inferType state) encoded
     let plan ← Update.lowerContinuation ctx terminal d body args operands values allowEmpty
     mkAppM ``Update.Plan.mk #[← mkAppM ``Update.Plan.header #[plan], toExpr tests.toList,
@@ -233,21 +237,23 @@ private def withInputs {α : Type} [Inhabited α] (d : Expr) (k : Array Atom →
   let decls := inputs.map fun _ => (`arg,fun _ => pure (mkConst ``Nat))
   withLocalDeclsD decls (k types)
 
-/-- Local actions use the same caller cell and simultaneous writes as the
-terminal step of an external action. A local update must have an effect. -/
-elab "infer_caller_updates " ds:term " using " enc:term " with_book " projection:term : term => do
+/-- Local columns are the sender followed by the address arguments in ABI
+order. Never turn a uint256 into an address, even with a user guard. -/
+elab "infer_book_updates " ds:term " using " enc:term " with_book " projection:term : term => do
   let book ← Term.elabTerm projection none
   Term.synthesizeSyntheticMVarsNoPostponing
   let book ← instantiateMVars book
   Update.withSelection ds enc none fun state ctx encode slots methods => do
-    let operands := slots.push (mkApp2 book state (mkApp (mkConst ``Context.sender) ctx))
+    let sharedSlots := slots.push (mkApp2 book state (mkApp (mkConst ``Context.sender) ctx))
     let rows ← methods.mapM fun d => do
       let d := d.consumeMData
       unless d.isAppOfArity ``action 4 || d.isAppOfArity ``ackAction 4 do
         throwError "expected a local Fixed action, got {d}"
-      withInputs d fun _ args => do
+      withInputs d fun types args => do
+        let addresses := (args.zip types).filterMap fun (x,t) => if t == .address then some x else none
+        let operands := sharedSlots ++ addresses.map (mkApp (mkApp book state))
         let body := mkAppN d.appArg! (#[state,ctx] ++ args)
-        lowerBook book state ctx encode d body args operands #[] false
+        lowerBook book state ctx encode d body args operands #[] false addresses
     mkListLit (mkConst ``Update.Plan) rows.toList
 
 private def infer? (state ctx encode : Expr) (book : Option Expr) (slots : Array Expr) (d : Expr) :

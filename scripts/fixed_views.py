@@ -136,7 +136,7 @@ def paired := infer_pair_plans (IR.Auto.FrameProof.pick localActions pairIds) us
 def moved := infer_move_plans (IR.Auto.FrameProof.pick localActions moveIds) using accountBase with_events events
 {extra}
 def ordinary := localActions.zipIdx.filterMap fun (d,i) => if {recognized}.contains i then none else some d
-def plans := infer_caller_updates ordinary using {layout}"""
+def plans := infer_book_updates ordinary using {layout}"""
         moves = "#eval IR.Auto.Update.exportPlans moved"
     if flow_names:
         # Query the elaborated State. Table fields need not be declared last.
@@ -172,7 +172,7 @@ end FormalEVM.FixedRequest
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
     if address:
-        actions = [fixed_updates.caller_row(row, plan["width"]) for row in actions]
+        actions = [fixed_updates.book_row(row, plan["width"]) for row in actions]
     if pairs:
         pair_reads = tuple(json.loads(out.splitlines()[-14]))
         reads.extend([name] for name in pair_reads)

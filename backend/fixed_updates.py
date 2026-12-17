@@ -31,26 +31,37 @@ def load_local(module, declaration):
 
 
 @dataclass(frozen=True)
-class CallerSlot:
+class BookSlot:
     base: int
+    argument: int | None = None
 
     def __str__(self):
-        return f"CALLER {self.base} ADD"
+        owner = "CALLER" if self.argument is None else f"{4 + 32*self.argument} LOAD"
+        return f"{owner} {self.base} ADD"
 
 
-def caller_row(row, width):
-    """Resolve the one virtual cell of a local book update before scheduling.
+def book_row(row, width):
+    """Resolve sender and ABI address columns of a local book before scheduling.
 
     Use the same hashable key for guards, snapshots, stores and log sources,
     so overwrites and retained reads see the same aliases as scalar updates.
     """
     if type(width) is not int or not 0 < width <= 2**256 - 2**160:
-        raise ValueError("invalid local caller column")
+        raise ValueError("invalid local book column")
+    columns = [BookSlot(width)] + [BookSlot(width, i) for i, kind in enumerate(row["types"]) if kind == "address"]
+    used = set()
 
     def key(i):
-        if type(i) is not int or not 0 <= i <= width:
-            raise ValueError("slot outside the caller column")
-        return CallerSlot(width) if i == width else i
+        if type(i) is not int or not 0 <= i < width + len(columns):
+            raise ValueError("slot outside the book columns")
+        if i < width:
+            return i
+        # Different virtual cells may alias at runtime. Multi-key moves
+        # have their own alias-aware scheduler and do not use this path.
+        used.add(i)
+        if len(used) > 1:
+            raise ValueError("multiple dynamic balance keys in a local update")
+        return columns[i - width]
 
     def source(x):
         return ["slot", key(x[1])] if x[0] == "slot" else x
