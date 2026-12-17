@@ -107,10 +107,21 @@ def check(report, folder, market, compare):
                                                      methods=["totalSupply", "mint", "burnFrom"],
                                                      scope="any represented boundary followed by covered "
                                                            "direct and nested LP inputs",
+                                                     initialized=dict(
+                                                         theorem="ProjectReplay.Initialized",
+                                                         starts=[dict(transaction=5,
+                                                                      issuer="0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"),
+                                                                 dict(transaction=6, issuer=replay["addresses"]["pool"])],
+                                                         scope="all balances and allowances, covered "
+                                                               "direct and nested LP inputs"),
                                                      sampledAfter=6, sampledVisits=13)))
         for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.checkBooks",
                            "LeafReplay.firstDivergence", "ProjectReplay.installed", "lpCatalog.covers"):
             assert any(check_name in row["claim"] for row in trust["additional"])
+        for i in range(2):
+            assert any("ProjectReplay.Shield.check" in row["claim"] and
+                       f"Request.setup{i}" in row["claim"] and f"Request.issuer{i}" in row["claim"]
+                       for row in trust["additional"])
     if compare:
         assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),
                                             calls=dict(count=167, marketGas=6103077, v1Gas=6492775),

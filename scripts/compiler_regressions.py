@@ -160,7 +160,7 @@ def controls(linked):
                         "IR.Auto.Batch.TokenCoverage", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleHistory", "IR.Auto.Batch.RoleDialogue", "IR.Auto.Batch.RoleProduct", "IR.Auto.Batch.RoleLiquidity", "IR.Auto.Batch.AccountPeer", "IR.Auto.Batch.RoleAccounts", "CurveLP.External", "ThreePool.Linked", "IR.Auto.InferRoles", "IR.Auto.Batch.TokenBudget", "IR.Auto.Batch.Funded", "IR.Auto.Batch.LeafRead", "ThreePool.ReadGas", "ThreePool.MoveGas", "ThreePool.LiquidityGas", "ThreePool.LocalGas", "ThreePool.QueryGas", "ThreePool.GetterGas"])
         probes.extend(["FixedDialogue", "FixedChecked", "FixedMax", "FixedMin", "FixedState", "TimedProperty", "Assumed", "InferRemote", "InferSends", "FixedPeer", "TokenPeer",
                        "TokenSends", "RoleTokens", "RoleHistory", "RoleBalances", "RoleAssets", "RoleAccounts", "Ordered", "TokenCoverage", "TokenValues", "TokenBudget", "TokenMoveBudget", "RemoteLocal", "MoveLocal", "FramePlan"])
-        modules.extend(["CurveLP.Code", "CurveLP.Replay", "IR.Auto.Batch.ProfileHistory"])
+        modules.extend(["CurveLP.Code", "CurveLP.Replay", "CurveLP.Bootstrap"])
         probes.append("LeafReplay")
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))

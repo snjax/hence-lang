@@ -88,7 +88,7 @@ def receipts(folder):
 
 
 def build_replay():
-    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.IR.Auto.Batch.ProfileHistory")
+    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap")
 
 
 def lp_suffix(history):
@@ -101,12 +101,28 @@ def lp_suffix(history):
     return cut, sum(c["to"].lower() == token for row in rows[cut:] for c in row["children"])
 
 
+def initializations(history):
+    """An unconditional LP base plus the optional issuer handoff directly following activation."""
+    rows = history.workload.trace
+    start, = (t["index"] for t in rows if t["type"] == "CREATE" and t["role"] == "pool")
+    creator, = (t["from"] for t in rows if t["type"] == "CREATE" and t["role"] == "lp")
+    bases = [dict(transaction=start, issuer=creator.lower())]
+    if start < len(rows):
+        t = rows[start]
+        if (t["role"] == "lp" and t["ok"] and t["input"].lower().startswith("0x1652e9fc")
+                and len(t["input"]) >= 74):
+            bases.append(dict(transaction=start + 1, issuer="0x" + t["input"][34:74].lower()))
+    return bases
+
+
 def replay_report(history, trust):
     start, = (t for t in history.workload.trace if t["type"] == "CREATE" and t["role"] == "pool")
     skip, visits = lp_suffix(history)
     lp_history = dict(theorem="ProjectReplay.ProfileAccounting",
                       methods=["totalSupply", "mint", "burnFrom"],
                       scope="any represented boundary followed by covered direct and nested LP inputs",
+                      initialized=dict(theorem="ProjectReplay.Initialized", starts=initializations(history),
+                                       scope="all balances and allowances, covered direct and nested LP inputs"),
                       sampledAfter=skip, sampledVisits=visits)
     activation = dict(theorem="ProjectReplay.FromActivation", transaction=start["index"],
                       address=start["to"].lower(), calls="arbitrary direct invocations",
@@ -137,8 +153,9 @@ def trace_binding(history):
     addresses = history.workload.addresses
     rows = [f"⟨{addresses['lp']},lpImage,some lpTags⟩",
             *(f"⟨{addresses[key]},coinImage,none⟩" for key in ROLES[1:])]
-    defs += """def lpModel := CurveLP.Replay.model 2 trace0
-  "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0
+    defs += """def lpName := "Curve.fi DAI/USDC/USDT".toUTF8.toList
+def lpSymbol := "3Crv".toUTF8.toList
+def lpModel := CurveLP.Replay.model 2 trace0 lpName lpSymbol 18 0
 def lpTags := LeafReplay.tags lpModel
 def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
     creators = {t["role"]: int(t["from"], 16) for t in history.workload.trace if t["type"] == "CREATE"}
@@ -150,7 +167,13 @@ def lpCatalog : Leaf.Catalog LP.Scope :=
   ⟨CurveLP.External.profile,CurveLP.External.entries,
    fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩,CurveLP.External.implemented⟩
 def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
+def lpScope : LP.Scope := fun _ _ => True
 """
+    bases = initializations(history)
+    handoff = bases[0]["transaction"]
+    for i, base in enumerate(bases):
+        defs += f"def issuer{i} : World.Address := {base['issuer']}\n"
+        defs += f"def setup{i} := ((trace0.drop {handoff}).take {i}).map ProjectReplay.setup\n"
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ lpTags.length = 13 ∧ {claim}) ∧
   (lpVisits.length = {visits} ∧ lpCatalog.covers lpAddress lpVisits = true ∧
     lpCatalog.entries.map (·.name) = ["totalSupply","mint","burnFrom"]) ∧
@@ -163,6 +186,10 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog ∧
 """
+    for i in range(len(bases)):
+        statement += f"""  ProjectReplay.Initialized boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog
+    setup{i} lpScope (DSL.CurveLP.initial issuer{i}.val lpName lpSymbol 18 0) ∧
+"""
     proof = """  have network : IR.Auto.FrameProof.Remote.networkChecks ThreePool.code ThreePool.roles
       [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
   have linked := ThreePool.link network
@@ -173,14 +200,19 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
       (roots := roots) ThreePool.certified ThreePool.fixedPeers routes
       (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
       bound active (by native_decide)
-  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, ?_, ?_⟩
+  have role := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
+    (token := lpAddress) (c := lpCatalog) (by native_decide)
+  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, role, """ + "?_, " * len(bases) + """?_⟩
   · native_decide
   · native_decide
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
-  · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed (by native_decide)
+"""
+    for i in range(len(bases)):
+        proof += f"""  · exact IR.Auto.Batch.ProjectReplay.initialized role
+      (CurveLP.Bootstrap.repr issuer{i} lpName lpSymbol 18 lpScope) (by native_decide)
 """
     return ("import FormalEVM.CurveLP.Replay\n"
-            "import FormalEVM.IR.Auto.Batch.ProfileHistory\n", defs, statement, proof)
+            "import FormalEVM.CurveLP.Bootstrap\n", defs, statement, proof)
 
 
 def request(files, *, peers=None, native_images=False, history=None):

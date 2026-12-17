@@ -18,15 +18,17 @@ structure Start where
 def Start.request (d : Start) : Creation.Request :=
   ⟨d.tx.now,d.tx.sender,d.tx.target,0,d.tx.limit,[]⟩
 
+def locateFrom (images : Images) : State → List Transaction → Option Start
+  | _, [] => none
+  | j, t :: ts =>
+    match checkTx images j t with
+    | .error _ => none
+    | .ok next => if t.deploy == some 0 then some ⟨j.ledger,t⟩ else locateFrom images next ts
+
 /-- Replay through and including the client deployment. In particular this
     checks freshness, runtime, gas and logs, and preserves the preceding ledger. -/
-def locate (images : Images) (txs : List Transaction) : Option Start := do
-  let mut j : State := {ledger := {state := {}}}
-  for t in txs do
-    let .ok next := checkTx images j t | none
-    if t.deploy == some 0 then return ⟨j.ledger,t⟩
-    j := next
-  none
+def locate (images : Images) (txs : List Transaction) : Option Start :=
+  locateFrom images {ledger := {state := {}}} txs
 
 variable {σ : Type}
 

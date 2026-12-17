@@ -1,6 +1,5 @@
 import FormalEVM.CurveLP.Replay
-import FormalEVM.CurveLP.External
-import FormalEVM.IR.Auto.Batch.ProfileHistory
+import FormalEVM.CurveLP.Bootstrap
 
 /-! Exercise the actual specialized LP image against the Bounded source.
     Include two different instances and a successful child in a reverted
@@ -30,6 +29,33 @@ private def catalog : Leaf.Catalog LP.Scope :=
 private def covers := catalog.covers 303
 private def issue := call 101 "mint(address,uint256)" [101,100]
 private def setup := call 101 "set_minter(address)" [202]
+
+-- No balance or allowance may be introduced even at addresses which
+-- never occur in the replay. Check the storage domain and rollback guards.
+private def localInit (k : Nat) (v : UInt8 := 1) :=
+  let code : EVM.Bytes := [0x60,v,0x7f] ++ EVM.write 32 k ++ [0x55,0x00]
+  ProjectReplay.Shield.checkCreate CurveLP.Bootstrap.protectedKeys code ⟨0,101,303,0,1000000,[]⟩
+
+#guard localInit 0
+#guard localInit CurveLP.nameKey
+#guard !localInit (LP.units 0)
+#guard !localInit (LP.units (2^160-1))
+#guard !localInit (LP.limit 123 987)
+#guard !localInit (LP.units 1) 0
+
+private def initialized (issuer : Address) (frames : List Frame) : Bool := Id.run do
+  let .created code post _ := Creation.run CurveLP.init ⟨0,101,303,0,12000000,[]⟩ | return false
+  let entry := Creation.activate 303 code post {state := {}} {}
+  let scalar := CurveLP.Bootstrap.metadata issuer
+    "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18
+  return ProjectReplay.Shield.prepared CurveLP.Bootstrap.protectedKeys 303 scalar entry
+    (frames.map fun f => {frame := f, opening := some {}})
+
+#guard initialized 101 []
+#guard initialized 202 [setup]
+#guard !initialized 101 [setup]
+#guard !initialized 101 [issue]
+#guard !initialized 101 [{setup with gas := 2}]
 
 -- Inputs alone select the proof. Low gas and a static parent need no extra
 -- assumptions. Reject malformed ABI, value and unrelated LP methods.
