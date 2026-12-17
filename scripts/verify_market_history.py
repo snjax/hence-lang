@@ -58,7 +58,7 @@ def Required : Prop :=
   Registry.Certified registry init2 image2 ∧
   NetworkDelivery ∧
   installed trace ∧
-  ServiceTrace.firstDivergence images DSL.Exchange.Full.program layout initial trace = none{extra}
+  ServiceTrace.withLeaves images DSL.Exchange.Full.program layout initial trace [tokenModel] = none{extra}
 
 #eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
 end FormalEVM.Request

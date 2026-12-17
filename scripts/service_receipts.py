@@ -11,8 +11,8 @@ ROOT = verify.ROOT
 ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 
 MODULES = ("FormalEVM.Registry.Certified", "FormalEVM.IR.Auto.Batch.TokenPeer",
-           "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceTrace")
-SLICES_MODULES = (*MODULES, *service_network.MODULES, "FormalEVM.Market.Network")
+           "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceLeaves")
+SLICES_MODULES = (*MODULES, *service_network.MODULES, "FormalEVM.Market.NetworkPolicy")
 
 
 @dataclass(frozen=True)
@@ -72,6 +72,8 @@ def image0 := body
 def registry : Registry.Config := ⟨{roles}⟩
 {replay.definition()}
 {declarations}
+def tokenModel := ServiceTrace.token 1 (initial.map Prod.fst)
+
 def layout : ServiceTrace.Layout where
   slot
     | .scalar "token" => some 0
@@ -96,7 +98,10 @@ def prepare(files, directory, compare, model):
     replay = Replay(directory, ROLES, "Market", pairs)
     summary = dict(column="Market", transactions=len(replay.steps), nested=replay.nested,
                    gasUsed=replay.gas, addresses=replay.addresses,
-                   serviceModel=model)
+                   serviceModel=model,
+                   tokenModel=dict(check="ServiceTrace.withLeaves", model="DSL.Examples.Token",
+                                   instances=[role for role, idx in ROLES.items() if idx == 1],
+                                   scope="supplied trace only, direct and nested, sampled and written slots"))
     baseline = None
     if compare:
         declarations, comparison = original_data(directory, pairs, replay)
@@ -115,10 +120,16 @@ def batch(files, directory, *, base, total, compare=False):
         "service.installation.receipt creator {site}.target {site}.limit (by decide)",
         extra=f" (service : Market.Replay.Required {args})",
         properties=f"def serviceSpec := Market.Replay.networkSpec {args}",
-        prove="", root_proof="service.networkRule {site} rfl rfl")
+        prove="", root_proof="service.networkRule {site} rfl rfl",
+        extension=(f"Market.Replay.SlotAudits {args} serviceRoots plan launched World.Execution.Coverage.Ordinary",
+                   """service.slotAudits audits (fun d mem => linked d (subset mem))
+      (by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor)"""))
     summary["serviceNetwork"] = service_network.report(replay, ROLES, audit="ServiceReplay.Audit",
         guarantees=("ServiceReplay.AllOutcomes", "ServiceReplay.RevertHistory",
                     "ServiceReplay.FundedHistory"))
+    summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
+        theorem="Market.Replay.SlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
+        permits=["getter", "quote", "direct", "routed", "receive"], scope="persistent storage")
     expected = f"""
 open IR.Auto.Batch
 {values}
@@ -126,7 +137,7 @@ open IR.Auto.Batch
 def checkedService : Bool :=
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with
   | .error _ => false
-  | .ok p => (ServiceTrace.firstDivergence images p layout initial trace).isNone
+  | .ok p => (ServiceTrace.withLeaves images p layout initial trace [tokenModel]).isNone
 
 def Receipts : Prop :=
   TokenPeer.Installed init1 image1 ∧

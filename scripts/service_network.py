@@ -10,7 +10,8 @@ MODULES = ("FormalEVM.Proof.Bundle", "FormalEVM.IR.Auto.ServiceNetwork",
 OPEN = "open Proof IR.Auto.ServiceReplay\n"
 
 
-def generate(replay, roles, constructors, root_index, *, arguments, properties, prove, root_proof):
+def generate(replay, roles, constructors, root_index, *, arguments, properties, prove, root_proof,
+             extension=None):
     """Lift the caller's serviceSpec and root_proof to single and mixed histories."""
     names, items, receipts, roots = [], [], [], []
     for i, (role, image) in enumerate(roles.items()):
@@ -50,6 +51,11 @@ def generate(replay, roles, constructors, root_index, *, arguments, properties, 
         ctor = "cons_cons" if i in roots else "cons"
         members = f"(List.Sublist.{ctor} {names[i]} {members})"
     creator = account(replay.rows[0]["from"])
+    extra_goal, extra_proof = "", ""
+    if extension is not None:
+        claim, term = extension
+        extra_goal = f" ∧\n  {claim}"
+        extra_proof = f",\n    {term}"
     declarations = OPEN + f"def creator : World.Address := {creator}\n" + "".join(items) + f"""
 def plan : List Bundle.Item := [{", ".join(names)}]
 
@@ -85,7 +91,7 @@ def NetworkDelivery : Prop :=
   Bundle.Deployed creator settled plan launched ∧
   {goals} ∧
   ServiceRoots.Histories serviceRoots plan launched World.Execution.Coverage.Ordinary ∧
-  serviceSpec.Audits serviceRoots plan launched World.Execution.Coverage.Ordinary
+  serviceSpec.Audits serviceRoots plan launched World.Execution.Coverage.Ordinary{extra_goal}
 """
     valid = "Bundle.receiptsNil"
     for i in reversed(range(len(names))):
@@ -109,9 +115,10 @@ theorem networkDelivery {arguments} : NetworkDelivery := by
   have subset : serviceRoots ⊆ Request.plan := List.Sublist.subset {members}
   have shared := ServiceRoots.certify (cert.deployed settled free).installed linked subset
 {proofs}  have rules : ∀ d ∈ serviceRoots, serviceSpec.Rule d := {rules}
+  have audits := serviceSpec.audits shared rules
   exact ⟨by native_decide, cert, cert.deployed settled free,
     {calls},
-    shared, serviceSpec.audits shared rules⟩
+    shared, audits{extra_proof}⟩
 """
     return declarations, binding
 

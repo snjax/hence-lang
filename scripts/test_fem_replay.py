@@ -76,15 +76,20 @@ def check(report, folder, market, compare):
         (173, 190, 8162608) if market else (64, 47, 6117185))
     if market:
         network = replay["serviceNetwork"]
+        assert replay["tokenModel"] == dict(
+            check="ServiceTrace.withLeaves", model="DSL.Examples.Token", instances=["tokenA", "tokenB"],
+            scope="supplied trace only, direct and nested, sampled and written slots")
         assert network["roots"] == ["poolA", "poolB"] and network["deployments"] == 5
         assert "safeVisits" in network["interleaved"]["sufficientForStability"]
         assert any(".networkDelivery." in row["name"] for row in trust["additional"])
     if report["scope"] == "market-linked-slices":
+        assert network["interleaved"]["slotPolicy"]["theorem"] == "Market.Replay.SlotAudits"
         assert "ServiceReplay.FundedHistory" in network["interleaved"]["auditGuarantees"]
         assert "dependencies shares base" in replay["serviceModel"]
         assert any("checkedService" in row["claim"] for row in trust["additional"])
     elif market:
         assert report["scope"] == "Market.ModelDelivery"
+        assert any("ServiceTrace.withLeaves" in row["claim"] for row in trust["additional"])
         assert replay["serviceModel"] == "DSL.Exchange.Full.program"
     else:
         assert replay["lpModel"] == dict(
