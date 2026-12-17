@@ -22,7 +22,7 @@ import verify_market as market
 ROOT = verify.ROOT
 sys.path.insert(0, str(ROOT))
 MODULES = ("FormalEVM.IR.Auto.AtomicFactory", "FormalEVM.Market.Delivery",
-           "FormalEVM.IR.Auto.FactoryCreate", "FormalEVM.DSL.Json")
+           "FormalEVM.IR.Auto.FactoryRun", "FormalEVM.DSL.Json")
 
 
 def quantity(n, bits=64):
@@ -121,6 +121,7 @@ def Required : Prop :=
   IR.Auto.FactoryEntry.Lookup net.cfg codeFactory {lookup_base} ∧
   IR.Auto.FactoryEntry.Duplicate net.cfg codeFactory {sites["create"][1] + 18} ∧
   IR.Auto.FactoryEntry.ToCreate net.cfg codeFactory boot body {make} ∧
+  IR.Auto.FactoryRun.Creates net.cfg codeFactory boot body {make} ∧
   EVM.Deployment.run initFactory {sender} net.factory.val 0 1000000 [] =
     .created codeFactory (EVM.Deployment.initial net.factory.val []) {quantity(report["deploy"])} ∧
   checked net {sender} boot records = true
@@ -140,9 +141,11 @@ theorem delivered : Required :=
     have child : Proof.Inventory.Boot.checked IR.Auto.CreateBoot.emptyPlan
       IR.Auto.CreateBoot.noSlot boot body = true := by native_decide
     have guardOK : IR.Auto.GuardSlot.check codeFactory CREATE_PC = true := by native_decide
+    have toCreate := dispatch.toCreate (boot := boot) (rt := body) guardOK (by native_decide) child
     exact ⟨Market.delivery,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
-      dispatch.duplicate guardOK,dispatch.toCreate guardOK (by native_decide) child,
+      dispatch.duplicate guardOK,toCreate,
+      IR.Auto.FactoryRun.creates toCreate (by native_decide) (by native_decide),
       IR.Auto.CreateBoot.deploy_zero parent _ _ (by native_decide) (by decide),by native_decide⟩
 #print axioms delivered
 end FormalEVM.Request
@@ -175,7 +178,7 @@ def main():
     from backend.atomic_factory import build
     boot, code = build(next(market.images(files)), compact=args.compact)
     certify(files, boot, code, report, args.out)
-    print("Verified deployment, dispatch, rejection, lookup, duplicates, paths to CREATE and",
+    print("Verified deployment, dispatch, rejection, lookup, duplicates, creation paths through CALL and registration, and",
           len(report["calls"]), "concrete transactions")
 
 

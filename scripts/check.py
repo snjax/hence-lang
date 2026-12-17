@@ -1043,6 +1043,7 @@ AUTO_TESTS = (
     ("auto", "--full"),
     ("auto_routing",),
     ("auto_entry",),
+    ("atomic_tail",),
     ("auto_gas",),
     ("auto_leaf",),
     ("auto_instruction",),
