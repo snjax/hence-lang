@@ -153,6 +153,38 @@ def family(indices, inputs, modes, certificate, closed, client):
     return definition, check, claim, proof
 
 
+def _results(tag, images, roles, inputs, modes):
+    result = f"({NETWORK}.clientResult {inputs[0]})"
+    for i, address in roles:
+        args = f"{images} {tag} {i} {address} {inputs[i]}{modes[i]}"
+        result = f"({NETWORK}.combine {result}\n      ({NETWORK}.providerResult {args}))"
+    return result
+
+
+def automatic(indices, inputs, modes, names, prior, admission):
+    """Instantiate the receipt projections on arbitrary future calls, once per address."""
+    binders, records, roles = _deployments(indices)
+    tag = f"({SYMBOLIC}.history deploymentImages {records} rootDeploy)"
+    others, peers = _role_lists(roles, modes)
+    client = f"_root_.{names[0]}"
+    domains = f"({SYMBOLIC}.clientDomain {client}.methods rd0 wr0)"
+    resolve = f"{SYMBOLIC}.clientKeys"
+    for i, address in roles:
+        row = f"({SYMBOLIC}.providerDomain {address} _root_.{names[i]}.methods rd{i} wr{i})"
+        domains = f"({SYMBOLIC}.merge {domains}\n      {row})"
+        resolve = f"({SYMBOLIC}.both {resolve} {SYMBOLIC}.providerKeys)"
+    result = _results(tag, "deploymentImages", roles, inputs, modes)
+    claim = (f"(∀ {binders} : {SYMBOLIC}.Deploy,\n      {SYMBOLIC}.Automatic init0 image0 {others} "
+             f"{client}.init targets {records} rootDeploy {peers} {client}.methods rd0 wr0 "
+             f"{domains} {result})")
+    # Share the proofs of Family and StaticAdmission. All witnesses live inside
+    # Delivery's existential and are unified by the expected type.
+    proof = (f"({SYMBOLIC}.derive (fun prior admit {binders} => "
+             f"{SYMBOLIC}.automatic (admit {binders}) (prior {binders}) {resolve})\n"
+             f"      {prior[1]}\n      {admission[1]})")
+    return f"({prior[0]} ∧\n    {admission[0]} ∧\n    {claim})", proof
+
+
 class Replay:
     def __init__(self, workload, file, column):
         self.workload = workload
@@ -177,15 +209,13 @@ class Replay:
         others, images, peers, model, rule = _composition(
             roles, inputs, modes, certificate, tag, lambda pos, _: f"{tag}Start{pos}")
         proof = [f"theorem {tag}Ready : {ns}.available {images} {peers} {tag} = true := by {closed}"]
-        result = f"({ns}.clientResult {inputs[0]})"
+        result = _results(tag, images, roles, inputs, modes)
         keys = f"({ns}.clientKeys _root_.{names[0]}.methods Client.pairReadIds Client.pairWriteIds)"
         resolve = f"{ns}.resolveClient"
         for pos, (i, address) in enumerate(roles):
             start = f"{tag}Start{pos}"
             proof.append(f"theorem {start} : Batch.ProjectReplay.Bootstrap.starts {i} {address} "
                          f"{tag} = true := by {closed}")
-            args = f"{images} {tag} {i} {address} {inputs[i]}{modes[i]}"
-            result = f"({ns}.combine {result}\n      ({ns}.providerResult {args}))"
             keys = (f"({ns}.join {keys}\n      ({ns}.providerKeys {tag} {address} "
                     f"_root_.{names[i]}.methods Provider{i}.pairReadIds Provider{i}.pairWriteIds))")
             resolve = f"({ns}.Resolves.both {resolve} {ns}.resolveProvider)"

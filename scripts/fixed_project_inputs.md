@@ -74,22 +74,32 @@ under `--trust native`.
 
 ## Arbitrary future calls
 
-`Linked.lean` also delivers `ProjectSymbolic.StaticAdmission` alongside
-`ProjectSymbolic.Family`. Both use the same successful deployments, declared
-roles and constructor-selected addresses. Use
-[`StaticAdmission.journal`](../FormalEVM/IR/Auto/Batch/ProjectAdmission.lean)
-to obtain the linked journal and its audit for any finite list of calls
-satisfying `ProjectSymbolic.eligible`. The predicate checks only addresses,
-message fields and ABI-derived client allowance keys. It never executes a
-transaction or looks at a receipt.
+`Linked.lean` delivers
+[`ProjectSymbolic.Automatic`](../FormalEVM/IR/Auto/Batch/ProjectDirect.lean)
+for every finite sequence of direct calls after a fresh deployment. The
+constructors must succeed at distinct ordinary addresses with external
+creators and the client must select the declared provider addresses in
+order. The deployment prefix contains no intervening calls. Use
+`ProjectNetwork.Replayed` for a concrete history with provider setup calls
+before client creation.
 
-Each entry must call the client or a declared provider directly with zero
-value, no fee settlement and `keep = true`. Gas, caller, calldata, opening
-and static mode can vary. Malformed inputs and reverted calls are included.
-For a paired client the predicate checks key separation on client requests.
-For a scalar client this key set is empty. Provider and client DSL audits
-retain their own separation checks on actual visits, including nested calls.
-The original dynamic admission theorem remains available for other inputs.
+`ProjectSymbolic.directCalls` requires a zero-value call to the client or
+one of its declared providers, with code at that address, no fee settlement
+and `keep = true`. Gas, caller, calldata, opening and static mode may vary.
+The theorem takes no receipt, manually enumerated allowance keys or dynamic
+admission premise. It first derives the client's direct keys from the ABI,
+then obtains the actual journal and derives keys separately for each address
+from its direct and nested frames. Reverted frames still contribute keys.
+Malformed calldata is handled by the same ABI guards as the certificate.
+
+The result gives the client and each provider's DSL projection, including
+agreement with final storage, or exhibits two distinct ABI-derived pairs
+at one address with the same physical `LP.limit` slot. The latter case
+gives no DSL guarantee. Slot equality includes the table prefix, so it
+can occur even for different hash outputs. The concrete replay rejects
+such collisions. `ProjectSymbolic.Family` and
+[`StaticAdmission.journal`](../FormalEVM/IR/Auto/Batch/ProjectAdmission.lean)
+remain available for callers using the lower-level admission checks.
 
 This mode shares the Fixed replay envelope. Assume valid transactions,
 external senders, zero value, empty access lists, supplied deployment addresses
@@ -101,13 +111,14 @@ rejects the certificate.
 ## Regression checks
 
 ```sh
-lake build FormalEVM.IR.Auto.Batch.ProjectExecution FormalEVM.IR.Auto.Batch.ProjectAdmission
+lake build FormalEVM.IR.Auto.Batch.ProjectExecution FormalEVM.IR.Auto.Batch.ProjectDirect
 lake env lean --trust=0 scripts/TestProjectAdmission.lean
+lake env lean --trust=0 scripts/TestProjectDirect.lean
 lake env lean --trust=0 scripts/TestProjectExecution.lean
 python3 -B scripts/test_fixed_project_inputs.py --linked
 ```
 
 The linked test compares both independent execution reports with the original
 Anvil observations, allowance keys and gas. It also isolates a reverted child
-call, rejects an explicit scope missing its only key and checks that swapping
-provider roles fails.
+call alongside malformed client and provider inputs, rejects an explicit
+scope missing its only key and checks that swapping provider roles fails.

@@ -16,12 +16,19 @@ def invocations (xs : List ServiceReplay.Request) := xs.map Request.toInvocation
 /-- This subset of the general journal commits the actual EVM result of
 every request, including reverts. Gas is arbitrary. ETH transfers and fee
 settlement remain on the general journal path. -/
-def eligible (ds : List (Endpoint σ)) (r w : List Nat) (owner : Address)
+def directCalls (owner : Address)
     (declared : List (Nat × Address)) (xs : List ServiceReplay.Request) : Bool :=
   xs.all (fun i => i.frame.value == 0 && i.fee.isNone && i.keep &&
-    i.frame.codeAt == i.frame.owner && (owner :: declared.map Prod.snd).contains i.frame.owner) &&
-  PairScope.check (fun k => LP.limit k.1 k.2) (PairScope.collect ds r w
-    ((invocations xs).filter (fun i => i.frame.owner == owner)))
+    i.frame.codeAt == i.frame.owner && (owner :: declared.map Prod.snd).contains i.frame.owner)
+
+def rootKeys (ds : List (Endpoint σ)) (r w : List Nat) (owner : Address)
+    (xs : List ServiceReplay.Request) :=
+  PairScope.collect ds r w ((invocations xs).filter (fun i => i.frame.owner == owner))
+
+def eligible (ds : List (Endpoint σ)) (r w : List Nat) (owner : Address)
+    (declared : List (Nat × Address)) (xs : List ServiceReplay.Request) : Bool :=
+  directCalls owner declared xs &&
+  PairScope.check (fun k => LP.limit k.1 k.2) (rootKeys ds r w owner xs)
 
 private theorem ofSeries {net : List Bundle.Item} {xs : List ServiceReplay.Request}
     {receipts : List Outcome} {last : State}
@@ -132,7 +139,7 @@ theorem staticAdmission
   intro xs ok
   apply (ready.decides xs).mpr
   rw [← addr] at ok
-  simp only [eligible,List.all_eq_true,Bool.and_eq_true,List.contains_iff_mem,
+  simp only [eligible,directCalls,rootKeys,List.all_eq_true,Bool.and_eq_true,List.contains_iff_mem,
     beq_iff_eq,Option.isNone_iff_eq_none] at ok
   obtain ⟨inputs,keys⟩ := ok
   let calls := invocations xs

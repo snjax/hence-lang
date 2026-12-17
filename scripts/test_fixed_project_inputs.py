@@ -2,6 +2,7 @@
 import argparse
 from hashlib import sha256
 import json
+from shutil import copytree
 from pathlib import Path
 import subprocess
 import sys
@@ -150,6 +151,9 @@ def distinct_images(source, journal):
     assert claim.count("Batch.PairScope.Minimal ") == 2
     assert "ProjectSymbolic.StaticAdmission init0 image0 [(init1, image1), (init2, image2)]" in claim
     assert "List.all_nil, leaf1, leaf2, Bool.and_self" in proof
+    assert "ProjectSymbolic.Automatic init0 image0 [(init1, image1), (init2, image2)]" in claim
+    for pos, i in enumerate(ids):
+        assert f"providerDomain peer{pos}.addr _root_.Provider{i}DSL.Token.methods rd{i} wr{i}" in claim
     assert "def clientInputs" not in claim and binding.count("ProjectReplay.scopeReport ") == 3
     for i in (1, 2):
         assert f"def peerInputs{i} := ProjectReplay.requests trace0 {i}" in claim
@@ -165,7 +169,7 @@ def distinct_images(source, journal):
 
 
 def child_only(folder, oracle):
-    """A failed seed touches coinX by transferFrom, with no top-level token call."""
+    """Only the child of the failed seed contributes a key, even with malformed direct calls."""
     spec = json.loads((folder / "Pool.json").read_bytes())
     records = json.loads((folder / "PoolRequests.json").read_bytes())
     source, journal = folder / "Child.json", folder / "ChildRequests.json"
@@ -175,15 +179,20 @@ def child_only(folder, oracle):
     pool = creators[-1]["to"]
     seed = next(r for r, t in zip(records, oracle, strict=True) if t["ok"] and t["children"])
     assert seed["to"] == pool
-    journal.write_text(json.dumps([*creators, seed]))
+    # Neither the truncated client request nor the dirty address word on
+    # the provider may turn into a valid (owner, spender) pair.
+    short = seed | dict(input="0xdd62ed3e" + "00" * 63)
+    dirty = seed | dict(to=creators[0]["to"], input="0xdd62ed3e01" + "00" * 63)
+    journal.write_text(json.dumps([*creators, short, dirty, seed]))
     out = folder / "Child"
     command("build", source, out)
     history = json.loads((out / "project.json").read_bytes())["history"]
-    assert history["nested"] == 1 and history["execution"][-1]["status"] == "reverted"
+    assert history["nested"] == 1
+    assert all(row["status"] == "reverted" and row["logs"] == 0 for row in history["execution"][-3:])
     scope = history["scopes"]
     assert scope["client"]["allowances"] == []
     assert scope["provider1"]["allowances"] == [[seed["from"], pool]]
-    assert scope["provider1"]["roles"]["coinX"]["requests"] == 1
+    assert scope["provider1"]["roles"]["coinX"]["requests"] == 2
     assert scope["provider1"]["roles"]["coinY"] == dict(requests=0, allowances=[])
     narrow = folder / "other.json"
     narrow.write_text(json.dumps(dict(allowances=[[seed["from"], creators[0]["to"]]])))
@@ -199,6 +208,26 @@ def command(action, source, out, failure=None):
         assert proc.returncode and failure in proc.stdout and not out.exists(), proc.stdout[-2000:]
     else:
         assert not proc.returncode and "computed and checked" in proc.stdout, proc.stdout[-2000:]
+
+
+def reject_swapped_scope(reference):
+    """The verifier must not accept a different role even with a fresh source digest."""
+    with TemporaryDirectory() as tmp:
+        candidate = copytree(reference, Path(tmp) / "copy")
+        cert = candidate / "Linked.lean"
+        text = cert.read_text()
+        assert text.count("providerDomain peer0.addr ") == 1
+        cert.write_text(text.replace("providerDomain peer0.addr ", "providerDomain peer1.addr "))
+        audit = cert.with_suffix(".lean.trust.json")
+        facts = json.loads(audit.read_bytes())
+        facts["sourceProofSHA256"] = sha256(cert.read_bytes()).hexdigest()
+        audit.write_text(json.dumps(facts, indent=2, sort_keys=True) + "\n")
+        try:
+            project.compare(reference, candidate)
+        except ValueError as err:
+            assert "Linked.lean differs from independent rebuild" in str(err), err
+        else:
+            raise AssertionError("accepted another address's domain")
 
 
 def compare(out, journal, oracle, name):
@@ -233,6 +262,10 @@ def compare(out, journal, oracle, name):
         assert {entry["provider"] for entry in audit["additional"]} == {"native_decide"}
         text = cert.read_text()
         assert "ProjectSymbolic.StaticAdmission init0 image0" in text
+        assert "ProjectSymbolic.Automatic init0 image0" in text and "ProjectSymbolic.automatic " in text
+        assert text.count("ProjectSymbolic.providerDomain ") == (2 if name == "Pool" else 3)
+        for i in range(2 if name == "Pool" else 3):
+            assert f"providerDomain peer{i}.addr _root_.Provider1DSL.Token.methods rd1 wr1" in text
         assert "ProjectSymbolic.staticAdmission " in text and "fixed routed supplied" in text
         if cert.stem == "Linked":
             assert "def peerInputs1 := ProjectReplay.requests trace0 1" in text
@@ -242,6 +275,7 @@ def compare(out, journal, oracle, name):
             assert "Batch.PairScope.Contains " in text and "Batch.PairScope.Minimal " not in text
         assert all(token in text for token in ("ProjectNetwork.Replayed", "trace0Result.isSome = true",
                                                 "ProjectReplay.execute", "ProjectReplay.firstDivergence"))
+    reject_swapped_scope(out)
     print(f"{name}: {len(oracle)} transactions, {info['nested']} children, {sum(used)} gas")
 
 

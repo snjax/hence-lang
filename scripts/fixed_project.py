@@ -401,9 +401,10 @@ def run(action, source, directory, trust):
             compare(out, directory)
     print(f"Verified joint delivery for {len(plan.paths)} images and {len(plan.indices)} provider roles.")
     print("Fresh deployments require successful constructors, distinct roles, external creators "
-          "and matching DSL targets. Subsequent requests require admission and separated storage keys.")
-    print("ProjectSymbolic.eligible proves admission from the input list for direct zero-value calls "
-          "with no fee settlement, keep=true and separated client keys. See StaticAdmission.journal.")
+          "and matching DSL targets.")
+    print("ProjectSymbolic.Automatic checks arbitrary direct zero-value calls with keep=true and no fee "
+          "settlement. It derives the allowance keys and proves DSL projections or a storage-slot "
+          "collision between distinct pairs at one address.")
     if plan.checks:
         print("Additional independent checks", ", ".join(plan.checks))
     if plan.history and plan.history.replays:
