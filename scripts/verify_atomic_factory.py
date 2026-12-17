@@ -75,8 +75,8 @@ def records : List Row := [
 def Required : Prop :=
   Market.Delivery shares base actions boot body ∧
   Deployment initFactory codeFactory ∧
-  Proof.Inventory.Boot.receipt emptyPlan noSlot initFactory codeFactory
-    net.factory.val 0 1000000 [] =
+  Installation boot body ∧
+  EVM.Deployment.run initFactory {sender} net.factory.val 0 1000000 [] =
     .created codeFactory (EVM.Deployment.initial net.factory.val []) {quantity(report["deploy"])} ∧
   checked net {sender} boot records = true
 
@@ -89,11 +89,10 @@ open IR.Auto.AtomicFactory
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required :=
-  ⟨Market.delivery,deploy (by native_decide),by
-    unfold Proof.Inventory.Boot.receipt
-    dsimp only
-    rw [if_pos rfl, EVM.Deployment.install, if_neg (by native_decide), if_neg (by native_decide)]
-    exact congrArg (EVM.Deployment.Receipt.created _ _) (by native_decide),by native_decide⟩
+  by
+    have parent : IR.Auto.CreateBoot.checked initFactory codeFactory = true := by native_decide
+    exact ⟨Market.delivery,IR.Auto.CreateBoot.deploy parent,install (by native_decide),
+      IR.Auto.CreateBoot.deploy_zero parent _ _ (by native_decide) (by decide),by native_decide⟩
 #print axioms delivered
 end FormalEVM.Request
 """

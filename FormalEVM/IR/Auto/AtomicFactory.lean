@@ -1,5 +1,5 @@
 import FormalEVM.DSL.AtomicFactory
-import FormalEVM.Proof.Inventory.Boot
+import FormalEVM.IR.Auto.CreateBoot
 import FormalEVM.World.LocalCreate
 import FormalEVM.IR.Auto.ServiceJournal
 
@@ -8,18 +8,20 @@ import FormalEVM.IR.Auto.ServiceJournal
     are supplied independently. A failed step is never a missing observation. -/
 namespace FormalEVM.IR.Auto.AtomicFactory
 open DSL.AtomicFactory World World.Execution
-open Proof.Inventory
-
-def emptyPlan : DSL.Inventory.Scheme := ⟨"Factory",[],[],[]⟩
-def noSlot (_ : String) := 0
 
 def Deployment (boot code : Bytes) := ∀ sender addr value gas access,
   EVM.Deployment.run boot sender addr value gas access =
-    Boot.receipt emptyPlan noSlot boot code addr value gas access
+    CreateBoot.receipt boot code addr value gas access
 
-theorem deploy {boot code : Bytes} (h : Boot.checked emptyPlan noSlot boot code = true) :
-    Deployment boot code := fun s a v g l =>
-  Boot.runFresh h s a v g l ⟨by simp [emptyPlan],by simp [emptyPlan]⟩
+def Installation (boot code : Bytes) := ∀ (p : Process) (off : Nat) (rest : List Nat),
+  CreateBoot.Ready p → (image p)[p.cpu.pc]?.getD 0 = 0xf0 →
+  p.cpu.stack = 0 :: off :: boot.length :: rest →
+  EVM.slice p.cpu.memory off boot.length = boot →
+  LocalCreate.step p = CreateBoot.result p off rest boot code
+
+theorem install {boot code : Bytes}
+    (h : Proof.Inventory.Boot.checked CreateBoot.emptyPlan CreateBoot.noSlot boot code = true) :
+    Installation boot code := fun _ _ _ => CreateBoot.step h
 
 structure Setup where
   gas : Nat
