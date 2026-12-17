@@ -71,6 +71,31 @@ private def nested := [token,router,forward,deploy]
 #guard !Bootstrap.starts 1 303 nested
 #guard !go [token,router,{forward with children := []},deploy]
 
+-- A second instance sees a valid direct call and a disjoint nested tree.
+private def secondApprove := {approve with target := 505}
+private def disjoint := [token,second,router,forward,secondApprove,deploy]
+#guard go disjoint [(1,303),(1,505)]
+#guard Bootstrap.starts 1 505 disjoint
+#guard Bootstrap.before 505 disjoint == [(setup secondApprove).frame]
+#guard !Bootstrap.starts 1 303 disjoint
+#guard !go [token,second,router,{forward with children := []},deploy] [(1,505)]
+
+-- A second relay reaches 303 only at depth two. Both levels appear in the
+-- checked flat receipt, so checking only immediate children would be unsafe.
+private def outerCode := EVM.write 15 0x365f5f375f5f365f5f6101945af100
+private def extended := images ++ [image outerCode]
+private def outer := {router with deploy := some 3,target := 606,result := .returned outerCode}
+private def twice := {forward with
+  target := 606,used := 48740
+  children := ⟨.call 0,606,404,data,.returned []⟩ :: forward.children}
+private def deep (call : Transaction) := [token,second,router,outer,call,deploy]
+#guard go (deep twice) [(1,303),(1,505)] extended
+#guard (locate extended (deep twice)).any fun d =>
+  d.peers.state.current 303 202 == 12 && d.peers.state.current 505 202 == 0
+#guard Bootstrap.starts 1 505 (deep twice)
+#guard !Bootstrap.starts 1 303 (deep twice)
+#guard !go (deep {twice with children := twice.children.take 1}) [(1,303)] extended
+
 #print axioms Bootstrap.created
 #print axioms ProjectNetwork.linked
 end TestProjectNetwork

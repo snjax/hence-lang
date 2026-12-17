@@ -30,30 +30,50 @@ theorem callEffect (kind : t.deploy = none) (ok : checkTx images j t = .ok k) :
   cases pair
   exact ⟨_,actual,rfl,by simpa using trace⟩
 
-private theorem quiet (tree : Watched Executed j p a) (empty : a.observed = p.observations)
+/-- Any first visit to the protected owner from a foreign frame also executes
+    the protected address. DELEGATECALL retains its parent's owner. The
+    observed addresses therefore suffice even across nested delegation. -/
+private theorem awayTree (tree : Watched Executed j p a)
+    (absent : ∀ v ∈ a.observed, v.frame.codeAt ≠ x)
     (away : p.env.owner ≠ x) (init : p.journal.ledger.state.current x = j.ledger.state.current x) :
     a.pending.ledger.state.current x = j.ledger.state.current x := by
   induction tree with
   | next move _ ih =>
     have h := Gate.localStep move
-    exact ih (empty.trans (historyNext move).symm) (h.owner ▸ away)
+    exact ih absent (h.owner ▸ away)
       ((h.foreign _ away.symm).persistent.trans init)
   | halt stop =>
     simp only [close]; split <;> first | assumption | rfl
-  | @enter j p t a b move _ _ child rest _ _ =>
-    obtain ⟨visits,seen,_⟩ := rest.observations
-    have hist := historyEnter move
-    have len := congrArg List.length (empty.symm.trans seen)
-    simp [resume,Calls.finishCall,hist] at len
+  | @enter j p t a b move _ _ _ rest child tail =>
+    have call := Calls.entered (Gate.localEnter move).1
+    obtain ⟨_,seen,_⟩ := rest.observations
+    have branch : ∀ v ∈ (⟨t.msg.kind,t.child,b.exit,b.gasLeft⟩ :: b.observed),
+        v.frame.codeAt ≠ x := by
+      rw [seen] at absent
+      exact fun _ m => absent _ (List.mem_append_left _ (List.mem_append_right _ m))
+    have other : t.child.owner ≠ x := fun h => branch _ (.head _) (Gate.route call.dispatch away h)
+    refine tail absent (by change t.suspended.env.owner ≠ x; rw [call.owner]; exact away) ?_
+    change (b.finish t.suspended.journal).ledger.state.current x = _
+    unfold Attempt.finish
+    split
+    · have entry := Gate.entry_frozen call (Gate.Intact.refl x p.journal.ledger).toFrozen
+      exact (child (fun v m => branch v (.tail _ m)) other rfl).trans (entry.persistent.trans init)
+    · rw [call.touch]
+      exact init
 
-theorem noChange (kind : t.deploy = none) (ok : checkTx images j t = .ok k)
-    (empty : t.children = []) (away : t.target ≠ x) :
+theorem unvisited (kind : t.deploy = none) (ok : checkTx images j t = .ok k)
+    (absent : t.children.all (fun c => c.target != x) = true) (away : t.target ≠ x) :
     k.ledger.state.current x = j.ledger.state.current x ∧ k.ledger.code = j.ledger.code := by
   obtain ⟨o,ran,rfl,h⟩ := callEffect kind ok
   obtain ⟨_,tree,code⟩ := watchRun (protect := Executed) (fun _ h => h) rfl ran
-  rw [empty,List.map_eq_nil_iff] at h
-  exact ⟨quiet (x := x) (j := entry j t) tree h away rfl,code⟩
+  rw [← h] at absent
+  exact ⟨awayTree (x := x) (j := entry j t) tree
+    (fun v m => bne_iff_ne.mp (List.all_eq_true.mp absent _ (List.mem_map_of_mem m))) away rfl,code⟩
 
+theorem noChange (kind : t.deploy = none) (ok : checkTx images j t = .ok k)
+    (empty : t.children = []) (away : t.target ≠ x) :
+    k.ledger.state.current x = j.ledger.state.current x ∧ k.ledger.code = j.ledger.code :=
+  unvisited kind ok (by simp [empty]) away
 
 private theorem settled {u : State} (tree : Watched Executed u p a) :
     a.finish u = a.pending := by
@@ -62,15 +82,15 @@ private theorem settled {u : State} (tree : Watched Executed u p a) :
   | halt _ => simp [close,Attempt.finish]; split <;> simp_all
   | enter _ _ _ _ _ _ ih => exact ih
 
-/-- Direct calls to other owners must have no child frames. Replaying the
-    receipt first checks this claim against the actual execution. -/
+/-- Allow arbitrary foreign interactions whose checked receipts exclude
+    the protected address at every depth, including reverted calls. -/
 def linear (x : Address) : List Transaction → Bool
   | [] => false
   | t :: ts =>
     match t.deploy with
     | some 0 => t.target != x
     | some (_+1) => t.target != x && linear x ts
-    | none => (t.target == x || t.children.isEmpty) && linear x ts
+    | none => (t.target == x || t.children.all (fun c => c.target != x)) && linear x ts
 
 def before (x : Address) : List Transaction → List Frame
   | [] => []
@@ -138,7 +158,8 @@ theorem follow (found : locateFrom images j ts = some d) (checked : linear x ts 
           change j.ledger.state.current t.target = st.current
           rw [same,initial]
       next other =>
-        obtain ⟨stable,codes⟩ := noChange kind ok (checked.1.resolve_left other) other
+        obtain ⟨stable,codes⟩ := unvisited (x := x) kind ok
+          (by simpa using checked.1.resolve_left other) other
         exact ih found checked.2 ((congrFun codes _).trans installed) (stable.trans initial)
 
 /-- Find the selected constructor by its actual role and address. The same
