@@ -15,17 +15,17 @@ contract Permissions (s, msg) {
   view balanceOf(owner : address) : uint256 => s.balance owner
 
   external joinPool(n : uint256) =>
-    update s { balance[msg.sender] += n, total += n }
+    update s { balance[msg.sender] += n, total = ? }
 
   external leavePool(n : uint256) =>
-    update s { balance[msg.sender] -= n, total -= n }
+    update s { balance[msg.sender] = ?, total -= n }
   external send(dst : address, n : uint256) : bool =>
-    update s { balance[msg.sender] -= n, balance[dst] += n }
+    update s { balance[msg.sender] -= n, balance[dst] = ? }
 
   external approve(spender : address, n : uint256) : bool =>
     update s { limits[msg.sender, spender] = n } emit Approval(msg.sender, spender, n)
 
   external transferFrom(owner : address, dst : address, n : uint256) : bool =>
-    update s { balance[owner] -= n, balance[dst] += n, limits[owner, msg.sender] -= n unless max }
+    update s { balance[owner] -= n, balance[dst] = ?, limits[owner, msg.sender] -= n unless max }
     emit Transfer(owner, dst, n)
 }

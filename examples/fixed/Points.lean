@@ -15,6 +15,6 @@ contract Points (s, msg) {
   view balanceOf(owner : address) : uint256 => s.balances owner
 
   external transfer(dst : address, n : uint256) : bool =>
-    update s { balances[msg.sender] -= n, balances[dst] += n }
+    update s { balances[msg.sender] -= n, balances[dst] = ? }
     emit Transfer(msg.sender, dst, n)
 }

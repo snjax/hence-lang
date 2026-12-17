@@ -151,7 +151,7 @@ contract Grants (s, msg) {
   external grant(delegate : address, units : uint256) =>
     update s { permissions[msg.sender, delegate] = units }
   external draw(source : address, target : address, units : uint256) =>
-    update s { permissions[source, msg.sender] -= units unless max, shares[target] += units, shares[source] -= units }
+    update s { permissions[source, msg.sender] -= units unless max, shares[target] += units, shares[source] = ? }
 }
 """)
     spec = account_package.model(other, legacy=True)

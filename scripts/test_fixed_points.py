@@ -26,6 +26,44 @@ def check(source, package, *, typed):
     print(f"{source.stem} local deployment, totality and gas verified", flush=True)
 
 
+def conservation():
+    # Compile all refusals in one process. A different parse failure does
+    # not count as a rejection by the inference rule.
+    cases = [
+        ("", "credits[src] -= n, credits[dst] = ?", "expected one matching invariant"),
+        ("invariant sumsTo a.deposits a.issued", "credits[src] -= n, credits[dst] = ?",
+         "expected one matching invariant"),
+        ("invariant sumsTo a.credits a.issued invariant sumsTo a.credits a.cap",
+         "credits[src] -= n, credits[dst] = ?", "expected one matching invariant"),
+        ("invariant sumsTo a.credits a.issued", "credits[src] = ?, credits[dst] = ?",
+         "expected exactly one explicit delta"),
+        ("invariant sumsTo a.credits a.issued", "credits[src] -= n, credits[dst] = ?, issued -= n",
+         "ambiguous balance change"),
+        ("invariant sumsTo a.credits a.issued", "credits[src] = n, issued = ?",
+         "expected a balance change with += or -="),
+    ]
+    source = "import FormalEVM.DSL.Fixed.Balances\nopen FormalEVM DSL.Fixed DSL.Fixed.Concise\n"
+    for i, (law, writes, _) in enumerate(cases):
+        source += f"""
+contract Negative{i} (a, ctx) {{
+  state credits, deposits : Nat[address]
+  state issued, cap : Nat
+  {law}
+  external move(src : address, dst : address, n : uint256) =>
+    update a {{ {writes} }}
+}}
+"""
+    try:
+        views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
+    except RuntimeError as exc:
+        reasons = [reason for _, _, reason in cases]
+        if str(exc).count("error: ") != len(cases) or any(
+                str(exc).count("error: " + reason) != reasons.count(reason) for reason in reasons):
+            raise
+    else:
+        raise AssertionError("accepted unconstrained or ambiguous balance changes")
+
+
 def reject_shifted(package):
     # Regenerate the image and all witnesses with a consistent but misplaced
     # transfer. Only replay against the unchanged DSL should detect the shift.
@@ -56,6 +94,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         check(SOURCE, folder / "points", typed=True)
+        conservation()
         other = folder / "Credits.lean"
         other.write_text(SOURCE.read_text().replace("contract Points", "contract Credits")
                          .replace("initial : uint256", "").replace("initial", "7")

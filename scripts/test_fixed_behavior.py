@@ -81,12 +81,18 @@ def quick():
     shares = "  view totalShares() : uint256 => s.supply\n"
     assert POOL.count(shares) == POOL.count(" unless max") == POOL.count("emit Transfer(owner, dst, n)") == 1
     with_supply = POOL.replace(shares, shares + shares.replace("totalShares", "totalSupply"))
+    implicit = (POOL.replace("shares[dst] += n", "shares[dst] = ?")
+                .replace("supply += ax", "supply = ?")
+                .replace("supply += minted", "supply = ?")
+                .replace("supply -= burned", "supply = ?"))
+    assert implicit.count("= ?") == 5
     # Check the interfaces elaborated from the DSL. A mutation must pass
     # exact ABI equality before it can fail the behavior check.
     extended = "#guard Earlier.abi.methods.length == 13\n#guard Later.abi.methods.length == 14"
     same = "#guard Earlier.abi = Later.abi"
     check_variants([(COUNT, NEW), (COUNT, reordered), (event, event), (CACHE, more),
-                    (address, appended, same), (ack(COUNT), ack(NEW)), (POOL, with_supply, extended)])
+                    (address, appended, same), (ack(COUNT), ack(NEW)), (POOL, with_supply, extended),
+                    (POOL, implicit, same)])
     # Even with identical ABI and bounds, an address cannot become a Nat.
     try:
         check_variants([(address, CACHE, same)], layout_only=True)

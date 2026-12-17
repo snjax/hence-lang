@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Fixed.CheckedMath
-import FormalEVM.DSL.Fixed.Syntax
+import FormalEVM.DSL.Fixed.Conserve
 
 namespace FormalEVM.DSL.Fixed.Concise
 open Lean
@@ -209,6 +209,8 @@ macro_rules
     checkParams #[s,c] keys
     let decls ← keys.mapM fun name => do
       pure (mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope name.getId))
+    let defs ← defs.mapM (inferUpdates s ps)
+    let ms ← ms.mapM (inferUpdates s ps)
     let mut helpers : Array Transition := #[]
     for row in defs do
       let `(wireTransition| internal $name:ident ($args:ident,*) $[: $rt:ident]? => $b) := row
@@ -281,4 +283,3 @@ macro_rules
     return mkNullNode (cmds ++ #[events.raw,init.raw,apiDecl.raw,stop.raw])
 
 end FormalEVM.DSL.Fixed.Concise
-
