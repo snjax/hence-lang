@@ -82,7 +82,7 @@ theorem Classification.exactException (h : Classification p ds gs encode j a f g
       | staticViolation writes ro fail =>
         cases Option.some.inj (actual.symm.trans fail)
         exact ⟨rfl,.inr ⟨free,d,mem,hit,allow,g,group,member,.inr ⟨writes,ro⟩⟩⟩
-      | rejected bill | returned _ _ bill =>
+      | rejected bill | explained _ bill | returned _ _ bill =>
         obtain ⟨_,_,charge⟩ := bill
         exact under (charge.exhausted (by simp) actual ex)
 

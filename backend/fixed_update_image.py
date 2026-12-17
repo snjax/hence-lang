@@ -407,7 +407,7 @@ def _literal_keys(methods, updates, getters, expected, weights, match, zero_perc
     candidates = {n: gain for n in getattr(getters, "pairs", ())}
     if type(updates) is fixed_updates.Updates:
         for name, row in updates.rows.items():
-            if "pairBase" in row:
+            if "pairBase" in row and not row.get("errors"):
                 candidates[name] = (gain * (100 - zero_percent) // 100
                                     if row["tests"] and fixed_updates.indexed_log(row) else gain)
     if not candidates:
@@ -432,7 +432,7 @@ def _literal_keys(methods, updates, getters, expected, weights, match, zero_perc
             if calls * counts[methods[name][0]] * gain >= volume * cost}
 
 
-def _fold_pair_keys(image, names, selected, reuse_window=False, *, size_keys=False):
+def _fold_pair_keys(image, names, selected, reuse_window=False, *, size_keys=False, excluded=()):
     """Replace the exact key mask expression before label relocation."""
     arms = {label + ".body:": name for name, label in names.items()}
     order = iter(selected) if isinstance(selected, tuple) else None
@@ -443,6 +443,11 @@ def _fold_pair_keys(image, names, selected, reuse_window=False, *, size_keys=Fal
             name = arms[op]
         if op == "OR" and folded[-4:] == ["KECCAK", "1", "161", "SHL"]:
             use_literal = next(order, False) if order is not None else name in selected
+            if name in excluded:
+                # Typed pair denials use a fixed two-word memory prefix.
+                # Still consume the replay hint for this physical site.
+                folded.append(op)
+                continue
             if size_keys:
                 # Each pair hash appends exactly two words to empty memory.
                 # MSIZE supplies 32 for MSTORE, then 64 for KECCAK and the
@@ -652,6 +657,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     typed = {name for name, row in updates.rows.items() if fixed_updates.needs_sequence(row)}
+    guarded_pairs = {name for name, row in updates.rows.items() if "pairBase" in row and row.get("errors")}
     sources = {}
     replay_stack = (match_code is not None and (not guarded or isinstance(getters, fixed.PairGetters))
                     and fixed_stack.hint(match_code))
@@ -690,7 +696,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 costs[name] = costs.get(name, 0) + saved
 
         if literals or compact_pairs or size_keys:
-            _fold_pair_keys(image, names, literals, compact_pairs, size_keys=size_keys)
+            _fold_pair_keys(image, names, literals, compact_pairs, size_keys=size_keys, excluded=guarded_pairs)
 
         if windows:
             image = fixed_stack.schedule(image, names, getters, joins, private_return=not guarded)

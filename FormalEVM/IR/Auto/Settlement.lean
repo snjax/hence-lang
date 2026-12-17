@@ -64,6 +64,11 @@ theorem metered {acts : Bool} (h : Metered j f acts prog) (actual : run j f = so
     rcases charge.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩
     · exact .exceptional rfl rfl
     · exact .rejected [] none rfl rfl
+  | explained msg bill =>
+    obtain ⟨_,_,charge⟩ := bill
+    rcases charge.current actual with ⟨_,rfl⟩ | ⟨_,rfl⟩
+    · exact .exceptional rfl rfl
+    · exact .rejected [] (some msg) rfl rfl
 
 theorem remote {held : Bool} (h : Remote.Handles j f held Q obs prog (some o)) :
     Settlement prog o := by

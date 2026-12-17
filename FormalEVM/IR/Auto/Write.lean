@@ -34,8 +34,8 @@ theorem idleSlot (free : j.ledger.state.transient f.owner 0 = 0) :
   simp only [writeTransient,same]
 
 def At (j : State) (f : World.Frame) (pc : Nat) (xs : List Nat) (t : Storage.State)
-    (Q : LocalPost) (held : Bool) (ack : Bool := false) :=
-  Suffix j f ⟨pc,xs,[]⟩ (inside held j f t) (observeLocal j f Q) ack
+    (Q : LocalPost) (held : Bool) (ack : Bool := false) (denial : EVM.Bytes := []) :=
+  Suffix j f ⟨pc,xs,[]⟩ (inside held j f t) (observeLocal j f Q) ack denial
 
 theorem At.localOp {next g v : Nat} {ys : List Nat} {u : Storage.State}
     (tail : At j f next ys u Q held ack)

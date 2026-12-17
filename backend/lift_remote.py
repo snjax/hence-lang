@@ -107,6 +107,15 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
                 raise ValueError(f"arithmetic underflow at pc {pc}")
             name, dest, nxt = match
             return f"(.calc .{name} {dest} {walk(nxt, stack[:-2] + (None,), seen)})"
+        if op == 0x20:
+            if extent != 64 or stack[-2:] != (64, 0):
+                raise ValueError(f"expected KECCAK over two words at pc {pc}")
+            return f"(.op .hashPair {walk(nxt, stack[:-2] + (None,), seen)})"
+        if op in (0x17, 0x19):
+            pop, hint = (2, "bor") if op == 0x17 else (1, "inv")
+            if len(stack) < pop:
+                raise ValueError(f"underflow at pc {pc}")
+            return f"(.op .{hint} {walk(nxt, stack[:-pop] + (None,), seen)})"
         if op in (0x02, 0x1b, 0x1c):
             if len(stack) < 2:
                 raise ValueError(f"arithmetic underflow at pc {pc}")

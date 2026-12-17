@@ -39,7 +39,35 @@ def _memory(hints):
     return "[" + ", ".join(steps) + "]"
 
 
-def _path(code, pc, stack, visited, fuel, terminal, ops, effects, query, reject, calculation, size):
+def _prefix(hints):
+    """Split typed guards from a conventional memory-path continuation."""
+    # Each pair contains the jump target and the taken arm. The fall-through
+    # continues in the parent list. Keep plain memory paths in the old IR.
+    prefix = next((i for i, op in enumerate(hints) if isinstance(op, tuple)), None)
+    if prefix is not None:
+        dest, yes = hints[prefix]
+        tree = f"(.branch {dest} {_prefix(hints[prefix+1:])} {_prefix(yes)})"
+        steps = hints[:prefix]
+    elif hints and hints[-1] == ".reason":
+        tree = ".reason"
+        steps = hints[:-1]
+    else:
+        return f"(.tail {_memory(hints)})"
+    for op in reversed(steps):
+        if op.startswith((".deny ", ".calc ")):
+            raise ValueError("checked arithmetic before an error guard")
+        tree = f"(.step ({op}) {tree})"
+    return tree
+
+
+def reasons(code, pc, *, terminal, ops, effects, reject, calculation):
+    hints, _, _ = _path(code, pc, (), set(), 1024, terminal, ops, effects, False,
+                        reject, calculation, 0, reasons=True)
+    return _prefix(hints)
+
+
+def _path(code, pc, stack, visited, fuel, terminal, ops, effects, query, reject, calculation, size,
+          reasons=False):
     stack = list(stack)
     visited = set(visited)
     hints = []
@@ -88,9 +116,13 @@ def _path(code, pc, stack, visited, fuel, terminal, ops, effects, query, reject,
                 # Each successor inherits the same memory, stack and ancestors.
                 # Charge the whole tree, including each copy of a shared tail.
                 yes, _, cost = _path(code, dest, stack, visited, fuel - used, terminal, ops,
-                                     effects, query, reject, calculation, size)
+                                     effects, query, reject, calculation, size, reasons)
                 used += cost
-                hint = f".branch {dest} {_memory(yes)}"
+                hint = (dest, yes) if reasons else f".branch {dest} {_memory(yes)}"
+        elif op == 0xfd and reasons:
+            if len(stack) < 2:
+                raise ValueError(f"underflow at pc {pc}")
+            return hints + [".reason"], True, used
         elif op == 0x56:
             if not stack or stack[-1] is None:
                 raise ValueError(f"nonconstant jump or underflow at pc {pc}")

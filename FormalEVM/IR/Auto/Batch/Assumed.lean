@@ -126,7 +126,7 @@ private theorem filterEffect {d : Endpoint σ} {mode : Mode σ}
     have metered := checked.metered calls
     generalize Remote.program d a j f = prog at metered effect ⊢
     cases metered with
-    | returned | rejected => exact effect
+    | returned | rejected | explained => exact effect
     | staticViolation _ _ ex =>
       cases Option.some.inj (actual.symm.trans ex)
       exact .abort rfl rfl

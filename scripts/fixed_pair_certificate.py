@@ -29,27 +29,40 @@ theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots
     (Safe := fun s => condition s ∧ pairBase s = fun _ _ => 0) initial"""
 
 
-def coverage(dsl, out, pairs, param, projection):
+def coverage(dsl, out, pairs, param, projection, *, native_hashes=False):
     read_ids, write_ids = pairs
     mode = "" if out.guarded else " false"
     # WidthGuard verifies the separate or fused guards before the memory trace.
     paths = ",\n".join(lift.read_memory(out.code, lift.width_tests(out.code, out.body_pc[i])[1]) for i in read_ids)
-    changes = ",\n".join(lift.guarded(out.code, out.body_pc[i], arithmetic=True,
-                                      memory_arithmetic=True) for i in write_ids)
+    traces = []
+    for i in write_ids:
+        try:
+            path = lift.guarded(out.code, out.body_pc[i], arithmetic=True, memory_arithmetic=True)
+            traces.append(("inl", path))
+        except ValueError:
+            traces.append(("inr", lift.guarded_reason(out.code, out.body_pc[i])))
+    mixed = any(tag == "inr" for tag, _ in traces)
+    changes = ",\n".join(f".{tag} {tr}" if mixed else tr for tag, tr in traces)
+    catalog = (f"def pairErrors : List ErrorDecl := declared_errors {dsl.removeprefix('_root_.')}\n"
+               if mixed else "")
+    suffix = "Trace" if mixed else ""
+    errors = " errors pairErrors" if mixed else ""
+    if mixed and native_hashes:
+        errors += " nativeHashes"
     return f"""def pairReadIds : List Nat := {read_ids}
 def pairWriteIds : List Nat := {write_ids}
 def pairPaths : List Emit := [{paths}]
-def pairChanges : List WidthGuard.Trace := [{changes}]
+{catalog}def pairChanges : List {"PairWrites" if mixed else "WidthGuard"}.Trace := [{changes}]
 theorem pairQueries : ∀ d ∈ pick {dsl}.methods pairReadIds, PairQuery.Linked pairBase code router d{mode} :=
   PairQuery.{"certify" if out.guarded else "certifyAt"} (indices := pairReadIds) (queries := pairPaths) pairBase entries destinations
     wired rfl (by decide +kernel) (by replay_pair_reads)
-theorem pairSemantics : obligations (PairWrites.Implements events slots pairBase)
+theorem pairSemantics : obligations (PairWrites.Implements{suffix} events slots pairBase)
     (pick {dsl}.methods pairWriteIds) pairChanges := by
-  replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase]
+  replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase]{errors}
 theorem pairUpdates : ∀ d ∈ pick {dsl}.methods pairWriteIds,
     PairWrites.Linked events slots pairBase code router d{mode} :=
-  PairWrites.certify pairWriteIds pairChanges entries destinations wired
-    rfl (by verify_guard_paths) pairSemantics
+  PairWrites.certify{suffix} pairWriteIds pairChanges entries destinations wired
+    rfl (by {"decide +kernel" if mixed else "verify_guard_paths"}) pairSemantics
 theorem boundedPairs : DSL.Fixed.Stable (fun a => ∀ x y, pairBase a x y < 2^256) {dsl}.methods := by
   verify_pair_bounds pairBase
 theorem unchangedPairs : PairInvariant.Preserves pairBase

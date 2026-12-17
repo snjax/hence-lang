@@ -241,7 +241,7 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
 
 theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
-    (safe : match op with | .store => held = true | .log _ | .logFrom .. | .hashPair => False | _ => True)
+    (safe : match op with | .store => held = true | .log _ | .logFrom .. => False | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
@@ -276,7 +276,7 @@ theorem Through.self (tail : Through j f held transport (pc+1) (f.owner.val::xs)
 
 theorem Through.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
-    (safe : match op with | .store => held = true | .log _ | .logFrom .. | .hashPair => False | _ => True)
+    (safe : match op with | .store => held = true | .log _ | .logFrom .. => False | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
@@ -329,7 +329,7 @@ theorem At.mstore {v k : Nat}
 
 theorem At.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)
-    (safe : match op with | .store => held = true | .log _ | .logFrom .. | .hashPair => False | _ => True)
+    (safe : match op with | .store => held = true | .log _ | .logFrom .. => False | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)

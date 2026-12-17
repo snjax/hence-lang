@@ -247,6 +247,22 @@ def guarded(code, start, *, arithmetic=False, memory_arithmetic=False):
     return f"⟨[{','.join(tests)}], {path}⟩"
 
 
+def guarded_reason(code, start):
+    """Read width checks, a local guard tree and its memory continuation."""
+    tests, pc = width_tests(code, start)
+    if code.startswith(LOCAL, pc):
+        pc += len(LOCAL)
+        terminal = (STOP, ACK)
+    elif code.startswith(ACQUIRE, pc):
+        pc += len(ACQUIRE)
+        terminal = (RELEASE, LOCAL + ACK)
+    else:
+        raise ValueError("expected transient acquire or static guard")
+    path = lift_emit.reasons(code, pc, terminal=terminal, ops=OPS, effects=EFFECTS,
+                             reject=REJECT, calculation=calculation)
+    return f"⟨[{','.join(tests)}], {path}⟩"
+
+
 def guarded_module(namespace, code, starts, *, name, arithmetic=False, memory_arithmetic=False):
     paths = ",\n   ".join(guarded(code, pc, arithmetic=arithmetic, memory_arithmetic=memory_arithmetic)
                            for pc in starts)

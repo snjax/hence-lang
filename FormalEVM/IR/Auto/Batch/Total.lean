@@ -21,7 +21,7 @@ theorem Metered.existsReceipt {acts : Bool} {prog : Flow (DSL.Fixed.Result σ)}
     (h : Metered j f acts prog) : ∃ o, run j f = some o := by
   cases h with
   | staticViolation _ _ failure => exact ⟨_,failure⟩
-  | returned _ _ bill | rejected bill =>
+  | returned _ _ bill | rejected bill | explained _ bill =>
     obtain ⟨_,_,charge⟩ := bill
     exact charge.existsReceipt
 

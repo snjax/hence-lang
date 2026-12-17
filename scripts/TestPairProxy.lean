@@ -75,7 +75,19 @@ example : Replies [custom [],custom [7]] := by verify_proxy_replies
 example : ¬ Replies [custom [1,2]] := by
   fail_if_success have bad : Replies [custom [1,2]] := by verify_proxy_replies
   intro accepted
-  exact (by decide : ¬ 2 ≤ 1) (accepted _ (List.mem_cons_self ..) 0 ⟨1,1,1⟩ [])
+  exact (by decide : ¬ 32 * 2 ≤ 32) (accepted _ (List.mem_cons_self ..) 0 ⟨1,1,1⟩ [])
+
+-- A selector alone fits a one-word proxy. Adding even one argument
+-- requires a larger reply buffer, despite the single-word success ABI.
+def guarded (decl : ErrorDecl) (args : List Nat) :=
+  ackAction "write" [] fun n _ => show Flow (Result Nat) from do
+    requireOr (n ≠ 0) decl args
+    unchanged n
+
+example : Replies [guarded ⟨"Empty",[]⟩ []] := by verify_proxy_replies
+example : True := by
+  fail_if_success have bad : Replies [guarded ⟨"Empty",[.scalar .uint]⟩ [0]] := by verify_proxy_replies
+  trivial
 
 -- Collision probes use the same comparator as the real version slot.
 example : protects [(200,301)] cell = false := by native_decide

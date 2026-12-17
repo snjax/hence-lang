@@ -595,7 +595,7 @@ theorem scanClassified {j : State} {a : σ} {f : World.Frame} {o : Outcome} {pos
         refine empty charge fun _ ok => ⟨d,mem,hit,allow,?_⟩
         rw [eq]
         exact fun _ _ => ⟨r,rfl,localDone d mem hit allow r eq ok⟩
-      | rejected bill =>
+      | rejected bill | explained _ bill =>
         obtain ⟨_,_,charge⟩ := bill
         exact empty charge (by intro; contradiction)
       | staticViolation _ _ fail =>
