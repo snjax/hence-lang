@@ -71,7 +71,9 @@ def main():
         network = report["serviceNetwork"]
         assert network["deployments"] == 5 and network["roots"] == ["poolA", "poolB"]
         assert not network["oneRootPerHistory"] and not network["transactionFees"]
-        assert network["auditScope"] == "singleRoot"
+        assert network["auditScope"] == "singleRootAndStableProjections"
+        assert network["interleaved"]["auditGuarantees"] == ["Market.Audit", "Exchange.Represents"]
+        assert "LP.Separate" in network["interleaved"]["auditRequires"]
         assert network["interleaved"]["projectionRequires"] == ["ServiceRoots.Stable"]
         assert "Coverage.Network" in network["interleaved"]["guarantees"]
         assert any(".networkDelivery." in f["name"] for f in trust["additional"])

@@ -120,22 +120,27 @@ def certify(files, directory, out, *, compare=False, model=False):
     print(f"Market, Token and Registry certified. Finite replay verified {len(replay.steps)} receipts, "
           f"{replay.nested} nested calls and {replay.gas} gas with ETH settlement.")
     print("CREATE plan and interleaved execution verified for both Market instances. "
-          "The DSL audit covers eligible histories at each fixed root.")
-    network_report = dict(
+          "Each stable projection has its own DSL audit.")
+    summary["serviceNetwork"] = network_report(replay)
+    if baseline:
+        print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
+    return abi.encode(), summary, audit.report
+
+
+def network_report(replay, *, audit="Market.Audit"):
+    return dict(
         creator=replay.rows[0]["from"], firstNonce=0, deployments=len(ROLES),
         roots=[name for name, i in ROLES.items() if i == 0], oneRootPerHistory=False,
         initialBalances="afterCreatePrefix", transactionFees=False,
         interleaved=dict(requires=["Request.payable", "ServiceRoots.Admits", "Coverage.Ordinary"],
                          guarantees=["driveJournal", "order", "codePreserved", "Coverage.Network",
                                      "ServiceNetwork.Observed"],
-                         projectionRequires=["ServiceRoots.Stable"]),
-        auditScope="singleRoot",
+                         projectionRequires=["ServiceRoots.Stable"],
+                         auditRequires=["Market.Replay.Inputs", "LP.Separate", "ServiceRoots.Stable"],
+                         auditGuarantees=[audit, "Exchange.Represents"]),
+        auditScope="singleRootAndStableProjections",
         requires=["LP.Separate", "Request.payable", "Market.Replay.Inputs", "Coverage.Ordinary"],
-        guarantees=["driveJournal", "Market.Audit", "Exchange.Represents", "ServiceNetwork.Observed"])
-    summary["serviceNetwork"] = network_report
-    if baseline:
-        print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
-    return abi.encode(), summary, audit.report
+        guarantees=["driveJournal", audit, "Exchange.Represents", "ServiceNetwork.Observed"])
 
 
 if __name__ == "__main__":
