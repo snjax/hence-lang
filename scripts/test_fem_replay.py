@@ -82,6 +82,10 @@ def check(report, folder, market, compare):
         assert replay["serviceNetwork"]["roots"] == ["poolA", "poolB"]
         assert replay["serviceModel"] == "DSL.Exchange.Full.program"
     else:
+        assert replay["lpModel"] == dict(
+            check="LeafReplay.firstDivergence", model="DSL.CurveLP.program", methods=13,
+            scope="supplied trace only, direct and nested, sampled and written slots",
+            excluded=["set_name"])
         assert replay["activation"] == dict(theorem="ProjectReplay.FromActivation", transaction=5,
                                              address=replay["addresses"]["pool"],
                                              calls="arbitrary direct invocations",
@@ -94,7 +98,8 @@ def check(report, folder, market, compare):
                                                  accounting="ProjectReplay.TokenAccounting",
                                                  scope="sampled coin balances and allowances or checked extension",
                                                  excluded="LP accounting"))
-        for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.checkBooks"):
+        for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.checkBooks",
+                           "LeafReplay.firstDivergence"):
             assert any(check_name in row["claim"] for row in trust["additional"])
     if compare:
         assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),

@@ -58,7 +58,14 @@ def requests (txs : List Transaction) (index : Nat) : List PairScope.Request :=
         some ⟨c.sender, match c.kind with | .call n => n | _ => 0, c.input⟩
       else none
 
-def checkTx (images : Images) (j : State) (t : Transaction) : Except String State := do
+/-- An annotating executor must erase to the unmodified World machine,
+    including when execution is unsupported. -/
+structure Runner (α : Type) where
+  invoke : State → World.Frame → Option (Outcome × α)
+  erase : ∀ j f, (invoke j f).map Prod.fst = World.Execution.run j f
+
+def checkUsing {α : Type} (runner : Runner α)
+    (images : Images) (j : State) (t : Transaction) : Except String (State × Option α) := do
   if Calls.precompile t.target || j.ledger.code t.sender != [] then
     throw "invalid account"
   if let some i := t.deploy then
@@ -70,14 +77,14 @@ def checkTx (images : Images) (j : State) (t : Transaction) : Except String Stat
     if code != image || t.result != .returned code then throw "runtime differs"
     if gas != t.used then throw s!"creation used {gas} gas"
     if post.logs != t.logs || !t.children.isEmpty then throw "creation effects differ"
-    return Creation.activate t.target code post j.ledger {}
+    return (Creation.activate t.target code post j.ledger {},none)
   if j.ledger.code t.target == [] then throw "no runtime"
   let intrinsic := t.input.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
   if t.limit < intrinsic then throw "intrinsic gas"
   let o : Opening := {
     timestamp := t.now
     warm := fun a => a == t.sender || a == t.target || Calls.precompile a }
-  let some a := World.Execution.run (o.enter j)
+  let some (a,trace) := runner.invoke (o.enter j)
       ⟨t.target, t.target, t.sender, 0, t.input, t.limit - intrinsic, false⟩
     | throw "unsupported execution"
   if a.exit != t.result then throw "exit differs"
@@ -87,7 +94,14 @@ def checkTx (images : Images) (j : State) (t : Transaction) : Except String Stat
   let gross := t.limit - a.gasLeft
   let gas := gross - EVM.Storage.cappedRefund gross post.refund
   if gas != t.used then throw s!"call used {gas} gas"
-  return a.pending
+  return (a.pending,some trace)
+
+def ordinary : Runner Unit where
+  invoke j f := (World.Execution.run j f).map fun o => (o,())
+  erase j f := by cases World.Execution.run j f <;> rfl
+
+def checkTx (images : Images) (j : State) (t : Transaction) : Except String State :=
+  (checkUsing ordinary images j t).map Prod.fst
 
 def firstFailure (images : Images) (txs : List Transaction) : Option (Nat × String) := Id.run do
   let mut j : State := {ledger := {state := {}}}

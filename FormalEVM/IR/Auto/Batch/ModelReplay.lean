@@ -81,15 +81,22 @@ def checkStorage (m : Model σ) (s : σ) (read : Nat → Nat) : Except String Un
 /-- Rejection is explicit for any transaction on which the DSL cannot be
 replayed. In particular an underfunded EVM call cannot satisfy a successful
 source transition. Peers use their ordinary bytecode certificates. -/
-def firstDivergence (images : Images) (m : Model σ) (txs : List Transaction) :
+def monitor {α β : Type} (runner : Runner α)
+    (initial : β) (visit : Transaction → State → Option α → β → Except String β)
+    (checkFinal : β → Option String) (images : Images) (m : Model σ) (txs : List Transaction) :
     Option (Nat × String) := Id.run do
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical, d)
   let mut j : State := {ledger := {state := {}}}
+  let mut books := initial
   let mut client : Option (Address × σ) := none
   for (t, i) in txs.zipIdx 1 do
-    match checkTx images j t with
+    match checkUsing runner images j t with
     | .error msg => return some (i,msg)
-    | .ok next => j := next
+    | .ok (next,trace) =>
+      j := next
+      match visit t j trace books with
+      | .error msg => return some (i,msg)
+      | .ok b => books := b
     if t.deploy == some 0 then
       if client.isSome then return some (i,"duplicate client")
       let args := decode (m.ctor.inputs.flatMap Field.layout).length t.input
@@ -103,6 +110,11 @@ def firstDivergence (images : Images) (m : Model σ) (txs : List Transaction) :
     if let some (a,s) := client then
       if let .error msg := checkStorage m s (j.ledger.state.current a) then
         return some (i,msg)
-  return if client.isNone then some (0,"missing client") else none
+  if client.isNone then return some (0,"missing client")
+  return (checkFinal books).map fun msg => (txs.length,msg)
+
+def firstDivergence (images : Images) (m : Model σ) (txs : List Transaction) :
+    Option (Nat × String) :=
+  monitor ordinary () (fun _ _ _ _ => .ok ()) (fun _ => none) images m txs
 
 end FormalEVM.IR.Auto.Batch.ProjectReplay

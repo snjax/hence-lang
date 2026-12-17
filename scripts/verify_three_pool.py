@@ -88,7 +88,7 @@ def receipts(folder):
 
 
 def build_replay():
-    lake_build.build("FormalEVM.IR.Auto.Batch.ModelReplay", "FormalEVM.IR.Auto.Batch.MixedTokens")
+    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.IR.Auto.Batch.MixedTokens")
 
 
 def replay_report(history, trust):
@@ -102,7 +102,11 @@ def replay_report(history, trust):
                                        accounting="ProjectReplay.TokenAccounting",
                                        scope="sampled coin balances and allowances or checked extension",
                                        excluded="LP accounting"))
-    return dict(**history.report(), activation=activation, certificateSHA256=trust["sourceProofSHA256"])
+    lp = dict(check="LeafReplay.firstDivergence", model="DSL.CurveLP.program", methods=13,
+              scope="supplied trace only, direct and nested, sampled and written slots",
+              excluded=["set_name"])
+    return dict(**history.report(), activation=activation, lpModel=lp,
+                certificateSHA256=trust["sourceProofSHA256"])
 
 
 def trace_binding(history):
@@ -110,7 +114,7 @@ def trace_binding(history):
     # exact bytes even when the caller supplied different peer image files.
     definition, claim, _, _ = history.render(
         0, ROLES, PROVIDERS, "DSL.ThreePool", "native_decide", targets="ThreePool.peerAddresses",
-        slots="ThreePool.storage")
+        slots="ThreePool.storage", replay="Batch.LeafReplay.firstDivergence [lpModel]")
     coins = literal("init1", peer_image(ROOT / "backend/token.creation.hex"))
     lp = literal("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
     defs = ("open IR.Auto IR.Auto.Batch\ndef init0 := boot\ndef image0 := body\n"
@@ -118,14 +122,14 @@ def trace_binding(history):
     addresses = history.workload.addresses
     rows = [f"⟨{addresses['lp']},lpImage,some lpTags⟩",
             *(f"⟨{addresses[key]},coinImage,none⟩" for key in ROLES[1:])]
-    defs += """def lpTags : List Nat :=
-  (DSL.CurveLP.program.abi.functions.filter (fun h => h.name != "set_name")).map
-    (fun h => EVM.methodID h.canonical)
+    defs += """def lpModel := CurveLP.Replay.model 2 trace0
+  "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0
+def lpTags := LeafReplay.tags lpModel
 def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
     creators = {t["role"]: int(t["from"], 16) for t in history.workload.trace if t["type"] == "CREATE"}
     books = [f"⟨{addresses[key]},{creators[key]}⟩" for key in ROLES[1:]]
     defs += "def books : List ProjectReplay.Book := [" + ", ".join(books) + "]\n"
-    statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ {claim}) ∧
+    statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ lpTags.length = 13 ∧ {claim}) ∧
   ProjectReplay.FromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     (Timed.Calls.AssetsAccounted CurveLP.External.profile) [(init1,image1),(init2,image2)] trace0 ∧
@@ -148,7 +152,7 @@ def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
   · native_decide
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
 """
-    return ("import FormalEVM.IR.Auto.Batch.ModelReplay\n"
+    return ("import FormalEVM.CurveLP.Replay\n"
             "import FormalEVM.IR.Auto.Batch.MixedTokens\n", defs, statement, proof)
 
 

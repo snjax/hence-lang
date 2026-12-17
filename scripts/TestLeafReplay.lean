@@ -1,0 +1,97 @@
+import FormalEVM.CurveLP.Replay
+import FormalEVM.CurveLP.Code
+
+/-! Exercise the actual specialized LP image against the Bounded source.
+    Include two different instances and a successful child in a reverted
+    parent. Reusing the pending state on rollback must be detected. -/
+namespace TestLeafReplay
+open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+
+private def lp := CurveLP.Replay.model 2 []
+  "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0
+
+private def boot (j : State) (books : Books) (token : Address) : Except String (State × Books) := do
+  let .created code post gas := Creation.run CurveLP.init ⟨0,101,token,0,12000000,[]⟩
+    | throw "creation failed"
+  if code != CurveLP.code then throw "runtime differs"
+  let t : ProjectReplay.Transaction :=
+    ⟨some 2,101,token,[],12000000,gas,0,.returned code,post.logs,[]⟩
+  let next := Creation.activate token code post j.ledger {}
+  return (next, ← inspect [lp] t next none books)
+
+private def call (sender : Address) (sig : String) (xs : List Nat) : World.Frame :=
+  ⟨303,303,sender,0,EVM.write 4 (EVM.methodID sig) ++ xs.flatMap (EVM.write 32),200000,false⟩
+
+private def series : List World.Frame := [
+  call 101 "mint(address,uint256)" [101,100],
+  call 101 "name()" [], call 101 "symbol()" [], call 101 "decimals()" [],
+  call 101 "minter()" [], call 101 "totalSupply()" [],
+  call 101 "transfer(address,uint256)" [102,10],
+  call 101 "approve(address,uint256)" [103,7],
+  call 103 "transferFrom(address,address,uint256)" [101,104,4],
+  call 101 "allowance(address,address)" [101,103],
+  call 101 "balanceOf(address)" [104],
+  call 101 "burnFrom(address,uint256)" [101,1],
+  call 101 "set_minter(address)" [202]]
+
+private def rejected {α : Type} (x : Except String α) (reason : String) : Except String Unit := do
+  let .error msg := x | throw s!"accepted {reason}"
+  if msg != reason then throw msg
+
+private def exercise : Except String Unit := do
+  let (j,bs) ← boot {ledger := {state := {}}} [] 303
+  let (j,bs) ← boot j bs 404
+  if (tags lp).length != 13 || !(tags lp).all (fun s => series.any (fun f => EVM.read 4 f.data == s))
+    then throw "missing coverage"
+  let mut state := j
+  let mut books := bs
+  for f in series do
+    let entry := Opening.enter {} state
+    let some (o,node) := LeafReplay.run entry f | throw "unsupported execution"
+    if !o.exit.success then throw s!"failed selector {EVM.read 4 f.data}"
+    books ← visit 10 books node
+    state := o.pending
+  let some i := books.lookup 303 | throw "missing instance"
+  let some other := books.lookup 404 | throw "missing second instance"
+  if DSL.LP.allowance (ServiceState.read i.book) 101 103 != 3 ||
+    DSL.LP.balance (ServiceState.read i.book) 104 != 4 ||
+    DSL.LP.supply (ServiceState.read other.book) != 0 then throw "wrong final book"
+  let entry := Opening.enter {} state
+  let mint := call 101 "mint(address,uint256)" [101,5]
+  let some (fail,node) := LeafReplay.run entry mint | throw "unsupported mint"
+  if fail.exit.success then throw "accepted former issuer"
+  let _ ← visit 10 books node
+  let f := {mint with sender := 202}
+  let some (o,child) := LeafReplay.run entry f | throw "unsupported mint"
+  if !o.exit.success then throw "rejected new issuer"
+  -- Forward calldata to 303, discard its result and revert. The child's
+  -- successful mint must still be checked, including its Transfer event.
+  let forward : Bytes := [0x36,0x5f,0x5f,0x37,0x5f,0x5f,0x36,0x5f,0x5f,
+    0x61,0x01,0x2f,0x5a,0xf1,0x50,0x5f,0x5f,0xfd]
+  let parent := {f with owner := 202,codeAt := 202,sender := 101}
+  let code := entry.ledger.code
+  let parentEntry := {entry with ledger := {entry.ledger with
+    code := fun a => if a == 202 then forward else code a}}
+  let some (rollback,tree) := LeafReplay.run parentEntry parent | throw "unsupported parent"
+  let .frame _ _ _ [(.call 0,.frame _ _ effect [])] := tree | throw "missing mint"
+  if !effect.exit.success || rollback.exit != .reverted [] then throw "invalid rollback"
+  let restored ← visit 10 books tree
+  let some first := restored.lookup 303 | throw "lost leaf"
+  if first.book != i.book then throw "child state leaked"
+  rejected (visit 10 books (.frame entry parent {o with exit := .reverted []} [(.call 0,child)]))
+    "leaf slot 1 differs"
+  rejected (visit 10 books (.frame entry parent rollback [(.call 0,
+    .frame entry f {o with exit := .returned []} [])])) "leaf output differs"
+  rejected (invoke i f o.exit []) "leaf logs differ"
+  rejected (invoke i f (.returned []) o.pending.ledger.state.logs) "leaf output differs"
+  rejected (invoke i (call 101 "set_name(string,string)" []) (.reverted []) [])
+    "unsupported leaf selector"
+  let alias := {lp with
+    slot := fun _ => some (LP.units 101)
+    observed := [.field "units" 101,.field "units" 102]}
+  rejected (storage {i with model := alias} (entry.ledger.state.current 303)) "invalid or aliased leaf slot"
+  rejected (storage i (fun n => if n == LP.limit 101 103 then 4 else entry.ledger.state.current 303 n))
+    s!"leaf slot {LP.limit 101 103} differs"
+
+example : exercise.toOption.isSome = true := by native_decide
+end TestLeafReplay

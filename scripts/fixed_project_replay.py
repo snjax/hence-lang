@@ -96,7 +96,7 @@ class Replay:
                     gasUsed=sum(self.used))
 
     def render(self, index, fields, indices, client, closed, *, targets="targets",
-               slots="Client.slots", tables=False):
+               slots="Client.slots", tables=False, replay="Batch.ProjectReplay.firstDivergence"):
         tag = f"trace{index}"
         peers = ", ".join(f"({i}, {self.workload.addresses[f]})"
                           for f, i in zip(fields, indices, strict=True))
@@ -109,7 +109,7 @@ class Replay:
                 model = (f"(Batch.ProjectReplay.withTables {model} Client.accountBase Client.pairBase "
                          f"{ids} {tag})")
             return (f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
-                    f"Batch.ProjectReplay.firstDivergence [{images}] {model} {tag} = none")
+                    f"{replay} [{images}] {model} {tag} = none")
 
         # Required quantifies the table ids of the same PairCertificate. Only
         # the proof module has the compiled witnesses that instantiate them.
