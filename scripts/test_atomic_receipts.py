@@ -17,6 +17,11 @@ def controls(report, files, boot, code):
     retry = txs["retry"]
     for path, value in [
         (("first",), report["factory"]),
+        (("calls", "warmBoth", "tx", "accessList"), []),
+        (("calls", "warmToken", "tx", "accessList", 0, "storageKeys", 0), "0x01"),
+        (("calls", "warmToken", "tx", "accessList", 0, "address"), "0x" + "02" * 21),
+        (("calls", "warmToken", "tx", "accessList", 0, "storageKeys"), [True]),
+        (("calls", "warmToken", "tx", "accessList", 0), {"storageKeys": []}),
         (("creationBytes",), len(boot) + 1),
         (("runtimeBytes",), len(code) - 1),
         (("calls", "retry", "frame"), retry["frame"] - 1),
@@ -42,6 +47,16 @@ def accepts := checked net {sender} boot
 def retry : Row := {verifier.row(retry, address)}
 #guard accepts records
 """]
+
+    # Preserve the intrinsic fee, lengths and every reported field. A different
+    # key changes the child's SLOAD charge, invalidating the measured history.
+    for label in ("warmToken", "warmFactory", "warmBothOOG", "warmDuplicates", "warmRegistry"):
+        changed = deepcopy(txs[label])
+        for entry in changed["tx"]["accessList"]:
+            entry["storageKeys"] = ["0x" + "ff" * 32 for _ in entry["storageKeys"]]
+        index = list(txs).index(label)
+        altered = verifier.row(changed, address)
+        guards.append(f"#guard !(accepts (records.set {index} {altered}))")
 
     # Each failed parent can be retried from the same initial state. A
     # successful installation is mandatory, even in these shorter controls.

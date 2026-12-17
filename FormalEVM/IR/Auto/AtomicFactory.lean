@@ -41,6 +41,7 @@ structure Row where
   reply : Bytes
   created : Option Child
   setup : Option Child
+  access : EVM.Deployment.AccessList := []
 
 structure Network where
   cfg : Config
@@ -62,10 +63,8 @@ def seed (net : Network) (sender : Address) : Snapshot :=
     nonce := fun a => if a == net.factory || a == sender then 1 else 0
     code := fun a => if a == net.factory then net.code else []}}}
 
-def request (reg : Address) (r : Row) : ServiceReplay.Request :=
-  {frame := ⟨reg,reg,r.sender,r.value,r.data,r.gas - ServiceReplay.Request.intrinsic r.data,false⟩
-   fee := some 0
-   opening := some {warm := fun a => a == reg || a == r.sender || Calls.precompile a || a == 0}}
+def request (reg : Address) (r : Row) : Option ServiceReplay.Request :=
+  ServiceReplay.Request.funded r.sender reg r.value r.data r.gas 0 0 r.access (some 0)
 
 /-- Inspect every pool created so far and every registry key in the history,
     including keys used only by unsuccessful transactions. -/
@@ -133,7 +132,7 @@ private def childrenMatch (boot code : Bytes) : Nat → Process → Option Child
 def advance (net : Network) (childBoot : Bytes) (keys : List Nat) (s : Snapshot) (r : Row) :
     Option Snapshot := do
   let f := net.factory
-  let i := request f r
+  let i ← request f r
   let addr := EVM.Create.address f (s.state.ledger.nonce f)
   guard (i.limit == r.gas && decide (i.payable s.state) && vacant s.state addr)
   -- Only a permitted deployment can enter a child, even on rollback.
