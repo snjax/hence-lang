@@ -160,6 +160,12 @@ private theorem replay (ok : Valid images peers client)
       simp only [List.map_cons,List.mem_cons,not_or] at outside
       exact (other x outside.2).trans (kept x outside.1).1
 
+theorem located {d : Start} (ok : Valid images peers client)
+    (found : locate images (history images peers client) = some d) :
+    d.tx = client.tx images := by
+  obtain ⟨l,hit,_⟩ := replay (j := {ledger := {state := {}}}) ok (fun _ _ => ⟨rfl,rfl,rfl⟩)
+  exact congrArg Start.tx (Option.some.inj (found.symm.trans hit))
+
 theorem available (ok : Valid images peers client)
     (accepted : images.all (fun i => Coverage.accepts i.2) = true) :
     ProjectNetwork.available images (roles peers) (history images peers client) = true := by

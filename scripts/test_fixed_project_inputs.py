@@ -148,6 +148,8 @@ def distinct_images(source, journal):
     _, claim, proof, binding, _ = project.link.assemble(items, fields, ids, "native", [],
                                                         rules=plan.rules, observed=history)
     assert claim.count("Batch.PairScope.Minimal ") == 2
+    assert "ProjectSymbolic.StaticAdmission init0 image0 [(init1, image1), (init2, image2)]" in claim
+    assert "List.all_nil, leaf1, leaf2, Bool.and_self" in proof
     assert "def clientInputs" not in claim and binding.count("ProjectReplay.scopeReport ") == 3
     for i in (1, 2):
         assert f"def peerInputs{i} := ProjectReplay.requests trace0 {i}" in claim
@@ -230,6 +232,8 @@ def compare(out, journal, oracle, name):
         assert audit["sourceProofSHA256"] == sha256(cert.read_bytes()).hexdigest()
         assert {entry["provider"] for entry in audit["additional"]} == {"native_decide"}
         text = cert.read_text()
+        assert "ProjectSymbolic.StaticAdmission init0 image0" in text
+        assert "ProjectSymbolic.staticAdmission " in text and "fixed routed supplied" in text
         if cert.stem == "Linked":
             assert "def peerInputs1 := ProjectReplay.requests trace0 1" in text
             assert text.count("Batch.PairScope.Minimal ") == (2 if name == "Pool" else 1)

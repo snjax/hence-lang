@@ -93,11 +93,16 @@ def role_evidence(pos, i, direct):
     return member, policy
 
 
+def _role_lists(roles, modes):
+    others = "[" + ", ".join(f"(init{i}, image{i})" for i in modes) + "]"
+    peers = "[" + ", ".join(f"({i}, {address})" for i, address in roles) + "]"
+    return others, peers
+
+
 def _composition(roles, inputs, modes, certificate, tag, starts):
     """One proof tree for arbitrary deployments and concrete call histories."""
-    others = "[" + ", ".join(f"(init{i}, image{i})" for i in modes) + "]"
+    others, peers = _role_lists(roles, modes)
     images = f"((init0, image0) :: {others})"
-    peers = "[" + ", ".join(f"({i}, {address})" for i, address in roles) + "]"
     model = f"({NETWORK}.main {inputs[0]})"
     rule = f"({NETWORK}.clientRule {certificate})"
     for pos, (i, address) in enumerate(roles):
@@ -111,12 +116,29 @@ def _composition(roles, inputs, modes, certificate, tag, starts):
     return others, images, peers, model, rule
 
 
-def family(indices, inputs, modes, certificate, closed, client):
-    """No concrete trace, no trusted addresses or imported initial storage."""
+def _deployments(indices):
     deployments = [f"peer{j}" for j in range(len(indices))]
     binders = " ".join(["rootDeploy", *deployments])
     records = "[" + ", ".join(deployments) + "]"
     roles = [(i, d + ".addr") for i, d in zip(indices, deployments, strict=True)]
+    return binders, records, roles
+
+
+def static_admission(indices, modes, certificate, client):
+    """Admit arbitrary future direct calls without running a journal prefix."""
+    binders, records, roles = _deployments(indices)
+    others, peers = _role_lists(roles, modes)
+    leaves = ", ".join(f"leaf{i}" for i in modes)
+    claim = (f"(∀ {binders} : {SYMBOLIC}.Deploy,\n      {SYMBOLIC}.StaticAdmission init0 image0 {others} "
+             f"{client}.init targets {records} rootDeploy {peers} {client}.methods rd0 wr0)")
+    proof = (f"(fun {binders} => {SYMBOLIC}.staticAdmission {certificate} fixed routed supplied "
+             f"(by simp only [images, List.all_cons, List.all_nil, {leaves}, Bool.and_self]) rfl supportedImages)")
+    return claim, proof
+
+
+def family(indices, inputs, modes, certificate, closed, client):
+    """No concrete trace, no trusted addresses or imported initial storage."""
+    binders, records, roles = _deployments(indices)
     tag = f"({SYMBOLIC}.history deploymentImages {records} rootDeploy)"
     others, images, peers, model, rule = _composition(
         roles, inputs, modes, certificate, tag,

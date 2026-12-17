@@ -69,9 +69,27 @@ already includes its children. The report is regenerated during verification.
 initcode and runtime. Lean executes the transactions, then independently
 checks role bindings, client DSL results, tracked storage and events, and the
 network theorem for the deployed providers and client. Admission and key
-separation are checked on the concrete trace. The theorem for arbitrary future
-journals still requires its own premises. Native computation is trusted under
-`--trust native`.
+separation are checked on the concrete trace. Native computation is trusted
+under `--trust native`.
+
+## Arbitrary future calls
+
+`Linked.lean` also delivers `ProjectSymbolic.StaticAdmission` alongside
+`ProjectSymbolic.Family`. Both use the same successful deployments, declared
+roles and constructor-selected addresses. Use
+[`StaticAdmission.journal`](../FormalEVM/IR/Auto/Batch/ProjectAdmission.lean)
+to obtain the linked journal and its audit for any finite list of calls
+satisfying `ProjectSymbolic.eligible`. The predicate checks only addresses,
+message fields and ABI-derived client allowance keys. It never executes a
+transaction or looks at a receipt.
+
+Each entry must call the client or a declared provider directly with zero
+value, no fee settlement and `keep = true`. Gas, caller, calldata, opening
+and static mode can vary. Malformed inputs and reverted calls are included.
+For a paired client the predicate checks key separation on client requests.
+For a scalar client this key set is empty. Provider and client DSL audits
+retain their own separation checks on actual visits, including nested calls.
+The original dynamic admission theorem remains available for other inputs.
 
 This mode shares the Fixed replay envelope. Assume valid transactions,
 external senders, zero value, empty access lists, supplied deployment addresses
@@ -83,7 +101,8 @@ rejects the certificate.
 ## Regression checks
 
 ```sh
-lake build FormalEVM.IR.Auto.Batch.ProjectExecution
+lake build FormalEVM.IR.Auto.Batch.ProjectExecution FormalEVM.IR.Auto.Batch.ProjectAdmission
+lake env lean --trust=0 scripts/TestProjectAdmission.lean
 lake env lean --trust=0 scripts/TestProjectExecution.lean
 python3 -B scripts/test_fixed_project_inputs.py --linked
 ```
