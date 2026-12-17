@@ -1,15 +1,31 @@
-import FormalEVM.IR.Auto.Batch.JournalReplay
+import FormalEVM.IR.Auto.Batch.JournalPartition
 import FormalEVM.IR.Auto.Batch.TransactionReport
 
-/-! Diagnostics only. Describe the actual calls from the same deployment and
-    request terms as the delivery theorem. No result is an input to the replay. -/
+/-! Diagnostics only. Project labels and receipt data from one execution of
+    the deployment and requests in the statement. The proof checks its own
+    execution independently and never uses any of these numbers as input. -/
 namespace FormalEVM.IR.Auto.Batch.JournalReplay
 open Lean World
+
+def reportSamples (a : Deployment) (samples : List Sample) : Json :=
+  Json.mkObj [("deployGas", toJson (a.creates.map (·.used))),
+    ("calls", toJson (samples.map fun q => ProjectReplay.summaryTx q.tx q.keep))]
 
 def report (d : Option Deployment) (xs : List ServiceReplay.Request) : Json := Id.run do
   let some a := d | return .null
   let some (samples, _) := play a.entry xs | return .null
-  return Json.mkObj [("deployGas", toJson (a.creates.map (·.used))),
-    ("calls", toJson (samples.map fun q => ProjectReplay.summaryTx q.tx q.keep))]
+  return reportSamples a samples
+
+def labels (a : Deployment) (samples : List Sample) (token : Address)
+    (catalog : Catalogs) (p : DSL.Bounded.Program) (writer : Nat) : Option (List Nat) := do
+  let qs := samples.map Sample.record
+  let keys := Leaf.Ledger.collect token (visits qs)
+  if h : Leaf.Ledger.separated keys = true then
+    let (total,malformed) ← partitionOf (catalog ⟨keys,h⟩) token p writer qs
+    let selected := samples.filter fun q => q.frame.owner == token && EVM.read 4 q.frame.data == writer
+    let absent := selected.countP (noCodeQuery a.client.target)
+    let rejected := selected.countP (fun q => q.receipt.children.isEmpty)
+    return [total,malformed,absent,rejected]
+  else none
 
 end FormalEVM.IR.Auto.Batch.JournalReplay

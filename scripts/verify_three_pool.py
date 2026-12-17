@@ -265,25 +265,16 @@ def replay_report(history, trust, requests=None):
         result=["DSL write on success", "rollback on failure or discard", "final LP representation"])
     if requests is not None and getattr(history, "execution", None) is not None:
         inputs["execution"] = history.execution
-    # Only display executed views as dialogues. The delivery theorem classifies
-    # every visit, including failures before a child can be observed.
-    rejected = 0
-    if requests is None:
-        rejected = sum(row["role"] == "lp" and row["type"] == "CALL" and
-                       row["input"].lower().startswith("0xe1430e06") and not row["children"]
-                       for row in history.workload.trace)
-    elif count:
-        if "execution" not in inputs:
-            raise ValueError("missing executed LP requests")
-        selector = (history.workload.addresses["lp"], "0xe1430e06")
-        rejected = sum(key == selector and not call["children"] for key, call in
-                       zip(requests[2], inputs["execution"]["calls"], strict=True))
+    # Use labels from actual frames, including discarded requests. A call to
+    # an ordinary account with no code never counts as a reply from the pool.
+    rejected, empty = history.before_query, history.no_code
     inputs["lp"]["dialogues"] = dict(
         theorem="JournalReplay.Dialogues", scope="selected requests only",
-        method="set_name(string,string)", view="owner()", count=count-rejected,
-        rejectedBeforeQuery=rejected,
+        method="set_name(string,string)", view="owner()", count=count-rejected-empty,
+        rejectedBeforeQuery=rejected, noCode=empty,
         source="executed STATICCALL", includesDiscarded=True,
-        checks=["caller plan", "both ABIs", "client view", "client storage", "child observation"])
+        checks=["caller plan", "both ABIs", "client view", "client storage", "child observation"],
+        noCodeChecks=["empty runtime", "ordinary address", "empty response", "caller rollback"])
     journals["inputs"] = inputs
     from fixed_project_replay import CreationReplay
     if isinstance(history, CreationReplay):
@@ -509,7 +500,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     proof += initialized("writable", "d.live", "    ")
     from fixed_project_replay import CreationReplay
     materialize = "import FormalEVM.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
-    report = "import FormalEVM.IR.Auto.Batch.JournalReport\n" if requests is not None else ""
+    report = "import FormalEVM.IR.Auto.Batch.JournalReport\n"
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
             "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
@@ -609,24 +600,27 @@ end FormalEVM.Request
     if history is not None:
         binding += """namespace FormalEVM.Request
 #eval show IO Unit from do
-  let counts := IR.Auto.Batch.JournalReplay.partition deployment journalInputs lpAddress
-    CurveLP.External.withKeys DSL.CurveLP.program (EVM.methodID "set_name(string,string)")
-  IO.println ("FEM_PARTITION " ++ toString ((counts.map (fun p => [p.1,p.2])).getD []))
   let some a := deployment | return ()
   if !IR.Auto.Batch.JournalReplay.direct a journalInputs then
     IO.println "FEM_PROBE envelope"
     return ()
-  if counts.isNone then
+  let some (samples,_) := IR.Auto.Batch.JournalReplay.play a.entry journalInputs | do
     if let some (idx,owner,selector,issuer) := IR.Auto.Batch.JournalReplay.obstruction a journalInputs
         lpAddress CurveLP.textSource.key then
       IO.println ("FEM_PROBE " ++ toString [idx,owner.val,selector,issuer])
-end FormalEVM.Request
+    return ()
+  let writer := EVM.methodID "set_name(string,string)"
+  let counts := IR.Auto.Batch.JournalReplay.labels a samples lpAddress
+    CurveLP.External.withKeys DSL.CurveLP.program writer
+  IO.println ("FEM_PARTITION " ++ toString (counts.getD []))
+  if let .error reason := IR.Auto.Batch.JournalReplay.collect journalClient journalModels a samples
+      lpAddress writer (EVM.methodID "owner()") then
+    IO.println ("FEM_JOURNAL_ERROR " ++ reason)
 """
-    if requests is not None:
-        binding += """namespace FormalEVM.Request
-#eval IO.println ("FEM_JOURNAL " ++ (IR.Auto.Batch.JournalReplay.report deployment journalInputs).compress)
-end FormalEVM.Request
+        if requests is not None:
+            binding += """  IO.println ("FEM_JOURNAL " ++ (IR.Auto.Batch.JournalReplay.reportSamples a samples).compress)
 """
+        binding += "end FormalEVM.Request\n"
     return expected, binding
 
 
@@ -685,10 +679,11 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     def computed(report):
         part, = (x for x in report.splitlines() if x.startswith("FEM_PARTITION "))
         counts = json.loads(part.removeprefix("FEM_PARTITION "))
-        if (not isinstance(counts, list) or len(counts) != 2 or
-                any(type(n) is not int or n < 0 for n in counts) or counts[0] != journal_queries(history, requests)):
+        if (not isinstance(counts, list) or len(counts) != 4 or
+                any(type(n) is not int or n < 0 for n in counts) or counts[0] != journal_queries(history, requests)
+                or counts[2] + counts[3] > counts[0]):
             raise ValueError("invalid LP request partition")
-        history.malformed = counts[1]
+        history.malformed, history.no_code, history.before_query = counts[1:]
         if requests is None:
             return
         line, = (x for x in report.splitlines() if x.startswith("FEM_JOURNAL "))
@@ -703,6 +698,10 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                                 diagnostics=computed if history is not None else None).encode()
         except SystemExit as failure:
             # Only improve rejection diagnostics. The certificate must still elaborate in full.
+            reasons = [line.removeprefix("FEM_JOURNAL_ERROR ") for line in str(failure).splitlines()
+                       if line.startswith("FEM_JOURNAL_ERROR ")]
+            if history is not None and len(reasons) == 1:
+                raise ValueError(f"Journal rejected by DSL replay ({reasons[0]})") from None
             markers = [line.removeprefix("FEM_PROBE ") for line in str(failure).splitlines()
                        if line.startswith("FEM_PROBE ")]
             if history is None or len(markers) != 1:

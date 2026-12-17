@@ -32,10 +32,12 @@ def Dialogue.valid (m : ProjectReplay.Model σ) (client : Address) (r : Dialogue
     whose authorization query really ran. Preserve the executed sample. -/
 inductive Visit (σ : Type) where
   | query (row : Dialogue σ)
+  | noCode (row : Dialogue σ) (sample : Sample)
   | malformed (writer : DSL.Bounded.Action) (sample : Sample)
 
 def Visit.parent : Visit σ → Frame
   | .query r => r.parent
+  | .noCode _ q => q.frame
   | .malformed _ q => q.frame
 
 def rejects (a : DSL.Bounded.Action) (q : Sample) : Bool :=
@@ -48,9 +50,13 @@ def rejects (a : DSL.Bounded.Action) (q : Sample) : Bool :=
 
 def Visit.valid (m : ProjectReplay.Model σ) (client : Address) : Visit σ → Bool
   | .query r => r.valid m client
+  | .noCode r q =>
+    noCodeQuery client q && q.receipt.result.observed == [r.child] &&
+      r.child.exit == .returned [] && r.query.output != .unit &&
+      r.method.execute r.context [.malformed] == some r.plan && r.plan.result == .failure .empty
   | .malformed a q => rejects a q
 
-/-- One successful view, even when the *caller* reverted or was discarded.
+/-- Distinguish a successful view from a call to an address without code.
     Reject skipped or nested queries, additional children and observations
     that disagree with the call tree. Compare return types separately:
     neither calldata nor the method ID contains the type of the result. -/
@@ -72,7 +78,7 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
   let [(.staticCall,.frame j g r [] w)] := q.receipt.children | throw "expected one static view"
   let child : Observation := ⟨.staticCall,g,r.exit,r.gasLeft⟩
   if q.receipt.result.observed != [child] then throw "view observation differs"
-  if !g.readOnly || g.sender != token || g.codeAt != client || g.owner != client ||
+  if !g.readOnly || g.sender != token || g.codeAt != g.owner ||
       g.value != 0 || EVM.read 4 g.data != view then throw "unexpected static view"
   if !w.persistent.isEmpty || !w.transient.isEmpty || !r.observed.isEmpty ||
       j.ledger.state.logs != r.pending.ledger.state.logs then throw "view has effects"
@@ -90,11 +96,16 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
       h.outputs.map (·.abi) != (if sig.output == .unit then [] else [sig.output.abi]) then
     throw "query ABI differs"
   let some data := Wire.arguments sig.inputs values | throw "invalid query arguments"
-  if target != client.val || g.data != EVM.write 4 view ++ data then throw "query request differs"
+  if target != g.owner.val || g.data != EVM.write 4 view ++ data then throw "query request differs"
+  let row : Dialogue σ := ⟨f,child,method,ctx,plan,sig,state,q.tx⟩
+  if g.owner != client then
+    if !noCodeQuery client q || reply != .malformed || plan.result != .failure .empty then
+      throw "expected rejection on empty ABI response"
+    return .noCode row q :: acc
   let .returned n := reply | throw "expected successful query"
   if r.exit != .returned (if sig.output == .unit then [] else EVM.write 32 n) then
     throw "query response differs"
-  return .query ⟨f,child,method,ctx,plan,sig,state,q.tx⟩ :: acc
+  return .query row :: acc
 
 abbrev Models := List ProjectReplay.Transaction → List LeafReplay.Model
 

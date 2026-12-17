@@ -85,9 +85,26 @@ def Sample.tx (q : Sample) : ProjectReplay.Transaction :=
   ⟨none,f.sender,f.owner,f.data,limit,gross - EVM.Storage.cappedRefund gross o.pending.ledger.state.refund,
     q.entry.ledger.state.timestamp,o.exit,logs,o.observed.map ProjectReplay.child⟩
 
-/-- Audit an arbitrary sequence of fresh or discarded frames. A leaf may
-    query the client through an isolated STATICCALL. Verify that interaction
-    twice, once against the leaf DSL and again as a client view. -/
+/-- A STATICCALL to an ordinary account without code returns zero bytes.
+    Require a single isolated child from the actual execution and a clean
+    rejection by the parent. No client method or assumed reply is involved. -/
+def noCodeQuery (client : Address) (q : Sample) : Bool := Id.run do
+  let [(.staticCall,.frame j g r [] w)] := q.receipt.children | return false
+  let f := q.frame
+  let o := q.receipt.result
+  return g.readOnly && g.value == 0 && g.sender == f.owner &&
+    g.owner == g.codeAt && g.owner != client && g.owner != f.owner &&
+    !Calls.precompile g.owner && (j.ledger.code g.owner).isEmpty &&
+    r.exit == .returned [] && r.observed.isEmpty &&
+    w.persistent.isEmpty && w.transient.isEmpty &&
+    j.ledger.state.logs == r.pending.ledger.state.logs &&
+    o.observed == [⟨.staticCall,g,r.exit,r.gasLeft⟩] && o.exit == .reverted [] &&
+    q.receipt.writes.persistent.isEmpty && q.receipt.writes.transient.isEmpty &&
+    q.entry.ledger.state.logs == o.pending.ledger.state.logs
+
+/-- Audit an arbitrary sequence of fresh or discarded frames. Check client
+    views against both DSLs. A failed query to an address without code is
+    checked against the actual code map and the caller's DSL. -/
 def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
     (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample)
     (observe : α → σ → LeafReplay.Books → Sample → Except String α) (seed : α) :
@@ -103,7 +120,8 @@ def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
     if f.owner != client then
       if (books.lookup f.owner).isSome then
         for (_, .frame _ g _ _ _) in q.receipt.children do
-          if g.owner != client || g.codeAt != client then throw "query outside client"
+          if (g.owner != client || g.codeAt != client) && !noCodeQuery client q then
+            throw "query outside client or isolated no-code rejection"
       else if !o.observed.isEmpty then throw "call from untracked peer"
     let before := q.entry.ledger.state.logs
     if o.pending.ledger.state.logs.take before.length != before then throw "prior journal changed"
