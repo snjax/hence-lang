@@ -28,7 +28,7 @@ SOURCES = (*market.SOURCES, SOURCE)
 SCHEMA = ("FormalEVM.DSL.AtomicFactorySource", "FormalEVM.DSL.Exchange.Source",
           "FormalEVM.IR.FactoryABI", "FormalEVM.Exchange.Factory", "FormalEVM.DSL.Json")
 MODULES = (*SCHEMA, "FormalEVM.IR.Auto.AtomicFactory", market.MODEL,
-           "FormalEVM.Registry.SetupAdapter", "FormalEVM.DSL.Service.Json")
+           "FormalEVM.IR.Auto.FactoryLink", "FormalEVM.DSL.Service.Json")
 
 
 def quantity(n, bits=64):
@@ -173,7 +173,8 @@ def Required : Prop :=
   IR.Auto.FactoryEntry.Duplicate net.cfg codeFactory {sites["create"][1] + 18} ∧
   IR.Auto.FactoryEntry.ToCreate net.cfg codeFactory boot body {make} ∧
   IR.Auto.FactoryRun.AllCreates net.cfg codeFactory boot body {make} ∧
-  Registry.Setup.Adapter.Creates net.cfg codeFactory boot {make}{history}
+  Registry.Setup.Adapter.Creates net.cfg codeFactory boot {make} ∧
+  IR.Auto.FactoryLink.Refines net.cfg codeFactory boot body {make}{history}
 
 #eval IO.println ("ABI " ++ (Lean.Json.mkObj [
   ("factory", DSL.abiJson {{functions := [net.cfg.lookupABI,net.cfg.createABI]}}),
@@ -197,12 +198,14 @@ theorem delivered : Required :=
     have toCreate := dispatch.toCreate guardOK copied child
     have tailOK : IR.Auto.FactoryRun.checked net.cfg codeFactory boot
         (IR.Auto.FactoryRun.tailPC codeFactory MAKE_SITE) = true := by native_decide
-    have creates := IR.Auto.FactoryRun.creates toCreate tailOK (by native_decide)
+    have notEmpty : codeFactory ≠ [] := by native_decide
+    have creates := IR.Auto.FactoryRun.creates toCreate tailOK notEmpty
+    have allCreates := IR.Auto.FactoryRun.allCreates toCreate copied tailOK creates
     exact ⟨by native_decide,rfl,MODEL_PROOF,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
       dispatch.duplicate guardOK,toCreate,
-      IR.Auto.FactoryRun.allCreates toCreate copied tailOK creates,
-      Registry.Setup.Adapter.creates creates Registry.setupSelectorCONCRETE⟩
+      allCreates,Registry.Setup.Adapter.creates creates Registry.setupSelector,
+      IR.Auto.FactoryLink.refines allCreates Registry.setupSelector notEmptyCONCRETE⟩
 #print axioms delivered
 end FormalEVM.Request
 """

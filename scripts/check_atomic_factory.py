@@ -67,6 +67,7 @@ if __name__ == "__main__":
     toolchain.verify(toolchain.BIN / "anvil", toolchain.TOOLS["anvil"][1])
     os.environ["PATH"] = str(toolchain.BIN) + os.pathsep + os.environ["PATH"]
     subprocess.run([*PYTHON, "scripts/test_atomic_costs.py"], cwd=ROOT, check=True)
+    subprocess.run([*PYTHON, "scripts/test_factory_variants.py"], cwd=ROOT, check=True)
     lake_build.build(*verifier.MODULES)
     files = verifier.emit(ROOT / "examples/historical")
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
