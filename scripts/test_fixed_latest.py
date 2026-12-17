@@ -1,4 +1,8 @@
-"""Check opt-in Fixed layout selection and replay without optimizer hints."""
+"""Check opt-in Fixed layout selection and replay without optimizer hints.
+
+Set FIXED_LEAN=1 for package replay. Add FIXED_ANVIL=1 to exercise the
+guarded Token on Cancun with gas limits derived from its checked package.
+"""
 from contextlib import redirect_stderr
 from io import StringIO
 import json
@@ -19,6 +23,11 @@ from test_fixed_pairs import plans
 ROOT = views.fixed.ROOT
 EXAMPLES = ROOT / "examples/fixed"
 TOKEN = EXAMPLES / "Token.lean"
+
+
+def token_cli(action, folder, *args):
+    return subprocess.check_output([sys.executable, "-B", "scripts/fem.py", action, TOKEN, folder,
+                                    "--engine", "fixed", "--trust", "native", *args], cwd=ROOT, text=True)
 
 
 class Latest(unittest.TestCase):
@@ -86,16 +95,67 @@ class Latest(unittest.TestCase):
     def test_package(self):
         with TemporaryDirectory() as tmp:
             built, scoped = Path(tmp) / "built", Path(tmp) / "scoped"
-            def run(action, folder, *args):
-                subprocess.run([sys.executable, "-B", "scripts/fem.py", action, TOKEN, folder,
-                                "--engine", "fixed", "--trust", "native", *args], cwd=ROOT, check=True)
             scope = EXAMPLES / "Token.scope.json"
-            run("build", built, "--optimize")
-            run("verify", built)
-            run("certify", scoped, "--optimize", "--pair-scope", scope)
+            token_cli("build", built, "--optimize")
+            token_cli("verify", built)
+            token_cli("certify", scoped, "--optimize", "--pair-scope", scope)
             self.assertIn("80548019", (built / "runtime.hex").read_text())
             self.assertEqual({f.name: f.read_bytes() for f in built.iterdir()},
                              {f.name: f.read_bytes() for f in (scoped / "package").iterdir()})
+
+    @unittest.skipUnless(os.environ.get("FIXED_LEAN") == os.environ.get("FIXED_ANVIL") == "1",
+                         "set FIXED_LEAN=1 and FIXED_ANVIL=1 for checked Cancun budgets")
+    def test_guarded_gas(self):
+        from test_fixed_funding import bound_transaction
+        from test_fixed_token import chain, exercise
+
+        self.assertTrue(__debug__, "the Token fixture needs assertions enabled")
+        with TemporaryDirectory() as tmp:
+            package = Path(tmp) / "guarded"
+            build = token_cli("build", package, "--gas", "--optimize", "--skip-unlimited",
+                              "--call-history", EXAMPLES / "Token.scope.json")
+            report = json.loads(build.splitlines()[-1])
+            self.assertEqual(report, json.loads(token_cli("verify", package, "--gas").splitlines()[-1]))
+            methods = {m["selector"]: m for m in report["gas"]["methods"]}
+            self.assertEqual(len(methods), 6)
+            self.assertTrue(all(m["status"] == "conditional" for m in methods.values()))
+            self.assertIn("80548019", (package / "runtime.hex").read_text())
+            with chain.anvil() as rpc:
+                send = rpc.send
+                priced, short = [], []
+
+                def limited(tx):
+                    if not tx.get("to"):
+                        return send(tx)
+                    data = tx["data"]
+                    size = len(bytes.fromhex(data[2:]))
+                    row = methods.get(data[:10])
+                    # One short probe per method per deployment, including the
+                    # three-byte prefix of totalSupply(). The frame bound
+                    # requires a complete selector and minimum calldata.
+                    if size >= 4:
+                        self.assertIsNotNone(row)
+                    minimum = row["minCalldataBytes"] if row else 4
+                    if size < minimum:
+                        self.assertEqual(size, minimum - 1)
+                        short.append(data[:10])
+                        return send(tx)
+                    # Retain value and malformed ABI words in rejection
+                    # probes. The same cap on these is an empirical check.
+                    capped = bound_transaction(tx["from"], tx["to"], data, row["frame"])
+                    priced.append(row["selector"])
+                    receipt = send(dict(tx, **capped))
+                    if receipt["status"] == "0x0":
+                        # Exhausting the budget must not pass as a DSL revert.
+                        self.assertLess(int(receipt["gasUsed"], 16), int(capped["gas"], 16))
+                    return receipt
+
+                with patch.object(rpc, "send", limited):
+                    exercise(rpc, package)
+                self.assertEqual(set(priced), set(methods))
+                self.assertEqual(len(priced), 135)
+                self.assertCountEqual(short, [s[:8] if m["minCalldataBytes"] == 4 else s
+                                             for s, m in methods.items()] * 3)
 
 
 if __name__ == "__main__":
