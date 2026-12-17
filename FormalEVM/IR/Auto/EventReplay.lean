@@ -62,10 +62,15 @@ macro "check_payload" : tactic => `(tactic|
    try simp only [EVM.modulus,Nat.reducePow] at *
    first | (simp only [*, true_and, and_true]; done) | omega))
 
+-- An invariant can rewrite a bounded field to a sum. The hypotheses already
+-- use the numeric bound, while the goal can still use modulus.
+macro "event_arithmetic" : tactic =>
+  `(tactic| first | omega | (simp only [EVM.modulus, Nat.reducePow]; omega))
+
 macro "finish_events" : tactic => `(tactic|
   (repeat' first | apply And.intro | intro
    all_goals first | check_payload | decide +kernel | rfl |
-    (repeat' first | rfl | apply And.intro | apply Bool.and_eq_true_iff.mpr | apply decide_eq_true | omega)))
+    (repeat' first | rfl | apply And.intro | apply Bool.and_eq_true_iff.mpr | apply decide_eq_true | event_arithmetic)))
 
 /-- Explicit definitional steps keep the kernel from replaying long memory traces
     while comparing the arguments of a single congruence proof. -/
