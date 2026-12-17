@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceHopTiming
 import FormalEVM.IR.Auto.ServiceTimedAdmission
 import FormalEVM.IR.Auto.ServiceRouteEntry
 import FormalEVM.IR.Auto.ServiceTradeTiming
@@ -13,11 +14,6 @@ def prefixCost (q : Bucket.Plan) (hs : List Header) (costs : GuardCosts) (r : Ho
   namedCost q hs r.endpoint (guardCost costs r.reader.start)
 
 def sharedCost (costs : GuardCosts) (r : Hop) := guardCost costs r.resume
-
-def timedShared (code : Bytes) (resume pricing reject : Nat) (tests : List Test) (fee : Nat) :=
-  ∀ (d : Snapshot) (peer recipient : Nat) (m : Bytes),
-    TimedPath code d ⟨resume,[peer,recipient],m⟩ (passesAt d peer tests)
-      pricing reject [peer,recipient] fee m
 
 structure Priced (code : Bytes) (reject : Nat) (hops : List Hop) (costs : GuardCosts) : Prop where
   paths : ∀ r ∈ hops, ∀ d : Snapshot,

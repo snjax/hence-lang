@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.ServiceBudget
 import FormalEVM.IR.Auto.ServiceQuery
 import FormalEVM.IR.Auto.Remote.Reserve
 import FormalEVM.IR.Auto.Batch.FrameCost
@@ -11,10 +12,6 @@ namespace FormalEVM.IR.Auto.ServiceQuotes
 open EVM World.Execution Market QuoteReplay
 open World hiding Bytes
 open FrameProof.Remote
-
-/-- `some (need, spend)` separates the minimum child grant from an upper
-    bound on the child's **consumption**. `none` permits arbitrary consumption. -/
-abbrev ChildBudget := Option (Nat × Nat)
 
 /-- Worst ABI/price tail uses nonzero jump destinations and a full reply. -/
 def priceBudget (r : Route) :=

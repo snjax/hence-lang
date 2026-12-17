@@ -80,8 +80,6 @@ private theorem afterLaunch {x : Observation}
     have used : x.frame.gas - x.gasLeft ≤ spend := meter rfl (show need ≤ x.frame.gas by omega)
     exact ⟨by omega, fun _ => by omega⟩
 
-def guard (tail : Nat) := max 32 (27 + tail)
-
 private theorem settle {cont : StaticWord.Continuation} {ex : Exit}
     (next : ∀ q x, Funded c t q tail (cont q x)) :
     Funded c t p (guard tail) (StaticWord.settle j p xs ex cont) := by
@@ -131,19 +129,6 @@ theorem call {args : Bytes} {cont : StaticWord.Continuation}
       rfl rfl known cover paid
     obtain ⟨exit, spent⟩ := post sub rw enough
     exact ⟨exit, fun h => by have := used h; have := spent h; omega⟩
-
-/-- Lift a continuation-local assumption on the actual returned trace.
-    A failing prefix may bypass the continuation altogether. -/
-theorem underTimed {P : Option Outcome → Prop} (h : P result → Funded c t q tail result)
-    (seen : q.observations = p.observations)
-    (write : q.env.readOnly = p.env.readOnly)
-    (cost : q.env.gas = p.env.gas - fee) :
-    P (Market.Exact.low j p fee result) →
-    Funded c t p (fee+tail) (Market.Exact.low j p fee result) := by
-  unfold Market.Exact.low
-  split
-  · exact fun _ => stopped (.inr (by omega))
-  exact fun ok => (h ok).localStep (fee:=fee) seen write (by omega) (Nat.le_refl _)
 
 /-- Reuse the strict transfer rule even when continuation costs depend
     on actual peer observations. Only an entered continuation is filtered. -/

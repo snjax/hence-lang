@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceTimedPath
-import FormalEVM.IR.Auto.ServiceSwapGas
+import FormalEVM.IR.Auto.ServiceBudget
 import FormalEVM.IR.Auto.ServiceAdmissionPath
 
 /-! Lift a verified budget at a continuation to the initial frame. The gate
