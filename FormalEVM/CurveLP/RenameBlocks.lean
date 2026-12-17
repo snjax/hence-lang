@@ -7,31 +7,6 @@ open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 
-theorem ownerInput (i : Input) (e : Storage.Env) (s : Storage.State) (v y u x : Nat) :
-    Storage.Plain code i e ⟨962,[v,y,u,x],[]⟩ s 29
-      ⟨979,[0,0,4,0,32,v,y,u,x],write 32 (if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0)⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨967,[(read 4 (code.drop 963)),v,y,u,x],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨969,[224,(read 4 (code.drop 963)),v,y,u,x],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨970,[(if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0),v,y,u,x],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨971,[0,(if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0),v,y,u,x],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 6) (b := ⟨972,[v,y,u,x],write 32 (if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0)⟩) (t := s)
-    (Storage.mstore (n := 0) rfl (by simp) (by decide) rfl) (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨974,[32,v,y,u,x],write 32 (if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0)⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨975,[0,32,v,y,u,x],write 32 (if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0)⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨977,[4,0,32,v,y,u,x],write 32 (if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0)⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨978,[0,4,0,32,v,y,u,x],write 32 (if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0)⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨979,[0,0,4,0,32,v,y,u,x],write 32 (if 224 < 256 then ((read 4 (code.drop 963)) <<< 224) % modulus else 0)⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
 theorem headerLoad (i : Input) (e : Storage.Env) (s : Storage.State) (v y u x a : Nat) :
     Storage.Plain code i e ⟨996,[v,y,u,x],write 32 a⟩ s 30
       ⟨1010,[(if 157 < 256 then (9 <<< 157) % modulus else 0),((if 8 < 256 then (u <<< 8) % modulus else 0) ||| (if 16 < 256 then (v <<< 16) % modulus else 0)),v,y,u,x],write 32 a⟩ s := by
