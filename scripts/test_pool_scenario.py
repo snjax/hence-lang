@@ -36,6 +36,15 @@ def validate(work):
     assert history.workload.rows == 5 and len(inputs[0]) == 15
     assert history.workload.digest == inputs[1] == sha256(EXAMPLE.read_bytes()).hexdigest()
     assert inputs[2][9][1] == "0x3df02124"
+    constructors(path)
+    _, inputs = scenario(None, path)
+    assert inputs[0] == inputs[2] == []
+
+
+def constructors(path):
+    data = json.loads(EXAMPLE.read_bytes())
+    data["requests"] = []
+    path.write_text(json.dumps(data))
 
 
 def check(report):
@@ -44,6 +53,11 @@ def check(report):
     assert result["receipts"] == "computed" and result["deployments"] == 5
     assert result["certificateSHA256"] == report["trust"]["sourceProofSHA256"]
     audit = result["journals"]["inputs"]
+    assert audit["localHistory"]["theorem"] == "JournalReplay.LocalHistory"
+    assert audit["localHistory"]["domain"] == "JournalReplay.requestsWithABI"
+    assert audit["localHistory"]["keep"] == [True, False]
+    assert audit["localHistory"]["methods"] == audit["lp"]["methods"]
+    assert len(audit["localHistory"]["methods"]) == 13
     assert audit["lp"]["covered"] and audit["count"] == 15
     execution = audit["execution"]
     assert len(execution["deployGas"]) == 5 and all(g > 0 for g in execution["deployGas"])
@@ -66,6 +80,11 @@ def check(report):
 
 def verify(work, package):
     check(fem(work, "verify", THREE, package, *FLAGS, EXAMPLE))
+    path = work / "constructors.json"
+    constructors(path)
+    only = fem(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]
+    assert only["execution"]["calls"] == [] and only["count"] == 0
+    assert only["localHistory"]["theorem"] == "JournalReplay.LocalHistory"
     # All of these are well-typed inputs. The delivery theorem must reject them.
     path = work / "bad.json"
     for mutation in ("gas", "roles", "sender"):

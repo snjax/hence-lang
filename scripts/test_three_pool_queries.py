@@ -136,6 +136,10 @@ def inputs(work, package, rows):
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
     assert extra["automatic"]["theorem"] == "JournalReplay.Explained"
     assert extra["automatic"]["domain"] == "JournalReplay.requests"
+    assert extra["localHistory"]["domain"] == "JournalReplay.requestsWithABI"
+    assert "JournalReplay.LocalHistory boot body" in proof.read_text()
+    assert "lpTags.eraseDups.length = 13" in proof.read_text()
+    assert ".mergeSort = lpTags.mergeSort" in proof.read_text()
     assert extra["automatic"]["calldata"] == "any on pool and coins, local selectors on LP"
     probe = extra["probed"]
     assert probe["domain"] == "JournalReplay.complete" and probe["selected"]
