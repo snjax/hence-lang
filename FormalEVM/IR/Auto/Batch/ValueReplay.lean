@@ -29,7 +29,7 @@ def child (o : Observation) (depth : Nat) : Child :=
     o.frame.gas, o.frame.gas - o.gasLeft, depth⟩
 
 def edge (kind : Kind) (depth : Nat) : FrameReplay.Node → Child
-  | .frame _ f a _ => child ⟨kind,f,a.exit,a.gasLeft⟩ depth
+  | .frame _ f a _ _ => child ⟨kind,f,a.exit,a.gasLeft⟩ depth
 
 /-- Depth disambiguates repeated callers. The receipt length only bounds
 traversal here. It cannot truncate an actual execution. -/
@@ -39,7 +39,7 @@ private def flatten : Nat → Nat → List (Kind × FrameReplay.Node) → Except
   | fuel+1, depth, nodes => do
     let mut acc := []
     for (k,n) in nodes do
-      let .frame _ _ _ nested := n
+      let .frame _ _ _ nested _ := n
       acc := acc ++ [edge k depth n] ++ (← flatten fuel (depth+1) nested)
     return acc
 
@@ -98,7 +98,7 @@ private def invoke (before paid : State) (t : Transaction) :
   let gross := t.limit - a.gasLeft
   let gas := gross - EVM.Storage.cappedRefund gross post.ledger.state.refund
   if gas != t.used then throw s!"call used {gas} gas"
-  return (post,some (.frame paid f a run.children))
+  return (post,some (.frame paid f a run.children run.writes))
 
 /-- The supplied effective price buys the gas limit before execution. At
     settlement only used gas is charged. The fee recipient lies outside the

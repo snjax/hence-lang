@@ -42,7 +42,8 @@ private def ordered (plan : DSL.Service.Plan) (own : List EVM.Storage.Log)
   if !events.isEmpty || !replies.isEmpty then throw "extra service events"
   return logs
 
-private def storage (l : Layout) (book : Book) (actual : Nat → Nat) : Except String Unit := do
+private def storage (l : Layout) (book : Book) (actual : Nat → Nat)
+    (writes : List Nat := []) (initial : Nat → Nat := fun _ => 0) : Except String Unit := do
   let mut slots := []
   for k in (l.observed ++ book.map Prod.fst).eraseDups do
     let some slot := l.slot k | do
@@ -51,9 +52,12 @@ private def storage (l : Layout) (book : Book) (actual : Nat → Nat) : Except S
     if slot ≥ EVM.modulus || slots.contains slot then throw "invalid or aliased service slot"
     slots := slot :: slots
     if actual slot != read book k then throw s!"storage differs at {repr k}"
+  for k in writes.eraseDups do
+    if !slots.contains k && actual k != initial k then
+      throw s!"unmodelled storage change at slot {k}"
 
 private def journal : FrameReplay.Node → List EVM.Storage.Log
-  | .frame entry _ outcome _ =>
+  | .frame entry _ outcome _ _ =>
     if outcome.exit.success then
       outcome.pending.ledger.state.logs.drop entry.ledger.state.logs.length
     else []
@@ -61,7 +65,7 @@ private def journal : FrameReplay.Node → List EVM.Storage.Log
 /-- A recursive entry, including a static view, must stop at the closed gate.
 Do not decode the intermediate state as a committed service book. -/
 private def refusal (node : FrameReplay.Node) : Bool :=
-  let .frame entry f a cs := node
+  let .frame entry f a cs _ := node
   let denied := World.Execution.Gate.refusal entry f.gas
   entry.ledger.state.transient f.owner 0 != 0 && cs.isEmpty &&
     a.exit == denied.exit && a.gasLeft == denied.gasLeft
@@ -70,7 +74,7 @@ def visit (p : DSL.Service.Program) (l : Layout) (selector : String → Nat) :
     Nat → List Address → Books → FrameReplay.Node → Except String Books
   | 0, _, _, _ => throw "service nesting exceeds receipt"
   | fuel+1, stack, books, node => do
-    let .frame entry f a cs := node
+    let .frame entry f a cs writes := node
     let owner := f.owner
     if f.codeAt != owner then throw "foreign code in service replay"
     let old := books.lookup owner
@@ -99,7 +103,11 @@ def visit (p : DSL.Service.Program) (l : Layout) (selector : String → Nat) :
     let next ← solve p.base.contract ambient book plan.updates
     if logs != (← ordered plan own (cs.map fun (_,n) => journal n)) then
       throw "service event order differs"
-    storage l next (a.pending.ledger.state.current owner)
+    let post := a.pending.ledger.state
+    storage l next (post.current owner) writes.persistent (ledger.state.current owner)
+    for k in writes.transient.eraseDups do
+      if post.transient owner k != ledger.state.transient owner k then
+        throw s!"unrestored transient storage at slot {k}"
     return (owner,next) :: nested.filter (·.1 != owner)
 
 def inspect (p : DSL.Service.Program) (l : Layout) (selector : String → Nat)

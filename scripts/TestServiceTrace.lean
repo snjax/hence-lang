@@ -45,12 +45,12 @@ private def entry (wei : Nat) : Execution.State :=
 private def caller : Frame := ⟨22,22,21,0,EVM.write 4 (EVM.methodID "caller()"),700,true⟩
 private def paid : Frame := ⟨22,22,21,5,EVM.write 4 (EVM.methodID "balance()"),3000,false⟩
 private def leaf (f : Frame) (n : Nat) (j := entry 12) (post := j) : FrameReplay.Node :=
-  .frame j f ⟨post,.returned (EVM.write 32 n),5,[]⟩ []
+  .frame j f ⟨post,.returned (EVM.write 32 n),5,[]⟩ [] {}
 
 private def run (cs : List (Kind × FrameReplay.Node)) (rollback := false) : Bool :=
   let root : Frame := ⟨21,21,20,10,[],30000,false⟩
   let result := if rollback then Exit.reverted [] else Exit.returned []
-  let n := FrameReplay.Node.frame (entry 7) root ⟨entry 7,result,0,[]⟩ cs
+  let n := FrameReplay.Node.frame (entry 7) root ⟨entry 7,result,0,[]⟩ cs {}
   match ServiceTrace.visit p layout EVM.methodID 3 [] [(22,[])] n with
   | .ok _ => true
   | .error _ => false
@@ -87,7 +87,7 @@ private def reenter (code : Bytes) (busy : Bool) (gas := 200) (static := true) :
   let f : Frame := ⟨21,21,22,0,[],40000,false⟩
   let some r := FrameReplay.run start f | return false
   if r.children.length != 1 || !r.result.exit.success then return false
-  let n := FrameReplay.Node.frame start f r.result r.children
+  let n := FrameReplay.Node.frame start f r.result r.children r.writes
   match ServiceTrace.visit p layout EVM.methodID 2 [22] [(22,[])] n with
   | .ok _ => return true
   | .error _ => return false
@@ -101,6 +101,26 @@ private def reenter (code : Bytes) (busy : Bool) (gas := 200) (static := true) :
 #guard !reenter [0x5f,0x5f,0xfd] true
 #guard !reenter [0] true
 #guard !reenter [0] true 200 false
+
+-- Same ABI result and slot 0 for every run. Slot 99 is outside the
+-- layout. A successful child must restore it even if its parent reverts.
+private def writes (op : UInt8) (restore rollback : Bool) : Bool := Id.run do
+  let code : Bytes := [0x60,1,0x60,99,op] ++
+    (if restore then [0x5f,0x60,99,op] else []) ++
+    [0x60,12,0x5f,0x52,0x60,32,0x5f,0xf3]
+  let start : Execution.State := {ledger := {(entry 12).ledger with code := fun _ => code}}
+  let f := {paid with gas := 60000}
+  let some r := FrameReplay.run start f | return false
+  if !r.result.exit.success then return false
+  let child := FrameReplay.Node.frame start f r.result r.children r.writes
+  return run [(.call 5,child)] rollback
+
+#guard writes 0x55 true false
+#guard writes 0x5d true true
+#guard !writes 0x55 false false
+#guard !writes 0x55 false true
+#guard !writes 0x5d false false
+#guard !writes 0x5d false true
 #guard (ServiceTrace.firstDivergence [] p {slot := fun _ => none} [] []).isSome
 
 #print axioms FrameReplay.run_result
