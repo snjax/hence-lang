@@ -17,12 +17,15 @@ VIEWS = {"count": "total", "manager": "manager", "available": "left", "pending":
 TOTAL = 1_000_000
 
 
-def package(name, path, verify, engine, *, expected_calls=None, call_weights=None, allow_constructor_suffix=False):
+def package(name, path, verify, engine, *, expected_calls=None, call_weights=None, allow_constructor_suffix=False,
+            optimize=False):
     extension = "lean" if engine == "fixed" else "fem"
     src = ROOT / f"examples/{engine}/{name}.{extension}"
     options = [] if expected_calls is None else ["--expected-calls", str(expected_calls)]
     if allow_constructor_suffix and not verify:
         options.append("--allow-constructor-suffix")
+    if optimize and not verify:
+        options.append("--optimize")
     for method, count in (call_weights or {}).items():
         options.extend(["--call-weight", f"{method}={count}"])
     subprocess.run([sys.executable, ROOT / "scripts/fem.py", "verify" if verify else "build",

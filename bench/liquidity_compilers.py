@@ -54,7 +54,8 @@ def surface(abi, profile):
 def checked_image(path, verify, profile):
     source, native, abi, init, rt = package(profile.name, path, verify, "fixed",
                                             expected_calls=None if verify else 100,
-                                            allow_constructor_suffix=profile.scenario is share)
+                                            allow_constructor_suffix=profile.scenario is share,
+                                            optimize=profile.scenario is share)
     assumptions = json.loads((path / "assumptions.json").read_bytes())
     assert assumptions["profile"] == "abi-only" and assumptions["acknowledgement"] == "true-only"
     if profile.scenario is share:
