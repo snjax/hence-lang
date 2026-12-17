@@ -18,6 +18,7 @@ UNRELATED = (
     "Market.Request", "IR.Auto.ServicePerform", "Exchange.Proportion", "Market.Proportion",
 )
 LEDGERS = (
+    "IR.Auto.ServiceRouteGuard",
     "IR.Auto.ServiceJournal", "IR.Auto.ServiceTopology", "IR.Auto.ServiceRoots",
     "IR.Auto.TokenPeers", "IR.Auto.TokenOrigins", "IR.Auto.ServiceUniversal",
     "IR.Auto.Batch.JournalWhole", "IR.Auto.Batch.ForecastSeries",

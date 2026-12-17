@@ -318,6 +318,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_keep_abi.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_behavior.py", "--linked")
         run(sys.executable, "-B", "scripts/test_fixed_link.py", "--trust", "native")
+        run(sys.executable, "-B", "scripts/test_fixed_replies.py")
         run(sys.executable, "-B", "scripts/test_fixed_roles.py")
         for action in ("receipts", "measured_swap", "measured_market", "account_roles"):
             run(sys.executable, "-B", f"scripts/test_fixed_{action}.py",
