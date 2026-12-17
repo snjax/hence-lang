@@ -22,7 +22,8 @@ def selector (sig : Signature) : Nat := EVM.methodID sig.canonical
 
 def valid (cfg : Config) : Bool :=
   let signatures := [cfg.lookupABI, cfg.createABI, cfg.setupABI]
-  signatures.all Signature.valid && decide (signatures.map selector).Nodup
+  -- Only methods on the same contract participate in one dispatch table.
+  signatures.all Signature.valid && selector cfg.lookupABI != selector cfg.createABI
 
 inductive Operation where
   | lookup (token : Nat)

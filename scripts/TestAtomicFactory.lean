@@ -27,7 +27,7 @@ private def collision : Config := ⟨"test24846", "test63680", "setup"⟩
 #guard selector collision.lookupABI == 0xca3b9186
 #guard selector collision.createABI == 0xca3b9186
 #guard !valid collision && (decode collision (packet 0xca3b9186 1) 0).isNone
-#guard !valid {market with setup := market.lookup}
+#guard valid {market with setup := market.lookup}
 #guard !valid {market with create := ""}
 
 private def other : Config := ⟨"pool", "deploy", "init"⟩
