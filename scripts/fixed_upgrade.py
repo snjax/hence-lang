@@ -107,7 +107,7 @@ def pair_upgrade(specs, retention, witness, *, extra=None):
       Later.slots Later.pairBase Later.condition {methods}"""
     if extra is not None:
         # Use exactly the same byte literals, plans, routers and row witnesses.
-        retention += extra.claim(args) + " ∧\n    "
+        retention += extra.claim(args, specs) + " ∧\n    "
         witness += extra.witness + ", "
     delivery = f"""  ∃ {' '.join(binders)},{"".join(clauses)}
     {retention}PairHistory.Migration previous current {link} ∧

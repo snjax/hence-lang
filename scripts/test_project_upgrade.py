@@ -211,6 +211,13 @@ def linked(folder, packages):
     print("SharePool 13 -> 14 methods checked. Swapped role addresses and altered deliveries were rejected.")
 
 
+def check_network(text):
+    args = text.split("PairHistory.Upgrade ", 1)[1].split("\n#eval", 1)[0]
+    assert "ProjectReplay.ProjectSymbolic.Family initialCreation initialRuntime initialPeers" in text
+    assert "ProjectReplay.ProjectNetwork.continuation " + args + ")) ∧" in text
+    return args
+
+
 def check_artifacts(folder, proof, first, second):
     text = proof.read_text()
     audit = json.loads(proof.with_suffix(".lean.trust.json").read_bytes())
@@ -229,7 +236,7 @@ def check_artifacts(folder, proof, first, second):
     assert f"def replacement : Bytes := {replacement}\n" in text
     assert text.count("Asset.throughUpgrade ") == 1
     # One set of existential plan, router and endpoint witnesses for all histories.
-    args = text.split("PairHistory.Upgrade ", 1)[1].split("\n#eval", 1)[0]
+    args = check_network(text)
     assert ("Asset.MixedUpgrade " + args + "\n      EarlierPeers.targets LaterPeers.targets "
             "EarlierPeers.roles EarlierPeers.images scopeInputs ∧") in text
     for package, count in ((first, 13), (second, 14)):
@@ -253,7 +260,7 @@ def check_artifacts(folder, proof, first, second):
         shutil.copyfile(second / path, target)
 
 
-def multiple_tokens(folder):
+def multiple_tokens(folder, *, scoped=True):
     """Different bytecode, layout and ABI order, using the direct-entry optimization."""
     sources = []
     for source in (POOL, NEXT):
@@ -261,16 +268,24 @@ def multiple_tokens(folder):
         spec["providers"] = dict(coinX=str(POOL.parent / "Token.lean"),
                                  coinY=str(ROOT / "tests/FixedCredits.lean"))
         spec["optimization"] = dict(providers=dict(directEntry=True))
+        if not scoped:
+            del spec["clientScope"], spec["peerScope"]
         path = folder / source.name
         path.write_text(json.dumps(spec))
         sources.append(up.read(path, (), "native"))
     requests = up.compatible(*sources)
-    modules = up.upgrade.dependencies(sources[0][1][0], True, True) + up.Mixed.modules
+    assert bool(requests) == scoped
+    modules = up.upgrade.dependencies(sources[0][1][0], True, scoped) + up.Mixed.modules
     generated = up.project.generate_many(sources, "native", extra_modules=modules)
     plans = [plan for plan, _ in sources]
     groups = [result.items for result in generated]
     proof, report = up.migration(plans, groups, "native", requests)
     assert report["theorem"] == "FormalEVM.Request.delivered"
+    check_network(proof)
+    if not scoped:
+        assert all(tag not in proof for tag in ("PairScope.Both", "TokenAccounts", "Asset.MixedUpgrade"))
+        print("Upgrade replay passed without client or token request lists.")
+        return
     assert proof.count("Asset.ThroughUpgrade false") == proof.count("Asset.throughUpgrade ") == 2
     assert proof.count("PairHistory.LocalAt.branch") == 2
     assert "Provider2DSL.FixedCredits.methods" in proof
@@ -281,6 +296,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true")
     parser.add_argument("--multiple-tokens", action="store_true", help="additional direct-entry migration replay")
+    parser.add_argument("--unscoped", action="store_true", help="check migration without request lists")
     parser.add_argument("--packages", nargs=2, type=Path, metavar=("OLD", "NEW"))
     args = parser.parse_args()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestTransition)
@@ -292,3 +308,6 @@ if __name__ == "__main__":
     if args.multiple_tokens:
         with TemporaryDirectory() as tmp:
             multiple_tokens(Path(tmp))
+    if args.unscoped:
+        with TemporaryDirectory() as tmp:
+            multiple_tokens(Path(tmp), scoped=False)

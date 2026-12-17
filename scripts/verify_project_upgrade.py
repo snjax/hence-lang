@@ -1,8 +1,8 @@
 """Replay two Fixed projects and a client upgrade from trusted project manifests.
 
-With client scopes, mixed execution crosses the transaction-boundary
-replacement. A common peer scope additionally carries each token book
-through the switch. Proxy execution is outside the theorem.
+Both client histories share the actual storage at replacement. Optional
+scopes add checked key sets and token books. Proxy execution is outside
+the theorem.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -106,12 +106,14 @@ class Mixed:
     """Extra declarations and obligations inside the same client Delivery."""
 
     modules = ("IR.Auto.InferRoles", "IR.Auto.Batch.PairMixedUpgrade", "IR.Auto.Batch.RoleNetwork",
-               "IR.Auto.Batch.PairUpgradeBooks")
+               "IR.Auto.Batch.PairUpgradeBooks", "IR.Auto.Batch.ProjectTemplate",
+               "IR.Auto.Batch.ProjectContinuation")
 
-    def __init__(self, assignments, groups, plans, trust):
+    def __init__(self, assignments, groups, plans, trust, *, scoped):
         self.plan = plans[0]
         self.trust = trust
-        self.peer_requests = books.combined_scope(plans)
+        self.scoped = scoped
+        self.peer_requests = books.combined_scope(plans) if scoped else []
         self.providers = groups[0][1:] if self.peer_requests else []
         self.declarations = "open EVM IR.Auto.FrameProof DSL.Fixed\n" + assignments
         proof = ["open IR.Auto.FrameProof"]
@@ -137,9 +139,46 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
         self.proof += proof
         self.witness = "accounts, " + self.witness
 
-    def claim(self, args):
+    def claim(self, args, specs):
+        """The same plans and router witnesses appear in both histories and the switch."""
+        _, name, boot, runtime, _ = specs[0]
+        replacement = specs[1][3]
+        indices = self.plan.indices
+        others = "[" + ", ".join(f"(EarlierPeers.creation{i}, EarlierPeers.runtime{i})"
+                                  for i in range(1, len(self.plan.paths))) + "]"
+        deploys = [f"peer{j}" for j in range(len(indices))]
+        records = "[" + ", ".join(deploys) + "]"
+        roles = "[" + ", ".join(f"({i}, {d}.addr)" for i, d in zip(indices, deploys, strict=True)) + "]"
+        binders = " ".join(["rootDeploy", *deploys])
+        self.declarations += f"""
+def initialCreation : Bytes := {boot}
+def initialRuntime : Bytes := {runtime}
+def upgradedRuntime : Bytes := {replacement}
+def initialPeers : ProjectReplay.Images := {others}
+"""
+        closed = auto_trust.Tactics(self.trust).closed
+        self.proof += f"""
+theorem initialCoverage :
+    ((initialCreation, initialRuntime) :: initialPeers).all
+      (fun i => World.Execution.Coverage.accepts i.2) = true := by {closed}
+theorem upgradedCoverage : World.Execution.Coverage.accepts upgradedRuntime = true := by {closed}
+"""
+        online = f"""(∀ {binders} : ProjectReplay.ProjectSymbolic.Deploy,
+      ProjectReplay.ProjectSymbolic.Family initialCreation initialRuntime initialPeers
+        _root_.{name}.init EarlierPeers.targets {records} rootDeploy {roles}
+        (ProjectReplay.ProjectNetwork.continuation {args}))"""
+        term = f"""(fun {binders} valid rolesMatch selected =>
+      let prior := ProjectReplay.ProjectSymbolic.family (ps := {records}) (c := rootDeploy)
+        (targets := EarlierPeers.targets) (declared := {roles})
+        Earlier.certified.installed initialCoverage
+        (fun _ _ => ProjectReplay.ProjectNetwork.clientRule Earlier.certified) valid rolesMatch selected
+      ⟨prior.1, (prior.2.upgrade Earlier.certified compatible).continueWith Later.certified upgradedCoverage⟩)"""
+        if not self.scoped:
+            self.witness = term
+            return online
+        self.witness = term + ", " + self.witness
         accounts = "TokenAccounts ∧\n    " if self.providers else ""
-        return accounts + f"""Remote.Supplies EarlierPeers.roles EarlierPeers.images ∧
+        return online + " ∧\n    " + accounts + f"""Remote.Supplies EarlierPeers.roles EarlierPeers.images ∧
     Remote.Services Remote.quiet EarlierPeers.roles EarlierPeers.images ∧
     Asset.MixedUpgrade {args}
       EarlierPeers.targets LaterPeers.targets EarlierPeers.roles EarlierPeers.images scopeInputs"""
@@ -153,11 +192,9 @@ def migration(plans, groups, trust, requests):
     clients = [items[0] for items in groups]
     assignments = "".join(roles(version, plan, items) + "\n"
                           for version, plan, items in zip(upgrade.VERSIONS, plans, groups, strict=True))
-    extra = Mixed(assignments, groups, plans, trust) if requests else None
+    extra = Mixed(assignments, groups, plans, trust, scoped=bool(requests))
     abi, expected, proof, _ = upgrade.assemble(clients, trust, keep_behavior=True, requests=requests, extra=extra)
-    if not extra:
-        expected = "import FormalEVM.IR.Auto.InferRoles\n" + expected
-    expected += project.link.REQUEST_HEAD + "\n" + ("" if extra else assignments)
+    expected += project.link.REQUEST_HEAD + "\n"
     expected += """
 def ProjectDelivery : Prop :=
   Delivery ∧ ∀ a, EarlierPeers.assigned a = LaterPeers.assigned (migrate a)
@@ -172,7 +209,7 @@ theorem delivered : ProjectDelivery := ⟨FixedUpgrade.verified, fun _ => rfl⟩
 end FormalEVM.Request
 """
     files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
-    providers = [f"Provider{i}" for i in range(1, len(extra.providers) + 1)] if extra else []
+    providers = [f"Provider{i}" for i in range(1, len(extra.providers) + 1)]
     with TemporaryDirectory() as folder:
         audit = auto_trust.check(files, Path(folder), expected, "import Expected\nimport Certificate\n" + binding,
                                  trust, (*upgrade.VERSIONS, *providers, "FixedUpgrade"))
@@ -203,9 +240,7 @@ def verify(old, first, new, second, *, trust=None, out=None):
     sources = [read(path, candidates, trust) for path in (old, new)]
     requests = compatible(*sources)
     plans = [plan for plan, _ in sources]
-    modules = upgrade.dependencies(sources[0][1][0], True, bool(requests))
-    if requests:
-        modules += Mixed.modules
+    modules = upgrade.dependencies(sources[0][1][0], True, bool(requests)) + Mixed.modules
     generated = project.generate_many(sources, trust, extra_modules=modules)
     groups = [result.items for result in generated]
     with TemporaryDirectory() as folder, ThreadPoolExecutor(max_workers=views.workers()) as pool:
@@ -223,13 +258,14 @@ def verify(old, first, new, second, *, trust=None, out=None):
     auto_trust.publish(out, proof, report)
     print("Verified both linked projects independently and preserved provider images, interfaces and addresses.")
     print("Client storage and ABI are preserved. Original methods agree on identical inputs and transcripts.")
+    print("Fresh deployments and admitted journals cross replacement under a joint key separation check.")
     print("Direct histories require coverage, separated keys and supported child frames in both versions.")
     if requests:
         print(f"Verified pair-key separation for {len(requests)} requests decoded under both client ABIs.")
         print("Mixed execution crosses replacement for direct calls to the client and local-code roots.")
         print("Provider addresses must differ from the client and have the pinned images at deployment.")
     else:
-        print("A common separated key domain covering both client histories is required.")
+        print("Without a request list, upgradeKeys checks the union of keys from the two actual client histories.")
     peers = books.combined_scope(plans)
     if requests and peers:
         print(f"Token accounts span replacement under the combined provider scope ({len(peers)} requests).")

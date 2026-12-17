@@ -151,12 +151,14 @@ def controls(linked):
         probes.extend(["ServiceNetwork", "ServiceRoots", "ServiceLeaves", "ServiceSlotPolicy", "ServiceVisits",
                        "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "ServiceRootInputs", "FundedInputs", "TokenPeers", "JournalTree"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity",
-                        "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts", "IR.Auto.Batch.ProjectTemplate"])
+                        "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts", "IR.Auto.Batch.ProjectTemplate",
+                        "IR.Auto.Batch.ProjectContinuation"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
         modules.extend(["IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults"])
         probes.extend(["RoleShares", "RoleSeed", "RoleInventory", "PairDomain", "PairInterleave",
-                       "PairMixedResults", "PairNetwork", "ServiceUnlocked", "ProjectNetwork", "ProjectSymbolic"])
+                       "PairMixedResults", "PairNetwork", "ServiceUnlocked", "ProjectNetwork", "ProjectSymbolic",
+                       "ProjectUpgrade", "ProjectContinuation"])
         modules.extend(["IR.Auto.SelectDialogue", "DSL.Fixed.Peer", "DSL.Fixed.Post", "DSL.Fixed.PostExpr", "IR.Auto.Batch.Post",
                         "DSL.Fixed.CheckedMax", "IR.Auto.Batch.Property", "IR.Auto.Batch.Assumed", "IR.Auto.InferRemote",
                         "IR.Auto.InferSends", "IR.Auto.Interfaces", "IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenPeer",
@@ -193,7 +195,7 @@ def main():
     print("timed constructor and seven byte mutations checked", flush=True)
     controls(args.linked)
     upgrade = (["--packages", *(p.resolve() for p in args.upgrade_projects)] if args.upgrade_projects else [])
-    run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade)
+    run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade, *(["--unscoped"] if args.linked else []))
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
                    "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
