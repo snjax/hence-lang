@@ -41,10 +41,10 @@ theorem quoteFits {e : Exact} {x y n r : Nat}
   · contradiction
   · rename_i h
     cases ok
-    have large : 997 ≤ (y-n) * 997 := by have := h.2.1; omega
-    have upper : 2^256 ≤ (2^256-1) * ((y-n)*997) :=
-      Nat.le_trans (show 2^256 ≤ (2^256-1)*997 by decide) (Nat.mul_le_mul_left _ large)
-    have small := (Nat.div_lt_iff_lt_mul (by omega : 0 < (y-n)*997)).mpr
+    have large : swapNet ≤ (y-n) * swapNet := by have := h.2.1; omega
+    have upper : 2^256 ≤ (2^256-1) * ((y-n)*swapNet) :=
+      Nat.le_trans (show 2^256 ≤ (2^256-1)*swapNet by decide) (Nat.mul_le_mul_left _ large)
+    have small := (Nat.div_lt_iff_lt_mul (by omega : 0 < (y-n)*swapNet)).mpr
       (Nat.lt_of_lt_of_le h.2.2.1 upper)
     omega
   · contradiction

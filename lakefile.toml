@@ -63,7 +63,7 @@ text = false
 
 [[lean_lib]]
 name = "ExchangeSourceProof"
-roots = ["FormalEVM.DSL.Exchange.Source"]
+roots = ["FormalEVM.DSL.Exchange.Source", "FormalEVM.DSL.Exchange.Fee"]
 needs = ["exchangeSource"]
 
 [[input_file]]

@@ -41,9 +41,9 @@ theorem priceCases (e : Exact) {x y n : Expr} {u w amount : Nat}
   | input =>
     simp [Build.arithmetic,Term.fits,run_check,run_demand,Build.result,Build.top,Build.bottom,
       Expr.eval,hx.now,hy.now,hn.now,price]
-    by_cases H : 0 < u ∧ 0 < w ∧ amount * 997 * w < 2^256 ∧ u * 1000 + amount * 997 < 2^256
+    by_cases H : 0 < u ∧ 0 < w ∧ amount * swapNet * w < 2^256 ∧ u * swapScale + amount * swapNet < 2^256
     · obtain ⟨hu,hw,top,bottom⟩ := H
-      have nz : u * 1000 ≠ 0 := by omega
+      have nz : u * swapScale ≠ 0 := by omega
       simp [hu,hw,Nat.ne_of_gt hu,Nat.ne_of_gt hw,top,bottom,nz]
       apply next _ (Nat.lt_of_le_of_lt (Nat.div_le_self ..) top)
       intro tail
@@ -53,12 +53,12 @@ theorem priceCases (e : Exact) {x y n : Expr} {u w amount : Nat}
   | output =>
     simp [Build.arithmetic,Term.fits,run_check,run_demand,Build.result,Build.top,Build.bottom,
       Expr.eval,hx.now,hy.now,hn.now,price]
-    by_cases H : 0 < u ∧ amount < w ∧ u * amount * 1000 < 2^256 ∧ (w - amount) * 997 < 2^256
+    by_cases H : 0 < u ∧ amount < w ∧ u * amount * swapScale < 2^256 ∧ (w - amount) * swapNet < 2^256
     · obtain ⟨hu,hw,top,bottom⟩ := H
-      have gt : 1 < (w - amount) * 997 := by omega
+      have gt : 1 < (w - amount) * swapNet := by omega
       have nz := Nat.ne_of_gt (Nat.zero_lt_of_lt gt)
-      have fit : u * amount * 1000 / ((w - amount)*997) + 1 < 2^256 := by
-        by_cases z : u * amount * 1000 = 0
+      have fit : u * amount * swapScale / ((w - amount)*swapNet) + 1 < 2^256 := by
+        by_cases z : u * amount * swapScale = 0
         · simp [z]
         have := Nat.div_lt_self (Nat.pos_of_ne_zero z) gt
         omega

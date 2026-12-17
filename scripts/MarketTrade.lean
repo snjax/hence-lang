@@ -292,6 +292,7 @@ private def plan (source : Json) : Export Json := do
     return (name, Json.mkObj [("tag", toJson tag), ("indexed", toJson e.indexed)])
   let extra := replaySource.toList.map fun raw => ("replaySource", toJson raw)
   return Json.mkObj (extra ++ [("surface", ← serviceM p),
+    ("swapFee", Json.mkObj [("net", toJson swapNet), ("scale", toJson swapScale)]),
     ("direct", toJson paths), ("receiveStrict", toJson receiveStrict), ("events", Json.mkObj events),
     ("routes", toJson routes), ("selectors", selectors), ("liquidity", ← LPPlan.extract p),
     ("payable", toJson ((p.methods.filter (·.payable)).map (·.name)))])

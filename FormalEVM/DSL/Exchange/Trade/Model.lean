@@ -8,12 +8,12 @@ open Liquidity
 open Liquidity.Term
 
 def top : Exact → Expr → Expr → Expr → Expr
-  | .input, _,y,n => (n.mul (lit 997)).mul y
-  | .output,x,_,n => (x.mul n).mul (lit 1000)
+  | .input, _,y,n => (n.mul (lit swapNet)).mul y
+  | .output,x,_,n => (x.mul n).mul (lit swapScale)
 
 def bottom : Exact → Expr → Expr → Expr → Expr
-  | .input,x,_,n => (x.mul (lit 1000)).add (n.mul (lit 997))
-  | .output,_,y,n => (y.sub n).mul (lit 997)
+  | .input,x,_,n => (x.mul (lit swapScale)).add (n.mul (lit swapNet))
+  | .output,_,y,n => (y.sub n).mul (lit swapNet)
 
 def result (e : Exact) (x y n : Expr) : Expr :=
   let q := (top e x y n).div (bottom e x y n)

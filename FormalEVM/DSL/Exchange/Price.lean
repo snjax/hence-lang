@@ -7,13 +7,13 @@ namespace FormalEVM.DSL.Exchange
     contract. Even a mathematically small quotient can revert. -/
 def price : Exact → Nat → Nat → Nat → Result
   | .input,x,y,n =>
-    let a := n * 997 * y
-    let b := x * 1000 + n * 997
+    let a := n * swapNet * y
+    let b := x * swapScale + n * swapNet
     if 0 < x ∧ 0 < y ∧ a < 2^256 ∧ b < 2^256 then .success (a / b)
     else .failure .empty
   | .output,x,y,n =>
-    let a := x * n * 1000
-    let b := (y - n) * 997
+    let a := x * n * swapScale
+    let b := (y - n) * swapNet
     if 0 < x ∧ n < y ∧ a < 2^256 ∧ b < 2^256 then .success (a / b + 1)
     else .failure .empty
 
@@ -47,11 +47,11 @@ private theorem check_input (name : String) (c : Context) (x y : Expr) (a b n : 
     Expr.output,Ty.fits,hx,hy,hn,price]
   by_cases z : a = 0
   · simp [z]
-  have nz : a * 1000 ≠ 0 := by omega
+  have nz : a * swapScale ≠ 0 := by omega
   simp [nz,z,Nat.pos_of_ne_zero z, Nat.pos_iff_ne_zero]
   split
   · rename_i ok
-    have fits := Nat.lt_of_le_of_lt (Nat.div_le_self (n*997*b) (a*1000+n*997)) ok.2.1
+    have fits := Nat.lt_of_le_of_lt (Nat.div_le_self (n*swapNet*b) (a*swapScale+n*swapNet)) ok.2.1
     simp [fits]
   · rfl
 
@@ -63,7 +63,7 @@ private theorem check_output (name : String) (c : Context) (x y : Expr) (a b n :
   simp [Method.testResult,priceMethod,check,demand,Rule.allows,Expr.eval,Method.outputValue,
     Expr.output,Ty.fits,hx,hy,hn,price]
   by_cases lt : n < b
-  · have gt : 1 < (b-n)*997 := by omega
+  · have gt : 1 < (b-n)*swapNet := by omega
     have nz := Nat.ne_of_gt (Nat.zero_lt_of_lt gt)
     simp [lt,Nat.le_of_lt lt,Nat.ne_of_gt (Nat.zero_lt_of_lt lt),nz,Nat.pos_iff_ne_zero]
     split

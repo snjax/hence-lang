@@ -466,7 +466,7 @@ def link_runtime(plan, *, compact_tail=False):
     emit("0 " * 63 + "reject: " + "0 " * (len(stub) - 63))
     exchange.base(emit, coverage, plan["surface"], indirect=True)
     emit("priceExit: DEST SWAP1 JUMP")
-    price.emit(image, reply="priceExit")
+    price.emit(image, reply="priceExit", **plan["swapFee"])
     proportion.emit(image)
     helpers(emit, plan["selectors"])
     method = arms(emit, coverage, plan["payable"])
@@ -579,4 +579,3 @@ if __name__ == "__main__":
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(data)
-

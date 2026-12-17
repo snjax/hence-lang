@@ -1,3 +1,4 @@
+import FormalEVM.DSL.Exchange.Fee
 import FormalEVM.DSL.LP
 import FormalEVM.DSL.Includes
 import FormalEVM.DSL.Ambient
@@ -50,10 +51,10 @@ def check (e : Expr) : Rule := ⟨[],.check e⟩
 def priceMethod (name : String) (exact : Exact) (x y : Expr) : Method :=
   let n := Expr.arg 0
   let (extra,num,den) := match exact with
-    | .input => ([],Expr.mul (.mul n (.lit 997)) y,
-        Expr.add (.mul x (.lit 1000)) (.mul n (.lit 997)))
-    | .output => ([demand (.lt n y)],Expr.mul (.mul x n) (.lit 1000),
-        Expr.mul (.sub y n) (.lit 997))
+    | .input => ([],Expr.mul (.mul n (.lit swapNet)) y,
+        Expr.add (.mul x (.lit swapScale)) (.mul n (.lit swapNet)))
+    | .output => ([demand (.lt n y)],Expr.mul (.mul x n) (.lit swapScale),
+        Expr.mul (.sub y n) (.lit swapNet))
   let price := match exact with
     | .input => Expr.div num den
     | .output => Expr.add (.div num den) (.lit 1)

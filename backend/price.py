@@ -12,21 +12,24 @@ ROOT = Path(__file__).resolve().parents[1]
 # Top of stack first. Each prefix maps [x,y,n] to [bad,numerator,denominator].
 # The second DIV in the reverse product check also verifies a nonzero reserve.
 INPUT = """
-    DUP3 997 MUL SWAP3 DUP2 1000 MUL DUP5 ADD
-    SWAP4 DUP4 MUL SWAP3 DUP4 DIV 997 SWAP1 DIV XOR
-    SWAP1 DUP4 DIV 1000 GT OR
+    DUP3 {net} MUL SWAP3 DUP2 {scale} MUL DUP5 ADD
+    SWAP4 DUP4 MUL SWAP3 DUP4 DIV {net} SWAP1 DIV XOR
+    SWAP1 DUP4 DIV {scale} GT OR
 """
 OUTPUT = """
-    SWAP2 DUP1 DUP1 1000 MUL DUP5 MUL SWAP3 SUB
-    SWAP3 DUP3 DIV 1000 SWAP1 DIV XOR
-    DUP3 997 MUL SWAP3 DUP4 DIV 997 XOR OR
+    SWAP2 DUP1 DUP1 {scale} MUL DUP5 MUL SWAP3 SUB
+    SWAP3 DUP3 DIV {scale} SWAP1 DIV XOR
+    DUP3 {net} MUL SWAP3 DUP4 DIV {net} XOR OR
 """
 
 
-def emit(image, *, reject="reject", reply="reply",
+def emit(image, *, reject="reject", reply="reply", net=997, scale=1000,
          input_label="priceInput", output_label="priceOutput"):
     """Append both routines. The caller supplies the two continuation JUMPDESTs."""
-    for name, ops, extra in [(input_label, INPUT, ""), (output_label, OUTPUT, "1 ADD")]:
+    if type(net) is not int or type(scale) is not int or not 256 <= net < scale <= 65535:
+        raise ValueError("Expected PUSH2 net and scale with a positive swap fee")
+    for name, routine, extra in [(input_label, INPUT, ""), (output_label, OUTPUT, "1 ADD")]:
+        ops = routine.format(net=net, scale=scale)
         image.emit(f"{name}: DEST {ops} @{reject} JUMPI DIV {extra} @{reply} JUMP")
 
 

@@ -11,13 +11,13 @@ set_option maxRecDepth 16000
     and calldata are preserved while evaluating the operands. -/
 def ops : Exact → List Insn
   | .input =>
-    [.op 0x5b,.op 0x82,.lit 2 997,.op 2,.op 0x92,.op 0x81,.lit 2 1000,.op 2,.op 0x84,.op 1,
-     .op 0x93,.op 0x83,.op 2,.op 0x92,.op 0x83,.op 4,.lit 2 997,.op 0x90,.op 4,.op 0x18,
-     .op 0x90,.op 0x83,.op 4,.lit 2 1000,.op 0x11,.op 0x17]
+    [.op 0x5b,.op 0x82,.lit 2 swapNet,.op 2,.op 0x92,.op 0x81,.lit 2 swapScale,.op 2,.op 0x84,.op 1,
+     .op 0x93,.op 0x83,.op 2,.op 0x92,.op 0x83,.op 4,.lit 2 swapNet,.op 0x90,.op 4,.op 0x18,
+     .op 0x90,.op 0x83,.op 4,.lit 2 swapScale,.op 0x11,.op 0x17]
   | .output =>
-    [.op 0x5b,.op 0x91,.op 0x80,.op 0x80,.lit 2 1000,.op 2,.op 0x84,.op 2,.op 0x92,.op 3,
-     .op 0x92,.op 0x82,.op 4,.lit 2 1000,.op 0x90,.op 4,.op 0x18,
-     .op 0x82,.lit 2 997,.op 2,.op 0x92,.op 0x83,.op 4,.lit 2 997,.op 0x18,.op 0x17]
+    [.op 0x5b,.op 0x91,.op 0x80,.op 0x80,.lit 2 swapScale,.op 2,.op 0x84,.op 2,.op 0x92,.op 3,
+     .op 0x92,.op 0x82,.op 4,.lit 2 swapScale,.op 0x90,.op 4,.op 0x18,
+     .op 0x82,.lit 2 swapNet,.op 2,.op 0x92,.op 0x83,.op 4,.lit 2 swapNet,.op 0x18,.op 0x17]
 
 -- Infer the next gas charge and stack from the machine definition.
 local macro "tick " h:ident : tactic =>
