@@ -83,8 +83,26 @@ def requests(rows, start):
         assert row["keep"]
         calls.append(row)
 
-    for i in range(5):  # set_minter, approvals, add_liquidity
-        add(i, i + 2)
+    # The first transfer spends its entire finite allowance. The second
+    # token has no approval yet, so the pool must undo that transfer.
+    account, pool = rows[1]["from"], rows[4]["to"]
+    balance = "0x70a08231" + curve.words(account)
+    allowance = "0xdd62ed3e" + curve.words(account) + curve.words(pool)
+
+    def observe_coin0():
+        add(1, 3, input=allowance)
+        add(1, 3, input=balance)
+
+    add(0, 2)  # set_minter
+    add(1, 3, input=rows[1]["input"][:-64] + rows[4]["input"][10:74])
+    add(3, 5)
+    observe_coin0()
+    add(4, 6)  # rejected after coin0 transferred
+    observe_coin0()
+    add(2, 4)
+    add(4, 6)  # retry identical calldata
+    observe_coin0()
+    add(1, 3)  # restore unlimited allowance for the swap and clear tests
     add(6, 5)
     add(6, 5, accessList=[warm])
     add(6, 5, accessList=[warm, warm])
@@ -175,6 +193,34 @@ def check_deploy_limit(node, source, transactions, measured):
     measured["rejectedOpening"] = opening
 
 
+def check_liquidity(source, calls, receipts):
+    rows = source["requests"]
+    assert rows[5]["input"] == rows[9]["input"]
+    amount = int(rows[5]["input"][10:74], 16)
+    second = int(rows[5]["input"][74:138], 16)
+    pool = rows[5]["to"]
+    assert calls[5]["status"] == "reverted" and calls[5]["output"] == "0x"
+    assert receipts[5]["logs"] == []
+    supply, first, denied = receipts[5]["children"]
+    assert supply["kind"] == "STATICCALL" and supply["status"] == "returned"
+    assert first["input"].startswith("0x23b872dd") and first["target"] == rows[1]["to"]
+    assert first["status"] == "returned" and first["output"] == curve.hexword(1)
+    assert denied["input"].startswith("0x23b872dd") and denied["target"] == rows[8]["to"]
+    assert denied["status"] == "reverted"
+    # ERC20InsufficientAllowance(pool, 0, second) survives only in the child.
+    assert denied["output"] == "0xfb8f41b2" + curve.words(pool) + curve.words(0) + curve.words(second)
+    assert calls[9]["status"] == "returned" and len(receipts[9]["logs"]) == 5
+    assert receipts[9]["children"][1] == first
+
+    def holdings(index):
+        allowance, balance = calls[index:index + 2]
+        assert allowance["status"] == balance["status"] == "returned"
+        return int(allowance["output"], 16), int(balance["output"], 16)
+
+    assert holdings(3) == holdings(6) == (amount, 10**24)
+    assert holdings(10) == (0, 10**24 - amount)
+
+
 def measure(node, package):
     node.rpc("anvil_setBalance", node.sender, hex(10**18))
     snapshot = node.rpc("evm_snapshot")
@@ -192,29 +238,37 @@ def measure(node, package):
         if row.get("value"):
             assert call["status"] == ("reverted" if row["frameGas"] else "exception")
             assert call["logs"] == call["children"] == 0 and call["output"] == "0x"
-        if index == 13:
-            # Distinguish EVM SSTORE refund from unspent transaction gas.
+        clear = row["input"].startswith("0x095ea7b3") and row["input"].endswith(curve.words(0))
+        if clear or row["input"].startswith("0x4515cef3") and not row.get("value"):
+            # Clearing allowance earns 4800 in the trace. REVERT cancels this
+            # credit even when transferFrom itself returned successfully.
             stop = node.rpc("debug_traceTransaction", digest, {})["structLogs"][-1]
-            assert stop["op"] == "RETURN" and stop["refund"] == 4800
-            assert (stop["gas"] + stop["refund"]) * charge["price"] == charge["returnedWei"]
+            assert stop["op"] in ("REVERT", "RETURN", "STOP") and stop["refund"] == 4800
+            credit = 0 if call["status"] == "reverted" else stop["refund"]
+            assert (stop["gas"] + credit) * charge["price"] == charge["returnedWei"]
         last = current
         calls.append(call)
         receipts.append(receipt)
         fees.append(charge)
-    assert calls[6]["gasUsed"] - calls[5]["gasUsed"] == 4300 - 2000
-    assert calls[7]["gasUsed"] - calls[6]["gasUsed"] == 4300
-    assert calls[9]["status"] == "reverted" and calls[8]["output"] == calls[10]["output"]
+    check_liquidity(source, calls, receipts)
+    warm = next(i for i, row in enumerate(source["requests"]) if "accessList" in row)
+    assert calls[warm]["gasUsed"] - calls[warm - 1]["gasUsed"] == 4300 - 2000
+    assert calls[warm + 1]["gasUsed"] - calls[warm]["gasUsed"] == 4300
+    before, rejected, restored, swapped, after = calls[warm + 2:warm + 7]
+    assert rejected["status"] == "reverted" and before["output"] == restored["output"]
     # The reverted swap erases the token log, but its successful transferFrom is still in the trace.
-    assert receipts[9]["logs"] == [] and len(receipts[9]["children"]) == 1
-    assert receipts[9]["children"][0]["status"] == "returned"
-    assert receipts[9]["children"][0]["input"].startswith("0x23b872dd")
-    assert int(calls[12]["output"], 16) - int(calls[10]["output"], 16) == 999599
+    undo = receipts[warm + 3]
+    assert undo["logs"] == [] and len(undo["children"]) == 1
+    assert undo["children"][0]["status"] == "returned"
+    assert undo["children"][0]["input"].startswith("0x23b872dd")
+    assert swapped["status"] == "returned"
+    assert int(after["output"], 16) - int(restored["output"], 16) == 999599
     assert fees[-1]["returnedWei"] == 0
 
     # The same priced request is admissible without value. Adding value
     # exceeding post-settlement funds by one wei must fail before execution.
-    short = dict(source["requests"][6], timestamp=source["requests"][-1]["timestamp"] + 1,
-                 value=last[node.sender] - fees[6]["upfront"] + 1)
+    short = dict(source["requests"][warm], timestamp=source["requests"][-1]["timestamp"] + 1,
+                 value=last[node.sender] - fees[warm]["upfront"] + 1)
     insufficient(lambda: mine(node, short))
     assert balances(node, last) == last
     assert node.rpc("evm_revert", snapshot)
