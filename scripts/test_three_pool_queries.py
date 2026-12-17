@@ -135,6 +135,14 @@ def inputs(work, package, rows):
     assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
     assert extra["automatic"]["theorem"] == "JournalReplay.Explained"
+    assert extra["automatic"]["domain"] == "JournalReplay.requests"
+    assert extra["automatic"]["calldata"] == "any on pool and coins, local selectors on LP"
+    probe = extra["probed"]
+    assert probe["domain"] == "JournalReplay.complete" and probe["selected"]
+    assert probe["calldata"] == "any on pool, coins and LP"
+    assert probe["theorem"] == extra["automatic"]["theorem"] and probe["result"] == extra["automatic"]["result"]
+    assert probe["diagnostic"]["theorem"] == "JournalReplay.Diagnosed"
+    assert probe["diagnostic"]["domain"] == "JournalReplay.direct" and probe["diagnostic"]["indexBase"] == 0
     assert extra["lp"]["malformed"] == 4
     assert not extra["lp"]["covered"] and extra["lp"]["setName"] == 5
     combined = extra["lp"]["combined"]
@@ -158,13 +166,27 @@ def inputs(work, package, rows):
     assert "ThreePool.authorized ∧" in proof.read_text()
     assert "ThreePool.authorizedByPool" in proof.read_text()
     assert "JournalReplay.Partitioned deployment" in proof.read_text()
-    assert "JournalReplay.Explained boot body" in proof.read_text()
+    assert proof.read_text().count("JournalReplay.Explained boot body") == 2
+    assert "JournalReplay.automatic (providers := [lpAddress])" in proof.read_text()
+    assert "JournalReplay.probed (providers := [lpAddress])" in proof.read_text()
+    assert "JournalReplay.Diagnosed deployment lpAddress (CurveLP.Accepts .set_name)" in proof.read_text()
+    assert "deployment.any (fun a => JournalReplay.complete a journalInputs) = true" in proof.read_text()
     assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
-    cli = fem(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
-              "--replay", work, "--requests", path)["replay"]
+    cmd = ("verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
+           "--replay", work, "--requests", path)
+    cli = fem(work, *cmd)["replay"]
     assert cli["journals"]["inputs"] == extra
     assert cli["certificateSHA256"] == report["certificateSHA256"]
+
+    # An ordinary decoder revert is part of the prefix. Redirecting the issuer to
+    # address 1 stops execution only when set_name tries to query it, even if discarded.
+    change = call(5, f"0x1652e9fc{1:064x}")
+    path.write_text(json.dumps([call(14, "0x1234"), change, call(9, keep=False), call(11)]))
+    fem(work, *cmd, reject=f"Unsupported request index 2 (zero-based), target {change['to'].lower()}, "
+                           f"selector 0xe1430e06, LP issuer 0x{1:040x}.")
+    path.write_text(json.dumps([call(14) | {"to": rows[14]["from"]}]))
+    fem(work, *cmd, reject="Expected direct requests to the pool, LP or coins")
 
 
 def test(work, package):
@@ -189,6 +211,7 @@ def test(work, package):
     selected = replay["journals"]["inputs"]
     assert selected["source"] == "trace inputs" and selected["count"] == 16 + len(invalid())
     assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]
+    assert selected["probed"]["selected"] and selected["probed"]["domain"] == "JournalReplay.complete"
     assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 5 + len(invalid())
     assert selected["lp"]["combined"]["theorem"] == "JournalReplay.Writable"
     assert selected["lp"]["combined"]["covered"]
