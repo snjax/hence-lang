@@ -44,7 +44,8 @@ def run(tmp, solvers):
     check(tmp, CONTROLS, "raises;skip", reject="qualified Lean definition")
     if solvers:
         check(tmp, CONTROLS, "area", "cvc5")
-        check(tmp, POOL, "ThreePoolRules.quoteBound", "z3")
+        for name in ("quoteBound", "noOvershoot", "monotoneRamp"):
+            check(tmp, POOL, f"ThreePoolRules.{name}", "z3")
         bad = tmp / "Exact.lean"
         bad.write_text(POOL.read_text().replace("quoteBound", "exactClaim").replace(
             "paid ≤ quote ∧ quote ≤ paid + 1", "paid = quote"))

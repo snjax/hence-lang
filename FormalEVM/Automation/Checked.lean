@@ -5,6 +5,10 @@ import FormalEVM.DSL.Checked
     constraints. Calls shared by different paths need not be unfolded. -/
 namespace FormalEVM.Automation.Checked
 
+theorem choice {α : Type} {p : Prop} [Decidable p] {x y : Option α} {a : α} :
+    (if p then x else y) = some a ↔ (p ∧ x = some a) ∨ (¬p ∧ y = some a) := by
+  split <;> simp_all
+
 theorem guarded {α : Type} {p : Prop} [Decidable p] {x y : α} :
     (if p then some x else none) = some y ↔ p ∧ x = y := by
   split <;> simp_all
@@ -13,19 +17,22 @@ theorem failed {α : Type} {p : Prop} [Decidable p] {x y : α} :
     (if p then none else some x) = some y ↔ ¬p ∧ x = y := by
   split <;> simp_all
 
-macro "checked_unwrap " h:ident : tactic => `(tactic| repeat obtain ⟨_, _, $h:ident⟩ := $h)
+open Lean Elab Tactic
+
+elab "checked_unwrap " h:ident : tactic => withMainContext do
+  let t ← Lean.instantiateMVars (← (← getFVarId h).getType)
+  unless t.isAppOfArity ``Exists 2 do throwError "path has no remaining binds"
+  evalTactic (← `(tactic| obtain ⟨_, _, $h:ident⟩ := $h))
 
 macro "checked_paths " paths:ident+ " using " "[" defs:ident,* "]" : tactic => do
   let defs := defs.getElems
   `(tactic|
   (simp only [$[$defs:ident],*, Bool.false_eq_true, ↓reduceIte, bind_assoc, bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq, Prod.mk.injEq] at $[$paths]*
-   $[checked_unwrap $paths:ident]*
-   try simp_all only [Option.some.injEq, Prod.mk.injEq]
-   simp only [DSL.Checked.add, DSL.Checked.sub, DSL.Checked.mul, DSL.Checked.div,
+      choice, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at $[$paths]*
+   $[all_goals repeat checked_unwrap $paths:ident]*
+   all_goals try simp_all only [Option.some.injEq, Prod.mk.injEq]
+   all_goals try simp only [DSL.Checked.add, DSL.Checked.sub, DSL.Checked.mul, DSL.Checked.div,
      guarded, failed, and_assoc, exists_and_left, exists_eq_left, exists_eq_right, exists_eq_left', exists_eq_right', $[$defs:ident],*] at *))
-
-open Lean Elab Tactic
 
 /-- Follow straight-line numeric helpers in the same namespace. Keep
     structured inputs and calls into other models opaque. -/
