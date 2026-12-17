@@ -219,7 +219,7 @@ private theorem chain {j k start final : State} {qs rs : List RecordedCall}
   obtain ⟨after,last,ex',record',slot'⟩ := later.projected
   have rule := Bootstrap.liftRule (item := d) origin rfl (fun _ h => PairNetwork.rule cert policy h)
   obtain ⟨src,head,stored,addr,image,framesEq,endEq,req,data,a,opening,reqAddr,initEq,made,
-      source,exactSlots,good,zero,prefixPath,initial,initHistory⟩ :=
+      source,exactSlots,good,zero,prefixPath,initial,initHistory,_⟩ :=
     rule live ⟨sep,Bootstrap.covered fs _⟩ [] (project j x) .nil
   rw [List.append_nil] at prefixPath
   have entry : PairHistory.Ready live slots pairs safe opening (project j x) := initial.same endEq

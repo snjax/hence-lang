@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Callback
 import FormalEVM.IR.Auto.Batch.History
 import FormalEVM.IR.Auto.ServiceUniversal
 
@@ -69,6 +70,17 @@ theorem audit (v : Certified init rt plan ctor encode inv router events ds group
     obtain ⟨b,path,final,exactFinal⟩ := ih carry.1 carry.2
     exact ⟨b,.cons pre exactPre step post exit.1 path,final,exactFinal⟩
 
+theorem Path.reentry
+    (h : Path router ds groups encode ready a qs b) :
+    ∀ q ∈ qs, Reentry ds groups q.entry q.frame q.receipt := by
+  induction h with
+  | nil => simp
+  | cons _ _ step _ _ _ ih =>
+    intro q mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · exact step.reentry
+    · exact ih _ tail
+
 def spec (init : Bytes) (plan : Plan) (ctor : Constructor σ) (encode : σ → List Nat)
     (inv : σ → Prop) (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
     (ready : σ → Storage.State → Prop) : ServiceRoots.Interface Unit where
@@ -79,7 +91,8 @@ def spec (init : Bytes) (plan : Plan) (ctor : Constructor σ) (encode : σ → L
     Creation.run d.init r = .created d.image d.post d.paid ∧
     invoke ctor r (decode plan.types.length data) = .done a ∧ inv a ∧
     Exact (encode a) d.post ∧ Path router ds groups encode ready a calls b ∧
-    ready b last ∧ Exact (encode b) last ∧ History ds a b
+    ready b last ∧ Exact (encode b) last ∧ History ds a b ∧
+    ∀ q ∈ calls, Reentry ds groups q.entry q.frame q.receipt
 
 def Origin (init rt : Bytes) (d : Bundle.Item) : Prop :=
   ∃ r : Creation.Request, ∃ data,
@@ -96,7 +109,7 @@ theorem rule (v : Certified init rt plan ctor encode inv router events ds groups
   obtain ⟨_,_,_,a,run,slots,valid,good⟩ := v.constructor.deployed deployed
   rw [image] at record
   obtain ⟨b,path,post,final⟩ := audit v record (v.establish good slots.fits valid) slots
-  exact ⟨r,data,a,b,addr,eq,made,run,good,slots,path,post,final,path.history .nil⟩
+  exact ⟨r,data,a,b,addr,eq,made,run,good,slots,path,post,final,path.history .nil,path.reentry⟩
 
 
 def checks (spec : ServiceRoots.Interface Unit) (valid : spec.valid ())

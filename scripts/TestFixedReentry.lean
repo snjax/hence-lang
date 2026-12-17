@@ -69,4 +69,21 @@ example (h : PairHistory.WithRoles boot code plan ctor encode pairs safe p event
     PairHistory.RoleCallbacks boot code plan ctor encode pairs safe p events ds gs r w targets tokens :=
   h.reentry
 
+-- These projections are part of the service certificate, even for calls
+-- discarded by the parent. No success, keep or code assumptions may be added.
+variable {d : Proof.Bundle.Item} {last : EVM.Storage.State} {calls : List ServiceReplay.RecordedCall}
+
+example {ready : σ → EVM.Storage.State → Prop}
+    (h : (Timed.FixedNetwork.spec boot plan ctor encode safe p ds gs ready).result () d calls last) :
+    ∀ q ∈ calls, IR.Auto.Coverage.Reentry ds gs q.entry q.frame q.receipt := by
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,isolated⟩ := h
+  exact isolated
+
+example {live : LP.Scope}
+    (h : (PairNetwork.spec boot plan ctor encode pairs safe p events ds gs r w guarded).result
+        live d calls last) :
+    ∀ q ∈ calls, IR.Auto.Coverage.Reentry ds (PairHistory.groups gs r w) q.entry q.frame q.receipt := by
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,isolated⟩ := h
+  exact isolated
+
 end TestFixedReentry

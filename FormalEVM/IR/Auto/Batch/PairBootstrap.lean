@@ -141,7 +141,7 @@ theorem result (cert : PairCertificate boot code plan ctor slots pairs safe p ev
   let live := c.scope (fs ++ Checks.footprint item.target qs)
   have separate : LP.Separate live := c.valid sep
   obtain ⟨src,head,stored,addr,img,framesEq,endEq,req,data,a,b,reqAddr,initEq,made,
-      source,exactSlots,good,zero,past,bReady,history⟩ :=
+      source,exactSlots,good,zero,past,bReady,history,_⟩ :=
     rule live ⟨separate,covered fs _⟩ [] item.post .nil
   rw [initEq,img,image] at made
   rw [List.append_nil] at past

@@ -23,6 +23,18 @@ inductive Path (ready : σ → Storage.State → Prop) (step : RecordedCall → 
       ready a q.before → step q a b → ready b q.atExit →
       Path ready step (if q.keep then b else a) qs z → Path ready step a (q::qs) z
 
+theorem Path.reentry {a b : σ} {qs : List RecordedCall} {ready : σ → Storage.State → Prop}
+    (h : Path ready (fun q x y => PairHistory.ReceiptAt guarded p events slots
+      pairs ds gs q.entry x q.frame q.receipt y) a qs b) :
+    ∀ q ∈ qs, Reentry ds gs q.entry q.frame q.receipt := by
+  induction h with
+  | nil => simp
+  | cons _ step _ _ ih =>
+    intro q mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · exact step.classified.reentry step.actual
+    · exact ih _ tail
+
 def spec (boot : Bytes) (plan : Timed.Plan) (ctor : Constructor σ) (slots : σ → List Nat)
     (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop) (p : Bucket.Plan)
     (events : List Event) (ds : List (Endpoint σ)) (gs : List (Group σ))
@@ -37,7 +49,8 @@ def spec (boot : Bytes) (plan : Timed.Plan) (ctor : Constructor σ) (slots : σ 
     Path (Ready scope slots pairs safe)
       (fun q x y => ReceiptAt guarded p events slots pairs ds (groups gs r w)
         q.entry x q.frame q.receipt y) a calls b ∧
-    Ready scope slots pairs safe b last ∧ History ds a b
+    Ready scope slots pairs safe b last ∧ History ds a b ∧
+    ∀ q ∈ calls, Reentry ds (groups gs r w) q.entry q.frame q.receipt
 
 theorem audit (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (policy : guarded = false → localRows gs = true)
@@ -83,7 +96,7 @@ theorem rule (cert : PairCertificate boot code plan ctor slots pairs safe p even
       by rw [zero]; exact fun _ _ => (by decide : 0 < modulus)⟩
   rw [image] at record
   obtain ⟨b,path,final,history⟩ := audit cert policy sep record ready .nil
-  exact ⟨req,data,a,b,addr,eq,run,source,exactSlots,good,zero,path,final,history⟩
+  exact ⟨req,data,a,b,addr,eq,run,source,exactSlots,good,zero,path,final,history,path.reentry⟩
 
 def keys (ds : List (Endpoint σ)) (r w : List Nat) (fs : List World.Frame) :=
   fs.flatMap (PairScope.keys ds r w)
