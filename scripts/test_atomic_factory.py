@@ -1,0 +1,169 @@
+"""PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_atomic_factory.py
+
+Run on private Cancun Anvil. Print reproducible call inputs and gas for EVM replay.
+The factory nonce before each CREATE is one unless specified otherwise.
+"""
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "bench")]
+
+from backend.atomic_factory import build
+from run import chain, check_gas_schedule, execute, hexfile, intrinsic, isolated, word
+from scripts.inventory_boot import creation
+
+
+def raw(data):
+    return "0x" + data.hex()
+
+
+def child_address(rpc, factory, nonce):
+    # RLP([factory, nonce]) for the first two CREATE operations.
+    assert 1 <= nonce < 128
+    encoded = b"\xd6\x94" + bytes.fromhex(factory[2:]) + bytes([nonce])
+    return "0x" + rpc.keccak(encoded)[-40:]
+
+
+def check(rpc):
+    check_gas_schedule(rpc)
+    sender, other = rpc.call("eth_accounts")[:2]
+    base = {"from": sender, "gas": hex(1_000_000)}
+    market = hexfile(ROOT / "backend/market.creation.hex")
+    exchange = hexfile(ROOT / "backend/market.runtime.hex")
+    boot, runtime = build(market)
+    assert runtime.endswith(market)
+    with isolated(rpc):
+        execute(rpc, dict(base, data=raw(boot), value="0x1"), (False, "0x"))
+    deploy = execute(rpc, dict(base, data=raw(boot)), (True, raw(runtime)))
+    factory = deploy["contractAddress"]
+    assert rpc.call("eth_getCode", factory, "latest") == raw(runtime)
+    rows = {}
+    report = dict(sender=sender, factory=factory, creationBytes=len(boot), runtimeBytes=len(runtime),
+                  deploy=int(deploy["gasUsed"], 16), calls=rows)
+
+    def selector(signature):
+        return bytes.fromhex(rpc.keccak(signature.encode())[2:10])
+
+    get = selector("getExchange(address)")
+    create = selector("createExchange(address)")
+    setup = selector("setup(address)")
+    token = 0xabcd
+
+    def measured(name, tx, receipt, output, children=()):
+        cost = intrinsic(bytes.fromhex(tx["data"][2:]))
+        used = int(receipt["gasUsed"], 16)
+        rows[name] = dict(tx=tx, output=output, success=receipt["status"] == "0x1", used=used,
+                          frame=int(tx["gas"], 16) - cost, frameUsed=used - cost,
+                          children=[dict(op=c["type"], gas=int(c["gas"], 16),
+                                         used=int(c["gasUsed"], 16), error=c.get("error"))
+                                    for c in children])
+
+    def simple(name, data, result=None, **kwargs):
+        tx = dict(base, to=factory, data=raw(data), **kwargs)
+        expected = (False, "0x") if result is None else (True, raw(word(result)))
+        measured(name, tx, execute(rpc, tx, expected), expected[1])
+
+    # Nonzero high byte ensures the truncated token is nonzero even after ABI padding.
+    for method in (get, create):
+        full = method + word((1 << 160) - 1)
+        for size in range(len(full)):
+            assert rpc.query(dict(base, to=factory, data=raw(full[:size]))) == (False, "0x")
+        simple("dirty-" + method.hex(), method + word((1 << 160) | token))
+        simple("value-" + method.hex(), method + word(token), value="0x1")
+    simple("short", (create + word(0xabcd))[:-1])
+    simple("unknown", b"\xff" * 4 + word(token))
+    simple("createZero", create + word(0))
+    simple("lookupZero", get + word(0), 0)
+    simple("absent", get + word(token), 0)
+
+    def state(address, key, nonce, stored=0):
+        assert int(rpc.call("eth_getTransactionCount", address, "latest"), 16) == nonce
+        assert int(rpc.call("eth_getStorageAt", address, hex(key), "latest"), 16) == stored
+
+    def trial(name, address, init, key=token, nonce=1, tail=b"", gas=1_000_000,
+              failure=None, attempted=("CREATE", "CALL")):
+        child = child_address(rpc, address, nonce)
+        state(address, key, nonce)
+        assert rpc.call("eth_getCode", child, "latest") == "0x"
+        tx = dict(base, to=address, data=raw(create + word(key) + tail), gas=hex(gas))
+        receipt = rpc.send(tx)
+        trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+        children = trace["calls"]
+        assert tuple(c["type"] for c in children) == attempted
+        assert children[0]["input"] == raw(init)
+        for c in children:
+            assert c["from"] == address and int(c["value"], 16) == 0 and not c.get("calls")
+        if len(children) == 2:
+            created, call = children
+            assert created["to"] == child == call["to"] and not created.get("error")
+            assert call["input"] == raw(setup + word(key))
+            if init == market:
+                assert created["output"] == raw(exchange) and call.get("output", "0x") == "0x"
+        assert not receipt["logs"]
+        if failure:
+            assert receipt["status"] == "0x0" and trace.get("output", "0x") == "0x"
+            assert trace["error"] == failure[0] and children[-1].get("error") == failure[1]
+            # Includes undoing CREATE's nonce, the code deposit and any partial setup writes.
+            state(address, key, nonce)
+            assert rpc.call("eth_getCode", child, "latest") == "0x"
+            assert rpc.call("eth_getTransactionCount", child, "latest") == "0x0"
+            for slot in (0, 3 << 159):
+                assert int(rpc.call("eth_getStorageAt", child, hex(slot), "latest"), 16) == 0
+        else:
+            assert receipt["status"] == "0x1" and trace["output"] == raw(word(int(child, 16)))
+            assert not children[-1].get("error")
+            state(address, key, nonce + 1, int(child, 16))
+            assert rpc.call("eth_getCode", child, "latest") == raw(exchange)
+            for method, value in (("factoryAddress()", int(address, 16)), ("tokenAddress()", key)):
+                assert rpc.query(dict(base, to=child, data=raw(selector(method)))) == (True, raw(word(value)))
+        if address == factory:
+            measured(name, tx, receipt, trace.get("output", "0x"), children)
+        return child
+
+    revert, oog = "execution reverted", "out of gas"
+    trial("createOOG", factory, market, gas=700_000, failure=(revert, oog), attempted=("CREATE",))
+    trial("setupOOG", factory, market, gas=730_000, failure=(revert, oog))
+    trial("parentOOG", factory, market, gas=750_000, failure=(oog, None))
+    # One gas short in the final reply also rolls back the successful registry SSTORE.
+    with isolated(rpc):
+        trial("estimate", factory, market)
+    enough = rows.pop("estimate")["used"]
+    trial("replyOOG", factory, market, gas=enough - 1, failure=(oog, None))
+    first = trial("retry", factory, market)
+    report["first"] = first
+    simple("duplicate", create + word(token), **{"from": other})
+    execute(rpc, {"from": other, "gas": base["gas"], "to": first, "data": raw(setup + word(123))},
+            (False, "0x"))
+    # Even a valid alternate initcode in the suffix must not affect the deployed template.
+    maximum = (1 << 160) - 1
+    second = trial("suffix", factory, market, maximum, 2, b"\x5f\x5f\xfd")
+    assert first != second
+    simple("lookup", get + word(token), int(first, 16))
+    simple("lookupSuffix", get + word(maximum) + b"\xff", int(second, 16))
+    state(factory, token, 3, int(first, 16))
+
+    # Deliberately mislinked templates. Each is embedded in a separate factory.
+    def template(code):
+        return creation({"slots": [], "initial": []}, {}, bytes.fromhex(code))
+
+    for init, ops, error in [(b"\x5f\x5f\xfd", ("CREATE",), revert),
+                             (b"\x00", ("CREATE",), None),
+                             (template("5f5ffd"), ("CREATE", "CALL"), revert),
+                             (template("60205ff3"), ("CREATE", "CALL"), None)]:
+        boot, runtime = build(init)
+        address = execute(rpc, dict(base, data=raw(boot)), (True, raw(runtime)))["contractAddress"]
+        trial("mislinked", address, init, failure=(revert, error), attempted=ops)
+    return report
+
+
+if __name__ == "__main__":
+    for malformed in (b"", b"\x00" * 24576, bytearray(b"\x00")):
+        try:
+            build(malformed)
+        except ValueError:
+            continue
+        raise AssertionError("accepted invalid template")
+    with chain.anvil() as node:
+        print(json.dumps(check(node), indent=2))
