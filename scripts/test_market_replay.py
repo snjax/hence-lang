@@ -2,6 +2,8 @@
 import re
 import read_blocks
 from test_market_routes import split_limits
+from test_market_trade import literal_limits
+from test_market_lp_limits import lp_limits
 from test_market_boundaries import check_rules, split_prices
 import subprocess
 
@@ -225,7 +227,7 @@ def main():
                               "require recipient != zero\n    return routeOutput")
     # The shared price kernel now returns to different limit checks for
     # two of the eight methods. Keep the full proof on the renamed layout.
-    changed = split_limits(changed).replace("tokenToExchangeTransferOutput", "acquireFor")
+    changed = split_limits(literal_limits(changed)).replace("tokenToExchangeTransferOutput", "acquireFor")
     # The decoder hoists the recipient check ahead of the repeated deadline.
     changed = changed.replace("require recipient != self\n    return routeInput",
                               "require deadline >= block.timestamp\n    require recipient != self\n    return routeInput")
@@ -235,7 +237,7 @@ def main():
     empty = head + "  transition routeInput(" + tail.replace("    require eth >= minEth\n", "").replace(
         "    require sold <= maxTokens && eth <= maxEth\n", "")
     # Cover both strict selector choices and both empty-calldata policies.
-    changed = split_prices(changed)
+    changed = lp_limits(split_prices(changed))
     empty = split_prices(empty, transfer=False, receive=False)
     lake_build.build(MODULE, ROUTER, BOOT, *REPLAY_MODULES)
     base, variant, bare = market.trade_plans([source, changed, empty])
@@ -329,8 +331,8 @@ example : IR.Auto.ServiceReplay.BranchGuard.linked raw DSL.Exchange.Full.imports
 example : IR.Auto.ServiceReplay.BranchGuard.linked raw DSL.Exchange.Full.imports
     [⟨witness.burnName,[],witness.floor.test⟩] = false := by native_decide
 -- Price inputs have to exist in the ABI even if absent calldata reads as zero.
-example : IR.Auto.ServiceLimits.inScope 3 (⟨false,true,false,3⟩ :: witness.adds) = false := by native_decide
-example : IR.Auto.ServiceLimits.inScope 4 (⟨true,false,true,4⟩ :: witness.removes) = false := by native_decide
+example : IR.Auto.ServiceLimits.inScope 3 (⟨false,true,false,3,none⟩ :: witness.adds) = false := by native_decide
+example : IR.Auto.ServiceLimits.inScope 4 (⟨true,false,true,4,none⟩ :: witness.removes) = false := by native_decide
 example : IR.Auto.ServiceReplay.Safety raw DSL.Exchange.Full.imports code := stages.verify.safety
 example : IR.Auto.ServiceReplay.Early.Failures raw DSL.Exchange.Full.imports code witness.early :=
   stages.verify.earlyFailures
@@ -353,6 +355,12 @@ end FormalEVM.Candidate
 namespace FormalEVM.Candidate
 example : Market.Liquidity.Replay.Source raw witness.adds witness.removes
     witness.issueName witness.burnName ⟨false,256⟩ = false := by native_decide
+-- The ABI and all argument bounds are still valid. Losing either the
+-- locally computed price floor or the remote quote cap breaks the link.
+example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
+    (hops.map fun h => {h with limits := h.limits.filter (·.literal != some 2)}) = false := by native_decide
+example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
+    (hops.map fun h => {h with limits := h.limits.filter (·.literal != some 256)}) = false := by native_decide
 end FormalEVM.Candidate
 """
         # Independent role checks. Keep the ABI table and code unchanged when

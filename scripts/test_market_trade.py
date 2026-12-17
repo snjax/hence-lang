@@ -22,6 +22,54 @@ def live_market(code):
         yield v1, rpc, v1.Market(rpc, info, token, (v1.init(code), code))
 
 
+def literal_limits(source):
+    """Keep the ABI limits and also constrain the local price and peer quote."""
+    pos = source.index("  transition routeInput(")
+    routes = source[pos:]
+    for guard, extra in [("eth >= minEth", "eth >= 2"),
+                         ("sold <= maxTokens && eth <= maxEth", "eth < 256")]:
+        assert routes.count(guard) == 1
+        routes = routes.replace(guard, guard + " && " + extra)
+    return source[:pos] + routes
+
+
+def live_limits(code, *, bounded):
+    """Probe both sides of the literal limits on identical two-pool reserves."""
+    with live_market(code) as (v1, rpc, m):
+        def tx(target, name, args, value=0):
+            return {"from": v1.address(m.users[0]), "to": v1.address(target),
+                    "data": v1.calldata(m.s, name, args), "value": hex(value), "gas": hex(1_000_000)}
+
+        cash = 10**9
+        for i, (token, pool) in enumerate(zip(m.t, m.p, strict=True)):
+            for request in (tx(m.f, "setup", [token]), tx(token, "approve", [pool, v1.MAX]),
+                            tx(pool, "addLiquidity", [0, (i+1)*cash, v1.FUTURE], cash)):
+                assert rpc.send(request)["status"] == "0x1", request
+
+        # The first pair routes through the registry. The second addresses
+        # the peer directly. At 255 wei the local price is already 256.
+        assert [v1.quote(False, cash, cash, n) for n in (2, 3)] == [1, 2]
+        assert [v1.quote(True, cash, 2*cash, n) for n in (508, 509)] == [255, 256]
+        for method, amount, tokens, eth, target, expected in [
+            ("tokenToTokenSwapInput", 2, 1, 1, m.t[1], v1.REVERT if bounded else v1.result(1)),
+            ("tokenToTokenSwapInput", 3, 1, 1, m.t[1], v1.result(3)),
+            ("tokenToTokenSwapInput", 3, 1, 3, m.t[1], v1.REVERT),
+            ("tokenToExchangeSwapOutput", 508, 257, 256, m.p[1], v1.result(256)),
+            ("tokenToExchangeSwapOutput", 509, 257, 256, m.p[1], v1.REVERT if bounded else v1.result(257)),
+            ("tokenToExchangeSwapOutput", 508, 257, 254, m.p[1], v1.REVERT),
+        ]:
+            request = tx(m.p[0], method, [amount, tokens, eth, v1.FUTURE, target])
+            observed = rpc.query(request)
+            assert observed == expected, (method, amount, eth, bounded, observed, expected)
+            if expected == v1.REVERT:
+                trace = rpc.call("debug_traceCall", request, "latest", {"tracer": "callTracer"})
+                # Reject immediately after pricing. No transferFrom or
+                # payable peer call may precede either failed limit.
+                lookups = [m.f] if method.endswith("Input") else [m.p[1], m.t[1]]
+                assert [(k, dst, err) for k, _, dst, _, _, err, _ in v1.children(trace)] == [
+                    ("STATICCALL", v1.address(a), None) for a in [*lookups, m.t[0]]], trace
+
+
 def live_aliases(code, aliases):
     """Replay the two-pool history using selectors derived independently from the ABI."""
     with live_market(code) as (v1, rpc, m):
@@ -205,6 +253,7 @@ def main():
          "deadline >= block.timestamp && eth > 1", "unsupported trade condition"),
         ("require sold <= maxTokens && eth <= maxEth",
          "require sold + 1 <= maxTokens && eth <= maxEth", "unsupported price expression"),
+        ("eth <= maxEth", "eth <= maxEth && eth < 2^256", "price literal exceeds uint256"),
         ("let target = findExchange(asset)",
          "let target = findExchange(msg.sender)", "unexpected lookup"),
         ("let bought: Nat = call peer.ethToTokenTransferInput(minTokens, deadline, recipient)",
@@ -263,9 +312,16 @@ def main():
     duplicate_route = extend(route.replace("tokenToTokenSwapInput", "secondHop"))
     collision = extend(extra("blockHashAddendsInexpansible", "Nat") +
                        extra("buyAndFree22457070633", "Nat"))
-    base, other, reordered, ambiguous, first, second, error, again, routed, conflict, split, *batch = market.trade_plans(
-        [source, changed, moved, duplicate, number, address, collision, number, renamed, duplicate_route, stricter] +
-        shuffled + [source.replace(old, new, 1) for old, new, _ in invalid])
+    plans = market.trade_plans(
+        [source, changed, moved, duplicate, number, address, collision, number, renamed, duplicate_route,
+         stricter, literal_limits(source)] + shuffled + [source.replace(old, new, 1) for old, new, _ in invalid])
+    base, other, reordered, ambiguous, first, second, error, again, routed, conflict, split, bounded, *batch = plans
+    assert isinstance(bounded, dict), bounded
+    extra_bounds = {"Input": dict(bound="min", slot=1, strict=False, argument=0, literal=2),
+                    "Output": dict(bound="max", slot=2, strict=True, argument=0, literal=256)}
+    assert bounded["routes"] == [dict(row, limits=[*row["limits"], extra_bounds[row["path"]]])
+                                 for row in base["routes"]]
+    limited, _, _ = market.link_runtime(bounded)
     assert batch[:len(shuffled)] == [base] * len(shuffled)
     rejected = batch[len(shuffled):]
     assert ambiguous == "ambiguous direct role tokenToEthSwapOutput", ambiguous
@@ -379,6 +435,8 @@ def main():
         else:
             raise AssertionError(f"expected rejection: {reason}")
     if "--anvil" in sys.argv[1:]:
+        live_limits(code, bounded=False)
+        live_limits(limited, bounded=True)
         live_liquidity(variant)
         live_aliases(rerouted, aliases)
         from market_anvil import split_guards
