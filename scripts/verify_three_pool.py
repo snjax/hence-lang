@@ -150,7 +150,15 @@ def read_requests(path):
                 not 0 <= now < 2**256 or type(keep) is not bool):
             raise ValueError("expected uint64 frameGas, uint256 timestamp and boolean keep")
         terms.append(f"JournalReplay.call {sender} {target} {data} {gas} {now} {str(keep).lower()}")
-    return terms, hashlib.sha256(raw).hexdigest()
+    selectors = [(row["to"].lower(), row["input"][:10].lower()) for row in rows]
+    return terms, hashlib.sha256(raw).hexdigest(), selectors
+
+
+def journal_queries(history, requests):
+    # A hint for the statement. Lean checks this against all actual frames.
+    if requests is None:
+        return lp_queries(history)
+    return requests[2].count((history.workload.addresses["lp"], "0xe1430e06"))
 
 
 def replay_report(history, trust, requests=None):
@@ -210,6 +218,11 @@ def replay_report(history, trust, requests=None):
         inputs.update(source="trace inputs", count=history.workload.rows - start["index"])
     else:
         inputs.update(source="requests", count=len(requests[0]), sha256=requests[1])
+    count = journal_queries(history, requests)
+    inputs["lp"] = dict(theorem="JournalReplay.Catalogued", methods=LP_WRITABLE,
+                        requires="every LP frame covered by the local catalog",
+                        selected="JournalReplay.Classified", covered=count == 0,
+                        setName=count, keys="actual root and nested frames")
     journals["inputs"] = inputs
     return dict(**history.report(), activation=activation, lpModel=lp, journals=journals,
                 certificateSHA256=trust["sourceProofSHA256"])
@@ -259,6 +272,7 @@ def journalClient : ProjectReplay.Model DSL.ThreePool.Pool :=
     for i, base in enumerate(bases):
         defs += f"def issuer{i} : World.Address := {base['issuer']}\n"
         defs += f"def setup{i} := ((trace0.drop {handoff}).take {i}).map ProjectReplay.setup\n"
+    defs += "def journalInitial := DSL.CurveLP.initial issuer0.val lpName lpSymbol 18 0\n"
     total = lp_frames(history, handoff)
     extra = ""
     if queries:
@@ -294,6 +308,9 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   JournalReplay.Linked boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
+  JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
+  JournalReplay.Classified deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
+    (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
   JournalReplay.divergence journalClient journalModels deployment journalInputs = none ∧
   ProjectReplay.BooksFromActivation boot body [(init1,image1),(init2,image2)] trace0 books ∧
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
@@ -342,7 +359,19 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
         (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
-    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+    proof += """  have admissible : IR.Auto.Batch.JournalReplay.Eligible deployment journalKeys journalInputs :=
+    IR.Auto.Batch.JournalReplay.admits.sound (by native_decide)
+  have catalog : IR.Auto.Batch.JournalReplay.Catalogued deployment lpAddress books
+      CurveLP.External.withKeys journalInitial := by
+    unfold deployment init0 image0
+    rw [bootBytes,bodyBytes]
+    apply IR.Auto.Batch.JournalReplay.catalogued
+    intro d
+    have writable := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
+      (token := lpAddress) (c := CurveLP.External.withKeys d) present
+    exact ⟨present, IR.Auto.Batch.ProjectReplay.initialized writable
+      (CurveLP.Bootstrap.repr issuer0 lpName lpSymbol 18 d.live) clean0⟩
+  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, admissible, catalog, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
@@ -350,7 +379,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · exact IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals
       (by native_decide) (by native_decide)
   · exact IR.Auto.Batch.JournalReplay.linked journals origins
-  · exact IR.Auto.Batch.JournalReplay.admits.sound (by native_decide)
+  · exact catalog.classified admissible (by native_decide)
   · native_decide
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present

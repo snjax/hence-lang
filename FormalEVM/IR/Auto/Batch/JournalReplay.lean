@@ -117,10 +117,12 @@ def audit {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
       books := next
   return (state,books)
 
+def visits (qs : List RecordedCall) :=
+  qs.flatMap fun q => q.frame :: q.receipt.observed.map (·.frame)
+
 /-- Separation from actual visits, including suppressed receipts. -/
 def ledgerKeys (providers : List Address) (coins : List ProjectReplay.Book) : Keys := fun qs =>
-  let visits := qs.flatMap fun q => q.frame :: q.receipt.observed.map (·.frame)
-  (providers.all fun a => Leaf.Ledger.separated (Leaf.Ledger.collect a visits)) &&
+  (providers.all fun a => Leaf.Ledger.separated (Leaf.Ledger.collect a (visits qs))) &&
     coins.all fun b => TokenPeers.separate (TokenPeers.cells b.token b.creator [] qs)
 
 structure Deployment where
@@ -157,7 +159,7 @@ theorem admits.sound {d keys xs} (ok : admits d keys xs = true) : Eligible d key
     Model builders discover their slots from the actual entered frames. -/
 def divergence {σ : Type} (m : ProjectReplay.Model σ)
     (models : List ProjectReplay.Transaction → List LeafReplay.Model)
-    (d : Option Deployment) (xs : List Request) : Option String := do
+    (d : Option Deployment) (xs : List ServiceReplay.Request) : Option String := do
   let some a := d | return "invalid deployment"
   let some (samples,_) := play a.entry xs | return "unsupported journal"
   let peers := models (a.creates ++ samples.map Sample.tx)
@@ -222,5 +224,83 @@ theorem linked {σ : Type} {init rt : Bytes} {plan : Timed.Plan} {ctor : Constru
   intro b hb
   apply (origins _ found s {}).2 xs qs k played direct b hb
   exact TokenPeers.separate.sound (List.all_eq_true.mp (Bool.and_eq_true_iff.mp separated).2 b hb)
+
+abbrev Catalogs := Leaf.Ledger.Domain → Leaf.Catalog Unit
+
+/-- The keys are derived from the *whole* journal. Never filter a callback
+    and then present the rest as a continuous history for a local catalog. -/
+def Catalogued (d : Option Deployment) (token : Address) (books : List Book)
+    (catalog : Catalogs) (initial : DSL.State) : Prop :=
+  ∀ xs, Eligible d (ledgerKeys [token] books) xs →
+    ∃ a qs k, ∃ dom : Leaf.Ledger.Domain, d = some a ∧ driveJournal a.entry xs = some (qs,k) ∧
+      dom.keys = Leaf.Ledger.collect token (visits qs) ∧
+      ((catalog dom).covers token (visits qs) = true →
+        ServiceReplay.Linked ((catalog dom).peer token ()) initial qs k)
+
+theorem catalogued {init rt : Bytes} {peers : Images} {txs : List Transaction}
+    {roots : List Root} {token : Address} {books : List Book} {catalog : Catalogs} {initial : DSL.State}
+    (start : ∀ d, installed init rt peers txs token (catalog d) = true ∧
+      Initialized init rt peers txs roots token (catalog d) [] () initial) :
+    Catalogued (deploy ((init,rt)::peers) txs roots) token books catalog initial := by
+  intro xs fit
+  obtain ⟨a,deployed,_,qs,k,played,separated,direct⟩ := fit
+  let dom : Leaf.Ledger.Domain := ⟨Leaf.Ledger.collect token (visits qs),
+    List.all_eq_true.mp (Bool.and_eq_true_iff.mp separated).1 token (.head _)⟩
+  refine ⟨_,_,_,dom,deployed,played,rfl,?_⟩
+  intro covered
+  obtain ⟨image,d,s,fee,head,mid,found,created,first,repr,_⟩ := start dom
+  simp only [installed,found,Option.any_some,decide_eq_true_eq] at image
+  cases Option.some.inj (show some ([],Creation.activate d.request.addr rt s d.peers {}) = _ from first)
+  simp only [deploy,bind,Option.bind,pure,Pure.pure,found,created] at deployed
+  split at deployed <;> try contradiction
+  split at deployed <;> try contradiction
+  cases Option.some.inj deployed
+  have visit (f : Frame) (mem : f ∈ visits qs) :=
+    of_decide_eq_true (List.all_eq_true.mp covered f mem)
+  refine ServiceReplay.link _ ⟨image.2.1,(Creation.others image.1).1.trans image.2.2,repr⟩ played ?_ ?_
+  · exact fun q mem own =>
+      ⟨(direct q mem).trans own, visit _ (List.mem_flatMap.mpr ⟨q,mem,.head _⟩) own⟩
+  · exact fun q mem o reached =>
+      visit _ (List.mem_flatMap.mpr ⟨q,mem,.tail _ (List.mem_map.mpr ⟨o,reached,rfl⟩)⟩)
+
+/-- Selected journal is covered by the local catalog exactly when no
+    excluded selector actually ran, including discarded and nested visits. -/
+def classifiedAt (entry : State) (xs : List ServiceReplay.Request) (token : Address) (catalog : Catalogs)
+    (excluded : Nat) (count : Nat) : Bool :=
+  (driveJournal entry xs).any fun p =>
+    let fs := visits p.1
+    let keys := Leaf.Ledger.collect token fs
+    if h : Leaf.Ledger.separated keys = true then
+      let c := catalog ⟨keys,h⟩
+      let (special,ordinary) := fs.partition fun f => f.owner == token && EVM.read 4 f.data == excluded
+      special.length == count && c.covers token ordinary && (c.covers token fs == (count == 0))
+    else false
+
+def classify (d : Option Deployment) (xs : List ServiceReplay.Request) (token : Address) (catalog : Catalogs)
+    (excluded count : Nat) : Bool :=
+  d.any fun a => classifiedAt a.entry xs token catalog excluded count
+
+/-- For an all-local request list, discharge the catalog coverage condition.
+    With a query present, preserve only the classification, never a leaf claim. -/
+def Classified (d : Option Deployment) (xs : List ServiceReplay.Request) (token : Address)
+    (catalog : Catalogs) (initial : DSL.State) (excluded count : Nat) : Prop :=
+  classify d xs token catalog excluded count = true ∧
+  (count = 0 → ∃ a qs k, ∃ dom : Leaf.Ledger.Domain,
+    d = some a ∧ driveJournal a.entry xs = some (qs,k) ∧
+    dom.keys = Leaf.Ledger.collect token (visits qs) ∧
+    ServiceReplay.Linked ((catalog dom).peer token ()) initial qs k)
+
+theorem Catalogued.classified {d token books catalog initial xs excluded count}
+    (cert : Catalogued d token books catalog initial)
+    (input : Eligible d (ledgerKeys [token] books) xs)
+    (checked : classify d xs token catalog excluded count = true) :
+    Classified d xs token catalog initial excluded count := by
+  refine ⟨checked,?_⟩
+  rintro rfl
+  obtain ⟨a,qs,k,⟨_,ok⟩,rfl,ran,rfl,link⟩ := cert _ input
+  refine ⟨_,_,_,_,rfl,ran,rfl,link ?_⟩
+  simp only [classify,classifiedAt,Option.any_some,ran,ok,↓reduceDIte,Bool.and_eq_true,beq_self_eq_true,
+    beq_iff_eq] at checked
+  exact checked.2
 
 end FormalEVM.IR.Auto.Batch.JournalReplay

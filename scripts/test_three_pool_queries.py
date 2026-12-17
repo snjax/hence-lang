@@ -102,6 +102,9 @@ def inputs(work, package, rows):
     assert extra["count"] == len(xs) and extra["audit"] == "JournalReplay.divergence"
     assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
+    assert not extra["lp"]["covered"] and extra["lp"]["setName"] == 3
+    assert "JournalReplay.Catalogued deployment" in proof.read_text()
+    assert "JournalReplay.Classified deployment" in proof.read_text()
     assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
     cli = fem(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
@@ -129,6 +132,7 @@ def test(work, package):
     selected = replay["journals"]["inputs"]
     assert selected["source"] == "trace inputs" and selected["count"] == 10
     assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]
+    assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 3
     inputs(work, package, rows)
     mixed = replay["activation"]["interleaved"]
     assert lp["methods"] == 14 and lp["queries"]["visits"] == 3 and lp["excluded"] == []

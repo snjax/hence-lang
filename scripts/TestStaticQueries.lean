@@ -1,4 +1,5 @@
 import FormalEVM.CurveLP.Code
+import FormalEVM.CurveLP.Catalog
 import FormalEVM.CurveLP.Replay
 import FormalEVM.ThreePool.Code
 import FormalEVM.IR.Auto.Batch.QueryNetwork
@@ -81,6 +82,14 @@ private def requests (start : State × Books) (correct : DSL.Fixed.Endpoint Nat)
     {frame := f,opening := some {},keep}
   let xs := [input (rename [1] [2]) false, input (call 111 "name()" []),
     input (rename [3] [4]), input (call 111 "symbol()" [])]
+  let classified (is : List IR.Auto.ServiceReplay.Request) := JournalReplay.classifiedAt
+    start.1 is 303 CurveLP.External.withKeys (EVM.methodID "set_name(string,string)")
+  let approve := call 111 "approve(address,uint256)" (EVM.write 32 222 ++ EVM.write 32 300)
+  let read := call 111 "allowance(address,address)" (EVM.write 32 111 ++ EVM.write 32 222)
+  let localCalls := [input approve false, input read, input approve, input read]
+  if !(classified localCalls 0) || classified localCalls 1 then throw "local approval misclassified"
+  if !(classified xs 2) || classified xs 1 || classified xs 0 then throw "hidden LP callback"
+  if classified [input (call 111 "unknown()" [])] 0 then throw "unsupported local frame"
   let ready := JournalReplay.ready network (JournalReplay.ledgerKeys [303] []) start.1
   if !ready xs then throw "request domain unexpectedly rejected"
   if ready [input {rename [] [] with codeAt := 202}] ||
