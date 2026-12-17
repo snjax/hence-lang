@@ -88,11 +88,26 @@ def receipts(folder):
 
 
 def build_replay():
-    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.IR.Auto.Batch.MixedTokens")
+    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.IR.Auto.Batch.ProfileHistory")
+
+
+def lp_suffix(history):
+    # The universal law may start at *any* represented boundary. For this
+    # workload select the suffix following setup / the last direct LP call.
+    rows = history.workload.trace
+    cut = max(row["index"] for row in rows if row["role"] == "lp" or
+              (row["type"] == "CREATE" and row["role"] == "pool"))
+    token = history.workload.addresses["lp"]
+    return cut, sum(c["to"].lower() == token for row in rows[cut:] for c in row["children"])
 
 
 def replay_report(history, trust):
     start, = (t for t in history.workload.trace if t["type"] == "CREATE" and t["role"] == "pool")
+    skip, visits = lp_suffix(history)
+    lp_history = dict(theorem="ProjectReplay.ProfileAccounting",
+                      methods=["totalSupply", "mint", "burnFrom"],
+                      scope="any represented boundary followed by covered direct and nested LP inputs",
+                      sampledAfter=skip, sampledVisits=visits)
     activation = dict(theorem="ProjectReplay.FromActivation", transaction=start["index"],
                       address=start["to"].lower(), calls="arbitrary direct invocations",
                       accounting="represented peer states and separated token keys",
@@ -101,7 +116,7 @@ def replay_report(history, trust):
                                        result="exact client storage and DSL history",
                                        accounting="ProjectReplay.TokenAccounting",
                                        scope="sampled coin balances and allowances or checked extension",
-                                       excluded="LP accounting"))
+                                       lpAccounting=lp_history))
     lp = dict(check="LeafReplay.firstDivergence", model="DSL.CurveLP.program", methods=13,
               scope="supplied trace only, direct and nested, sampled and written slots",
               excluded=["set_name"])
@@ -129,7 +144,16 @@ def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
     creators = {t["role"]: int(t["from"], 16) for t in history.workload.trace if t["type"] == "CREATE"}
     books = [f"⟨{addresses[key]},{creators[key]}⟩" for key in ROLES[1:]]
     defs += "def books : List ProjectReplay.Book := [" + ", ".join(books) + "]\n"
+    skip, visits = lp_suffix(history)
+    defs += f"""def lpAddress : World.Address := {addresses["lp"]}
+def lpCatalog : Leaf.Catalog LP.Scope :=
+  ⟨CurveLP.External.profile,CurveLP.External.entries,
+   fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩,CurveLP.External.implemented⟩
+def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
+"""
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ lpTags.length = 13 ∧ {claim}) ∧
+  (lpVisits.length = {visits} ∧ lpCatalog.covers lpAddress lpVisits = true ∧
+    lpCatalog.entries.map (·.name) = ["totalSupply","mint","burnFrom"]) ∧
   ProjectReplay.FromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     (Timed.Calls.AssetsAccounted CurveLP.External.profile) [(init1,image1),(init2,image2)] trace0 ∧
@@ -137,6 +161,7 @@ def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     ThreePool.effects [(init1,image1),(init2,image2)] trace0 roots ∧
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
+  ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog ∧
 """
     proof = """  have network : IR.Auto.FrameProof.Remote.networkChecks ThreePool.code ThreePool.roles
       [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
@@ -148,12 +173,14 @@ def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
       (roots := roots) ThreePool.certified ThreePool.fixedPeers routes
       (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
       bound active (by native_decide)
-  refine ⟨ThreePool.link network, ?_, active, mixed, ?_, ?_⟩
+  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, ?_, ?_⟩
+  · native_decide
   · native_decide
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
+  · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed (by native_decide)
 """
     return ("import FormalEVM.CurveLP.Replay\n"
-            "import FormalEVM.IR.Auto.Batch.MixedTokens\n", defs, statement, proof)
+            "import FormalEVM.IR.Auto.Batch.ProfileHistory\n", defs, statement, proof)
 
 
 def request(files, *, peers=None, native_images=False, history=None):

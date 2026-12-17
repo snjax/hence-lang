@@ -102,9 +102,14 @@ def check(report, folder, market, compare):
                                                  result="exact client storage and DSL history",
                                                  accounting="ProjectReplay.TokenAccounting",
                                                  scope="sampled coin balances and allowances or checked extension",
-                                                 excluded="LP accounting"))
+                                                 lpAccounting=dict(
+                                                     theorem="ProjectReplay.ProfileAccounting",
+                                                     methods=["totalSupply", "mint", "burnFrom"],
+                                                     scope="any represented boundary followed by covered "
+                                                           "direct and nested LP inputs",
+                                                     sampledAfter=6, sampledVisits=13)))
         for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.checkBooks",
-                           "LeafReplay.firstDivergence"):
+                           "LeafReplay.firstDivergence", "ProjectReplay.installed", "lpCatalog.covers"):
             assert any(check_name in row["claim"] for row in trust["additional"])
     if compare:
         assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),

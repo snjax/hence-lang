@@ -1,5 +1,6 @@
 import FormalEVM.CurveLP.Replay
-import FormalEVM.CurveLP.Code
+import FormalEVM.CurveLP.External
+import FormalEVM.IR.Auto.Batch.ProfileHistory
 
 /-! Exercise the actual specialized LP image against the Bounded source.
     Include two different instances and a successful child in a reverted
@@ -21,6 +22,36 @@ private def boot (j : State) (books : Books) (token : Address) : Except String (
 
 private def call (sender : Address) (sig : String) (xs : List Nat) : World.Frame :=
   ⟨303,303,sender,0,EVM.write 4 (EVM.methodID sig) ++ xs.flatMap (EVM.write 32),200000,false⟩
+
+private def catalog : Leaf.Catalog LP.Scope :=
+  ⟨CurveLP.External.profile,CurveLP.External.entries,
+    fun _ _ _ _ h same => ⟨h.1,h.2.same same⟩,CurveLP.External.implemented⟩
+
+private def covers := catalog.covers 303
+private def issue := call 101 "mint(address,uint256)" [101,100]
+private def setup := call 101 "set_minter(address)" [202]
+
+-- Inputs alone select the proof. Low gas and a static parent need no extra
+-- assumptions. Reject malformed ABI, value and unrelated LP methods.
+#guard covers [issue,call 202 "totalSupply()" [],call 202 "burnFrom(address,uint256)" [101,4]]
+#guard covers [{issue with gas := 2,readOnly := true},{setup with owner := 404,codeAt := 404}]
+#guard covers [{issue with data := issue.data ++ [0xff]}]
+#guard !covers [issue,setup]
+#guard !covers [{issue with value := 1}]
+#guard !covers [{issue with data := issue.data.take 67}]
+#guard !covers [call 101 "mint(address,uint256)" [2^160,1]]
+
+private def nested (f : Frame) (answer : Exit) :=
+  let outer := {issue with owner := 202, codeAt := 202}
+  let receipt : Outcome := ⟨{ledger := {state := {}}},.reverted [],1,[⟨.call 0,f,answer,0⟩]⟩
+  ProjectReplay.frames [{frame := outer}] [receipt]
+
+-- Even a reverted parent cannot hide an unsupported invocation. Supplied
+-- answer bytes cannot grant or revoke eligibility for the proof.
+#guard covers (nested issue (.returned [0xff]))
+#guard covers (nested issue .exception)
+#guard !covers (nested setup (.returned []))
+#guard !covers (nested setup (.reverted []))
 
 private def series : List World.Frame := [
   call 101 "mint(address,uint256)" [101,100],
