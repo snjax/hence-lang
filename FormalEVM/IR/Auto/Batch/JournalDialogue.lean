@@ -9,20 +9,26 @@ namespace FormalEVM.IR.Auto.Batch.JournalReplay
 open World World.Execution ServiceReplay Proof
 
 structure Dialogue (σ : Type) where
-  parent : Frame
+  sample : Sample
   child : Observation
   method : DSL.Method
   context : DSL.Context
   plan : DSL.Plan
   query : DSL.Signature
   state : σ
-  tx : ProjectReplay.Transaction
 
 variable {σ : Type}
 
+def Dialogue.parent (r : Dialogue σ) := r.sample.frame
+def Dialogue.tx (r : Dialogue σ) := r.sample.tx
+
+private def verifiedExit (q : Sample) : Bool :=
+  q.receipt.result.exit != .exception ||
+    QueryBudget.verified q.entry q.frame q.receipt.result q.receipt.children q.receipt.writes
+
 def Dialogue.valid (m : ProjectReplay.Model σ) (client : Address) (r : Dialogue σ) :=
   let routes := m.methods.map fun d => (EVM.methodID d.header.canonical,d)
-  r.tx.children == [ProjectReplay.child r.child] &&
+  verifiedExit r.sample && r.tx.children == [ProjectReplay.child r.child] &&
     (r.child.frame.codeAt == client &&
     (r.child.kind == .staticCall &&
     (r.method.execute r.context [(Wire.decode r.query.output r.child.exit).reply] == some r.plan &&
@@ -92,7 +98,7 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
     if args.isNone then
       if !rejects a q then throw "invalid pre-query rejection"
       return .malformed a q :: acc
-    if q.receipt.result.exit == .exception then
+    if !verifiedExit q then
       throw "unverified writer exception"
   let (method,args) ← match route with
     | .method d => pure (d,decode d.inputs.length (f.data.drop 4))
@@ -120,7 +126,7 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
     throw "query ABI differs"
   let some data := Wire.arguments sig.inputs values | throw "invalid query arguments"
   if target != g.owner.val || g.data != EVM.write 4 view ++ data then throw "query request differs"
-  let row : Dialogue σ := ⟨f,child,method,ctx,plan,sig,state,q.tx⟩
+  let row : Dialogue σ := ⟨q,child,method,ctx,plan,sig,state⟩
   if g.owner != client then
     if !noCodeQuery client q || reply != .malformed || plan.result != .failure .empty then
       throw "expected rejection on empty ABI response"

@@ -37,7 +37,13 @@ private def test : Except String Unit := do
   if classify xs != some (1,bads.length) then throw "writer not distinguished from static rejections"
   if !JournalReplay.checkWriter d xs 303 CurveLP.External.withKeys (CurveLP.Accepts .set_name) then
     throw "writer check failed"
-  if (classify [JournalReplay.call 101 303 unknown 1 1 true]).isSome then throw "admitted OOG"
+  let starved := JournalReplay.call 101 303 unknown 1 1 true
+  if classify [starved] != some (0,1) then throw "missing dispatch exhaustion"
+  let some ([low],_) := driveJournal j [starved] | throw "no OOG receipt"
+  if !JournalReplay.dispatchMiss low || JournalReplay.dispatchMiss
+      {low with receipt := {low.receipt with gasLeft := 1}} ||
+      JournalReplay.dispatchMiss {low with frame := (req unknown).frame} then
+    throw "unverified dispatch exhaustion"
   let some (samples,_) := JournalReplay.play j xs | throw "execution failed"
   let client : ProjectReplay.Model Nat :=
     {ctor := ⟨[],fun _ _ => pure 111⟩, methods := [], slots := fun _ => []}

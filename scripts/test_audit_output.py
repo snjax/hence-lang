@@ -51,13 +51,13 @@ class LeanBatch(unittest.TestCase):
             InferRemote InferSends FixedPeer TokenPeer TokenSends RoleTokens RoleHistory
             RoleBalances RoleAssets RoleAccounts Ordered TokenCoverage TokenValues
             TokenBudget TokenMoveBudget RemoteLocal MoveLocal FramePlan
-            JournalWriter JournalPartition JournalDirect JournalProbe LeafBudget ServiceNetwork ServiceRoots ServiceLeaves
+            JournalWriter JournalPartition JournalShortGas JournalDirect JournalProbe LeafBudget ServiceNetwork ServiceRoots ServiceLeaves
             ServiceSlotPolicy ServiceVisits ServiceRootAudits ServiceProjection ServiceFunds ServiceRootInputs
             FundedInputs TokenPeers JournalTree RoleShares RoleSeed RoleInventory PairDomain PairInterleave
             PairMixedResults PairNetwork ServiceUnlocked ProjectNetwork ProjectSymbolic ProjectUpgrade
             ProjectContinuation ProjectProviders ProjectExecution ProjectDirect ExtractGetter
             PairGate PairRelay PairRelayStep PairProxyReturns GuardedUpgrade ProxyAdmin PairGatedSeries
-            GuardedUniversal GuardedFunding LeafReplay StaticQueries LedgerCatalog Allowance ProxyJournal PairProxy
+            GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion LedgerCatalog Allowance ProxyJournal PairProxy
         """.split())
         for bundle in (False, True):
             names = list(check.protocol_probes(bundle))

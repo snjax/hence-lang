@@ -42,10 +42,13 @@ private def exercise : Except String Unit := do
       forged f {o with exit := .reverted []} {} ||
       forged f {o with pending := {j with ledger := {j.ledger with state := bad}}} {} ||
       forged f {o with observed := [⟨.staticCall,f,.exception,0⟩]} {} ||
-      forged f o {persistent := [1]} || forged f o {transient := [1]} ||
-      forged {f with data := [0xde,0xad,0xbe,0xef]} o {} ||
-      forged {f with data := EVM.write 4 (EVM.methodID "transfer(address,uint256)")} o {} then
-    throw "forged gas exception or unsupported input"
+      forged f o {persistent := [1]} || forged f o {transient := [1]} then
+    throw "forged gas exception"
+  for data in [[0xde,0xad,0xbe,0xef], EVM.write 4 (EVM.methodID "transfer(address,uint256)")] do
+    let short := {f with data}
+    if !forged short o {} || forged {short with gas := 100000} o {} ||
+        (LeafReplay.invoke i short .exception []).toOption.isSome then
+      throw "ABI miss requires a genuine gas shortage"
   let invalid := {j with ledger := {j.ledger with code := fun _ => [0x50]}}
   if (LeafReplay.visit 4 books (.frame invalid f {o with pending := invalid} [] {})).toOption.isSome then
     throw "stack underflow presented as gas exception"

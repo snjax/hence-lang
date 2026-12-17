@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.ModelReplay
-import FormalEVM.IR.Auto.Batch.LeafBudget
+import FormalEVM.IR.Auto.Batch.QueryBudget
 import FormalEVM.IR.Auto.Batch.ServiceState
 import FormalEVM.IR.Auto.Spec
 import FormalEVM.DSL.Bounded
@@ -192,38 +192,41 @@ private def stringResult (field : DSL.Bounded.Field) (s : Book) : Except String 
     throw "invalid bounded string"
   return EVM.write 32 32 ++ EVM.write 32 n ++ data.take (32 * ((n + 31) / 32))
 
-/-- An exhausted local invocation still needs an enabled route and
-well-formed calldata. Its proof comes from the machine, never a receipt. -/
+/-- Wire errors must fail before children or writes. Only a replay from the
+actual opening state can distinguish local exhaustion from other exceptions.
+An unsupported route still cannot pass as a wire error. -/
 private def dispatch (exhausted : Bool) (i : Instance) (f : World.Frame) (result : Exit)
     (logs : List EVM.Storage.Log) (children : StaticQueries.Children) (writes : FrameReplay.Writes)
     (observed : List Observation) : Except String Instance := do
-  let clean := result == .reverted [] && logs.isEmpty && children.isEmpty && observed.isEmpty &&
+  let clean := (result == .reverted [] || exhausted) && logs.isEmpty && children.isEmpty && observed.isEmpty &&
     writes.persistent.isEmpty && writes.transient.isEmpty
   let reject (reason : String) : Except String Instance := do
     if !i.model.program.staticMiss f then throw reason
-    if !clean then throw "malformed leaf did not revert cleanly"
+    if !clean then throw "malformed leaf did not fail cleanly"
     return i
   if f.value != 0 || f.data.length < 4 then return ← reject "unsupported leaf envelope"
   let some route := i.dispatch.lookup (EVM.read 4 f.data) | reject "unsupported leaf selector"
   if !children.isEmpty && !i.model.staticQueries then throw "unexpected leaf child"
   let queries := if children.isEmpty then none else some (f,children)
+  let run (m : DSL.Method) (args : List Nat) : Except String Instance := do
+    let ctx : DSL.Context := {sender := f.sender.val,args,static := f.readOnly,read := read i.book}
+    if exhausted then
+      -- Rollback does not erase external observations.
+      if !children.isEmpty then discard <| StaticQueries.execute m ctx f children
+      return i
+    let book ← applyPlan i.model.program.runtime f.owner i.book m ctx result logs queries
+    return {i with book}
   match route with
   | .method m =>
     if f.data.length < 4 + 32 * m.inputs.length then return ← reject "short leaf calldata"
     let args := decode m.inputs.length (f.data.drop 4)
     if !m.toSignature.accepts args then return ← reject "invalid leaf arguments"
-    if exhausted then return i
-    let book ← applyPlan i.model.program.runtime f.owner i.book m
-      {sender := f.sender.val,args,static := f.readOnly} result logs queries
-    return {i with book}
+    run m args
   | .writer a =>
     let some args ← StaticQueries.decode a (f.data.drop 4) | do
-      if !clean then throw "malformed writer did not revert cleanly"
+      if !clean then throw "malformed writer did not fail cleanly"
       return i
-    if exhausted then return i
-    let book ← applyPlan i.model.program.runtime f.owner i.book a.method
-      {sender := f.sender.val,args,static := f.readOnly} result logs queries
-    return {i with book}
+    run a.method args
   | .reader field =>
     if !children.isEmpty then throw "unexpected reader child"
     if exhausted then return i
@@ -241,7 +244,9 @@ def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Sto
 reject mismatched annotations if a caller constructs a node by hand. -/
 private def budget (entry : State) (f : Frame) (o : Outcome) (children : StaticQueries.Children)
     (w : FrameReplay.Writes) : Except String Bool := do
-  if o.exit != .exception || !children.isEmpty || !LeafBudget.check entry f w then return false
+  if o.exit != .exception then return false
+  if !children.isEmpty then return QueryBudget.verified entry f o children w
+  if !LeafBudget.check entry f w then return false
   let pre := entry.ledger.state
   let post := o.pending.ledger.state
   if o.gasLeft != 0 || !o.observed.isEmpty || pre.logs != post.logs || pre.refund != post.refund ||

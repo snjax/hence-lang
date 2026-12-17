@@ -657,7 +657,10 @@ def verify_three_pool_journals(source, evidence):
         package = Path(tmp) / "ThreePool"
         for name in ("curve_lp.runtime.hex", "token.runtime.hex"):
             shutil.copyfile(source / "backend" / name, package / name)
-        for case in ("queries", "empty", "owner"):
+        cases = ["queries", "empty", "owner"]
+        if (source / "scripts/test_three_pool_exhaustion.py").is_file():
+            cases.append("exhaustion")
+        for case in cases:
             script = f"scripts/test_three_pool_{case}.py"
             print(f"Checking {script}", flush=True)
             subprocess.run([sys.executable, "-B", script, package], cwd=source, check=True)

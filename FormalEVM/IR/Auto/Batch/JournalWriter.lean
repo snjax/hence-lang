@@ -10,6 +10,27 @@ open World World.Execution ServiceReplay Proof
 attribute [local irreducible] World.Execution.run project
 set_option maxHeartbeats 650000
 
+/-- A miss may run out of gas before reaching the dispatch revert. Require
+    the actual failing instruction to make progress on a local gas top-up,
+    with no intervening child or write. -/
+def dispatchMiss (q : RecordedCall) : Bool :=
+  q.receipt.observed.isEmpty && (q.receipt.exit == .reverted [] ||
+    (q.receipt.exit == .exception && q.receipt.gasLeft == 0 &&
+      LeafBudget.check q.entry q.frame {}))
+
+def DispatchFailure (q : RecordedCall) : Prop :=
+  q.receipt.exit = .reverted [] ∨
+    (q.receipt.exit = .exception ∧ q.receipt.gasLeft = 0 ∧
+      FrameReplay.run q.entry q.frame = some ⟨⟨q.entry,.exception,0,[]⟩,[],{}⟩ ∧
+      LeafBudget.Exhausted (start q.entry q.frame))
+
+theorem dispatchMiss.sound {q : RecordedCall} (pass : dispatchMiss q = true) :
+    DispatchFailure q ∧ q.receipt.exit.success = false ∧ q.receipt.observed = [] := by
+  simp only [dispatchMiss,Bool.and_eq_true,Bool.or_eq_true,List.isEmpty_iff,beq_iff_eq] at pass
+  rcases pass with ⟨quiet,rev | ⟨⟨ex,z⟩,gas⟩⟩
+  · exact ⟨.inl rev,by rw [rev]; rfl,quiet⟩
+  · exact ⟨.inr ⟨ex,z,(LeafBudget.check_sound gas).2⟩,by rw [ex]; rfl,quiet⟩
+
 /-- The extension may call other contracts. Require that none of them reenters
     this storage context. A writer inside a foreign root remains out of scope. -/
 def coversWriter (c : Leaf.Catalog Unit) (token : Address)
@@ -18,7 +39,7 @@ def coversWriter (c : Leaf.Catalog Unit) (token : Address)
     if q.frame.owner = token ∧ accepts (Pure.input q.frame) then
       q.receipt.observed.all fun b => b.frame.owner != token
     else if q.frame.owner = token ∧ ¬ c.admits q.frame = true then
-      decide (q.receipt.exit = .reverted [] ∧ q.receipt.observed = [])
+      dispatchMiss q
     else c.covers token (visits [q])
 
 variable {scope : Type} (p : Dynamic.TextSource scope)
@@ -48,7 +69,7 @@ inductive WithWriter (l : LeafSpec DSL.State) (accepts : EVM.Input → Prop) :
   | rejected {q : RecordedCall} {qs s t}
       (own : q.frame.owner = l.target) (image : q.frame.codeAt = l.target)
       (outside : ¬ accepts (Pure.input q.frame)) (absent : ¬ l.accepts q.frame)
-      (entry : l.ready q.entry s) (empty : q.receipt.exit = .reverted [])
+      (entry : l.ready q.entry s) (reason : DispatchFailure q)
       (quiet : q.receipt.observed = []) (restored : q.receipt.pending = q.entry)
       (tail : WithWriter l accepts s qs t) : WithWriter l accepts s (q :: qs) t
   | writer {q : RecordedCall} {qs s u t}
@@ -121,16 +142,13 @@ theorem joinWriter (live : scope)
     next outside =>
       split at head
       next missing =>
-        obtain ⟨empty,quiet⟩ := of_decide_eq_true head
-        have failed : o.exit.success = false := by
-          change o.exit = .reverted [] at empty
-          rw [empty]; rfl
+        obtain ⟨reason,failed,quiet⟩ := dispatchMiss.sound head
         have same := (Rollback.ofRun ran failed).pending
         have ready := i.leafReady j o (l := l) opened (u := s) (same.symm ▸ entry)
         rw [ite_self] at ready
         obtain ⟨t,seq,last⟩ := next ready
         exact ⟨t,.rejected missing.1 ((direct _ (.head _)).trans missing.1)
-          (fun h => outside ⟨missing.1,h⟩) missing.2 entry empty quiet same seq,last⟩
+          (fun h => outside ⟨missing.1,h⟩) missing.2 entry reason quiet same seq,last⟩
       have one : driveJournal j [i] = some ([i.record j o],i.settle j o) := by
         simp only [driveJournal, funds,ite_false,ran,bind,Option.bind,pure,Pure.pure]
       have visit (f : Frame) (mem : f ∈ visits [i.record j o]) :=

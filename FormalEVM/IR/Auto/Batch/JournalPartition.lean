@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.Batch.JournalWriter
 
 /-! Classify the local part of a journal against the complete source ABI.
-    A static ABI miss must be a direct, silent, empty revert. The catalog
+    A static ABI miss needs an empty revert or certified local exhaustion. The catalog
     must still cover all other local inputs, including nested visits. The
     writer has its own decoder and is checked by SelectedWriter and Dialogues.
     No history with missing calls is passed to the local Linked theorem. -/
@@ -11,7 +11,7 @@ open World World.Execution ServiceReplay
 /-- A catalog restriction (for instance a missing pair) cannot turn an
     otherwise valid input into a wire error merely because it reverted. -/
 def staticRejection (source : LeafReplay.Source) (q : RecordedCall) : Bool :=
-  source.staticMiss q.frame && q.receipt.exit == .reverted [] && q.receipt.observed.isEmpty
+  source.staticMiss q.frame && dispatchMiss q
 
 /-- The counts distinguish the declared writer selector (including short
     heads) from malformed static calls. The latter must fail before a child.
