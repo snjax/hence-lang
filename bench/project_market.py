@@ -92,12 +92,13 @@ def references(paths, abis, choices, sources):
         )):
             ids = {signature(e): rpc.keccak(signature(e).encode())[2:10]
                    for e in abis[i] if e["type"] == "function"}
-            images = {code(paths[i]): ["fixed"]}
+            images = {code(paths[i]): ["fixed"]} if paths is not None else {}
             wanted = {pair[i].split("/")[-1] for pair in choices}
             variants = {ext: {k: v for k, v in items.items() if k in wanted}
                         for ext, items in variants.items()}
             sources[name] = {}
-            add_references(name, variants, ids, check, {"sources": sources[name]}, images)
+            add_references(name, variants, ids, check, {"sources": sources[name]}, images,
+                           fixed=paths is not None)
             results.append({key: image for image, keys in images.items() for key in keys})
     return results
 
