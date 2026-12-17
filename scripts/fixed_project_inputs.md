@@ -79,9 +79,21 @@ under `--trust native`.
 for every finite sequence of direct calls after a fresh deployment. The
 constructors must succeed at distinct ordinary addresses with external
 creators and the client must select the declared provider addresses in
-order. The deployment prefix contains no intervening calls. Use
-`ProjectNetwork.Replayed` for a concrete history with provider setup calls
-before client creation.
+order. This symbolic deployment prefix contains no intervening calls.
+
+For each checked history the compiler also produces
+[`ProjectSymbolic.AutomaticAfter`](../FormalEVM/IR/Auto/Batch/ProjectAfter.lean).
+It starts immediately after the first successful client CREATE. Token
+balances and allowances already include the verified setup prefix, such as
+Market's inventory transfers and approvals. The theorem replaces the
+recorded suffix by any finite list of direct calls. To extend the actual
+history, prepend its recorded suffix to those calls. The compiler preserves
+`ProjectNetwork.Replayed` for the original suffix and its receipts.
+
+Each provider's key check spans both the calls before activation and the
+direct and nested frames of the new continuation, at that provider's address.
+The bootstrap check requires that setup calls to other contracts never
+enter the protected provider. The linked local tokens meet that condition.
 
 `ProjectSymbolic.directCalls` requires a zero-value call to the client or
 one of its declared providers, with code at that address, no fee settlement
@@ -111,7 +123,7 @@ rejects the certificate.
 ## Regression checks
 
 ```sh
-lake build FormalEVM.IR.Auto.Batch.ProjectExecution FormalEVM.IR.Auto.Batch.ProjectDirect
+lake build FormalEVM.IR.Auto.Batch.ProjectExecution FormalEVM.IR.Auto.Batch.ProjectAfter
 lake env lean --trust=0 scripts/TestProjectAdmission.lean
 lake env lean --trust=0 scripts/TestProjectDirect.lean
 lake env lean --trust=0 scripts/TestProjectExecution.lean
@@ -121,4 +133,5 @@ python3 -B scripts/test_fixed_project_inputs.py --linked
 The linked test compares both independent execution reports with the original
 Anvil observations, allowance keys and gas. It also isolates a reverted child
 call alongside malformed client and provider inputs, rejects an explicit
-scope missing its only key and checks that swapping provider roles fails.
+scope missing its only key and checks that swapping provider roles or
+dropping provider setup calls from the certified domain fails.

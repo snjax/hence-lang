@@ -180,6 +180,14 @@ class TestProject(unittest.TestCase):
             audit, checked, applied = rec.network(
                 0, client.rules.tokens, client.indices, ["clientArgs", "peerArgs"], {1: " false"},
                 "Client.certified" if tables else "Client.paired", "native_decide", ["Customer", "Asset"])
+            extended, same_checks, term = rec.continuations(
+                0, client.rules.tokens, client.indices, ["clientArgs", "peerArgs"], {1: " false"},
+                "Client.certified" if tables else "Client.paired", "native_decide", ["Customer", "Asset"])
+            self.assertIn(audit, extended)
+            self.assertIn("ProjectSymbolic.AutomaticAfter ", extended)
+            self.assertEqual(same_checks, checked)
+            self.assertIn(applied, term)
+            self.assertIn("trace0Checked.1 ", term)
             self.assertIn("ProjectNetwork.Certified init0 image0 [(init1, image1)]", audit)
             self.assertEqual(audit.count("ProjectNetwork.provider "), len(client.indices))
             self.assertEqual(applied.count("ProjectNetwork.providerRule "), len(client.indices))
@@ -427,6 +435,8 @@ def replay(package, tmp, anvil, source):
             for i in range(2):
                 assert f"theorem trace{i}Checked ".encode() in cert
                 assert f"ProjectNetwork.complete trace{i}Ready ".encode() in cert
+                assert f"trace{i}Checked.1 ".encode() in cert
+                assert cert.count(f"startedDomain trace{i} ".encode()) == len(manifest["roles"])
                 assert f"theorem trace{i}Executed ".encode() in cert
                 assert f"ProjectReplay.requests trace{i} 1".encode() in cert
             assert cert.count(b"ProjectNetwork.Replayed ") == 2

@@ -101,34 +101,29 @@ def StaticAdmission (boot rt : Bytes) (others : Images) (ctor : Constructor σ)
     Ready images declared start root ∧ ∀ xs, eligible ds r w c.addr declared xs = true →
       ServiceRoots.admission (plan images declared start root) start xs = true
 
-theorem staticAdmission
+theorem activated {d : Start} {s : EVM.Storage.State} {fee : Nat}
     (cert : PairCertificate boot rt p ctor slots pairs safe router events ds gs r w)
     (fixed : FixedPeers targets ds) (routes : Routes interfaces targets ds)
     (providers : Remote.Supplies interfaces codes)
     (leaves : codes.all World.Execution.Coverage.localOnly = true)
     (matching : providerCodes ((boot,rt)::others) declared = codes)
-    (accepted : ((boot,rt)::others).all (fun i => World.Execution.Coverage.accepts i.2) = true) :
-    StaticAdmission boot rt others ctor targets ps c declared ds r w := by
+    (created : Creation.run (boot ++ d.tx.input) d.request = .created rt s fee)
+    (ready : Ready ((boot,rt)::others) declared (Creation.activate d.request.addr rt s d.peers {})
+      (client d boot rt s fee))
+    (selected : ∀ z, ctor.init ⟨d.tx.sender.val,d.tx.target.val,d.tx.now.val⟩
+      (decode (ctor.inputs.flatMap Field.layout).length d.tx.input) = .done z →
+      targets z = declared.map (fun role => role.2.val)) :
+    let start := Creation.activate d.request.addr rt s d.peers {}
+    let root := client d boot rt s fee
+    ∀ xs, eligible ds r w d.request.addr declared xs = true →
+      ServiceRoots.admission (plan ((boot,rt)::others) declared start root) start xs = true := by
   let images := (boot,rt)::others
-  intro live order selected
-  have ok := available live accepted
-  rw [order,ProjectNetwork.available] at ok
-  cases found : locate images (history images ps c)
-  · rw [found] at ok; contradiction
-  rename_i d
-  rw [found] at ok
-  obtain ⟨s,fee,created,ready,_⟩ := linked found ok
-  refine ⟨d,s,fee,rfl,created,ready,?_⟩
-  have tx := located live found
-  have addr : d.request.addr = c.addr := congrArg Transaction.target tx
   obtain ⟨_,_,_,z,initial,exactSlots,valid,good,zero⟩ := cert.installed.deployed created
   have width := congrArg List.length cert.installed.abi
   simp only [List.length_map] at width
   unfold Timed.invoke Start.request at initial
-  rw [width,tx] at initial
-  have picked : targets z = declared.map (fun role => role.2.val) := by
-    rw [← order,selected z initial]
-    simp [roles,Function.comp_def]
+  rw [width] at initial
+  have picked := selected z initial
   obtain ⟨pins,localCodes⟩ := pinned ready
   rw [matching,← picked] at pins
   let start := Creation.activate d.request.addr rt s d.peers {}
@@ -136,9 +131,9 @@ theorem staticAdmission
   have native : Calls.precompile d.request.addr = false := (ready.linked _ (.head _)).native
   have sites : Bundle.sites (plan images declared start root) = d.request.addr :: declared.map Prod.snd := by
     simp [plan,Bundle.sites,root,client,roleItem,peer,Function.comp_def]
+  dsimp only
   intro xs ok
   apply (ready.decides xs).mpr
-  rw [← addr] at ok
   simp only [eligible,directCalls,rootKeys,List.all_eq_true,Bool.and_eq_true,List.contains_iff_mem,
     beq_iff_eq,Option.isNone_iff_eq_none] at ok
   obtain ⟨inputs,keys⟩ := ok
@@ -170,6 +165,33 @@ theorem staticAdmission
   intro i mem
   obtain ⟨⟨⟨⟨val,noFee⟩,keep⟩,direct⟩,site⟩ := inputs i mem
   exact ⟨⟨val,noFee⟩,keep,direct,sites.symm ▸ site⟩
+
+theorem staticAdmission
+    (cert : PairCertificate boot rt p ctor slots pairs safe router events ds gs r w)
+    (fixed : FixedPeers targets ds) (routes : Routes interfaces targets ds)
+    (providers : Remote.Supplies interfaces codes)
+    (leaves : codes.all World.Execution.Coverage.localOnly = true)
+    (matching : providerCodes ((boot,rt)::others) declared = codes)
+    (accepted : ((boot,rt)::others).all (fun i => World.Execution.Coverage.accepts i.2) = true) :
+    StaticAdmission boot rt others ctor targets ps c declared ds r w := by
+  let images := (boot,rt)::others
+  intro live order selected
+  have ok := available live accepted
+  rw [order,ProjectNetwork.available] at ok
+  cases found : locate images (history images ps c)
+  · rw [found] at ok; contradiction
+  rename_i d
+  rw [found] at ok
+  obtain ⟨s,fee,created,ready,_⟩ := linked found ok
+  refine ⟨d,s,fee,rfl,created,ready,?_⟩
+  have tx := located live found
+  have addr : d.request.addr = c.addr := congrArg Transaction.target tx
+  rw [← addr]
+  apply activated cert fixed routes providers leaves matching created ready
+  rw [tx,← order]
+  intro z initial
+  rw [selected z initial]
+  simp [roles,Function.comp_def]
 
 /-- Eliminate the dynamic admission premise in the linked audit itself.
 Both facts select the unique location and actual constructor result. -/

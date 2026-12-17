@@ -48,6 +48,14 @@ def fast(source, journal, oracle):
     definition, claim, _, _ = replay.render(0, plan.rules.tokens, plan.indices, "Example", "native_decide")
     assert "ProjectReplay.execute" in definition and ".returned" not in definition
     assert all(check in claim for check in ("Result.isSome", "ProjectReplay.binds", "firstDivergence"))
+    network, checks, applied = replay.continuations(
+        0, plan.rules.tokens, plan.indices, ["clientArgs", "peerArgs"], {1: " false"},
+        "Client.certified", "native_decide", ["Customer", "Asset"])
+    assert "ProjectSymbolic.AutomaticAfter " in network and "trace0Checked.2.1 " in applied
+    assert "theorem trace0Ready " in checks
+    for field in plan.rules.tokens:
+        address = replay.workload.addresses[field]
+        assert f"startedDomain trace0 {address} _root_.Asset.methods rd1 wr1" in network
     manifest = json.loads(source.read_bytes())
     for change in (dict(inputs=1), dict(replay=[]), dict(optimize=True), dict(clientRole=plan.rules.tokens[0])):
         source.write_text(json.dumps(manifest | {"history": manifest["history"] | change}))
@@ -154,6 +162,8 @@ def distinct_images(source, journal):
     assert "ProjectSymbolic.Automatic init0 image0 [(init1, image1), (init2, image2)]" in claim
     for pos, i in enumerate(ids):
         assert f"providerDomain peer{pos}.addr _root_.Provider{i}DSL.Token.methods rd{i} wr{i}" in claim
+        addr = history.workload.addresses[fields[pos]]
+        assert f"startedDomain trace0 {addr} _root_.Provider{i}DSL.Token.methods rd{i} wr{i}" in claim
     assert "def clientInputs" not in claim and binding.count("ProjectReplay.scopeReport ") == 3
     for i in (1, 2):
         assert f"def peerInputs{i} := ProjectReplay.requests trace0 {i}" in claim
@@ -210,14 +220,14 @@ def command(action, source, out, failure=None):
         assert not proc.returncode and "computed and checked" in proc.stdout, proc.stdout[-2000:]
 
 
-def reject_swapped_scope(reference):
-    """The verifier must not accept a different role even with a fresh source digest."""
+def reject_changed_domain(reference, before, after):
+    """Check the address and prefix even against a recomputed source digest."""
     with TemporaryDirectory() as tmp:
         candidate = copytree(reference, Path(tmp) / "copy")
         cert = candidate / "Linked.lean"
         text = cert.read_text()
-        assert text.count("providerDomain peer0.addr ") == 1
-        cert.write_text(text.replace("providerDomain peer0.addr ", "providerDomain peer1.addr "))
+        assert before in text
+        cert.write_text(text.replace(before, after, 1))
         audit = cert.with_suffix(".lean.trust.json")
         facts = json.loads(audit.read_bytes())
         facts["sourceProofSHA256"] = sha256(cert.read_bytes()).hexdigest()
@@ -227,7 +237,7 @@ def reject_swapped_scope(reference):
         except ValueError as err:
             assert "Linked.lean differs from independent rebuild" in str(err), err
         else:
-            raise AssertionError("accepted another address's domain")
+            raise AssertionError(f"accepted {before!r} changed to {after!r}")
 
 
 def compare(out, journal, oracle, name):
@@ -264,6 +274,11 @@ def compare(out, journal, oracle, name):
         assert "ProjectSymbolic.StaticAdmission init0 image0" in text
         assert "ProjectSymbolic.Automatic init0 image0" in text and "ProjectSymbolic.automatic " in text
         assert text.count("ProjectSymbolic.providerDomain ") == (2 if name == "Pool" else 3)
+        assert "ProjectSymbolic.AutomaticAfter init0 image0" in text and "trace0Checked.2.1" in text
+        assert text.count("ProjectSymbolic.startedDomain trace0 ") == (2 if name == "Pool" else 3)
+        for role in info["scopes"]["provider1"]["roles"]:
+            address = info["addresses"][role]
+            assert f"startedDomain trace0 {address} _root_.Provider1DSL.Token.methods rd1 wr1" in text
         for i in range(2 if name == "Pool" else 3):
             assert f"providerDomain peer{i}.addr _root_.Provider1DSL.Token.methods rd1 wr1" in text
         assert "ProjectSymbolic.staticAdmission " in text and "fixed routed supplied" in text
@@ -275,7 +290,8 @@ def compare(out, journal, oracle, name):
             assert "Batch.PairScope.Contains " in text and "Batch.PairScope.Minimal " not in text
         assert all(token in text for token in ("ProjectNetwork.Replayed", "trace0Result.isSome = true",
                                                 "ProjectReplay.execute", "ProjectReplay.firstDivergence"))
-    reject_swapped_scope(out)
+    reject_changed_domain(out, "providerDomain peer0.addr ", "providerDomain peer1.addr ")
+    reject_changed_domain(out, "startedDomain trace0 ", "startedDomain [] ")
     print(f"{name}: {len(oracle)} transactions, {info['nested']} children, {sum(used)} gas")
 
 

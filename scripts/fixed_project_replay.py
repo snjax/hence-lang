@@ -161,18 +161,27 @@ def _results(tag, images, roles, inputs, modes):
     return result
 
 
+def _domains(roles, names, prefix=None):
+    """Actual frames, plus address-specific setup calls before the first client CREATE."""
+    provider, keys = (("providerDomain", "providerKeys") if prefix is None else
+                      (f"startedDomain {prefix}", "startedKeys"))
+    client = f"_root_.{names[0]}"
+    domains = f"({SYMBOLIC}.clientDomain {client}.methods rd0 wr0)"
+    resolve = f"{SYMBOLIC}.clientKeys"
+    for i, address in roles:
+        row = f"({SYMBOLIC}.{provider} {address} _root_.{names[i]}.methods rd{i} wr{i})"
+        domains = f"({SYMBOLIC}.merge {domains}\n      {row})"
+        resolve = f"({SYMBOLIC}.both {resolve} {SYMBOLIC}.{keys})"
+    return domains, resolve
+
+
 def automatic(indices, inputs, modes, names, prior, admission):
     """Instantiate the receipt projections on arbitrary future calls, once per address."""
     binders, records, roles = _deployments(indices)
     tag = f"({SYMBOLIC}.history deploymentImages {records} rootDeploy)"
     others, peers = _role_lists(roles, modes)
     client = f"_root_.{names[0]}"
-    domains = f"({SYMBOLIC}.clientDomain {client}.methods rd0 wr0)"
-    resolve = f"{SYMBOLIC}.clientKeys"
-    for i, address in roles:
-        row = f"({SYMBOLIC}.providerDomain {address} _root_.{names[i]}.methods rd{i} wr{i})"
-        domains = f"({SYMBOLIC}.merge {domains}\n      {row})"
-        resolve = f"({SYMBOLIC}.both {resolve} {SYMBOLIC}.providerKeys)"
+    domains, resolve = _domains(roles, names)
     result = _results(tag, "deploymentImages", roles, inputs, modes)
     claim = (f"(∀ {binders} : {SYMBOLIC}.Deploy,\n      {SYMBOLIC}.Automatic init0 image0 {others} "
              f"{client}.init targets {records} rootDeploy {peers} {client}.methods rd0 wr0 "
@@ -186,6 +195,9 @@ def automatic(indices, inputs, modes, names, prior, admission):
 
 
 class Replay:
+    # render() prepends a materialization check in input-only modes.
+    materialized = False
+
     def __init__(self, workload, file, column):
         self.workload = workload
         data = file.read_bytes()
@@ -224,6 +236,24 @@ class Replay:
         claim = f"({ns}.Certified {params} {model} ∧\n      {ns}.Replayed {params} {result})"
         return claim, "\n".join(proof), f"{ns}.complete {tag}Ready {rule} {tag}Executed {resolve}"
 
+    def continuations(self, index, fields, indices, inputs, modes, certificate, closed, names):
+        """Preserve the original checked network and add the arbitrary suffix."""
+        claim, proofs, term = self.network(index, fields, indices, inputs, modes, certificate, closed, names)
+        tag = f"trace{index}"
+        roles = self.roles(fields, indices)
+        others, peers = _role_lists(roles, modes)
+        domains, resolve = _domains(roles, names, tag)
+        result = _results(tag, f"((init0, image0) :: {others})", roles, inputs, modes)
+        future = (f"{SYMBOLIC}.AutomaticAfter init0 image0 {others} {peers} {tag} "
+                  f"_root_.{names[0]}.methods rd0 wr0 {domains} {result}")
+        bound = tag + ("Checked.2.1" if self.materialized else "Checked.1")
+        leaves = ", ".join(f"leaf{i}" for i in modes)
+        after = (f"{SYMBOLIC}.automaticAfter {certificate} fixed routed supplied "
+                 f"(by simp only [images, List.all_cons, List.all_nil, {leaves}, Bool.and_self]) "
+                 f"rfl {bound} {resolve}")
+        return (f"({claim} ∧\n    {future})", proofs,
+                f"{SYMBOLIC}.extend ({term}) ({after})")
+
     def definition(self, tag, images):
         steps = ",\n  ".join(self.steps)
         return f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]", ""
@@ -252,6 +282,8 @@ class Replay:
 
 class CreationReplay(Replay):
     """Bind a prefix to constructor inputs. Lean computes each receipt."""
+    materialized = True
+
     def __init__(self, rows, client, fields, indices, digest):
         from collections import Counter
         from fixed_project_history import Workload
@@ -291,6 +323,8 @@ class CreationReplay(Replay):
 
 class InputReplay(Replay):
     """Compute a complete Fixed-project trace in Lean, including provider setup calls."""
+    materialized = True
+
     def __init__(self, path, client, fields, indices):
         import json
         from verify import unique

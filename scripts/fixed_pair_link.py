@@ -17,7 +17,7 @@ import fixed_views as views
 
 
 MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.PairScalar",
-           "IR.Auto.Batch.Apart", "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectDirect")
+           "IR.Auto.Batch.Apart", "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectAfter")
 
 
 def dependencies(rules):
@@ -451,7 +451,7 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
             clauses.append(claim)
             proofs.append(proof)
             evidence.append(term)
-            claim, proof, term = replay.network(k, fields, indices, inputs, modes, cert, closed, names)
+            claim, proof, term = replay.continuations(k, fields, indices, inputs, modes, cert, closed, names)
             clauses.append(claim)
             proofs.append(proof)
             evidence.append(term)

@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Fixed.Balances
-import FormalEVM.IR.Auto.Batch.ProjectDirect
+import FormalEVM.IR.Auto.Batch.ProjectAfter
 
 /-! ABI-derived key checks for arbitrary future calls. -/
 open FormalEVM DSL.Fixed DSL.Fixed.Concise
@@ -49,4 +49,40 @@ example {σ : Type} {x : Address} {images : Images} {ps : List Deploy} {c : Depl
       ProjectSymbolic.providerKeys
   exact ProjectSymbolic.providerKeys (x := x)
 
+-- The setup prefix ends at the first client CREATE. Only the proposed new
+-- continuation contributes suffix keys, including children of a revert.
+private def setupRead (x : Address) (a b : Nat) : Transaction :=
+  ⟨none,44,x,read a b,100000,23000,0,.returned [],[],[]⟩
+
+private def trace := [setupRead 22 1 2,setupRead 23 3 4,
+  {setupRead 21 0 0 with deploy := some 0},setupRead 22 5 6]
+
+private def later : ServiceReplay.RecordedCall :=
+  let j : World.Execution.State := {ledger := {«state» := {}}}
+  ⟨j,(call 21 []).frame,⟨j,.reverted [],0,[
+    ⟨.call 0,(call 22 (read 7 8)).frame,.returned [],0⟩,
+    ⟨.call 0,(call 23 (read 9 10).dropLast).frame,.reverted [],0⟩]⟩,true⟩
+
+private def continuation (x : Address) := startedDomain trace x Permission.methods [0] []
+  ⟨21,[],[],0,0,{},[]⟩ [later]
+
+#guard continuation 22 == [(22,[(1,2),(7,8)])]
+#guard continuation 23 == [(23,[(3,4)])]
+
+example {σ : Type} {x : Address} {images : Images} {ts : List Transaction}
+    {i : Nat} {boot rt : Bytes} {p0 : Timed.Plan} {ctor : Constructor σ}
+    {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat} {safe : σ → Prop}
+    {p : Bucket.Plan} {events : List Event} {ds : List (Endpoint σ)}
+    {gs : List (IR.Auto.Coverage.Group σ)} {r w : List Nat} :
+    ResolvesAll (startedDomain ts x ds r w)
+      (provider images ts i x boot rt p0 ctor slots pairs safe p events ds gs r w)
+      (providerResult images ts i x boot rt p0 ctor slots pairs safe p events ds gs r w) := by
+  fail_if_success
+    have : ResolvesAll (startedDomain [] x ds r w)
+        (provider images ts i x boot rt p0 ctor slots pairs safe p events ds gs r w)
+        (providerResult images ts i x boot rt p0 ctor slots pairs safe p events ds gs r w) :=
+      startedKeys
+  exact startedKeys
+
+#print axioms automaticAfter
 end TestProjectDirect

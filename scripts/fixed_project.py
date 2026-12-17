@@ -414,8 +414,8 @@ def run(action, source, directory, trust):
     if plan.checks:
         print("Additional independent checks", ", ".join(plan.checks))
     if plan.history and plan.history.replays:
-        print("Verified activation, installed roles and history for all admitted requests, "
-              "subject to storage key separation.")
+        print("ProjectSymbolic.AutomaticAfter applies the same direct-call guarantee from each "
+              "verified client deployment, retaining provider setup balances and allowance keys.")
         for i, r in enumerate(plan.history.replays):
             if isinstance(r, fixed_project_replay.InputReplay):
                 info = r.report()
