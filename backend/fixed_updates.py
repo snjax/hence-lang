@@ -495,7 +495,7 @@ class MoveLayout:
     early_topic: bool = False
 
 
-def joint_moves(rows, *, size_keys=False, delegated_first=False):
+def joint_moves(rows, *, size_keys=False, delegated_first=False, skip_unlimited=False):
     """Merge the two checked balance writes and LOG across different memory frames."""
     uses = {}
     for name, row in rows.items():
@@ -517,15 +517,22 @@ def joint_moves(rows, *, size_keys=False, delegated_first=False):
         # DUP3 instead of PUSH0/1, SWAP2, DEST and one PUSH + JUMP.
         # MSIZE costs the same as PUSH0 on the direct path.
         extra = 11 if delegated_first else 0
-        costs[direct], costs[delegated] = -5 + int(size_keys) - extra, -15 + extra
+        # A private skip branch already pays for the DEST after SSTORE.
+        # Share that destination with the move. Price the more expensive
+        # completed path: a finite allowance jumps to the tail, whereas
+        # MAX can jump there directly without this extra PUSH + JUMP.
+        reused = skip_unlimited and b["tests"][0][0] == "subFinite"
+        costs[direct], costs[delegated] = -5 + int(size_keys) - extra, -15 + extra + int(reused)
     return joins, costs
 
 
-def zero_moves(rows, joins, percent):
+def zero_moves(rows, joins, percent, *, skip_unlimited=False):
     """Price a zero path for each indexed debit, never for a grant.
 
     Estimate one cold balance and, for delegated moves, one cold allowance
     even for self-transfers. SLOAD + no-op SSTORE costs 2200 per key.
+    With skip_unlimited count only SLOAD for the allowance: the MAX
+    path has no SSTORE and its frequency is unknown.
     The branch costs 19 gas and the join 1. A delegated nonzero transfer
     also replaces the empty log window with the post-hash window.
     """
@@ -537,7 +544,8 @@ def zero_moves(rows, joins, percent):
         label = joint[0] if joint else f"solo{i}"
         moves[name] = MoveLayout(joint, f"{label}_zero")
         if row["tests"]:
-            savings[name] = 44 * percent - (30 if joint else 35)
+            skips_store = skip_unlimited and row["tests"][0][0] == "subFinite"
+            savings[name] = (43 if skips_store else 44) * percent - (30 if joint else 35)
         else:
             savings[name] = 22 * percent - 20
     return moves, savings

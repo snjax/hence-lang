@@ -22,12 +22,33 @@ POOL = EXAMPLES / "Pool.json"
 
 class TestProject(unittest.TestCase):
     def test_skip_unlimited_profile(self):
-        self.assertEqual(project.profiles({"providers": {"skipUnlimited": True}}),
-                         {"providers": {"skip_unlimited": True}})
-        with self.assertRaisesRegex(ValueError, "boolean"):
-            project.profiles({"providers": {"skipUnlimited": 1}})
-        with self.assertRaisesRegex(ValueError, "unsupported client"):
-            project.profiles({"client": {"skipUnlimited": True}})
+        for key in ("client", "providers"):
+            self.assertEqual(project.profiles({key: {"skipUnlimited": True}}),
+                             {key: {"skip_unlimited": True}})
+            with self.assertRaisesRegex(ValueError, "boolean"):
+                project.profiles({key: {"skipUnlimited": 1}})
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "project.json"
+
+            def manifest(example):
+                spec = {k: str(EXAMPLES / v) for k, v in json.loads(example.read_text()).items()}
+                hints = {"client": {"skipUnlimited": True, "callWeights": {"transferFrom": 1040}}}
+                source.write_text(json.dumps(dict(spec, optimization=hints)))
+                return project.read(source)
+
+            with self.assertRaisesRegex(ValueError, "client.skipUnlimited requires pair storage"):
+                manifest(MARKET)
+            plan = manifest(POOL)
+            options = project.generation_options(plan, 0, {})
+            self.assertEqual(options, dict(skip_unlimited=True, call_weights={"transferFrom": 1040}))
+            self.assertEqual(project.generation_options(plan, 1, {}), {})
+            from test_fixed_move_layout import catalogue
+            build = project.views.fixed_update_image.compile_runtime
+            client = catalogue()
+            image = build(**client, **options)
+            self.assertTrue(image.guarded)
+            self.assertIn(bytes.fromhex("805480600101"), image.code)
+            self.assertEqual(build(**client, match_code=image.code), image)
 
     def test_memory_profile(self):
         for guided in (True, False):

@@ -41,13 +41,13 @@ def profiles(spec, *, base=Path()):
         raise ValueError("optimization accepts client and providers profiles")
     result = {}
     for key, hints in spec.items():
-        fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods", "minimaxDispatch", "priceHeaders"}
+        fields = {"expectedCalls", "callWeights", "callHistory", "mixedJumps", "placeMethods", "minimaxDispatch",
+                  "priceHeaders", "skipUnlimited"}
         if key == "client":
             fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets", "compactSequences", "guardArgs", "sizedEntry"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
-                           "compactPairs", "placeGetters", "earlyTopic", "sizeKeys", "packedEntry", "stackWindows",
-                           "skipUnlimited"))
+                           "compactPairs", "placeGetters", "earlyTopic", "sizeKeys", "packedEntry", "stackWindows"))
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
@@ -203,6 +203,8 @@ def read(source):
     guard = memory or spec.get("optimization") == "auto-guard"
     auto = guard or entry or minimax or compact or spec.get("optimization") == "auto"
     hints = {} if auto else profiles(spec.get("optimization", {}), base=source.parent)
+    if "skip_unlimited" in hints.get("client", {}) and not views.pair_layout(paths[0].read_text()):
+        raise ValueError("client.skipUnlimited requires pair storage")
     history, guided = None, False
     if isinstance(spec.get("history"), dict) and "inputs" in spec["history"]:
         h = spec["history"]

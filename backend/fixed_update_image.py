@@ -995,12 +995,14 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         kept = [(dict(opts, retain_indexed=True, compact_debits=flag, quotient=mask,
                       skip_unlimited=skip, invert_max=inv), gains)
                 for flag, (mask, skip, inv) in product(debit_modes, guards) for opts, gains in latest]
-        joins, penalties = fixed_updates.joint_moves(updates.rows, size_keys=size_keys)
+        joins, penalties = fixed_updates.joint_moves(
+            updates.rows, size_keys=size_keys, skip_unlimited=skip_unlimited)
         joint = [(dict(opts, joins=joins), gains | penalties) for opts, gains in kept] if joins else []
         if packed_entry and joins:
             # A byte per destination limits how far the last entry can be.
             # Let the larger debit arm own the shared tail as an alternative.
-            reverse, costs = fixed_updates.joint_moves(updates.rows, size_keys=size_keys, delegated_first=True)
+            reverse, costs = fixed_updates.joint_moves(
+                updates.rows, size_keys=size_keys, delegated_first=True, skip_unlimited=skip_unlimited)
             joint += [(dict(opts, joins=reverse, reverse_joint=True), gains | costs) for opts, gains in kept]
         latest = joint + kept
         # Compare shared and private tails with and without a zero path.
@@ -1008,7 +1010,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         if zero_transfer_percent or match_code is not None:
             for opts, gains in tuple(latest):
                 moves, delta = fixed_updates.zero_moves(
-                    updates.rows, opts.get("joins", {}), zero_transfer_percent)
+                    updates.rows, opts.get("joins", {}), zero_transfer_percent, skip_unlimited=skip_unlimited)
                 if moves:
                     costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
                     latest.append((dict(opts, joins=moves), costs))

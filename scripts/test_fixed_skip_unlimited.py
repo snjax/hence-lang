@@ -4,7 +4,7 @@ import unittest
 
 from allowance_fixture import chain, create, encode, word
 from auto_tune import sandbox
-from backend import constructor, fixed_updates, generate
+from backend import constructor, fixed_dispatch, fixed_updates, generate
 from backend.fixed_update_image import compile_runtime as build
 from test_fixed_move_layout import catalogue
 from test_fixed_pairs import plans
@@ -62,6 +62,45 @@ class SkipUnlimited(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invert_max"):
             build(**opts, match_code=image.code, invert_max=True)
 
+    def test_branch_pricing(self):
+        for unlimited in (True, False):
+            rows = catalogue(unlimited=unlimited)["updates"].rows
+            for reverse in (False, True):
+                joins, costs = fixed_updates.joint_moves(rows, delegated_first=reverse, skip_unlimited=True)
+                self.assertEqual(costs["transferFrom"], -15 + 11 * reverse + unlimited)
+                _, gains = fixed_updates.zero_moves(rows, joins, 20, skip_unlimited=True)
+                self.assertEqual(gains["transferFrom"], (44 - unlimited) * 20 - 30)
+                _, baseline = fixed_updates.zero_moves(rows, joins, 20)
+                self.assertEqual(baseline["transferFrom"], 44 * 20 - 30)
+
+    def test_weighted_tail(self):
+        opts = local(3)
+        flags = dict(compact_debits=True, compact_indexed=True, size_keys=True)
+
+        def at(calls):
+            return build(**opts, **flags, skip_unlimited=True, call_weights={"transferFrom": calls})
+
+        # The two images have identical routing. A shared tail costs 14
+        # gas on finite success and only 3 at MAX. Price the larger cost.
+        shared, private = at(900), at(1400)
+        self.assertEqual(shared.encoding, private.encoding)
+        self.assertEqual(shared.code.count(bytes.fromhex(generate.TRANSFER[2:])), 1)
+        self.assertEqual(private.code.count(bytes.fromhex(generate.TRANSFER[2:])), 2)
+        delta = fixed_dispatch.deployment(private.code, None) - fixed_dispatch.deployment(shared.code, None)
+        self.assertEqual(at((delta - 1) // 14), shared)
+        self.assertEqual(at((delta + 13) // 14), private)
+        for image in (shared, private):
+            self.assertEqual(build(**opts, match_code=image.code), image)
+        if os.environ.get("FIXED_ANVIL") == "1":
+            with sandbox() as (rpc, _, _):
+                costs = []
+                for n in (900, 1400):
+                    params = dict(flags, call_weights={"transferFrom": n})
+                    costs.append(self.exercise(rpc, opts, 3, params, True, detailed=True))
+                # Allowance failure, then balance failure and success
+                # with finite allowance, followed by both paths at MAX.
+                self.assertEqual([a - b for a, b in zip(*costs, strict=True)], [6, 17, 14, 6, 3])
+
     def test_guard(self):
         _, spend = plans(unlimited=True)
         updates = fixed_updates.Updates([spend, dict(spend, name="debit", selector=0xAABBCCDD)])
@@ -95,7 +134,7 @@ class SkipUnlimited(unittest.TestCase):
                         new = self.exercise(rpc, opts, base, dict(compact, invert_max=True), skip)
                         self.assertLess(new, old)
 
-    def exercise(self, rpc, opts, base, options, skip):
+    def exercise(self, rpc, opts, base, options, skip, *, detailed=False):
         code = build(**opts, **options, skip_unlimited=skip).code
         owner, agent, dst = rpc.call("eth_accounts")[:3]
         token = create(rpc, owner, code, constructor.creation(code, types=[], bindings=[]))
@@ -129,18 +168,19 @@ class SkipUnlimited(unittest.TestCase):
             return int(receipt["gasUsed"], 16)
 
         grant(1)
-        spend(dst, 2, False, 1, 0)
+        denied = spend(dst, 2, False, 1, 0)
         grant(maximum-1)
-        spend(owner, 2, True, maximum-3, 3)
+        low = spend(owner, 11, False, maximum-1, 1)
+        finite = spend(owner, 2, True, maximum-3, 3)
         grant(maximum)
         writes = 0 if skip else 1
         spend(dst, 0, True, maximum, 0 if options.get("zero_transfer_percent") else 2+writes)
-        spend(owner, 11, False, maximum, writes)
+        insufficient = spend(owner, 11, False, maximum, writes)
         spend(owner, 10, True, maximum, 2+writes)
         gas = spend(dst, 4, True, maximum, 2+writes)
         self.assertEqual(rpc.query(tx(dst, "balanceOf", owner)), (True, "0x"+word(6)))
         self.assertEqual(rpc.query(tx(dst, "balanceOf", dst)), (True, "0x"+word(4)))
-        return gas
+        return (denied, low, finite, insufficient, gas) if detailed else gas
 
 
 if __name__ == "__main__":
