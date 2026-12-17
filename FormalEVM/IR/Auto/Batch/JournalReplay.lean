@@ -180,16 +180,21 @@ def initializeBooks {σ : Type} (m : ProjectReplay.Model σ)
 
 /-- Constructor and call semantics are checked separately from admission.
     Model builders discover their slots from the actual entered frames. -/
-def divergence {σ : Type} (m : ProjectReplay.Model σ)
+def auditSamples {σ : Type} (m : ProjectReplay.Model σ)
     (models : List ProjectReplay.Transaction → List LeafReplay.Model)
-    (d : Option Deployment) (xs : List ServiceReplay.Request) : Option String := do
-  let some a := d | return "invalid deployment"
-  let some (samples,_) := play a.entry xs | return "unsupported journal"
+    (a : Deployment) (samples : List Sample) : Option String := do
   match initializeBooks m models a samples with
   | .error reason => return reason
   | .ok (s,books) =>
     if let .error e := audit m a.client.target s books samples then return e
     none
+
+def divergence {σ : Type} (m : ProjectReplay.Model σ)
+    (models : List ProjectReplay.Transaction → List LeafReplay.Model)
+    (d : Option Deployment) (xs : List ServiceReplay.Request) : Option String := do
+  let some a := d | return "invalid deployment"
+  let some (samples,_) := play a.entry xs | return "unsupported journal"
+  auditSamples m models a samples
 
 def call (sender target : Address) (data : Bytes) (gas : Nat) (now : Fin EVM.modulus)
     (keep : Bool) : Request := {

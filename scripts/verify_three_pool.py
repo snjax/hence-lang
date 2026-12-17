@@ -89,9 +89,7 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
-                     "FormalEVM.IR.Auto.Batch.JournalPartition", "FormalEVM.IR.Auto.Batch.JournalProbe",
-                     "FormalEVM.CurveLP.Text",
-                     "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalDialogue",
+                     "FormalEVM.IR.Auto.Batch.JournalCheck", "FormalEVM.CurveLP.Text",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport")
 
 
@@ -442,8 +440,11 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
         (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
-    proof += """  have admissible : IR.Auto.Batch.JournalReplay.Eligible deployment journalKeys journalInputs :=
-    IR.Auto.Batch.JournalReplay.admits.sound (by native_decide)
+    proof += """  have selectedJournal : IR.Auto.Batch.JournalReplay.CheckedJournal journalClient journalModels
+      deployment journalInputs journalKeys lpAddress CurveLP.External.withKeys DSL.CurveLP.program
+      (CurveLP.Accepts .set_name) (EVM.methodID "set_name(string,string)") (EVM.methodID "owner()") """ + str(journal_queries(history, requests)) + """ :=
+    IR.Auto.Batch.JournalReplay.checkJournal.sound (by native_decide)
+  have admissible := selectedJournal.eligible
   have startLP : ∀ d, IR.Auto.Batch.ProjectReplay.installed ThreePool.init ThreePool.code
       [(init1,image1),(init2,image2)] trace0 lpAddress (CurveLP.External.withKeys d) = true ∧
       IR.Auto.Batch.ProjectReplay.Initialized ThreePool.init ThreePool.code
@@ -477,7 +478,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     ThreePool.authorizedByPool
   have probe := IR.Auto.Batch.JournalReplay.probed (providers := [lpAddress]) journals origins query checked
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
-    probe.1, ?_, ?_, admissible, catalog, ?_, combined, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+    probe.1, ?_, selectedJournal.probed, admissible, catalog,
+    catalog.partitioned admissible selectedJournal.localABI, combined,
+    combined.selected admissible selectedJournal.written, selectedJournal.audited,
+    selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
@@ -486,11 +490,6 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   · unfold deployment init0 image0
     rw [bootBytes,bodyBytes]
     exact probe.2
-  · native_decide
-  · exact catalog.partitioned admissible (by native_decide)
-  · exact combined.selected admissible (by native_decide)
-  · native_decide
-  · exact IR.Auto.Batch.JournalReplay.dialogues (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present
 """
@@ -512,10 +511,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     materialize = "import FormalEVM.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n" if requests is not None else ""
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
-            "import FormalEVM.IR.Auto.Batch.JournalPartition\n"
-            "import FormalEVM.IR.Auto.Batch.JournalProbe\n"
-            "import FormalEVM.IR.Auto.Batch.QueryNetwork\n"
-            "import FormalEVM.IR.Auto.Batch.JournalDialogue\n"
+            "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
 

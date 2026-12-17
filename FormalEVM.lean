@@ -9,9 +9,7 @@ import FormalEVM.IR.Auto.Batch.AddressProjection
 import FormalEVM.IR.Auto.Batch.CompareReplay
 import FormalEVM.IR.Auto.Batch.GuardedNetwork
 import FormalEVM.IR.Auto.Batch.GuardedUpgrade
-import FormalEVM.IR.Auto.Batch.JournalDialogue
-import FormalEVM.IR.Auto.Batch.JournalProbe
-import FormalEVM.IR.Auto.Batch.JournalPartition
+import FormalEVM.IR.Auto.Batch.JournalCheck
 import FormalEVM.IR.Auto.Batch.JournalReport
 import FormalEVM.IR.Auto.Batch.PairExtension
 import FormalEVM.IR.Auto.Batch.PairGas

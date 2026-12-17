@@ -173,6 +173,9 @@ def inputs(work, package, rows):
     assert "deployment.any (fun a => JournalReplay.complete a journalInputs) = true" in proof.read_text()
     assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
+    assert proof.read_text().count("JournalReplay.checkJournal.sound (by native_decide)") == 1
+    for field in ("eligible", "probed", "localABI", "written", "audited", "queries"):
+        assert f"selectedJournal.{field}" in proof.read_text()
     cmd = ("verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
            "--replay", work, "--requests", path)
     cli = fem(work, *cmd)["replay"]
