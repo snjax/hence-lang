@@ -27,7 +27,7 @@ class Project:
     peer_requests: list | None
     profiles: dict
     checks: dict
-    history: fixed_project_history.Workload | None = None
+    history: fixed_project_history.Workload | fixed_project_replay.InputReplay | None = None
     guided: bool = False
 
     @property
@@ -171,7 +171,12 @@ def read(source):
     auto = guard or entry or minimax or compact or spec.get("optimization") == "auto"
     hints = {} if auto else profiles(spec.get("optimization", {}), base=source.parent)
     history, guided = None, False
-    if "history" in spec:
+    if isinstance(spec.get("history"), dict) and "inputs" in spec["history"]:
+        h = spec["history"]
+        if h.keys() != {"file", "clientRole", "inputs"} or h["inputs"] is not True:
+            raise ValueError("project inputs require only file, clientRole and inputs=true")
+        history = fixed_project_replay.InputReplay(path(h["file"]), h["clientRole"], rules.tokens, indices)
+    elif "history" in spec:
         h = spec["history"]
         if (not isinstance(h, dict) or not {"file", "clientRole"} <= h.keys()
                 or h.keys() - {"file", "clientRole", "optimize", "replay"} or type(h.get("optimize", False)) is not bool):
@@ -228,12 +233,13 @@ def obligations(rules, requests, peer_requests):
 def certify(plan, items, trust, out):
     args = (items, plan.rules.tokens, plan.indices, trust, [])
     primary = dict(requests=plan.requests, peer_requests=plan.peer_requests, rules=plan.rules)
+    diagnostics = plan.history.collect if isinstance(plan.history, fixed_project_replay.InputReplay) else None
     if plan.history:
         primary["observed"] = plan.history
     if plan.checks:
         variants = link.assemble_variants(*args, [primary, *(dict(opt, observed=primary.get("observed"))
                                                             for opt in plan.checks.values())])
-        main, *reports = variants.check()
+        main, *reports = variants.check(diagnostics=diagnostics)
         auto_trust.publish(out / "Linked.lean", *main, announce=False)
         for name, result in zip(plan.checks, reports, strict=True):
             auto_trust.publish(out / "checks" / (name + ".lean"), *result, announce=False)
@@ -242,7 +248,7 @@ def certify(plan, items, trust, out):
     with TemporaryDirectory() as folder:
         report = auto_trust.check({"Certificate.lean": "import Expected\n" + proof, "abi.json": abi},
                                   Path(folder), expected, "import Expected\nimport Certificate\n" + binding,
-                                  trust, namespaces)
+                                  trust, namespaces, diagnostics=diagnostics)
     auto_trust.publish(out / "Linked.lean", expected + proof + binding, report, announce=False)
 
 
@@ -272,6 +278,8 @@ def generate_many(sources, trust, *, extra_modules=()):
                         *(("IR.Auto.Batch.PairObserved",) if any(p.history for p, _ in sources) else ()),
                         *(("IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.ProjectReceipts") if any(p.history and p.history.replays
                                                                 for p, _ in sources) else ()),
+                        *(("IR.Auto.Batch.ProjectExecution",) if any(isinstance(p.history, fixed_project_replay.InputReplay)
+                                                                   for p, _ in sources) else ()),
                         *(m for p in programs for m in views.address_modules(p)),
                         *(m for p in programs for m in views.shared_modules(p)))
 
@@ -384,6 +392,11 @@ def run(action, source, directory, trust):
         print("Verified activation, installed roles and history for all admitted requests, "
               "subject to storage key separation.")
         for i, r in enumerate(plan.history.replays):
+            if isinstance(r, fixed_project_replay.InputReplay):
+                info = r.report()
+                print(f"Trace {i}: computed and checked {len(r.steps)} receipts, {info['nested']} children, "
+                      f"{info['gasUsed']} gas, including deployments.")
+                continue
             print(f"Trace {i}: checked {len(r.steps)} receipts, {r.workload.nested} children, "
                   f"{sum(r.used)} gas, including deployments.")
         print("Admission, key separation and exact gas checked for these traces. "

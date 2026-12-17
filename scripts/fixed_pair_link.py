@@ -516,6 +516,10 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
         if observed.replays:
             modules["import FormalEVM.IR.Auto.Batch.ModelReplay"] = None
             modules["import FormalEVM.IR.Auto.Batch.ProjectReceipts"] = None
+        if isinstance(observed, fixed_project_replay.InputReplay):
+            modules["import FormalEVM.IR.Auto.Batch.ProjectExecution"] = None
+            binding += ('#eval IO.println ("FEM_PROJECT " ++ '
+                        '(FormalEVM.IR.Auto.Batch.ProjectReplay.executionReport FormalEVM.Request.trace0).compress)\n')
     modules.update(imports)
     expected = "\n".join([*modules, spec_head, spec_tail])
     proof = proof_head + "\n" + proof_tail
@@ -540,7 +544,7 @@ class VariantPlan:
     base: tuple
     variants: tuple
 
-    def check(self, folder=None):
+    def check(self, folder=None, *, diagnostics=None):
         """Replay a fresh set of modules and return (standalone source, audit) per variant."""
         abi, expected, proof, binding, namespaces = self.base
         jobs = []
@@ -553,7 +557,7 @@ class VariantPlan:
         files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
         with TemporaryDirectory(dir=folder) as private:
             auto_trust.check(files, Path(private), expected, "import Expected\nimport Certificate\n" + binding,
-                             self.trust, namespaces, extensions=jobs)
+                             self.trust, namespaces, extensions=jobs, extension_diagnostics=diagnostics)
         results = []
         for (source, _), job in zip(self.variants, jobs, strict=True):
             audit = job[-1]

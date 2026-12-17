@@ -211,7 +211,8 @@ def _check_modules(env, *modules):
         raise SystemExit("Replay failed\n" + check.stdout + check.stderr)
 
 
-def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(), diagnostics=None):
+def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(), diagnostics=None,
+           extension_diagnostics=None):
     env = environment(folder)
     if trust_audit is not None:
         env["FEM_SOLVER_PYTHON"] = sys.executable
@@ -248,7 +249,8 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
         request_report, delivered = elaborate(req, request)
         _check_modules(env, spec, cert, req)
         _audit(package, audit, spec_report, certificate + "\n" + proof_report, request_report)
-        return {spec: statement, cert: proved, req: delivered}
+        images = {spec: statement, cert: proved, req: delivered}
+        return images, request_report if extension_diagnostics is not None else None
 
     # Materialise once so that both passes also work with generated batches.
     # All workers need disjoint filenames, including the unprefixed base.
@@ -292,11 +294,15 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
             replay_inputs.result()
         images = {**before, "Request": delivered}
         for job in jobs:
-            images.update(job.result())
+            extension_images, _ = job.result()
+            images.update(extension_images)
         unchanged(images)
     result = _audit(package, trust_audit, expected_report, certificate, request_report)
     if diagnostics is not None:
         diagnostics(request_report)
+    if extension_diagnostics is not None:
+        for job in jobs:
+            extension_diagnostics(job.result()[1])
     return result
 
 

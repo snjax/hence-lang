@@ -235,3 +235,72 @@ class CreationReplay(Replay):
         return dict(source="constructor inputs", sha256=self.workload.digest,
                     deployments=self.workload.rows, addresses=self.workload.addresses,
                     check="ProjectReplay.materialize", receipts="computed", addressesSupplied=True)
+
+
+class InputReplay(Replay):
+    """Compute a complete Fixed-project trace in Lean, including provider setup calls."""
+    def __init__(self, path, client, fields, indices):
+        import json
+        from verify import unique
+        if not isinstance(client, str) or not client or client in fields:
+            raise ValueError("history.clientRole must be distinct from provider roles")
+        data = path.read_bytes()
+        rows = json.loads(data, object_pairs_hook=unique)
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ValueError("expected a list of project inputs")
+        deploy = CreationReplay([r for r in rows if "role" in r], client, fields, indices,
+                                sha256(data).hexdigest())
+        self.workload = deploy.workload
+        self.execution = None
+        deployments = iter(deploy.steps)
+        self.steps = []
+        live = set()
+        for row in rows:
+            sender = _hex(row.get("from"), 20).lower()
+            if sender in self.workload.addresses.values():
+                raise ValueError("project transaction sender must be external")
+            if "role" in row:
+                self.steps.append(".create " + next(deployments))
+                live.add(self.workload.addresses[row["role"]])
+                continue
+            if row.keys() != {"from", "to", "input", "gasLimit", "timestamp"}:
+                raise ValueError("call expects only from, to, input, gasLimit and timestamp")
+            address = _hex(row["to"], 20).lower()
+            if address not in live:
+                raise ValueError("call destination has no preceding deployment")
+            gas, now = row["gasLimit"], row["timestamp"]
+            if type(gas) is not int or not 0 <= gas < 2**64 or type(now) is not int or not 0 <= now < 2**256:
+                raise ValueError("expected uint64 gasLimit and uint256 timestamp")
+            self.steps.append(f".call {sender} {address} {_bytes(row['input'])} {gas} {now}")
+
+    @property
+    def replays(self):
+        return (self,)
+
+    def definition(self, tag, images):
+        steps = ",\n  ".join(self.steps)
+        return (f"def {tag}Inputs : List ProjectReplay.Action := [\n  {steps}]\n"
+                f"def {tag}Result := ProjectReplay.execute [{images}] {tag}Inputs\n"
+                f"def {tag} : List ProjectReplay.Transaction := {tag}Result.getD []",
+                f"{tag}Result.isSome = true ∧\n    ")
+
+    def collect(self, text):
+        import json
+        marker = "FEM_PROJECT "
+        results = [json.loads(line.removeprefix(marker)) for line in text.splitlines()
+                   if line.startswith(marker)]
+        if len(results) != 1 or not isinstance(results[0], list) or len(results[0]) != len(self.steps):
+            raise ValueError("missing or incomplete project execution report")
+        if self.execution is not None and self.execution != results[0]:
+            raise ValueError("conflicting project execution reports")
+        self.execution = results[0]
+
+    def report(self):
+        info = dict(source="project inputs", sha256=self.workload.digest,
+                    deployments=self.workload.rows, addresses=self.workload.addresses,
+                    transactions=len(self.steps), addressesSupplied=True,
+                    check="ProjectReplay.execute", receipts="computed")
+        if self.execution is not None:
+            info.update(execution=self.execution, gasUsed=sum(r["gasUsed"] for r in self.execution),
+                        nested=sum(r["children"] for r in self.execution))
+        return info
