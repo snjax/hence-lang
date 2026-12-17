@@ -148,11 +148,12 @@ def controls(linked):
     modules.extend(["IR.Auto.FlowBound", "IR.Auto.OffsetFlow"])
     probes.extend(["AutoWorld", "AutoWorldProperty", "MemoryBranch", "EmitInv"])
     if linked:
-        modules.extend(["CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
+        modules.extend(["IR.Auto.Batch.PairReasonGas", "IR.Auto.Remote.Sequence.PairGuard",
+                        "Market.Code", "Exchange.State", "DSL.Exchange.Program", "CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
                         "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalHandoff", "CurveLP.Wire", "DSL.Exchange.Fee"])
         probes.append("TextAudit")
         probes.extend(["JournalABI", "JournalSelfProbe", "Protected", "SwapFee", "LedgerClosure", "LedgerMiss", "LedgerWire"])
-        probes.extend(["JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget"])
+        probes.extend(["JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget", "TreeBudget", "ServiceBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
         modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.RootInputs"])
@@ -280,6 +281,9 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_pair_flows.py")
         run(sys.executable, "-B", "scripts/test_pair_replay.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_invariant.py")
+        run(sys.executable, "-B", "scripts/test_fixed_delegated_guards.py")
+        if os.environ.get("FIXED_ANVIL") == "1":
+            run(sys.executable, "-B", "scripts/test_fixed_delegated_gas.py")
         run(sys.executable, "-B", "scripts/test_fixed_link_scope.py")
         run(sys.executable, "-B", "scripts/test_fixed_project.py", "--linked", "--checks",
             *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))

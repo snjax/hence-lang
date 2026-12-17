@@ -100,6 +100,9 @@ import FormalEVM.DSL.Fixed.Post
 import FormalEVM.IR.Auto.Batch.Post
 import FormalEVM.IR.Auto.Remote.Sequence.EventReplay
 import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay
+import FormalEVM.IR.Auto.Remote.Sequence.PairGuard
+import FormalEVM.IR.Auto.Batch.PairReasonGas
+import FormalEVM.IR.Auto.Batch.ServiceTrace
 import FormalEVM.IR.Auto.Batch.SequenceGas
 import FormalEVM.DSL.Fixed.CheckedMax
 import FormalEVM.DSL.Fixed.CheckedMath
