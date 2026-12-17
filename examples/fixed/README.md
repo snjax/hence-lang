@@ -177,6 +177,13 @@ python3 scripts/fem.py build examples/fixed/Shares.lean .work/Shares --engine ac
 python3 scripts/fem.py verify examples/fixed/Shares.lean .work/Shares --engine accounts
 ```
 
+Тот же [Shares.lean](Shares.lean) собирается общим компилятором `fixed`. Он поддерживает выпуск и погашение на счёте `msg.sender` вместе с изменением нескольких скалярных полей. Например, при `invariant sumsTo s.balance (s.base + s.total)` и фиксированном `base` можно написать `update s { balance[msg.sender] += n, total = ? }`. В [проверке выпуска](../../scripts/test_fixed_issuance.py) Lean также отклоняет байткод с подменой слота записи.
+
+```sh
+python3 scripts/fem.py build examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
+python3 scripts/fem.py verify examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
+```
+
 Профиль `accounts` поддерживает ровно одно поле `Nat` и одно `Nat[address]`. Их имена и порядок произвольны. Общая сумма занимает слот 1, баланс — слот `2 + адрес`. Проверка охватывает нулевую инициализацию, ABI и сохранение суммы в любой конечной истории прямых вызовов после успешного развёртывания вне адресов предкомпилятов, включая откаты и любой запас газа. Обязательство по сохранению суммы действует даже при пропуске инварианта. Дополнительный инвариант компилятор обязан вывести из этого свойства, иначе сборка завершится ошибкой.
 
 В `Expected.lean` видны исходное описание, конкретные байты и условия проверки, в `Certificate.lean` — доказательство, в `Request.lean` — итоговая теорема `delivered` с инвариантом исходного контракта. Внешние вызовы и ограничения на выпуск пока не поддерживаются. В примере любой адрес может вызвать `joinPool` и выпустить себе доли.
