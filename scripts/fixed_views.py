@@ -971,7 +971,7 @@ def _image(directory, key):
     return bytes.fromhex(data.decode("ascii"))
 
 
-def _verify(path, directory, trust, program, *, gas=False):
+def _verify(path, directory, trust, program, *, gas=False, requests=None):
     """Overlap reconstructing the image and elaborating its independent goal.
 
     Only literal bytes, the constructor mode and the choice of totality are speculative.
@@ -1005,17 +1005,19 @@ def _verify(path, directory, trust, program, *, gas=False):
     with ThreadPoolExecutor(max_workers=1) as worker, TemporaryDirectory() as tmp:
         pending = worker.submit(regenerate)
         report = auto_trust.check(pending, Path(tmp), expected, binding, trust, ("FixedRequest",))
-        return _deliver("verify", path, directory, trust, pending.result(), report, Path(tmp), gas, program)
+        return _deliver("verify", path, directory, trust, pending.result(), report, Path(tmp), gas, program,
+                        requests=requests)
 
 
-def _deliver(action, path, directory, trust, files, report, folder, gas, program):
+def _deliver(action, path, directory, trust, files, report, folder, gas, program, *, requests=None):
     if gas:
         if pair_layout(program):
             import fixed_pair_certificate
             if fixed_pair_certificate.direct(bytes.fromhex(files["runtime.hex"])):
                 raise ValueError("--gas does not yet support --direct-entry")
         import fixed_gas
-        prices = fixed_gas.evaluate(folder, path.stem, files, report, shared=bool(shared_modules(program)))
+        prices = fixed_gas.evaluate(folder, path.stem, files, report, shared=bool(shared_modules(program)),
+                                    requests=requests)
     result = finish(action, path, directory, trust, files, report)
     if gas:
         response = dict(gas=prices, trust=report or {"policy": "kernel"})
@@ -1066,7 +1068,7 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
     return items
 
 
-def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
+def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False, requests=None,
         allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
         fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None,
         skip_unlimited=False, invert_max=False, optimize=False):
@@ -1080,8 +1082,13 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
     program = path.read_text()
+    if requests is not None:
+        if action not in ("build", "verify") or not gas or trust != "native":
+            raise ValueError("--requests requires Fixed build or verify with --gas --trust native")
+        if shared_modules(program):
+            raise ValueError("--requests does not support shared kernels")
     if action == "verify" and workers() >= 2:
-        verified = _verify(path, directory, trust, program, gas=gas)
+        verified = _verify(path, directory, trust, program, gas=gas, requests=requests)
         if verified is not None:
             return verified
     build_modules(*shared_modules(program), *address_modules(program), gas=gas)
@@ -1096,7 +1103,8 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))
-            return _deliver(action, path, directory, trust, files, report, Path(tmp), gas, program)
+            return _deliver(action, path, directory, trust, files, report, Path(tmp), gas, program,
+                            requests=requests)
 
 
 if __name__ == "__main__":

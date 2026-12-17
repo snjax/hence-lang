@@ -35,6 +35,16 @@ def flags(work):
     fem(work, *args, "market-slices", "--requests", requests, "--replay", MARKET, reject="--requests requires")
     fem(work, "build", THREE, out, "--engine", "three-pool-linked", "--trust", "native", "--replay", POOL,
         "--requests", requests, reject="--requests expects only")
+    for action in ("build", "verify"):
+        fixed = (action, ROOT / "examples/fixed/Token.lean", out, "--engine", "fixed", "--requests", requests)
+        fem(work, *fixed, "--trust", "native", reject="--requests requires --gas")
+        for policy in ((), ("--trust", "z3"), ("--trust", "cvc5")):
+            fem(work, *fixed, "--gas", *policy, reject="--requests requires --trust native")
+        for name in ("Schedule", "Amounts"):
+            fem(work, action, ROOT / f"examples/fixed/{name}.lean", out, "--engine", "fixed",
+                "--requests", requests, "--gas", "--trust", "native", reject="--requests does not support shared kernels")
+        fem(work, action, SOURCE, out, "--engine", "auto", "--gas", "--trust", "native",
+            "--requests", requests, reject="--requests requires")
     # Freeze only inputs belonging to the selected policy. A directory without
     # V1 is sufficient for plain replay, but must fail if comparison is required.
     folder = snapshot_trace("market", MARKET, work / "detached", False)

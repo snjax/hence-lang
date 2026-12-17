@@ -226,8 +226,9 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --optimize, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --skip-unlimited, --place-methods, --share-payments "
+            raise ValueError("fixed accepts only --trust, --optimize, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --requests, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --skip-unlimited, --place-methods, --share-payments "
                              "and --allow-constructor-suffix")
+        requests = getattr(args, "requests", None)
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
                                guarded=not getattr(args, "direct_entry", False),
@@ -244,7 +245,8 @@ def perform(args, source):
                                mixed_jumps=getattr(args, "mixed_jumps", False),
                                zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),
                                allow_constructor_suffix=getattr(args, "allow_constructor_suffix", False),
-                               gas=getattr(args, "gas", False))
+                               gas=getattr(args, "gas", False),
+                               requests=requests.read_bytes() if requests is not None else None)
     candidate = None
     views = None
     if args.engine == "bundle":
@@ -421,7 +423,8 @@ def main():
                              help="check Cancun receipts and exact gas on market, market-slices or three-pool-linked "
                                   "with --trust native")
             cmd.add_argument("--requests", type=Path, default=argparse.SUPPRESS, metavar="JSON",
-                             help="three-pool-linked: execute deployments and requests, or a request "
+                             help="Fixed: check requests with --gas --trust native (except shared kernels). "
+                                  "three-pool-linked: execute deployments and requests, or a request "
                                   "array from the --replay CREATE prefix")
             cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,
                              help="for market and market-slices with --replay, also check the historical V1 run and prefix costs")
@@ -564,8 +567,14 @@ def main():
         args.rules = args.rules[0]
     if getattr(args, "replay", None) is not None and args.engine not in ("market", "market-slices", "three-pool-linked"):
         parser.error("--replay requires --engine market, market-slices or three-pool-linked")
-    if getattr(args, "requests", None) is not None and args.engine != "three-pool-linked":
-        parser.error("--requests requires --engine three-pool-linked")
+    if getattr(args, "requests", None) is not None:
+        if args.engine == "fixed":
+            if not getattr(args, "gas", False):
+                parser.error("--requests requires --gas for --engine fixed")
+            if args.trust != "native":
+                parser.error("--requests requires --trust native for --engine fixed")
+        elif args.engine != "three-pool-linked":
+            parser.error("--requests requires --engine three-pool-linked or --engine fixed")
     if getattr(args, "compare", False) and (args.engine not in ("market", "market-slices") or not getattr(args, "replay", None)):
         parser.error("--compare requires market or market-slices with --replay DIR")
     if getattr(args, "history", None) is not None and args.engine != "market-slices":
