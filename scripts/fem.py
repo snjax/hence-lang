@@ -451,6 +451,8 @@ def main():
                          help="prove storage key separation for all direct calls using only pairs in the sample")
     certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
+    orders.add_argument("--relation", metavar="NAME",
+                        help="prove a named relation on successful checked calls in a trusted Lean model")
     claims = certify.add_mutually_exclusive_group()
     for group in (orders, claims):
         help_text = "Fixed rules file with a measure, post and sends clauses"
@@ -655,6 +657,11 @@ def main():
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior)
         if args.command == "prove":
+            if args.relation is not None:
+                if args.package or args.assume or args.engine != "auto":
+                    raise ValueError("--relation uses the local Lean model alone, without --package, --assume or --engine fixed")
+                import checked_relation
+                return checked_relation.prove(args.source, args.relation, args.out, args.trust)
             if args.bound is not None:
                 if args.engine != "fixed":
                     raise ValueError("--bound requires --engine fixed")

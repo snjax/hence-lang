@@ -195,6 +195,7 @@ def main():
         lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
     controls(args.linked)
+    run(sys.executable, "-B", "scripts/test_checked_relation.py")
     upgrade = (["--packages", *(p.resolve() for p in args.upgrade_projects)] if args.upgrade_projects else [])
     run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade, *(["--unscoped"] if args.linked else []))
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",

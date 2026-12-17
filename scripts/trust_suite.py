@@ -245,6 +245,7 @@ def fixed_controls(tmp):
 
 
 def controls(root, tmp):
+    subprocess.run([sys.executable, "-B", "scripts/test_checked_relation.py", "--solvers"], cwd=ROOT, check=True)
     source = ROOT / "examples/auto/Matching.fem"
     failed = tmp / source.name
     failed.write_bytes(source.read_bytes().replace(b"2500", b"2499"))
