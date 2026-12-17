@@ -919,8 +919,15 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
             return
         line, = (x for x in report.splitlines() if x.startswith("FEM_JOURNAL "))
         data = json.loads(line.removeprefix("FEM_JOURNAL "), object_pairs_hook=verify.unique)
-        if not isinstance(data, dict) or len(data["calls"]) != len(requests[0]):
+        if (not isinstance(data, dict) or not isinstance(data.get("calls"), list)
+                or not isinstance(data.get("receipts"), list)
+                or len(data["calls"]) != len(requests[0]) or len(data["receipts"]) != len(requests[0])):
             raise ValueError("missing request execution report")
+        for index, (call, receipt) in enumerate(zip(data["calls"], data["receipts"], strict=True)):
+            if (not isinstance(call, dict) or not isinstance(receipt, dict) or
+                    any(not isinstance(receipt.get(k), list) or len(receipt[k]) != call.get(k)
+                        for k in ("logs", "children"))):
+                raise ValueError(f"inconsistent request receipt {index}")
         balances = getattr(history, "balances", {})
         if balances:
             def ledger(prefix):

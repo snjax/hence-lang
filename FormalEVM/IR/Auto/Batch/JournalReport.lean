@@ -9,6 +9,7 @@ open Lean World
 
 def reportSamples (a : Deployment) (samples : List Sample) : Json :=
   Json.mkObj [("deployGas", toJson (a.creates.map (·.used))),
+    ("receipts", toJson (samples.map fun q => ProjectReplay.receiptTx q.tx)),
     ("calls", toJson (samples.map fun q => ProjectReplay.summaryTx q.tx q.keep))]
 
 def report (d : Option Deployment) (xs : List ServiceReplay.Request) : Json := Id.run do

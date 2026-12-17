@@ -99,6 +99,10 @@ def check(report):
     assert (calls[4]["children"], calls[4]["logs"]) == (7, 5)
     assert calls[9] == dict(calls[13], keep=False) and calls[13]["keep"]
     assert calls[9]["children"] == 2 and calls[9]["logs"] == 3
+    receipts = execution["receipts"]
+    assert receipts[9] == receipts[13] and len(receipts[9]["logs"]) == 3
+    assert receipts[11]["logs"] == []
+    assert len(receipts[4]["children"]) == 7 and len(receipts[4]["logs"]) == 5
     assert calls[11]["output"].startswith("0x08c379a0") and calls[11]["logs"] == 0
 
     def amount(i):
@@ -162,6 +166,7 @@ def verify(work, package):
     path = work / "constructors.json"
     constructors(path)
     only = fem(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]
+    assert only["execution"]["receipts"] == []
     assert only["execution"]["calls"] == [] and only["count"] == 0
     assert only["afterSetup"]["appliesToInputs"] is False
     assert only["selectedNetwork"]["requiresSetup"] is False
