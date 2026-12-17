@@ -129,7 +129,7 @@ def candidates(path, verify, distinct=False, quoted=False):
     return images, info
 
 
-def add_references(name, refs, tags, check_abi, info, images):
+def add_references(name, refs, tags, check_abi, info, images, *, fixed=True):
     with TemporaryDirectory() as tmp:
         assert refs["lithe"].keys() <= refs["sol"].keys()
         for order in refs["sol"]:
@@ -144,7 +144,7 @@ def add_references(name, refs, tags, check_abi, info, images):
             for setting, (init, rt, ids) in islice(builds, 17 if order in refs["lithe"] else 16):
                 assert ids == tags
                 images.setdefault((bytes.fromhex(init), bytes.fromhex(rt)), []).append(setting+"/"+order)
-    expected = 1 + 16*len(refs["sol"]) + len(refs["lithe"])
+    expected = int(fixed) + 16*len(refs["sol"]) + len(refs["lithe"])
     assert len(set(label for labels in images.values() for label in labels)) == expected
 
 
