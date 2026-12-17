@@ -6,6 +6,9 @@ runtime and all path predicates against the independent DSL classifier.
 """
 from dataclasses import dataclass, field
 from textwrap import indent
+import re
+
+from segments import ENTRY
 
 
 @dataclass
@@ -38,7 +41,6 @@ class Tree:
         block = Block(pc, initial)
         self.blocks.append(block)
         stack = list(initial)
-        pop = lambda: stack.pop(0)
         for _ in range(128):
             if not 0 <= pc < len(self.code) or len(stack) > 64:
                 raise ValueError("invalid dispatcher frame")
@@ -59,41 +61,19 @@ class Tree:
                     proof = f'Proof.Steps.push{width} op{pc} a{pc}'
                 else:
                     proof = f'by simp only [step, op{pc}]; rw [← a{pc}]; rfl'
-            elif op == 0x5f:
-                stack.insert(0, '0')
-                cost = 2
-            elif 0x80 <= op <= 0x8f:
-                stack.insert(0, stack[op - 0x80])
-            elif 0x90 <= op <= 0x9f:
-                n = op - 0x8f
-                stack[0], stack[n] = stack[n], stack[0]
-            elif op == 0x50:
-                pop()
-                cost = 2
-            elif op == 0x34:
-                stack.insert(0, 'i.value')
-                cost = 2
-            elif op == 0x36:
-                stack.insert(0, 'i.data.length')
-                cost = 2
-            elif op == 0x35:
-                stack.insert(0, f'(read 32 (i.data.drop {pop()}))')
-            elif op == 0x15:
-                stack.insert(0, f'(flag ({pop()} = 0))')
-            elif op in (0x10, 0x11, 0x14):
-                x, y = pop(), pop()
-                symbol = {0x10: '<', 0x11: '>', 0x14: '='}[op]
-                stack.insert(0, f'(flag ({x} {symbol} {y}))')
-            elif op in (0x16, 0x17, 0x18, 0x1c):
-                x, y = pop(), pop()
-                symbol = {0x16: '&&&', 0x17: '|||', 0x18: '^^^', 0x1c: '>>>'}[op]
-                if op == 0x1c:
-                    x, y = y, x
-                stack.insert(0, f'({x} {symbol} {y})')
-            elif op == 0x5b:
-                cost = 1
+            elif op in ENTRY:
+                size, exprs, cost = ENTRY[op]
+                if len(stack) < size:
+                    raise ValueError("dispatcher stack underflow")
+                def render(expr):
+                    text = re.sub(r'\bv([0-9]+)\b', lambda m: stack[int(m[1])], expr)
+                    if expr.startswith(('flag ', 'read ')):
+                        return '(' + text + ')'
+                    return text
+                stack[:size] = [render(expr) for expr in exprs]
+                proof = f'IR.Entry.op{op:02x} op{pc}'
             elif op == 0x57:
-                dest, test = pop(), pop()
+                dest, test = stack.pop(0), stack.pop(0)
                 if not dest.isdecimal():
                     raise ValueError("dynamic jump")
                 self.facts[f'j{dest}'] = f'{dest} ∈ jumpdests codeFactory'
@@ -104,9 +84,8 @@ class Tree:
                 cost = 10
             else:
                 raise ValueError(f'unsupported entry opcode {op:#04x} at {pc}')
-            proof = proof or f'by simp only [step, op{pc}] <;> rfl'
             target = frame(next_pc, stack)
-            block.steps.append(f'refine Path.first (g := {cost}) (b := {target}) ({proof}) (by simp) ?_')
+            block.steps.append(f'refine Path.first (g := {cost}) (b := {target}) ({proof}) (of_decide_eq_true rfl) ?_')
             block.fee += cost
             if block.arms:
                 block.end, block.out = next_pc, tuple(stack)
@@ -162,7 +141,7 @@ def factory(code, get, make):
             op = f'op{b.end}'
             if b.exit == "revert":
                 result = 'none'
-                finish = f'exact ⟨_,_,{prev},by simp only [step,{op}] <;> rfl⟩'
+                finish = f'exact ⟨_,_,{prev},IR.Entry.deny {op}⟩'
             else:
                 route = {1:'lookup', 2:'create'}.get(len(b.out))
                 if not route or route in sites:

@@ -1,4 +1,5 @@
 import FormalEVM.DSL.AtomicFactory
+import FormalEVM.IR.Region.Entry
 import FormalEVM.Proof.Arithmetic
 import FormalEVM.Proof.Steps
 import FormalEVM.World.LocalCreatePath
