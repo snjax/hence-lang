@@ -52,6 +52,7 @@ def fast (c : Bytes) (labels : List Nat) : Trace → Nat → Bool
   | .shr tail, pc => test c pc [.op 28] && fast c labels tail (pc+1)
   | .move mode d ret tail, pc => tokenCall mode c labels pc d ret && fast c labels tail ret
   | .done, pc => test c pc [.op 95,.op 95,.op 93,.op 0]
+  | .reply, pc => test c pc [.op 95,.op 95,.op 93,.op 243]
   | .reason, pc => test c pc [.op 253]
   | .revert, pc => test c pc [.op 91,.op 95,.op 95,.op 253]
 

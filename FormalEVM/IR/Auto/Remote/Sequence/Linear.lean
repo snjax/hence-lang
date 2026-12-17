@@ -163,7 +163,7 @@ macro "sequence_machine" "[" rules:ident,* "]" : tactic => `(tactic|
        ↓WP.Op.exec, ↓dupTop, ↓swapNext, ↓swapThird, ↓EmitOp.eval, -Nat.reducePow,
        List.getElem?_cons_zero, List.getElem?_cons_succ, World.Execution.context,
        Checked.Plain.word, Proof.xor_zero, Proof.flag_zero, Storage.State.touch,
-       stored, FrameProof.logs, storeOverlay, cover, overlay, modulus, DSL.Fixed.action,
+       stored, FrameProof.logs, storeOverlay, cover, overlay, modulus, DSL.Fixed.action, DSL.Fixed.ackAction,
        DSL.Fixed.query, Sparse.put_nil_next, extend_cons_next, extend_cons_zero,
        extend_nil_next, extend_nil_zero, shortIndex, $[$rules:ident],*]))
 

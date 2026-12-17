@@ -94,7 +94,7 @@ macro "sequence_simp" "[" rules:ident,* "]" : tactic => `(tactic|
     World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
     Storage.State.touch, stored, logs, storeOverlay, cover,
     Atom.accepts, Atom.decode, Field.layout, Field.decode,
-    Endpoint.admit, action, query, Header.accepts, Header.layout, DSL.Fixed.accepts,
+    Endpoint.admit, action, ackAction, query, Header.accepts, Header.layout, DSL.Fixed.accepts,
     applyArgs, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind,
     Surface.params, Surface.message, overlay, modulus, wordBound, addrBound, DSL.Checked.sub,
     reducedWord, subGuard, subValue, subBound, $[$rules:ident],*]))
@@ -199,7 +199,7 @@ macro "one_sequence" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : ta
    rw [expand fits]
    try simp only [$[$rules:ident],*] at bounds
    apply viaWords
-   · simp [action, query, Header.accepts, Header.layout, DSL.Fixed.accepts, Atom.accepts,
+   · simp [action, ackAction, query, Header.accepts, Header.layout, DSL.Fixed.accepts, Atom.accepts,
         Field.layout, Surface.params, List.range_succ, -Nat.reducePow, wordBound]
    intro data bound
    generalize hp : transition _ _ _ _ _ = prog
@@ -207,9 +207,9 @@ macro "one_sequence" "[" rules:ident,* "]" "model" "[" semRules:ident,* "]" : ta
       List.getElem?_cons_zero, List.getElem?_cons_succ, putWord, Sparse.put_nil_next,
       Sparse.extend_eq, Journal.fits, Journal.grow, Journal.record, emptyWindow, alignedWindow,
       World.Execution.context, Checked.Plain.word, Proof.xor_zero, Proof.flag_zero,
-      Storage.State.touch, stored, logs, storeOverlay, cover, overlay, modulus, action, query,
+      Storage.State.touch, stored, logs, storeOverlay, cover, overlay, modulus, action, ackAction, query,
       $[$rules:ident],*]
-   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [transition, fromWords, action, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
+   simp (config := {implicitDefEqProofs := false, maxSteps := 300000}) [transition, fromWords, action, ackAction, query, Header.layout, Atom.decode, Field.layout, Field.decode, Surface.message,
        applyArgs, List.range_succ, DSL.Fixed.require, Bind.bind, Pure.pure, DSL.Fixed.Flow.bind, -Nat.reducePow,
        $[$rules:ident],*] at hp
    subst prog

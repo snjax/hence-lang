@@ -134,7 +134,7 @@ private theorem sequenceReplay {entry : State} {header : Header}
   induction h with
   | exhausted | denied | explained => cases he; contradiction
   | unsupported => contradiction
-  | @returned j _ r t k _ _ ledger _ ok =>
+  | @returned _ j _ r t k _ _ ledger _ ok =>
     cases he
     refine ⟨[],r,rfl,congrArg World.Exit.returned ok.2.1,?_,.done⟩
     change k.ledger.state.current f.owner = _

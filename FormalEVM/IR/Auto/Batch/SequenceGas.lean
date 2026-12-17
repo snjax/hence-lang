@@ -14,7 +14,7 @@ variable {σ : Type} {j : State} {f : World.Frame} {tr : Trace} {q : Process}
   {Q : Remote.Postcondition σ} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
 
 private def terminalOnly : Trace → Bool
-  | .done | .revert | .reason => true
+  | .done | .reply | .revert | .reason => true
   | _ => false
 
 def priceSequence (p : Bucket.Plan) (h : Header) (tr : Trace) : Option MoveEstimate :=
@@ -36,7 +36,19 @@ private theorem paidTerminal (ready : Remote.Ready j f true)
     rw [Trace.eval] at model
     split at model <;> try contradiction
     next room =>
-      rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room, Remote.debit, ite_eq_right (by omega)]
+      rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.stop ok.2.2.2) room, Remote.debit, ite_eq_right (by omega)]
+      exact ⟨_,rfl,by simp⟩
+  case reply =>
+    rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
+    rcases ws with _|⟨v,ws⟩ <;> try contradiction
+    cases prog <;> try contradiction
+    simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+    rw [Trace.eval] at model
+    split at model <;> try contradiction
+    next h =>
+      obtain ⟨rfl,rfl,room⟩ := h
+      rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.word ok.2.2.2) (by simp; omega),
+          Remote.debit, ite_eq_right (by omega)]
       exact ⟨_,rfl,by simp⟩
   case revert =>
     simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok

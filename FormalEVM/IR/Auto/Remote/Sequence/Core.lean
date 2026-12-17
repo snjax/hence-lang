@@ -64,12 +64,12 @@ inductive Handles (entry : State) (f : World.Frame) (Q : Postcondition σ) :
       Handles entry f Q j obs .fail (some ⟨entry,.reverted [],gas,obs⟩)
   | explained {j obs gas message} :
       Handles entry f Q j obs (.reason message) (some ⟨entry,.reverted (reasonData message),gas,obs⟩)
-  | returned {j obs} {res : Result σ} {t k gas}
+  | returned {raw : EVM.Bytes} {j obs} {res : Result σ} {t k gas}
       (depth : k.depth = j.depth)
       (state : k.ledger = (patch j f.owner t).ledger)
       (continuity : t.logs = j.ledger.state.logs ++ res.logs.map (Eventful.encodeLog f.owner.val))
-      (ok : Q res t []) :
-      Handles entry f Q j obs (.done res) (some ⟨k,.returned [],gas,obs⟩)
+      (ok : Q res t raw) :
+      Handles entry f Q j obs (.done res) (some ⟨k,.returned raw,gas,obs⟩)
   | deep {j obs req resume out p target kind}
       (site : Sent j f obs req p target kind) (full : j.depth+1 > 1024)
       (sub : Handles entry f Q j obs (resume .reverted) out) :

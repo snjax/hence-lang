@@ -122,7 +122,7 @@ private theorem lastRuns (ready : Remote.Ready j f held)
       split at model <;> try contradiction
       next h =>
         obtain ⟨rfl,room⟩ := h
-        rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ ok.2.2.2 room]
+        rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.stop ok.2.2.2) room]
         exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model⟩)
 
 /-- The peer adapter must derive the actual EVM return bytes and remaining

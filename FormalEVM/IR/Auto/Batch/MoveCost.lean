@@ -15,7 +15,7 @@ private def live : Trace → Bool
 def exits (tr : Trace) := tr.frontier.filter live
 
 private def lastExit : Trace → Option Nat
-  | .done => some 104
+  | .done | .reply => some 104
   | _ => none
 
 def nextMove : Trace → Option (AbiCall.Ack × Trace)
@@ -73,7 +73,7 @@ private theorem finalPrice {xs : List Trace} {k : Nat}
   | cons e es =>
     have eq := commonPlan_at ok (List.mem_cons_self (a:=e) (l:=es))
     cases e <;> simp only [lastExit, reduceCtorEq, Option.some.injEq] at eq
-    exact eq.symm
+    all_goals exact eq.symm
 
 theorem planCovers {hs : List Header} {tr : Trace} {steps : List FuelStep}
     (ok : movePlan hs tr = some steps) : Covers hs tr (steps.foldr FuelStep.before 0) := by
@@ -116,7 +116,7 @@ def readBill (cap : Nat) (ret : StaticRead.Resume) := Remote.Reserve.call 2602 c
 abbrev read := readBill readCap
 
 def edgeCostBy (reader writer : Nat) (next : Trace → Option Nat) : Trace → Option Nat
-  | .done => some 104
+  | .done | .reply => some 104
   | .invoke _ ret t => (next t).map (readBill reader (.jump ret))
   | .direct _ t => (next t).map (readBill reader (.direct 0 false))
   | .move mode _ _ t => (next t).map (writeBill writer mode)
@@ -134,7 +134,7 @@ def levels : Trace → Nat
   | .msize t | .mul t | .shl t | .shr t | .calc _ _ t | .kernel _ _ t => levels t
   | .branch _ a b => max (levels a) (levels b)
   | .invoke _ _ t | .direct _ t | .move _ _ _ t => levels t + 1
-  | .done | .revert | .reason => 1
+  | .done | .reply | .revert | .reason => 1
 
 def priceBy (reader writer : Nat) : Nat → Trace → Option Nat
   | 0, _ => none

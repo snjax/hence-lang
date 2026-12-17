@@ -60,11 +60,11 @@ theorem Handles.result (ok : Handles init f Q j obs prog (some a))
     (success : a.exit.success = true)
     (free : j.ledger.state.transient f.owner 0 = 0) :
     ∃ (anchor : State) (res : Result σ) (t : Storage.State), Completed f anchor res j obs prog ∧
-      a.exit = .returned [] ∧ a.pending.depth = j.depth ∧
+      a.exit = .returned (Calls.data a.exit) ∧ a.pending.depth = j.depth ∧
       a.pending.ledger = (patch anchor f.owner t).ledger ∧
       a.pending.ledger.state.transient f.owner 0 = 0 ∧
       a.pending.ledger.state.logs = anchor.ledger.state.logs ++
-        res.logs.map (Eventful.encodeLog f.owner.val) ∧ Q res t [] := by
+        res.logs.map (Eventful.encodeLog f.owner.val) ∧ Q res t (Calls.data a.exit) := by
   generalize h : some a = out at ok
   induction ok with
   | exhausted | denied | explained => cases h; contradiction
@@ -90,7 +90,7 @@ theorem Handles.result (ok : Handles init f Q j obs prog (some a))
     precede the DSL events. No parent event can silently replace either. -/
 theorem Handles.events (ok : Handles init f Q j obs prog (some a))
     (success : a.exit.success = true) (free : j.ledger.state.transient f.owner 0 = 0) :
-    ∃ anchor res t foreign, Completed f anchor res j obs prog ∧ Q res t [] ∧
+    ∃ anchor res t foreign, Completed f anchor res j obs prog ∧ Q res t (Calls.data a.exit) ∧
       anchor.ledger.state.logs = j.ledger.state.logs ++ foreign ∧
       a.pending.ledger.state.logs = j.ledger.state.logs ++ foreign ++
         res.logs.map (Eventful.encodeLog f.owner.val) := by

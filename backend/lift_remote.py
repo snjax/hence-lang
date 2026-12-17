@@ -77,6 +77,8 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
             extent = None
             out = stack[:-1-arity] + (None,)
             return f"(.kernel {name} {ret} {walk(ret, out, seen)})"
+        if effects and mixed and code.startswith(lift.RELEASE[:-1] + b"\xf3", pc):
+            return ".reply"
         if effects and (code.startswith(lift.RELEASE, pc) or code[pc:] == lift.RELEASE[:-1]):
             return ".done"
         if code.startswith(lift.REJECT, pc):
