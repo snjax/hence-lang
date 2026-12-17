@@ -32,9 +32,9 @@ theorem extract (table : {bs : List GetterEstimate // FrameProof.obligations (Va
     Valid c layout d b := table.property.get k method row
 
 /-- Check the full DSL method by definitional equality, and compare the
-computed price (including the signature) without reducing the EVM traces. -/
+computed price and signature using the same index in the kernel. -/
 macro "verify_getter " table:term " at " k:num : tactic =>
-  `(tactic| exact extract $table $k (by rfl) (by native_decide))
+  `(tactic| exact extract $table $k (by rfl) (by decide +kernel))
 
 /-- A successful scalar getter, including the exact budget behavior of the
 certified bytecode. An exhausted frame has an exceptional exit. -/
