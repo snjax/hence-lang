@@ -160,6 +160,24 @@ class TestTransition(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous provider models"):
             up.books.generate(plan, specs, [interface, interface], plan.peer_requests, [1], "native")
 
+    def test_visit_providers(self):
+        plan = up.project.read(POOL)
+        client = ("client", "Pool")
+        groups = [[client], [client]]
+        specs = [("Provider1", "Provider1DSL.Token", [], [95, 53, 96, 224, 28], "Total")]
+        interface = [dict(name=name, type="function") for name in ("balanceOf", "transfer", "transferFrom")]
+        for scoped in (False, True):
+            with self.subTest(scoped=scoped):
+                mixed = up.Mixed("", groups, [plan, plan], "native", scoped=scoped)
+                mixed.accounts(specs, [interface], [1])
+                *_, term = mixed.provider_histories("deploys", ["left", "right"], "native_decide", "a", "b")
+                self.assertEqual(mixed.proof.count("theorem leaf1 : World.Execution.Coverage.localOnly "
+                                                   "EarlierPeers.runtime1 = true"), 1)
+                self.assertEqual(term.count(" leaf1 (by rfl)"), 2)
+                self.assertEqual(term.count("clearImage1"), 2)
+                self.assertIn("(x := left.addr)", term)
+                self.assertIn("(x := right.addr)", term)
+
     def test_trusted_inputs(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -325,6 +343,9 @@ def check_network(text, indices):
     assert "ProjectReplay.ProjectNetwork.continuation " + args + ")\n" in text
     assert text.count("ProjectNetwork.through LaterImage ") == len(indices)
     assert text.count("ProjectNetwork.throughRule ") == len(indices)
+    for i in set(indices):
+        assert text.count(f"theorem leaf{i} : World.Execution.Coverage.localOnly EarlierPeers.runtime{i} ") == 1
+        assert text.count(f" leaf{i} (by rfl)") == indices.count(i)
     for pos, i in enumerate(indices):
         assert f"peer{pos}.addr EarlierPeers.creation{i} EarlierPeers.runtime{i} plan{i} " in text
         assert f"(i := {i}) (x := peer{pos}.addr) upgradedCoverage Provider{i}.certified " in text

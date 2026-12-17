@@ -159,6 +159,9 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
             claims.append(f"PairCertificate {args}")
             terms.append(f"{v}.certified")
             inputs[i] = v, args, mode
+            if not self.peer_requests:  # Otherwise the account checker already proves this.
+                self.proof += (f"theorem leaf{i} : World.Execution.Coverage.localOnly EarlierPeers.runtime{i} "
+                               f"= true := by {closed}\n")
             if mode:
                 self.proof += (f"theorem clearImage{i} : ServiceReplay.Unlocked.image EarlierPeers.runtime{i} "
                                f"= true := by {closed}\n")
@@ -170,7 +173,7 @@ theorem routes{version} : Routes {version}Peers.roles {targets} {methods} := by
             member, policy = network.role_evidence(pos, i, mode)
             active = f"(ProjectReplay.ProjectSymbolic.active valid rolesMatch {member})"
             rule = (f"({ns}.throughRule (i := {i}) (x := {d}.addr) upgradedCoverage "
-                    f"{v}.certified {policy} (by rfl) {member} {active})")
+                    f"{v}.certified {policy} leaf{i} (by rfl) {member} {active})")
             model = (f"({ns}.combine {model}\n          "
                      f"({ns}.through LaterImage {txs} {d}.addr {args}))")
             term = f"({term}).attach {rule}"
