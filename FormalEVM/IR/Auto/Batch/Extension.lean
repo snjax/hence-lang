@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.Layout
+import FormalEVM.IR.Auto.ErrorABI
 
 /-! Append-only migrations for the consecutive Nat slots of `flat_slots`.
 Expose field names in the same order used for copying the entry state. -/
@@ -76,6 +77,22 @@ theorem KeepsABI.checked {earlier later : DSL.Fixed.Interface}
   ⟨original, replacement,
     fun h mem => of_decide_eq_true (List.all_eq_true.mp methods h mem),
     fun e mem => of_decide_eq_true (List.all_eq_true.mp events e mem)⟩
+
+/-- Preserve the entire declared error ABI, including errors not reached by
+    either implementation. Full declarations rule out selector substitution,
+    and catalogue validity excludes ambiguous or reserved selectors. -/
+structure KeepsErrors (earlier later : List DSL.Fixed.ErrorDecl) : Prop where
+  original : DSL.Fixed.ErrorDecl.catalogValid earlier = true
+  replacement : DSL.Fixed.ErrorDecl.catalogValid later = true
+  errors : ∀ e ∈ earlier, e ∈ later
+
+theorem KeepsErrors.checked {earlier later : List DSL.Fixed.ErrorDecl}
+    (original : DSL.Fixed.ErrorDecl.catalogValid earlier = true)
+    (replacement : DSL.Fixed.ErrorDecl.catalogValid later = true)
+    (errors : earlier.all (fun e => decide (e ∈ later)) = true) :
+    KeepsErrors earlier later :=
+  ⟨original, replacement,
+    fun e mem => of_decide_eq_true (List.all_eq_true.mp errors e mem)⟩
 
 end Timed
 end FormalEVM.IR.Auto.Batch
