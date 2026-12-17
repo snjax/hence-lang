@@ -16,6 +16,7 @@ from backend import fixed
 
 
 PAIR_MODULE = "IR.Auto.Batch.PairGas"
+PAIR_REASON_MODULE = "IR.Auto.Batch.PairReasonGas"
 SEQUENCE_MODULE = "IR.Auto.Batch.SequenceGas"
 
 
@@ -79,7 +80,12 @@ def localSequences := Calls.estimateRows
   (Calls.sequenceSchedule (indices := sendIds) (ts := callTraces)
     entries destinations wired (by verify_sequence_paths) moveSemantics)
 """
-        output.append('''("errors", toJson (FixedRequest.errors.map fun e => Json.mkObj [
+    typed_pair = fixed_action_gas.pair_errors(files)
+    if typed_pair:
+        imports += "\nimport FormalEVM." + PAIR_REASON_MODULE
+    if local_sequences(files) or typed_pair:
+        declarations = "pairErrors" if typed_pair else "errors"
+        output.append(f'''("errors", toJson (FixedRequest.{declarations}.map fun e => Json.mkObj [
     ("signature", toJson e.canonical), ("selector", toJson e.selector),
     ("words", toJson ((e.inputs.flatMap DSL.Fixed.Field.layout).map DSL.Fixed.Atom.abi))]))''')
     if requests is not None:
@@ -152,7 +158,7 @@ def checked : {{bs : List Calls.GetterEstimate //
 {fixed_query_gas.source(ns, shared=shared, files=files)}
 {fixed_ramp_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.source(ns, shared=shared, files=files)}
-{fixed_action_gas.pair_source(ns) if paired else ""}
+{fixed_action_gas.pair_source(ns, typed=typed_pair) if paired else ""}
 {local}
 {fixed_token_gas.source(ns, address=address) if external else ""}
 {forecast}
@@ -335,7 +341,7 @@ def parse(output, files, trust, *, shared, requests=None):
             "A delegated spend requires the caller's allowance cell for the supplied owner "
             "to match the DSL value and fit one word. Histories require LP.Separate and "
             "PairHistory.Covers over the accessed pairs.")
-    if local_sequences(files):
+    if local_sequences(files) or fixed_action_gas.pair_errors(files):
         errors = data["errors"]
         expected = [e["name"] + "(" + ",".join(p["type"] for p in e["inputs"]) + ")"
                     for e in abi if e["type"] == "error"]
@@ -345,8 +351,10 @@ def parse(output, files, trust, *, shared, requests=None):
             e["selector"] = f"0x{e['selector']:08x}"
         _error_index(errors)
         report["errors"] = errors
+        sources = [name for name, enabled in (("local sequence", local_sequences(files)),
+                                               ("pair update", fixed_action_gas.pair_errors(files))) if enabled]
         report["scope"]["errors"] = (
-            "Declared contract errors. The local sequence bound includes the checked typed "
+            f"Declared contract errors. The {' and '.join(sources)} bound includes the checked typed "
             "REVERT payload. An empty REVERT carries no typed error.")
     if fixed_token_gas.enabled(files):
         fixed_token_gas.describe(report, data, files)
@@ -363,6 +371,7 @@ def evaluate(folder, ns, files, trust, *, shared, requests=None):
         paths = "readPaths" if "def readPaths :" in files["Certificate.lean"] else "[]"
     extra = [module for module, enabled in ((fixed_token_gas.MODULE, fixed_token_gas.enabled(files)),
                                             (SEQUENCE_MODULE, local_sequences(files)),
+                                            (PAIR_REASON_MODULE, fixed_action_gas.pair_errors(files)),
                                             (PAIR_MODULE, fixed_action_gas.paired(files))) if enabled]
     if requests is not None:
         if (trust or {}).get("policy") != "native":

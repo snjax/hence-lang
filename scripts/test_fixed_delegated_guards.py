@@ -36,13 +36,17 @@ macro "check_guard" : tactic => `(tactic|
 """
 
 
-def compile_guard(ns, source, book, pairs, first_write, debit):
-    source = source.replace("  constructor", """  error Denied(address, uint256, uint256)
+def guarded_source(source, book, pairs, first_write):
+    return source.replace("  constructor", """  error Denied(address, uint256, uint256)
   error Insufficient(address, uint256, uint256)
   constructor""").replace("=>\n    update s { " + first_write, f"""=> do
     require (n ≤ s.{pairs} owner msg.sender) else Denied(msg.sender, s.{pairs} owner msg.sender, n)
     require (n ≤ s.{book} owner) else Insufficient(owner, s.{book} owner, n)
     update s {{ """ + first_write)
+
+
+def compile_guard(ns, source, book, pairs, first_write, debit):
+    source = guarded_source(source, book, pairs, first_write)
     pre = v._prelude(ns, source)
     plan, getters, updates, methods, _, remotes, sends, _ = v.propose(pre, ns)
     (name, row), = [(n, r) for n, r in updates.rows.items() if r.get("errors")]

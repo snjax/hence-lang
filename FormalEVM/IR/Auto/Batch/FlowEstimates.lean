@@ -112,7 +112,7 @@ def widthRows (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop
     (ack : Header → Bool := fun _ => false) :=
   obligations (fun d t => LocalFunded c p pre post d t.flow t.tests (ack d.header)) ds ts
 
-private theorem widthFunded {d : Endpoint σ} {t : WidthGuard.Trace} {tag : Nat}
+theorem widthFunded {d : Endpoint σ} {t : WidthGuard.Trace} {tag : Nat}
     {ack : Bool} {hs : List Header} {req : WidthGuard.InputPre σ}
     (h : FixedEntry.Checked c p hs rows) (scan : jumpdests c = labels)
     (id : FixedEntry.tag d.header = tag)

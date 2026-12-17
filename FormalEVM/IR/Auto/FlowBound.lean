@@ -61,7 +61,7 @@ variable {j : State} {f : World.Frame} {pc cap : Nat} {xs ws : List Nat}
 Reserve the release on either path, just as for a STOP-only entry. -/
 def exitCap (ack : Bool) : Nat := 104 + if ack then 16 else 0
 
-private def Terminal (j : State) (ack : Bool) (q : Process) : Prop :=
+def Terminal (j : State) (ack : Bool) (q : Process) : Prop :=
   ∀ gas, exitCap ack ≤ gas → payment j q gas ≠ some ⟨j,.exception,0,[]⟩
 
 private theorem rejected (ok : Region.sees (j.ledger.code f.codeAt) pc
@@ -158,7 +158,7 @@ private theorem Emit.within {ops : Emit} (ready : Ready j f true)
     rw [← eq]
     exact ih last h
 
-private theorem MemoryPath.within {ops : MemoryPath} (ready : Ready j f true)
+theorem MemoryPath.within {ops : MemoryPath} (ready : Ready j f true)
     (ok : ops.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked ack pc = true)
     (proof : ops.eval (words (Pure.input f)) (Pure.input f) (context j f)
       j.ledger.state.timestamp.val (project j f.owner) Q xs t ws) :
@@ -327,36 +327,37 @@ private theorem Flow.within (ready : Ready j f true)
 
 /-- The numerical estimate bounds both consumption and the required gas,
 on successful and reverting paths alike. -/
-def BoundedReceipt (j : State) (f : World.Frame) (Q : LocalPost) (budget : Nat) (ack : Bool := false) : Prop :=
+def BoundedReceipt (j : State) (f : World.Frame) (Q : LocalPost) (budget : Nat) (ack : Bool := false)
+    (denial : EVM.Bytes := []) : Prop :=
   ∃ cost need rev t, cost ≤ need ∧ need ≤ budget ∧ Q rev t ∧ ∀ gas,
-    run j {f with gas} = result j (patch j f.owner t) rev cost need gas ack
+    run j {f with gas} = result j (patch j f.owner t) rev cost need gas ack denial
 
 /-- At or above the reported ceiling, the semantic result (possibly a
 deliberate rejection) determines the exit and the complete final journal. -/
-theorem BoundedReceipt.runs {budget gas : Nat}
-    (receipt : BoundedReceipt j f Q budget ack) (enough : budget ≤ gas) :
+theorem BoundedReceipt.runs {budget gas : Nat} {denial : EVM.Bytes}
+    (receipt : BoundedReceipt j f Q budget ack denial) (enough : budget ≤ gas) :
     ∃ cost rev t, cost ≤ budget ∧ Q rev t ∧ run j {f with gas} =
-      some ⟨patch j f.owner t, if rev then .reverted [] else .returned (successBytes ack),gas-cost,[]⟩ := by
+      some ⟨patch j f.owner t, if rev then .reverted denial else .returned (successBytes ack),gas-cost,[]⟩ := by
   obtain ⟨cost,need,rev,t,price,upper,post,proof⟩ := receipt
   refine ⟨cost,rev,t,Nat.le_trans price upper,post,?_⟩
   rw [proof,result,ite_eq_right (by omega)]
 
-private theorem Prefix.boundTail {p : Bucket.Plan} {h : DSL.Fixed.Header}
-    {extra budget fee after : Nat} {start : Process}
+/-- Reuse the all-gas execution receipt. A certified segment to a terminal
+    supplies a cap on its non-exceptional threshold, independent of the DSL. -/
+theorem Prefix.boundTail {p : Bucket.Plan} {h : DSL.Fixed.Header}
+    {extra budget fee after : Nat} {start : Process} {denial : EVM.Bytes}
     (path : Prefix p h pc j f extra)
     (native : World.Calls.precompile f.codeAt = false)
-    (ready : Ready j f true) (receipt : Receipt j f Q ack)
+    (receipt : Receipt j f Q ack denial)
     (pt : Point j f locked after [] [] (project j f.owner) start)
     (bill : payment j (proc f ⟨pc,[],[]⟩ j 0) = debit j [] fee fee (payment j start))
-    (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) locked ack after = true)
-    (model : FrameProof.Models j f Q tr [] (project j f.owner))
-    (priced : tr.localLimit = some cap)
+    (within : Within (locked := locked) j f true j (Terminal j ack) cap after [] [] (project j f.owner))
     (upper : FixedEntry.fee p f h + extra + fee + cap + exitCap ack ≤ budget) :
-    BoundedReceipt j f Q budget ack := by
+    BoundedReceipt j f Q budget ack denial := by
   obtain ⟨cost,need,rev,t,price,post,proof⟩ := receipt
   refine ⟨cost,need,rev,t,price,?_,post,proof⟩
   obtain ⟨q,⟨g,n,le,cap',_,_,invoice⟩,final⟩ :=
-    Flow.within ready ok model priced start pt (fun bad => by contradiction)
+    within start pt (fun bad => by contradiction)
   apply Nat.le_of_not_gt
   intro low
   have bad := proof budget
@@ -377,13 +378,13 @@ theorem Prefix.bounded {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budget : 
     (upper : FixedEntry.fee p f h + extra + 105 + cap + exitCap ack ≤ budget) :
     BoundedReceipt j f Q budget ack := by
   have rw := ready.writable rfl
-  refine path.boundTail native ready
+  refine path.boundTail native
     (path.acquire lock native rw (Flow.sound rfl rfl ready.free rw ok model))
-    ?_ (acquireBill lock rw) ok model priced upper
+    ?_ (acquireBill lock rw) (Flow.within ready ok model priced) upper
   exact ⟨rfl,rfl,(congrArg (·.ledger)
     (patch_project (writeTransient j f.owner 0 1) f.owner)).symm,rfl,rfl⟩
 
-private theorem probeBill (probe : Gate.Release (j.ledger.code f.codeAt) pc)
+theorem probeBill (probe : Gate.Release (j.ledger.code f.codeAt) pc)
     (rw : f.readOnly = false) :
     let start := proc f ⟨pc,[],[]⟩ j
     payment j (start 0) = debit j [] 104 104 (payment j (Gate.release (start 0))) := by
@@ -408,9 +409,9 @@ theorem Prefix.boundedProbe {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra budg
     (upper : FixedEntry.fee p f h + extra + 104 + cap + exitCap ack ≤ budget) :
     BoundedReceipt j f Q budget ack := by
   have rw := ready.writable rfl
-  refine path.boundTail native ready
+  refine path.boundTail native
     (path.probe probe native rw ready.free (Flow.sound rfl rfl ready.free rw ok model))
-    ?_ (probeBill probe rw) ok model priced upper
+    ?_ (probeBill probe rw) (Flow.within ready ok model priced) upper
   refine ⟨rfl,rfl,?_,rfl,rfl⟩
   change (writeTransient j f.owner 0 0).ledger = (patch j f.owner (project j f.owner)).ledger
   rw [idleSlot ready.free,patch_project]
@@ -427,9 +428,9 @@ theorem Prefix.boundedDirect {p : Bucket.Plan} {h : DSL.Fixed.Header} {extra bud
     (upper : FixedEntry.fee p f h + extra + cap + exitCap ack ≤ budget) :
     BoundedReceipt j f Q budget ack := by
   have rw := ready.writable rfl
-  refine path.boundTail (fee := 0) (start := proc f ⟨pc,[],[]⟩ j 0) native ready
+  refine path.boundTail (fee := 0) (start := proc f ⟨pc,[],[]⟩ j 0) native
     (path.direct native ready.free (Flow.sound rfl rfl ready.free rw ok model))
-    ?_ debit.zero.symm ok model priced upper
+    ?_ debit.zero.symm (Flow.within ready ok model priced) upper
   exact ⟨rfl,rfl,(congrArg (·.ledger) (patch_project j f.owner)).symm,rfl,rfl⟩
 
 end FormalEVM.IR.Auto.FrameProof
