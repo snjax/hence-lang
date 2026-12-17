@@ -1054,7 +1054,7 @@ MARKET_TESTS = (
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
     "proportion", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
-    "trade_entry", "routes", "route_guard", "route_budget", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
+    "trade_entry", "routes", "route_guard", "route_budget", "impact", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
     "token_composition",
 )
 MARKET_BUNDLE_TESTS = ("fee", "denial", "model", "recompile", "access")  # Includes tests using the pinned Anvil.

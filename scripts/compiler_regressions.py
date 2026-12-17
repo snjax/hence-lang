@@ -300,6 +300,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_pool_scenario.py", "--linked")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_multi_events.py")
+            run(sys.executable, "-B", "scripts/test_fixed_conserve.py")
             run(sys.executable, "-B", "bench/test_project_access.py")
             run(sys.executable, "-B", "scripts/test_fixed_token_reads.py")
             run(sys.executable, "-B", "scripts/test_fixed_address_gas.py")

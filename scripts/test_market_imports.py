@@ -18,6 +18,7 @@ UNRELATED = (
     "Market.Request", "IR.Auto.ServicePerform", "Exchange.Proportion", "Market.Proportion",
 )
 LEDGERS = (
+    "Market.Liquidity.Seed", "IR.Auto.ServiceLiquidityPath", "IR.Auto.ServiceSeed", "IR.Auto.ServiceFirstIssue",
     "IR.Auto.ServiceRouteGuard",
     "IR.Auto.ServiceBudget", "IR.Auto.ServiceReadBudget", "IR.Auto.ServiceRouteBudget",
     "IR.Auto.ServiceJournal", "IR.Auto.ServiceTopology", "IR.Auto.ServiceRoots",
@@ -55,7 +56,8 @@ def graph():
     for name in ("Market.Replay", "Market.StateHistory", "Market.RootInputs"):
         assert {FEE, PROGRAM, CHECK, "DSL.Exchange.Source", "DSL.LP.Source",
                 "DSL.Exchange.Price", "DSL.Exchange.Quote", "Exchange.Price",
-                "IR.Auto.ServicePayEth", *UNRELATED} <= imports(name), name
+                "IR.Auto.ServicePayEth", "IR.Auto.ServiceProportion",
+                *(set(UNRELATED) - {"Market.Proportion"})} <= imports(name), name
     print(f"Market imports OK: {len(UNRELATED) + len(LEDGERS)} fee-independent modules, both translations retained")
 
 
