@@ -7,7 +7,16 @@ open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 
-theorem mintEntry (i : Input) (e : Storage.Env) (s : Storage.State) :
+theorem plain183_0_0 (i : Input) (e : Storage.Env) (s : Storage.State) :
+    Storage.Plain code i e ⟨183,[],[]⟩ s 11
+      ⟨766,[],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨186,[766],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 8) (b := ⟨766,[],[]⟩) (t := s)
+    (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem plain205_0_0 (i : Input) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e ⟨205,[],[]⟩ s 11
       ⟨653,[],[]⟩ s := by
   refine Storage.first (g := 3) (b := ⟨208,[653],[]⟩) (t := s)
@@ -16,7 +25,16 @@ theorem mintEntry (i : Input) (e : Storage.Env) (s : Storage.State) :
     (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem mintGuard (i : Input) (e : Storage.Env) (s : Storage.State) :
+theorem plain227_0_0 (i : Input) (e : Storage.Env) (s : Storage.State) :
+    Storage.Plain code i e ⟨227,[],[]⟩ s 11
+      ⟨709,[],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨230,[709],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 8) (b := ⟨709,[],[]⟩) (t := s)
+    (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
+  exact Storage.Path.refl _ _
+
+theorem plain653_0_0 (i : Input) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e ⟨653,[],[]⟩ s 38
       ⟨if (flag ((read 32 (i.data.drop 4)) = 0) ||| ((read 32 (i.data.drop 4)) >>> 160)) = 0 then 667 else 48,[(read 32 (i.data.drop 4))],[]⟩ s := by
   refine Storage.first (g := 1) (b := ⟨654,[],[]⟩) (t := s)
@@ -43,114 +61,105 @@ theorem mintGuard (i : Input) (e : Storage.Env) (s : Storage.State) :
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem mintLoad (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat) :
-    Storage.Plain code i e ⟨667,[a],[]⟩ s 2
-      ⟨668,[0,a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨668,[0,a],[]⟩) (t := s)
+theorem plain667_1_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) :
+    Storage.Plain code i e ⟨667,[v],[]⟩ s 2
+      ⟨668,[0,v],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨668,[0,v],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem mintAuth (i : Input) (e : Storage.Env) (s : Storage.State) (v a : Nat) :
-    Storage.Plain code i e ⟨669,[v,a],[]⟩ s 18
-      ⟨if (e.caller ^^^ v) = 0 then 674 else 48,[a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨670,[e.caller,v,a],[]⟩) (t := s)
+theorem plain669_2_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx : Nat) :
+    Storage.Plain code i e ⟨669,[v,vx],[]⟩ s 18
+      ⟨if (e.caller ^^^ v) = 0 then 674 else 48,[vx],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨670,[e.caller,v,vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨671,[(e.caller ^^^ v),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨671,[(e.caller ^^^ v),vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨673,[48,(e.caller ^^^ v),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨673,[48,(e.caller ^^^ v),vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (e.caller ^^^ v) = 0 then 674 else 48,[a],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (e.caller ^^^ v) = 0 then 674 else 48,[vx],[]⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem getSupply (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat) :
-    Storage.Plain code i e ⟨674,[a],[]⟩ s 9
-      ⟨679,[1,(read 32 (i.data.drop 36)),a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨676,[36,a],[]⟩) (t := s)
+theorem plain674_1_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) :
+    Storage.Plain code i e ⟨674,[v],[]⟩ s 9
+      ⟨679,[1,(read 32 (i.data.drop 36)),v],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨676,[36,v],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨677,[(read 32 (i.data.drop 36)),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨677,[(read 32 (i.data.drop 36)),v],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨679,[1,(read 32 (i.data.drop 36)),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨679,[1,(read 32 (i.data.drop 36)),v],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem mintLimit (i : Input) (e : Storage.Env) (s : Storage.State) (v n a : Nat) :
-    Storage.Plain code i e ⟨680,[v,n,a],[]⟩ s 31
-      ⟨if ((n + v) % modulus) < v then 48 else 689,[((n + v) % modulus),v,n,a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨681,[v,v,n,a],[]⟩) (t := s)
+theorem plain680_3_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx vxx : Nat) :
+    Storage.Plain code i e ⟨680,[v,vx,vxx],[]⟩ s 31
+      ⟨if ((vx + v) % modulus) < v then 48 else 689,[((vx + v) % modulus),v,vx,vxx],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨681,[v,v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨682,[n,v,v,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨682,[vx,v,v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨683,[((n + v) % modulus),v,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨683,[((vx + v) % modulus),v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨684,[v,((n + v) % modulus),v,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨684,[v,((vx + v) % modulus),v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨685,[((n + v) % modulus),v,((n + v) % modulus),v,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨685,[((vx + v) % modulus),v,((vx + v) % modulus),v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨686,[flag (((n + v) % modulus) < v),((n + v) % modulus),v,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨686,[flag (((vx + v) % modulus) < v),((vx + v) % modulus),v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨688,[48,flag (((n + v) % modulus) < v),((n + v) % modulus),v,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨688,[48,flag (((vx + v) % modulus) < v),((vx + v) % modulus),v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if ((n + v) % modulus) < v then 48 else 689,[((n + v) % modulus),v,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if ((vx + v) % modulus) < v then 48 else 689,[((vx + v) % modulus),v,vx,vxx],[]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem putSupply (i : Input) (e : Storage.Env) (s : Storage.State) (u v n a : Nat) :
-    Storage.Plain code i e ⟨689,[u,v,n,a],[]⟩ s 3
-      ⟨691,[1,u,v,n,a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨691,[1,u,v,n,a],[]⟩) (t := s)
+theorem plain689_4_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx vxx vxxx : Nat) :
+    Storage.Plain code i e ⟨689,[v,vx,vxx,vxxx],[]⟩ s 3
+      ⟨691,[1,v,vx,vxx,vxxx],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨691,[1,v,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem getOwner (i : Input) (e : Storage.Env) (s : Storage.State) (v n a : Nat) :
-    Storage.Plain code i e ⟨692,[v,n,a],[]⟩ s 14
-      ⟨698,[((2 + a) % modulus),((2 + a) % modulus),n,a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨693,[n,a],[]⟩) (t := s)
+theorem plain692_3_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx vxx : Nat) :
+    Storage.Plain code i e ⟨692,[v,vx,vxx],[]⟩ s 14
+      ⟨698,[((2 + vxx) % modulus),((2 + vxx) % modulus),vx,vxx],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨693,[vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨694,[a,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨694,[vxx,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨696,[2,a,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨696,[2,vxx,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨697,[((2 + a) % modulus),n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨697,[((2 + vxx) % modulus),vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨698,[((2 + a) % modulus),((2 + a) % modulus),n,a],[]⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem putOwner (i : Input) (e : Storage.Env) (s : Storage.State) (v k n a : Nat) :
-    Storage.Plain code i e ⟨699,[v,k,n,a],[]⟩ s 9
-      ⟨702,[k,((n + v) % modulus),n,a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨700,[n,v,k,n,a],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨701,[((n + v) % modulus),k,n,a],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨702,[k,((n + v) % modulus),n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨698,[((2 + vxx) % modulus),((2 + vxx) % modulus),vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem mintLog (i : Input) (e : Storage.Env) (s : Storage.State) (n a : Nat) :
-    Storage.Plain code i e ⟨703,[n,a],[]⟩ s 16
-      ⟨545,[0,a,n],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨704,[a,n],[]⟩) (t := s)
+theorem plain699_4_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx vxx vxxx : Nat) :
+    Storage.Plain code i e ⟨699,[v,vx,vxx,vxxx],[]⟩ s 9
+      ⟨702,[vx,((vxx + v) % modulus),vxx,vxxx],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨700,[vxx,v,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨705,[0,a,n],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨701,[((vxx + v) % modulus),vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨708,[545,0,a,n],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨702,[vx,((vxx + v) % modulus),vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 8) (b := ⟨545,[0,a,n],[]⟩) (t := s)
+  exact Storage.Path.refl _ _
+
+theorem plain703_2_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx : Nat) :
+    Storage.Plain code i e ⟨703,[v,vx],[]⟩ s 16
+      ⟨545,[0,vx,v],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨704,[vx,v],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨705,[0,vx,v],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨708,[545,0,vx,v],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 8) (b := ⟨545,[0,vx,v],[]⟩) (t := s)
     (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem burnEntry (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨227,[],[]⟩ s 11
-      ⟨709,[],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨230,[709],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 8) (b := ⟨709,[],[]⟩) (t := s)
-    (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem burnGuard (i : Input) (e : Storage.Env) (s : Storage.State) :
+theorem plain709_0_0 (i : Input) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e ⟨709,[],[]⟩ s 38
       ⟨if (flag ((read 32 (i.data.drop 4)) = 0) ||| ((read 32 (i.data.drop 4)) >>> 160)) = 0 then 723 else 48,[(read 32 (i.data.drop 4))],[]⟩ s := by
   refine Storage.first (g := 1) (b := ⟨710,[],[]⟩) (t := s)
@@ -177,116 +186,107 @@ theorem burnGuard (i : Input) (e : Storage.Env) (s : Storage.State) :
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem burnLoad (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat) :
-    Storage.Plain code i e ⟨723,[a],[]⟩ s 2
-      ⟨724,[0,a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨724,[0,a],[]⟩) (t := s)
+theorem plain723_1_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) :
+    Storage.Plain code i e ⟨723,[v],[]⟩ s 2
+      ⟨724,[0,v],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨724,[0,v],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem burnAuth (i : Input) (e : Storage.Env) (s : Storage.State) (v a : Nat) :
-    Storage.Plain code i e ⟨725,[v,a],[]⟩ s 18
-      ⟨if (e.caller ^^^ v) = 0 then 730 else 48,[a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨726,[e.caller,v,a],[]⟩) (t := s)
+theorem plain725_2_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx : Nat) :
+    Storage.Plain code i e ⟨725,[v,vx],[]⟩ s 18
+      ⟨if (e.caller ^^^ v) = 0 then 730 else 48,[vx],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨726,[e.caller,v,vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨727,[(e.caller ^^^ v),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨727,[(e.caller ^^^ v),vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨729,[48,(e.caller ^^^ v),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨729,[48,(e.caller ^^^ v),vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (e.caller ^^^ v) = 0 then 730 else 48,[a],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (e.caller ^^^ v) = 0 then 730 else 48,[vx],[]⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem getHolder (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat) :
-    Storage.Plain code i e ⟨730,[a],[]⟩ s 18
-      ⟨738,[((2 + a) % modulus),((2 + a) % modulus),(read 32 (i.data.drop 36)),a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨732,[36,a],[]⟩) (t := s)
+theorem plain730_1_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) :
+    Storage.Plain code i e ⟨730,[v],[]⟩ s 18
+      ⟨738,[((2 + v) % modulus),((2 + v) % modulus),(read 32 (i.data.drop 36)),v],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨732,[36,v],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨733,[(read 32 (i.data.drop 36)),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨733,[(read 32 (i.data.drop 36)),v],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨734,[a,(read 32 (i.data.drop 36)),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨734,[v,(read 32 (i.data.drop 36)),v],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨736,[2,a,(read 32 (i.data.drop 36)),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨736,[2,v,(read 32 (i.data.drop 36)),v],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨737,[((2 + a) % modulus),(read 32 (i.data.drop 36)),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨737,[((2 + v) % modulus),(read 32 (i.data.drop 36)),v],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨738,[((2 + a) % modulus),((2 + a) % modulus),(read 32 (i.data.drop 36)),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨738,[((2 + v) % modulus),((2 + v) % modulus),(read 32 (i.data.drop 36)),v],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem burnLimit (i : Input) (e : Storage.Env) (s : Storage.State) (v k n a : Nat) :
-    Storage.Plain code i e ⟨739,[v,k,n,a],[]⟩ s 22
-      ⟨if v < n then 48 else 745,[v,k,n,a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨740,[n,v,k,n,a],[]⟩) (t := s)
+theorem plain739_4_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx vxx vxxx : Nat) :
+    Storage.Plain code i e ⟨739,[v,vx,vxx,vxxx],[]⟩ s 22
+      ⟨if v < vxx then 48 else 745,[v,vx,vxx,vxxx],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨740,[vxx,v,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨741,[v,n,v,k,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨741,[v,vxx,v,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨742,[flag (v < n),v,k,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨742,[flag (v < vxx),v,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨744,[48,flag (v < n),v,k,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨744,[48,flag (v < vxx),v,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if v < n then 48 else 745,[v,k,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if v < vxx then 48 else 745,[v,vx,vxx,vxxx],[]⟩) (t := s)
     (Storage.branchFlag rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem putHolder (i : Input) (e : Storage.Env) (s : Storage.State) (v k n a : Nat) :
-    Storage.Plain code i e ⟨745,[v,k,n,a],[]⟩ s 12
-      ⟨749,[k,((v + modulus - n) % modulus),n,a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨746,[n,v,k,n,a],[]⟩) (t := s)
+theorem plain745_4_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx vxx vxxx : Nat) :
+    Storage.Plain code i e ⟨745,[v,vx,vxx,vxxx],[]⟩ s 12
+      ⟨749,[vx,((v + modulus - vxx) % modulus),vxx,vxxx],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨746,[vxx,v,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨747,[v,n,k,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨747,[v,vxx,vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨748,[((v + modulus - n) % modulus),k,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨748,[((v + modulus - vxx) % modulus),vx,vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨749,[k,((v + modulus - n) % modulus),n,a],[]⟩) (t := s)
-    rfl (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem readSupply (i : Input) (e : Storage.Env) (s : Storage.State) (n a : Nat) :
-    Storage.Plain code i e ⟨750,[n,a],[]⟩ s 3
-      ⟨752,[1,n,a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨752,[1,n,a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨749,[vx,((v + modulus - vxx) % modulus),vxx,vxxx],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem cutSupply (i : Input) (e : Storage.Env) (s : Storage.State) (v n a : Nat) :
-    Storage.Plain code i e ⟨753,[v,n,a],[]⟩ s 12
-      ⟨758,[1,((v + modulus - n) % modulus),n,a],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨754,[n,v,n,a],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨755,[v,n,n,a],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨756,[((v + modulus - n) % modulus),n,a],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨758,[1,((v + modulus - n) % modulus),n,a],[]⟩) (t := s)
+theorem plain750_2_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx : Nat) :
+    Storage.Plain code i e ⟨750,[v,vx],[]⟩ s 3
+      ⟨752,[1,v,vx],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨752,[1,v,vx],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem burnLog (i : Input) (e : Storage.Env) (s : Storage.State) (n a : Nat) :
-    Storage.Plain code i e ⟨759,[n,a],[]⟩ s 19
-      ⟨545,[a,0,n],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨760,[a,n],[]⟩) (t := s)
+theorem plain753_3_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx vxx : Nat) :
+    Storage.Plain code i e ⟨753,[v,vx,vxx],[]⟩ s 12
+      ⟨758,[1,((v + modulus - vx) % modulus),vx,vxx],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨754,[vx,v,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 2) (b := ⟨761,[0,a,n],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨755,[v,vx,vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨762,[a,0,n],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨756,[((v + modulus - vx) % modulus),vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨765,[545,a,0,n],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨758,[1,((v + modulus - vx) % modulus),vx,vxx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 8) (b := ⟨545,[a,0,n],[]⟩) (t := s)
+  exact Storage.Path.refl _ _
+
+theorem plain759_2_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx : Nat) :
+    Storage.Plain code i e ⟨759,[v,vx],[]⟩ s 19
+      ⟨545,[vx,0,v],[]⟩ s := by
+  refine Storage.first (g := 3) (b := ⟨760,[vx,v],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 2) (b := ⟨761,[0,vx,v],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨762,[vx,0,v],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 3) (b := ⟨765,[545,vx,0,v],[]⟩) (t := s)
+    rfl (by simp) ?_
+  refine Storage.first (g := 8) (b := ⟨545,[vx,0,v],[]⟩) (t := s)
     (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem setEntry (i : Input) (e : Storage.Env) (s : Storage.State) :
-    Storage.Plain code i e ⟨183,[],[]⟩ s 11
-      ⟨766,[],[]⟩ s := by
-  refine Storage.first (g := 3) (b := ⟨186,[766],[]⟩) (t := s)
-    rfl (by simp) ?_
-  refine Storage.first (g := 8) (b := ⟨766,[],[]⟩) (t := s)
-    (Storage.jump rfl (by rw [destinations]; decide)) (by simp) ?_
-  exact Storage.Path.refl _ _
-
-theorem setGuard (i : Input) (e : Storage.Env) (s : Storage.State) :
+theorem plain766_0_0 (i : Input) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e ⟨766,[],[]⟩ s 29
       ⟨if ((read 32 (i.data.drop 4)) >>> 160) = 0 then 777 else 48,[(read 32 (i.data.drop 4))],[]⟩ s := by
   refine Storage.first (g := 1) (b := ⟨767,[],[]⟩) (t := s)
@@ -307,30 +307,30 @@ theorem setGuard (i : Input) (e : Storage.Env) (s : Storage.State) :
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem setLoad (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat) :
-    Storage.Plain code i e ⟨777,[a],[]⟩ s 2
-      ⟨778,[0,a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨778,[0,a],[]⟩) (t := s)
+theorem plain777_1_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) :
+    Storage.Plain code i e ⟨777,[v],[]⟩ s 2
+      ⟨778,[0,v],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨778,[0,v],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem setAuth (i : Input) (e : Storage.Env) (s : Storage.State) (v a : Nat) :
-    Storage.Plain code i e ⟨779,[v,a],[]⟩ s 18
-      ⟨if (e.caller ^^^ v) = 0 then 784 else 48,[a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨780,[e.caller,v,a],[]⟩) (t := s)
+theorem plain779_2_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v vx : Nat) :
+    Storage.Plain code i e ⟨779,[v,vx],[]⟩ s 18
+      ⟨if (e.caller ^^^ v) = 0 then 784 else 48,[vx],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨780,[e.caller,v,vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨781,[(e.caller ^^^ v),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨781,[(e.caller ^^^ v),vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 3) (b := ⟨783,[48,(e.caller ^^^ v),a],[]⟩) (t := s)
+  refine Storage.first (g := 3) (b := ⟨783,[48,(e.caller ^^^ v),vx],[]⟩) (t := s)
     rfl (by simp) ?_
-  refine Storage.first (g := 10) (b := ⟨if (e.caller ^^^ v) = 0 then 784 else 48,[a],[]⟩) (t := s)
+  refine Storage.first (g := 10) (b := ⟨if (e.caller ^^^ v) = 0 then 784 else 48,[vx],[]⟩) (t := s)
     (Storage.branchWord rfl (by rw [destinations]; decide)) (by simp) ?_
   exact Storage.Path.refl _ _
 
-theorem setOwner (i : Input) (e : Storage.Env) (s : Storage.State) (a : Nat) :
-    Storage.Plain code i e ⟨784,[a],[]⟩ s 2
-      ⟨785,[0,a],[]⟩ s := by
-  refine Storage.first (g := 2) (b := ⟨785,[0,a],[]⟩) (t := s)
+theorem plain784_1_0 (i : Input) (e : Storage.Env) (s : Storage.State) (v : Nat) :
+    Storage.Plain code i e ⟨784,[v],[]⟩ s 2
+      ⟨785,[0,v],[]⟩ s := by
+  refine Storage.first (g := 2) (b := ⟨785,[0,v],[]⟩) (t := s)
     rfl (by simp) ?_
   exact Storage.Path.refl _ _
 

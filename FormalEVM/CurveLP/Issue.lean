@@ -30,19 +30,20 @@ local macro "replay_resize " m:term:max spec:ident stable:ident physical:ident :
     have h := ReachedFrom.start (enter ok e st) (by decide +kernel : price $m ≤ 512)
     have n : read 32 (i.data.drop 36) < modulus := read_lt 32 _
     have bound : DSL.LP.balance s (read 32 (i.data.drop 4)) ≤ DSL.LP.supply s := v.lp.issued.bound _
-    have topic : read 32 (code.drop 551) = LP.topic "Transfer" := fragment.transferTopic
+    have topic := fragment.transferTopic
+    dsimp only [fragment] at topic
     have fits := v.lp.fits
     unfold $spec:ident arg
     by_cases a : read 32 (i.data.drop 4) < 2^160
     case neg =>
       rw [ite_eq_right a]
-      stitch_storage h using [FormalEVM.CurveLP.IssueBlocks] to [48,667,723]
+      stitch_storage h using [FormalEVM.CurveLP.IssueBlocks] branching
       all_goals
         first
         | exact .failure (h.abort rejectValid (by simp) (by decide))
         | simp only [Nat.or_eq_zero_iff,addressWord,a,and_false] at *
     rw [ite_eq_left a]
-    stitch_storage h using [FormalEVM.CurveLP.IssueBlocks,FormalEVM.CurveLP.Segments] to [583,48]
+    stitch_storage h using [FormalEVM.CurveLP.IssueBlocks,FormalEVM.CurveLP.Segments] until [LP.Shared.log fragment, LP.Shared.reject fragment]
     all_goals
       simp only [(addressWord _).mpr a, Nat.or_zero, Proof.flag_zero, Proof.xor_zero,
         rep.info.owner, touched, LP.unitKey a, rep.ledger.total, rep.ledger.funds _ a,

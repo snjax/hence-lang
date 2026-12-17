@@ -216,6 +216,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_storage_suffix.py")
         run(sys.executable, "-B", "scripts/test_text_binding.py")
         run(sys.executable, "-B", "backend/curve_lp.py", "--check")
+        run(sys.executable, "-B", "scripts/test_storage_paths.py")
         run(sys.executable, "-B", "scripts/test_market_model.py")
         run(sys.executable, "-B", "scripts/test_auto_debit.py")
         run(sys.executable, "-B", "scripts/test_fixed_wide_profile.py")

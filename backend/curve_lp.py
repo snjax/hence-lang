@@ -7,6 +7,7 @@ import lp
 from segments import render
 import dynamic_abi
 import storage_suffix
+import storage_paths
 import text_binding
 
 ROOT = lp.ROOT
@@ -110,7 +111,10 @@ def rename(emit):
     emit(f"8 MUL 512 SUB SWAP1 32 ADD LOAD DUP2 SHR SWAP1 SHL {EXTRA} SSTORE STOP")
 
 
-def runtime():
+DEFAULT_ORDER = issue, readers, rename
+
+
+def runtime(order=DEFAULT_ORDER):
     table, rows = entries()
     img = Image()
     emit = img.emit
@@ -141,14 +145,13 @@ def runtime():
               before_spend="0 issuer: SLOAD delegated: CALLER EQ @sent JUMPI checkLimit:",
               after_limit="full: DUP1 NOT ISZERO @infinite JUMPI")
     emit("infinite: DEST POP POP @sent JUMP infiniteEnd:")
-    issue(emit)
-    readers(emit)
-    rename(emit)
+    for region in order:
+        region(emit)
     return img.link(table), img.labels
 
 
-def artifacts():
-    rt, labels = runtime()
+def artifacts(order=DEFAULT_ORDER):
+    rt, labels = runtime(order)
     init = creation(rt, *PROFILE)
     yield "backend/curve_lp.runtime.hex", rt.hex() + "\n"
     yield "backend/curve_lp.creation.hex", init.hex() + "\n"
@@ -169,38 +172,15 @@ def artifacts():
         "FormalEVM.CurveLP.Paths", fragments, code=rt,
         imports=["FormalEVM.CurveLP.Code", "FormalEVM.Proof.Blocks"])
 
-    def block(name, specs):
+    def block(name, methods):
+        paths = storage_paths.discover(rt, [labels[m + ".body"] for m in methods],
+                                       [labels[k] for k in ("reject", "sent", "reply")])
         return f"FormalEVM/CurveLP/{name}.lean", render(
-            "FormalEVM.CurveLP.Paths", [(*s, ()) if len(s) == 4 else s for s in specs], code=rt,
+            "FormalEVM.CurveLP.Paths", paths, code=rt,
             imports=["FormalEVM.CurveLP.Code", "FormalEVM.Proof.Blocks"])
 
-    yield block("IssueBlocks", [
-        ("mintEntry", 205, 209, ""), ("mintGuard", 653, 667, ""),
-        ("mintLoad", 667, 668, "a"), ("mintAuth", 669, 674, "v a"),
-        ("getSupply", 674, 679, "a"), ("mintLimit", 680, 689, "v n a"),
-        ("putSupply", 689, 691, "u v n a"), ("getOwner", 692, 698, "v n a"),
-        ("putOwner", 699, 702, "v k n a"), ("mintLog", 703, 709, "n a"),
-        ("burnEntry", 227, 231, ""), ("burnGuard", 709, 723, ""),
-        ("burnLoad", 723, 724, "a"), ("burnAuth", 725, 730, "v a"),
-        ("getHolder", 730, 738, "a"), ("burnLimit", 739, 745, "v k n a"),
-        ("putHolder", 745, 749, "v k n a"), ("readSupply", 750, 752, "n a"),
-        ("cutSupply", 753, 758, "v n a"), ("burnLog", 759, 766, "n a"),
-        ("setEntry", 183, 187, ""), ("setGuard", 766, 777, ""),
-        ("setLoad", 777, 778, "a"), ("setAuth", 779, 784, "v a"),
-        ("setOwner", 784, 785, "a")
-    ])
-    yield block("ReadBlocks", [
-        ("minterKey", 83, 84, ""), ("minterWord", 85, 88, "v"),
-        ("precisionKey", 100, 105, ""), ("precisionWord", 106, 112, "v"),
-        ("nameEntry", 124, 128, ""), ("nameLoad", 787, 797, ""),
-        ("nameLength", 798, 814, "v", ["a"]), ("nameHead", 814, 819, "n", ["a", "b"]),
-        ("nameSize", 820, 831, "v n", ["a", "b"]), ("nameTail", 831, 836, "", ["a", "b", "x"]),
-        ("namePair", 837, 843, "y", ["a", "b", "x"]),
-        ("symbolEntry", 140, 144, ""), ("symbolLoad", 844, 854, ""),
-        ("symbolLength", 855, 871, "v", ["a"]), ("symbolHead", 871, 876, "n", ["a", "b"]),
-        ("symbolDone", 877, 881, "v n", ["a", "b"]),
-        ("shortText", 881, 885, "", ["a", "b", "x"]), ("emptyText", 886, 890, "n", ["a", "b"])
-    ])
+    yield block("IssueBlocks", ["mint", "burnFrom", "set_minter"])
+    yield block("ReadBlocks", ["minter", "decimals", "name", "symbol"])
     yield "FormalEVM/CurveLP/Arguments.lean", dynamic_abi.render(
         "FormalEVM.CurveLP", "set_name", "DSL.CurveLP.rename", rt,
         labels["set_name.body"], labels["rename"], RENAME,

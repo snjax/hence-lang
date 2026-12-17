@@ -60,7 +60,7 @@ private def allGoals (t : TacticM Unit) : TacticM Unit := do
     out := out ++ (← getUnsolvedGoals).toArray
   setGoals out.toList
 
-private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (terminal := false) :
+private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (terminal := false) (firstBranch := false) :
     TacticM Unit := withMainContext do
   let id ← getFVarId h
   let raw := (← instantiateMVars (← id.getType)).consumeMData
@@ -71,7 +71,7 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (te
   let pc := fr.getAppArgs[0]!
   if pc.isAppOf ``ite then
     evalTactic (← `(tactic| split at $h:ident))
-    allGoals (go paths h cuts visited terminal)
+    if !firstBranch then allGoals (go paths h cuts visited terminal)
     return
   let some n ← getNatValue? (← whnf pc)
     | throwError "not a resolved block position: {pc}"
@@ -110,10 +110,10 @@ private partial def go (paths : Index) (h : Ident) (cuts visited : List Nat) (te
       allGoals do
         replaceMainGoal [← (← getMainGoal).clear id]
         let next ← withMainContext do instantiateMVars (← (← getFVarId h).getType)
-        if next.consumeMData.isAppOf ``ReachedFrom then go paths h cuts (n :: visited) terminal
+        if next.consumeMData.isAppOf ``ReachedFrom then go paths h cuts (n :: visited) terminal firstBranch
       return
     | _ => throwError "missing verified block at pc {n}"
-  go paths h cuts (n :: visited) terminal
+  go paths h cuts (n :: visited) terminal firstBranch
 
 /-- Follow verified `Storage.Plain` blocks from imports until a cut.
     Branches split the goal, SLOAD/SSTORE are discharged against the actual
@@ -123,6 +123,13 @@ elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " to " "[" cuts:nu
     tactic => do
   let paths ← index mods.getElems
   withoutRecover <| focus do go paths h (cuts.getElems.toList.map (·.getNat)) []
+
+/-- Stop after the first checked conditional jump. This exposes both
+    alternatives to the caller without encoding their locations in a proof. -/
+elab "stitch_storage " h:ident " using " "[" mods:ident,* "]" " branching" :
+    tactic => do
+  let paths ← index mods.getElems
+  withoutRecover <| focus do go paths h [] [] false true
 
 private def stitchUntil (h : Ident) (mods : Array Ident) (cuts : Array Term) (terminals : Bool) :
     TacticM Unit := withMainContext do
