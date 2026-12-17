@@ -72,7 +72,9 @@ variable {α : Type}
 inductive Sequence (l : LeafSpec α) : α → List RecordedCall → α → Prop
   | nil {s} : Sequence l s [] s
   | cons {q : RecordedCall} {qs s u v} (entry : l.ready q.entry s)
-      (calls : l.Flow q.entry (start q.entry q.frame) q.receipt s s u)
+      (here : q.frame.owner = l.target → q.frame.codeAt = l.target ∧
+        l.post q.entry q.frame q.receipt s u ∧ q.receipt.observed = [])
+      (nested : q.frame.owner ≠ l.target → l.Flow q.entry (start q.entry q.frame) q.receipt s s u)
       (pending : l.ready q.receipt.pending u)
       (tail : Sequence l (if q.keep && q.receipt.exit.success then u else s) qs v) :
       Sequence l s (q :: qs) v
@@ -93,7 +95,7 @@ theorem Request.leafReady (i : Request) (j : State) (o : Outcome)
 
 theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
     (played : driveJournal j inputs = some (qs,k))
-    (away : ∀ q ∈ qs, q.frame.owner ≠ l.target)
+    (root : ∀ q ∈ qs, q.frame.owner = l.target → q.frame.codeAt = l.target ∧ l.accepts q.frame)
     (covers : ∀ q ∈ qs, l.acceptsAll q.receipt.observed) : Linked l s qs k := by
   induction inputs generalizing j qs s with
   | nil =>
@@ -117,12 +119,23 @@ theorem link (l : LeafSpec α) {s : α} (initial : l.ready j s)
           l.transport initial (congrFun (i.images j) _) (congrFun (i.slots j) _)
         have opened : l.ready (i.enter j) s :=
           l.transport initial (congrFun (i.opened j).1 _) (congrFun (i.opened j).2 _)
-        have tree := (watchRun (protect := Executed) (fun _ h => h) rfl ran).2.1
-        obtain ⟨watch,u,flow,pending⟩ := l.watch tree entry entry (away _ (.head _)) (covers _ (.head _))
+        obtain ⟨exec,tree,_⟩ := watchRun (protect := Executed) (fun _ h => h) rfl ran
+        have step : ∃ u, Watched l.inspect (i.credit j) (start (i.credit j) i.frame) o ∧
+            (i.frame.owner = l.target → i.frame.codeAt = l.target ∧
+              l.post (i.credit j) i.frame o s u ∧ o.observed = []) ∧
+            (i.frame.owner ≠ l.target → l.Flow (i.credit j) (start (i.credit j) i.frame) o s s u) ∧
+            l.ready o.pending u := by
+          by_cases same : i.frame.owner = l.target
+          · obtain ⟨atCode,valid⟩ := root _ (.head _) same
+            obtain ⟨empty,u,post,next⟩ := l.certify entry same atCode valid exec
+            exact ⟨u,Gate.noCalls tree empty,fun _ => ⟨atCode,post,empty⟩,fun ne => (ne same).elim,next⟩
+          obtain ⟨watch,u,flow,next⟩ := l.watch tree entry entry same (covers _ (.head _))
+          exact ⟨u,watch,fun eq => (same eq).elim,fun _ => flow,next⟩
+        obtain ⟨u,watch,here,flow,pending⟩ := step
         have settled := i.leafReady j o (l := l) opened pending
-        obtain ⟨next,v,tailFlow,finish⟩ := ih settled tail (fun q h => away q (.tail _ h))
+        obtain ⟨next,v,tailFlow,finish⟩ := ih settled tail (fun q h => root q (.tail _ h))
           (fun q h => covers q (.tail _ h))
-        refine ⟨?_,v,.cons entry flow pending tailFlow,finish⟩
+        refine ⟨?_,v,.cons entry here flow pending tailFlow,finish⟩
         intro q mem
         rcases List.mem_cons.mp mem with rfl|mem
         · exact watch

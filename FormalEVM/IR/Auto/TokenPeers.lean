@@ -17,7 +17,9 @@ def boundary (f : Frame) : Token.Boundary :=
   {message := ⟨Pure.input f,{caller := f.sender.val},f.gas⟩, warm := fun _ => false}
 
 def calls (target : Address) (qs : List RecordedCall) : List Token.Boundary :=
-  qs.flatMap fun q => (q.receipt.observed.filter fun o =>
+  qs.flatMap fun q =>
+    (if q.frame.owner == target then [boundary q.frame] else []) ++
+    (q.receipt.observed.filter fun o =>
     decide (o.frame.owner = target)).map fun o => boundary o.frame
 
 def ready (target : Address) (keys : Token.Scope) (j : State) (s : DSL.State) :=
@@ -68,6 +70,7 @@ def check (target creator : Address) (extra : List Token.Cell) (s : DSL.State)
     (j : State) (qs : List RecordedCall) : Bool :=
   let ks := cells target creator extra qs
   decide (Calls.precompile target = false ∧ j.ledger.code target = Token.code) &&
+    (qs.all fun q => q.frame.owner != target || q.frame.codeAt == target) &&
     !(calls target qs).isEmpty && separate ks &&
     ks.all fun c => decide (j.ledger.state.current target c.slot = s c.key)
 
@@ -82,24 +85,46 @@ def Certified (target creator : Address) (extra : List Token.Cell) (s : DSL.Stat
     Linked (peer target (Token.tracked ks)) s qs k
 
 theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some (qs,k))
-    (away : ∀ q ∈ qs, q.frame.owner ≠ target)
     (ok : check target creator extra s j qs = true) :
     Certified target creator extra s j qs k := by
   simp only [check,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true'] at ok
-  obtain ⟨⟨⟨⟨native,installed⟩,seen⟩,sep⟩,matchesAll⟩ := ok
+  obtain ⟨⟨⟨⟨⟨native,installed⟩,direct⟩,seen⟩,sep⟩,matchesAll⟩ := ok
   have apart := separate.sound sep
   have rep : Token.Represents (Token.tracked (cells target creator extra qs)) (project j target) s :=
     by
       intro c mem
       change j.ledger.state.current target c.slot = s c.key
       exact decide_eq_true_eq.mp (List.all_eq_true.mp matchesAll c mem)
+  have cover (f : Frame) (mem : boundary f ∈ calls target qs) :
+      (peer target (Token.tracked (cells target creator extra qs))).accepts f := by
+    intro journal m dec
+    have covers := (Token.supported apart mem f.sender.isLt).2 m dec
+    cases m <;> exact covers
   refine ⟨native,installed,(by intro h; rw [h] at seen; contradiction),apart,valid,rep,
-    link _ (s := s) ⟨installed,valid,rep⟩ played away ?_⟩
-  intro q hq o ho own journal m dec
-  have mem : boundary o.frame ∈ calls target qs :=
-    List.mem_flatMap.mpr ⟨q,hq,List.mem_map.mpr
-      ⟨o,List.mem_filter.mpr ⟨ho,decide_eq_true own⟩,rfl⟩⟩
-  have covers := (Token.supported apart mem o.frame.sender.isLt).2 m dec
-  cases m <;> exact covers
+    link _ (s := s) ⟨installed,valid,rep⟩ played ?_ ?_⟩
+  · intro q hq own
+    change q.frame.owner = target at own
+    have code := List.all_eq_true.mp direct q hq
+    refine ⟨by change q.frame.codeAt = target; simpa [own] using code,cover q.frame ?_⟩
+    exact List.mem_flatMap.mpr ⟨q,hq,List.mem_append_left _ (by simp [own])⟩
+  · intro q hq o ho own
+    apply cover o.frame
+    exact List.mem_flatMap.mpr ⟨q,hq,List.mem_append_right _ (List.mem_map.mpr
+      ⟨o,List.mem_filter.mpr ⟨ho,decide_eq_true own⟩,rfl⟩)⟩
+
+/-- Resolve the initial book from the verified CREATE prefix. This pass
+    checks all named token instances against the same executed journal. -/
+def deployed (creator : Address) (targets : List Address) (j : State)
+    (qs : List RecordedCall) : Bool :=
+  creator.val != 0 && !targets.isEmpty &&
+    targets.all fun x => check x creator [] (DSL.Examples.Token.deployed creator.val) j qs
+
+theorem deployed.sound {targets} (played : driveJournal j inputs = some (qs,k))
+    (pass : deployed creator targets j qs = true) :
+    targets ≠ [] ∧ ∀ x ∈ targets,
+      Certified x creator [] (DSL.Examples.Token.deployed creator.val) j qs k := by
+  simp only [deployed,Bool.and_eq_true,Bool.not_eq_true',List.all_eq_true,bne_iff_ne] at pass
+  exact ⟨fun h => by simpa [h] using pass.1.2,fun x mem =>
+    check.sound (DSL.Examples.Token.initial creator.isLt pass.1.1) played (pass.2 x mem)⟩
 
 end FormalEVM.IR.Auto.TokenPeers

@@ -54,7 +54,7 @@ theorem Checked.replayTokens {lp exchange actions raw boot body base total w b f
     split at pass
     · contradiction
     next qs k collected =>
-      obtain ⟨played,preflight,owners⟩ := collect.sound (w.closedInput p) collected
+      obtain ⟨played,preflight,_⟩ := collect.sound (w.closedInput p) collected
       refine ⟨h.replay (fuel := fuel) sources ?_,?_,qs,k,played,?_⟩
       · rw [Witness.replay,parsed]
         exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨opening,keys⟩,preflight⟩
@@ -70,6 +70,6 @@ theorem Checked.replayTokens {lp exchange actions raw boot body base total w b f
           obtain ⟨away,ok⟩ := Bool.and_eq_true_iff.mp checked
           have outside := of_decide_eq_true away
           exact ⟨s,init,outside,TokenPeers.check.sound (TokenSeed.Seed.reachable init)
-            played (fun q hq => (owners q hq).symm ▸ outside) ok⟩
+            played ok⟩
 
 end FormalEVM.Market.Replay
