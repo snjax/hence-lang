@@ -40,7 +40,7 @@ def generate(replay, roles, constructors, root_index, *, arguments, properties, 
     proofs = "".join(f"  have rule{i} : serviceSpec.Rule {names[i]} := "
                      f"{root_proof.format(site=names[i], index=i)}\n" for i in roots)
     calls = ",\n    ".join(f"serviceSpec.single (linked {names[i]} "
-                           f"(List.getElem_mem (l := plan) (n := {i}) (by decide))) rule{i}"
+                           f"(List.getElem_mem (l := Request.plan) (n := {i}) (by decide))) rule{i}"
                            for i in roots)
     rules = "(List.forall_mem_nil serviceSpec.Rule)"
     for i in reversed(roots):
@@ -94,19 +94,19 @@ def NetworkDelivery : Prop :=
 {prove}
 
 theorem networkDelivery {arguments} : NetworkDelivery := by
-{''.join(receipts)}  have cert : Bundle.Certified creator 0 plan :=
-    Bundle.Valid.certify (sender := creator) (nonce := 0) (ds := plan)
+{''.join(receipts)}  have cert : Bundle.Certified creator 0 Request.plan :=
+    Bundle.Valid.certify (sender := creator) (nonce := 0) (ds := Request.plan)
       ⟨by unfold Bundle.Placed; native_decide, {valid}⟩
-  have free : Bundle.Free settled plan := by
+  have free : Bundle.Free settled Request.plan := by
     intro a mem
     have different : a ≠ creator := fun eq => cert.valid.1.2.2.2.1 (eq ▸ mem)
     exact ⟨ite_eq_right different, rfl⟩
-  have checked : (plan.map Bundle.Item.image ++ []).all World.Execution.Coverage.accepts = true :=
+  have checked : (Request.plan.map Bundle.Item.image ++ []).all World.Execution.Coverage.accepts = true :=
     by native_decide
-  have linked (d : Bundle.Item) (mem : d ∈ plan) :
-      ServiceNetwork d plan launched World.Execution.Coverage.Ordinary :=
+  have linked (d : Bundle.Item) (mem : d ∈ Request.plan) :
+      ServiceNetwork d Request.plan launched World.Execution.Coverage.Ordinary :=
     ServiceNetwork.dynamic cert free mem (extra := []) (fun _ _ => .inl rfl) checked
-  have subset : serviceRoots ⊆ plan := List.Sublist.subset {members}
+  have subset : serviceRoots ⊆ Request.plan := List.Sublist.subset {members}
   have shared := ServiceRoots.certify (cert.deployed settled free).installed linked subset
 {proofs}  have rules : ∀ d ∈ serviceRoots, serviceSpec.Rule d := {rules}
   exact ⟨by native_decide, cert, cert.deployed settled free,
