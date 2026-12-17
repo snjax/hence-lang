@@ -9,12 +9,13 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = Path("FormalEVM/DSL/ThreePool")
 
 
-def _sources(root, package=None):
+def _sources(root, package=None, *, market=False):
     """Use only local sources. Never hard-link mutable files or inherit .work."""
     for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "FormalEVM.lean"):
         shutil.copy2(ROOT / name, root / name)
@@ -31,8 +32,25 @@ def _sources(root, package=None):
             skip.add(package.name)
         return skip
 
-    for name in ("FormalEVM", "backend", "scripts", "examples"):
+    for name in ("FormalEVM", "backend", "scripts"):
         shutil.copytree(ROOT / name, root / name, ignore=ignore)
+    if market:
+        # User edits and other deliveries under examples/ must neither reach
+        # the compiler nor evict a checked fee. Freeze only Lake's declared
+        # example inputs. The selected contract still goes through the CLI.
+        config = tomllib.loads((root / "lakefile.toml").read_text())
+        for entry in config.get("input_file", ()):
+            rel = Path(entry["path"])
+            if rel.is_absolute() or ".." in rel.parts:
+                raise ValueError("Expected a local Lake input")
+            if not rel.is_relative_to("examples"):
+                continue
+            if package and (ROOT / rel).resolve().is_relative_to(package):
+                raise ValueError("Package overlaps a Lake input")
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, root / rel)
+    else:
+        shutil.copytree(ROOT / "examples", root / "examples", ignore=ignore)
     assert not (root / ".work").exists() and not (root / ".git").exists()
 
 
@@ -71,19 +89,36 @@ def _locked(mode, key=None):
         yield lake / ("market-slices-local-v1" if market else "three-pool-local-v1")
 
 
+def _slots(slot):
+    # Keep a bounded pair for alternating Market fees. Never merge artifacts
+    # between variants. ThreePool retains its single slot.
+    if slot.name == "market-slices-local-v1":
+        return (slot, slot.with_name("market-slices-prior-v1"))
+    return (slot,)
+
+
+def _stamp(slot):
+    stamp, build = slot / "stamp", slot / "build"
+    if (slot.is_dir() and not slot.is_symlink() and stamp.is_file()
+            and not stamp.is_symlink() and stamp.stat().st_size <= 256
+            and build.is_dir() and not build.is_symlink()):
+        saved = stamp.read_bytes().split()
+        if len(saved) == 2:
+            return saved
+    return None
+
+
 def _seed(root, key=None):
     """Take a private copy under the same lock as local Lake writers."""
     expected = None
     with _locked(fcntl.LOCK_SH, key) as slot:
-        if key and slot.is_dir() and not slot.is_symlink():
-            stamp = slot / "stamp"
-            if stamp.is_file() and not stamp.is_symlink() and stamp.stat().st_size <= 256:
-                saved = stamp.read_bytes().split()
-                build = slot / "build"
-                if (len(saved) == 2 and saved[0] == key and build.is_dir()
-                        and not build.is_symlink()):
-                    _copy(build, root)
+        if key:
+            for candidate in _slots(slot):
+                saved = _stamp(candidate)
+                if saved and saved[0] == key:
+                    _copy(candidate / "build", root)
                     expected = saved[1]
+                    break
         if expected is None:
             build = ROOT / ".lake/build"
             if build.is_dir():
@@ -111,11 +146,21 @@ def _publish(root, key, previous=None):
             build.rename(entry / "build")
             (entry / "stamp").write_bytes(key + b" " + digest.encode())
             with _locked(fcntl.LOCK_EX, key) as slot:
-                if slot.exists():
-                    if slot.is_symlink() or not (slot / "stamp").is_file():
-                        return
-                    shutil.rmtree(slot)
-                entry.rename(slot)
+                # Update a matching entry (e.g. after explain), use free
+                # capacity first, then evict the oldest complete snapshot.
+                options = []
+                for path in _slots(slot):
+                    saved = _stamp(path)
+                    if saved:
+                        options.append((0 if saved[0] == key else 2, path.stat().st_mtime_ns, path))
+                    elif not (path.exists() or path.is_symlink()):
+                        options.append((1, 0, path))
+                if not options:
+                    return
+                chosen = min(options)[2]
+                if chosen.exists():
+                    shutil.rmtree(chosen)
+                entry.rename(chosen)
     except (ValueError, OSError):
         # Reuse is optional, e.g. .work may be on another filesystem.
         pass
@@ -138,7 +183,7 @@ def isolated(engine, folder, configure):
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="specialized-", dir=work) as tmp:
         root = Path(tmp)
-        _sources(root, package)
+        _sources(root, package, market=engine == "market-slices")
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "LEAN_PATH", "LEAN_SRC_PATH")}
 
         def run(*args, extra_env=None):
@@ -156,8 +201,8 @@ def isolated(engine, folder, configure):
         previous = _seed(root, key)
         yield root, run
         # A build after explain, or a replay after a regular build, may add
-        # more proof modules. Preserve those too, without rewriting cache hits.
-        if folder is not None:
+        # more proof modules. Repeated explains only consume existing entries.
+        if folder is not None or (engine == "market-slices" and not previous):
             _publish(root, key, previous)
 
 
