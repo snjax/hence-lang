@@ -253,7 +253,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
           retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False,
-          defer_pairs=False, quotient=False, compact_sequences=False, guard_costs=None):
+          defer_pairs=False, quotient=False, compact_sequences=False, guard_costs=None, size_keys=False):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -326,7 +326,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         done = ack_done if updates.rows[name].get("ack") else local_done
         if retain_indexed:
             schedule.update(retain_indexed=True, join=joins.get(name) if joins else None,
-                            compact_debits=compact_debits, quotient=quotient)
+                            compact_debits=compact_debits, quotient=quotient, size_keys=size_keys)
         updates.emit(name, arm, image.emit, reject="@reject JUMPI", done=done, event=tails.get(name),
                      **schedule)
     if getter_layout == "pair_load_late_index":
@@ -351,7 +351,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     return image, names
 
 
-def _literal_keys(methods, updates, getters, expected, weights, match, zero_percent):
+def _literal_keys(methods, updates, getters, expected, weights, match, zero_percent, *, size_keys=False):
     """Candidate savings per ordered-pair lookup, independent of source names.
 
     PUSH21 instead of PUSH1 PUSH1 SHL saves six gas at a cost of 17
@@ -359,12 +359,15 @@ def _literal_keys(methods, updates, getters, expected, weights, match, zero_perc
     first estimate to select hot sites. The linker subsequently prices
     all changes of PC, zero bytes, routing and memory in the full image.
     """
-    candidates = {n: 6 for n in getattr(getters, "pairs", ())}
+    # MSIZE 155 SHL costs eight gas and occupies four bytes. Folding it
+    # saves one less gas and needs one more byte than the old expression.
+    gain = 5 if size_keys else 6
+    candidates = {n: gain for n in getattr(getters, "pairs", ())}
     if type(updates) is fixed_updates.Updates:
         for name, row in updates.rows.items():
             if "pairBase" in row:
-                candidates[name] = (6 * (100 - zero_percent) // 100
-                                    if row["tests"] and fixed_updates.indexed_log(row) else 6)
+                candidates[name] = (gain * (100 - zero_percent) // 100
+                                    if row["tests"] and fixed_updates.indexed_log(row) else gain)
     if not candidates:
         return {}
     if match is not None:
@@ -382,12 +385,12 @@ def _literal_keys(methods, updates, getters, expected, weights, match, zero_perc
               else {tag: 1 for tag, _, _ in methods.values()})
     volume = sum(counts.values())
     calls = volume if expected is None else expected
-    cost = 17 * (200 + 16) - 20 * 12
+    cost = (17 + int(size_keys)) * (200 + 16) - 20 * 12
     return {name: gain for name, gain in candidates.items()
             if calls * counts[methods[name][0]] * gain >= volume * cost}
 
 
-def _fold_pair_keys(image, names, selected, reuse_window=False):
+def _fold_pair_keys(image, names, selected, reuse_window=False, *, size_keys=False):
     """Replace the exact key mask expression before label relocation."""
     arms = {label + ".body:": name for name, label in names.items()}
     order = iter(selected) if isinstance(selected, tuple) else None
@@ -398,8 +401,19 @@ def _fold_pair_keys(image, names, selected, reuse_window=False):
             name = arms[op]
         if op == "OR" and folded[-4:] == ["KECCAK", "1", "161", "SHL"]:
             use_literal = next(order, False) if order is not None else name in selected
+            if size_keys:
+                # Each pair hash appends exactly two words to empty memory.
+                # MSIZE supplies 32 for MSTORE, then 64 for KECCAK and the
+                # bit-161 tag. This also frees the DUPs of the LOG window.
+                if (folded[-7] != "STORE" or folded[-5] != "0" or
+                        (folded[-8], folded[-6]) not in {("32", "64"), ("DUP3", "DUP3"),
+                                                         ("DUP4", "DUP4"), ("DUP5", "DUP3")}):
+                    raise ValueError("unexpected pair hash window")
+                folded[-8] = folded[-6] = "MSIZE"
             if use_literal:
                 folded[-3:] = [str(1 << 161)]
+            elif size_keys:
+                folded[-3:] = ["MSIZE", "155", "SHL"]
             elif reuse_window and folded[-8:-4] in (["DUP3", "STORE", "DUP3", "0"],
                                                    ["DUP4", "STORE", "DUP4", "0"],
                                                    ["DUP5", "STORE", "DUP3", "0"]):
@@ -420,7 +434,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
-                    minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False):
+                    minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
+                    size_keys=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -444,6 +459,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     guard_args considers retaining arguments from positive entry checks.
     price_headers includes the method prologue when optimizing peak dispatch gas.
     early_topic additionally lets grants bypass a SWAP2 before a shared LOG3.
+    size_keys uses MSIZE to form offsets, lengths and tags for pair hashes.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
     compact_pairs reuses LOG lengths and prices an SLOAD/RETURN
     at the end of a paired read, shared with ordinary getters.
@@ -464,6 +480,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     minimax_dispatch minimizes the worst selector path first, then the
     usual forecast cost among eligible layouts with that same maximum.
     """
+    if type(size_keys) is not bool or (size_keys and match_code is not None):
+        raise ValueError("size_keys is a boolean build hint")
     if type(guard_args) is not bool:
         raise ValueError("guard_args must be boolean")
     if guard_args and match_code is not None:
@@ -536,17 +554,21 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     # A byte signature is only a replay hint. Recompilation must still
     # match the complete image, even if the sequence occurs in a literal.
     modes = (fuse_widths,)
-    windows = (compact_pairs,)
+    windows = ((compact_pairs, size_keys),)
     if match_code is not None:
         modes = (True, False) if b"\x17\x60\xa0\x1c\x60" in match_code else (False,)
         has_window = any(bytes([0x20, dup, 0x60, 156, 0x1b, 0x17]) in match_code for dup in (0x82, 0x83, 0x84))
-        windows = (True, False) if has_window else (False,)
-    for batch, fuse, reuse_window in product(batches, modes, windows):
+        windows = [(False, False)]
+        if has_window:
+            windows.insert(0, (True, False))
+        if b"\x59\x52\x59\x5f\x20" in match_code:
+            windows.insert(0, (False, True))
+    for batch, fuse, (reuse_window, size_keys) in product(batches, modes, windows):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
-                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args)
+                      minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -555,7 +577,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args):
+            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -578,13 +600,13 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              retain_indexed=retain_indexed, joins=joins, direct=direct,
                              compact_debits=compact_debits or compact_sequences,
                              fuse_widths=fuse_widths, defer_pairs=defer_pairs, quotient=quotient,
-                             compact_sequences=compact_sequences, guard_costs=guard_costs)
+                             compact_sequences=compact_sequences, guard_costs=guard_costs, size_keys=size_keys)
         if guard_costs and costs is not None:
             for name, saved in guard_costs.items():
                 costs[name] = costs.get(name, 0) + saved
 
-        if literals or compact_pairs:
-            _fold_pair_keys(image, names, literals, compact_pairs)
+        if literals or compact_pairs or size_keys:
+            _fold_pair_keys(image, names, literals, compact_pairs, size_keys=size_keys)
 
         def link(body):
             def route(source):
@@ -856,7 +878,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         modes = (True, False) if quotient and match_code is not None else (quotient,)
         kept = [(dict(opts, retain_indexed=True, compact_debits=flag, quotient=mask), gains)
                 for flag, mask in product(debit_modes, modes) for opts, gains in latest]
-        joins, penalties = fixed_updates.joint_moves(updates.rows)
+        joins, penalties = fixed_updates.joint_moves(updates.rows, size_keys=size_keys)
         joint = [(dict(opts, joins=joins), gains | penalties) for opts, gains in kept] if joins else []
         latest = joint + kept
         # Compare shared and private tails with and without a zero path.
@@ -903,7 +925,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
 
     if profiled and (compact_indexed or match_code is not None) and fixed_dispatch.supported(len(methods)):
         literals = _literal_keys(methods, updates, getters, expected_calls, call_weights,
-                                 match_code, zero_transfer_percent)
+                                 match_code, zero_transfer_percent, size_keys=size_keys)
         if literals:
             if match_code is not None:
                 layouts = [(dict(opts, literals=literals), gains) for opts, gains in layouts]

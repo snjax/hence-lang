@@ -79,6 +79,33 @@ class MoveLayout(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compact indexed"):
             build(**opts, compact_indexed=1)
 
+    def test_size_keys(self):
+        build = fixed_update_image.compile_runtime
+        for base, unlimited in ((3, True), (2**160, False)):
+            opts = catalogue(base, unlimited=unlimited)
+            for n, pct in ((100, 0), (100, 20), (100_000, 20)):
+                opts2 = dict(**opts, expected_calls=n, zero_transfer_percent=pct,
+                             compact_debits=True, fuse_widths=True, compact_pairs=True,
+                             compact_indexed=True, early_topic=True)
+                prior = build(**opts2)
+                new = build(**opts2, size_keys=True)
+                self.assertLess(len(new.code), len(prior.code))
+                self.assertEqual(new, build(**opts, match_code=new.code))
+                self.assertEqual(prior, build(**opts, match_code=prior.code))
+                grant, spend, direct = paths(new)
+                self.assertIn(".msize", grant)
+                self.assertIn(".msize", spend)
+                self.assertIn(".log 3", direct)
+                if n == 100:
+                    self.assertIn(".msize", direct)
+                    self.assertEqual(new.code.count(bytes.fromhex("2059609b1b17")), 3)
+                else:
+                    self.assertEqual(new.code.count(generate.push(1 << 161)), 3)
+            with self.assertRaisesRegex(ValueError, "size_keys"):
+                build(**opts, match_code=new.code, size_keys=True)
+            with self.assertRaisesRegex(ValueError, "size_keys"):
+                build(**opts, size_keys=1)
+
     def test_early_topic(self):
         build = fixed_update_image.compile_runtime
         for base, pct in ((3, 20), (2**160, 0)):
@@ -338,7 +365,13 @@ class MoveLayout(unittest.TestCase):
                 early = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
                                                            compact_debits=True, fuse_widths=True, compact_indexed=True,
                                                            compact_pairs=True, early_topic=True)
-                topic_savings = [a - b for a, b in zip(measured, exercise(early.code), strict=True)]
+                early_gas = exercise(early.code)
+                sized = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
+                                                           compact_debits=True, fuse_widths=True, compact_indexed=True,
+                                                           compact_pairs=True, early_topic=True, size_keys=True)
+                size_savings = [a - b for a, b in zip(early_gas, exercise(sized.code), strict=True)]
+                self.assertEqual(size_savings, [1, 1, 1, 4, 4, 4] if n == 100 else [0, 0, 0, 3, 3, 3])
+                topic_savings = [a - b for a, b in zip(measured, early_gas, strict=True)]
                 self.assertEqual(topic_savings, [0, 0, 0, 3 if n == 100 else 0, 0, 0])
                 deltas = [a - b for a, b in zip(measured, baseline, strict=True)]
                 self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, -4, -6, -22, -22])

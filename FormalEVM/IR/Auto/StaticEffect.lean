@@ -142,6 +142,10 @@ private theorem EmitOp.staticFault {op : EmitOp} {tail : List Nat → Storage.St
     split at proof <;> try contradiction
     refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok]
+  case msize =>
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact (cont _ _ _ proof).pureOp (payload_msize ok) (by decide) (by simp; omega)
   case hashPair =>
     rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
     rcases ws with _|⟨a,_|⟨b,_|⟨_,_⟩⟩⟩ <;> try contradiction

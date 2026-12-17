@@ -21,6 +21,24 @@ POOL = EXAMPLES / "Pool.json"
 
 
 class TestProject(unittest.TestCase):
+    def test_memory_profile(self):
+        for guided in (True, False):
+            expected = project.automatic_profiles(guided, guard=True)
+            self.assertNotIn("size_keys", expected["providers"])
+            expected["providers"]["size_keys"] = True
+            self.assertEqual(project.automatic_profiles(guided, memory=True), expected)
+        self.assertEqual(project.profiles({"providers": {"sizeKeys": True}}),
+                         {"providers": {"size_keys": True}})
+        spec = {k: str(EXAMPLES / v) for k, v in json.loads(MARKET.read_text()).items()}
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "project.json"
+            source.write_text(json.dumps(dict(spec, optimization="auto-memory")))
+            self.assertEqual(project.read(source).profiles, project.automatic_profiles(False, memory=True))
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            project.profiles({"providers": {"sizeKeys": 1}})
+        with self.assertRaisesRegex(ValueError, "unsupported client"):
+            project.profiles({"client": {"sizeKeys": True}})
+
     def test_guard_profile(self):
         plan = project.read(EXAMPLES / "MarketGuard.json")
         self.assertTrue(plan.guided)

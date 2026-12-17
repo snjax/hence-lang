@@ -488,7 +488,7 @@ class MoveLayout:
     early_topic: bool = False
 
 
-def joint_moves(rows):
+def joint_moves(rows, *, size_keys=False):
     """Merge the two checked balance writes and LOG across different memory frames."""
     uses = {}
     for name, row in rows.items():
@@ -508,7 +508,8 @@ def joint_moves(rows):
         joins[direct] = MoveLayout((label, True))
         joins[delegated] = MoveLayout((label, False))
         # DUP3 instead of PUSH0/1, SWAP2, DEST and one PUSH + JUMP.
-        costs[direct], costs[delegated] = -5, -15
+        # MSIZE costs the same as PUSH0 on the direct path.
+        costs[direct], costs[delegated] = -5 + int(size_keys), -15
     return joins, costs
 
 
@@ -575,7 +576,7 @@ def joint_replies(rows, joins, *, early_topic=False):
     return shared, gains | dict.fromkeys(grants, -12 if early_topic else -15)
 
 
-def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
+def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size_keys):
     # Keep [dst, src, (offset, size), amount] bottom first. A zero
     # delegated move did not populate the hash scratch space, so its
     # event starts at 0. Each branch reaches the LOG with its own offset.
@@ -621,13 +622,15 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
         # check the debit and then credit the updated slot.
         for depth, op in ((src, _debit(reject, compact)), (src+1, f"{checked.GUARDS['ADD!']} {reject}")):
             emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {op} SWAP1 SSTORE")
+    # A LOG word is appended at the end of the hash scratch area. Even a
+    # shared tail sees the right offset (zero on the path skipping KECCAK).
     if early_grant:
-        emit(f"DUP2 STORE @{reply[0]} JUMP")
+        emit(f"{'MSIZE' if size_keys else 'DUP2'} STORE @{reply[0]} JUMP")
         return
     if zero:
         emit(f"{zero}: DEST")
     if framed:
-        emit(f"DUP3 STORE {log['tag']}")
+        emit(f"{'MSIZE' if size_keys else 'DUP3'} STORE {log['tag']}")
         if reply:
             label, first = reply
             if not first:
@@ -640,7 +643,8 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
             emit("SWAP2")
         emit(f"LOG3 {done}")
     else:
-        emit_effects(row, emit, reject, done, event, planned=[f"{offset} STORE", event_tail(log, offset)])
+        start = "MSIZE" if size_keys and offset else offset
+        emit_effects(row, emit, reject, done, event, planned=[f"{start} STORE", event_tail(log, offset)])
 
 
 class Updates:
@@ -661,12 +665,12 @@ class Updates:
         return [name for name, row in self.rows.items() if row["replay"] == mode]
 
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
-             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=False):
+             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=False, size_keys=False):
         """arm inserts the ABI gate, supplied width checks, then TSTORE."""
         row = self.rows[name]
         arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
         if retain_indexed and indexed_log(row):
-            _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient)
+            _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys)
             return
         if "pairBase" in row:
             _pair_effects(row, emit, reject)

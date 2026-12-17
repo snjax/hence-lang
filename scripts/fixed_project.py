@@ -46,11 +46,12 @@ def profiles(spec, *, base=Path()):
             fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets", "compactSequences", "guardArgs"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
-                           "compactPairs", "placeGetters", "earlyTopic"))
+                           "compactPairs", "placeGetters", "earlyTopic", "sizeKeys"))
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
         for flag, arg in (("placeMethods", "place_methods"), ("mixedJumps", "mixed_jumps"),
+                          ("sizeKeys", "size_keys"),
                           ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("borrowTargets", "borrow_targets"), ("minimaxDispatch", "minimax_dispatch"),
@@ -92,12 +93,13 @@ def profiles(spec, *, base=Path()):
     return result
 
 
-def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False):
+def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False):
     """Use the linked layout search without asking the author to pick EVM encodings.
 
     Only local, certified pair providers can omit the entry guard. A client can
     have outbound calls even if the recorded workload never reached one.
     """
+    guard = guard or memory
     entry = entry or guard
     common = dict(mixed_jumps=True, place_methods=True)
     if entry:
@@ -115,6 +117,8 @@ def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, gua
                      compact_indexed=True, compact_pairs=True, place_getters=True)
     if entry:
         providers["early_topic"] = True
+    if memory:
+        providers["size_keys"] = True
     return dict(client=client, providers=providers)
 
 
@@ -167,7 +171,8 @@ def read(source):
     minimax = spec.get("optimization") == "auto-minimax"
     compact = spec.get("optimization") == "auto-compact"
     entry = spec.get("optimization") == "auto-entry"
-    guard = spec.get("optimization") == "auto-guard"
+    memory = spec.get("optimization") == "auto-memory"
+    guard = memory or spec.get("optimization") == "auto-guard"
     auto = guard or entry or minimax or compact or spec.get("optimization") == "auto"
     hints = {} if auto else profiles(spec.get("optimization", {}), base=source.parent)
     history, guided = None, False
@@ -210,7 +215,7 @@ def read(source):
                 raise ValueError("duplicate set of proof obligations after inferring history scope")
             seen.append(option)
     if auto:
-        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard)
+        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard, memory=memory)
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

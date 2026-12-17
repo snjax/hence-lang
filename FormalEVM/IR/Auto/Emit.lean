@@ -11,7 +11,7 @@ set_option maxRecDepth 12000
 
 inductive EmitOp where
   | next (op : Op)
-  | store | clock | xor | bor | shl | hashPair
+  | store | clock | xor | bor | shl | hashPair | msize
   | dup (n : Nat) | swap (n : Nat)
   | mstore | log (topics : Nat) | logFrom (topics start : Nat)
   | go (dest : Nat)
@@ -26,6 +26,7 @@ def EmitOp.check (c : Bytes) (labels : List Nat) (pc : Nat) : EmitOp → Bool
   | .xor => Region.sees c pc [.op 24]
   | .bor => Region.sees c pc [.op 23]
   | .shl => Region.sees c pc [.op 27]
+  | .msize => Region.sees c pc [.op 89]
   | .hashPair => Region.sees c pc [.op 32]
   | .dup n => Region.sees c pc [.op (n-1+128)] && decide (1 ≤ n ∧ n ≤ 16)
   | .swap n => Region.sees c pc [.op (n+143)] && decide (1 ≤ n ∧ n ≤ 16)
@@ -59,6 +60,8 @@ def EmitOp.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat)
     if xs.length < 1024 then tail ((x ||| y)::xs) t ws else False
   | .shl, x::y::xs, t, ws =>
     if xs.length < 1024 then tail ((if x < 256 then (y <<< x)%modulus else 0)::xs) t ws else False
+  | .msize, xs, t, ws =>
+    if xs.length < 1024 then tail (32*ws.length::xs) t ws else False
   | .hashPair, off::n::xs, t, [a,b] =>
     if off = 0 ∧ n = 64 ∧ xs.length < 1024 then
       tail (keccak (EVM.write 32 a ++ EVM.write 32 b)::xs) t [a,b]
@@ -97,6 +100,12 @@ def Emit.eval (data : Nat → Nat) (i : Input) (e : Storage.Env) (time : Nat) (Q
 variable {held ack : Bool} {j : State} {f : World.Frame} {pc : Nat} {xs ws : List Nat}
     {t : Storage.State} {Q : LocalPost} {ops : Emit}
 
+theorem payload_msize {c : Bytes} {i : Input} {ws xs : List Nat} {pc : Nat}
+    (seen : (c[pc]?.getD 0).toNat = 89) :
+    EVM.step c i ⟨pc,xs,payload ws⟩ = .next 2 ⟨pc+1,32*ws.length::xs,payload ws⟩ := by
+  simp only [EVM.step,seen,payload_size,show EVM.words (32*ws.length) = ws.length by
+    unfold EVM.words; omega]
+
 theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (rw : f.readOnly = false)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
@@ -131,6 +140,10 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     split at proof <;> try contradiction
     refine (cont _ _ _ proof).pureOp (g := 3) ?_ (by decide) (by simp; omega)
     simp only [EVM.step,ok]
+  case msize =>
+    rw [eval] at proof
+    split at proof <;> try contradiction
+    exact (cont _ _ _ proof).pureOp (payload_msize ok) (by decide) (by simp; omega)
   case hashPair =>
     rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
     rcases ws with _|⟨a,_|⟨b,_|⟨_,_⟩⟩⟩ <;> try contradiction

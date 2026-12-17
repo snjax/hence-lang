@@ -7,7 +7,7 @@ open EVM WP
 set_option maxHeartbeats 1200000
 
 def safe : EmitOp → Bool
-  | .next _ | .go _ | .mstore | .bor | .shl | .hashPair => true
+  | .next _ | .go _ | .mstore | .bor | .shl | .hashPair | .msize => true
   | _ => false
 
 def check (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
@@ -85,6 +85,11 @@ theorem priced (scan : jumpdests c = labels) (ok : check c labels ops pc = true)
         ?_) ⟨by decide,?_⟩)) proof
       · simp only [EVM.step,seen]; rfl
       · simp; omega
+    case msize =>
+      rw [EmitOp.eval] at proof
+      split at proof <;> try contradiction
+      exact ih (ws := ws) rest (p.fixed (Storage.one (g := 2) (Storage.step_next (payload_msize seen))
+        ⟨by decide,by simp; omega⟩)) proof
     case hashPair =>
       rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
       rcases ws with _|⟨a,_|⟨b,_|⟨_,_⟩⟩⟩ <;> try contradiction

@@ -76,6 +76,11 @@ def scan(code, pc, stack, *, visited, fuel, terminal, ops, effects, query=False,
             if not 0 <= nxt < len(code) or code[nxt] != 0x5b:
                 raise ValueError(f"invalid jump at pc {pc}")
             hint = f".go {nxt}"
+        elif op == 0x59:
+            # The append-only emitter tracks full words. Lean reconstructs
+            # this length independently from the executed memory operations.
+            stack.append(size)
+            hint = ".msize"
         elif op == 0x20:
             if size != 64 or stack[-2:] != [64, 0]:
                 raise ValueError(f"expected KECCAK over two words at pc {pc}")

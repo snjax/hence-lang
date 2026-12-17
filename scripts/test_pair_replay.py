@@ -46,12 +46,13 @@ def regression(ns, program, grant, spend, unlimited):
     assert set(pair_ids) == {grant, spend}
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
-    def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, pairs=False, expected=100):
+    def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, pairs=False,
+                      size_keys=False, expected=100):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
             expected_calls=expected, creation_plan=plan, compact_debits=compact,
-            fuse_widths=fuse, compact_indexed=indexed, compact_pairs=pairs)
+            fuse_widths=fuse, compact_indexed=indexed, compact_pairs=pairs, size_keys=size_keys)
 
     def trace(image, name):
         i = pair_ids[name]
@@ -99,6 +100,19 @@ example : {prop} (pick {methods_ref} [{pair_ids[name]}]) {label} ∨ True := by
     swapped = deepcopy(updates)
     swapped.rows[spend]["tests"][0][0] = "sub" if unlimited else "subFinite"
     request += reject("wrongPolicy", spend, compile_image(swapped))
+    sized = compile_image(compact=True, fuse=True, indexed=True, pairs=True, size_keys=True)
+    paths = [trace(sized, name) for name in pair_ids]
+    assert all(t.count(".msize") >= 3 for t in paths)
+    request += f"""
+def sizedFlows : List WidthGuard.Trace := [{', '.join(paths)}]
+theorem sizedKeys : {prop} (pick {methods_ref} {list(pair_ids.values())}) sizedFlows := by
+  {TACTIC}
+#print axioms sizedKeys
+"""
+    # Keep MSIZE but shift by one bit too little, changing the key space.
+    pc = sized.code.index(bytes.fromhex("2059609b1b17"), sized.body_pc[pair_ids[grant]]) + 3
+    wrong = replace(sized, code=sized.code[:pc] + bytes([154]) + sized.code[pc+1:])
+    request += reject("wrongSizeShift", grant, wrong)
     fused = compile_image(fuse=True)
     path = trace(fused, spend)
     assert path.startswith("⟨[⟨.pair 4 36,160⟩]")
@@ -127,7 +141,7 @@ theorem compact : {prop} (pick {methods_ref} [{pair_ids[spend]}]) short := by
         # Replace each unsigned underflow check by the opposite comparison.
         # The syntactically valid raw operations still have to match the DSL.
         debit = v.fixed_updates._debit
-        with patch.object(v.fixed_updates, "_debit", lambda r, c: debit(r, c).replace(" LT ", " GT ")):
+        with patch.object(v.fixed_updates, "_debit", lambda r, c, **opts: debit(r, c, **opts).replace(" LT ", " GT ")):
             request += reject("wrongDebit", spend, compile_image(compact=True))
         indexed = compile_image(compact=True, fuse=True, indexed=True, pairs=True)
         paths = {name: trace(indexed, name) for name in pair_ids}

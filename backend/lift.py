@@ -63,7 +63,7 @@ def _direct_write(code, pc):
         if 0x60 <= op <= 0x7f:
             pc += op - 0x5f
         elif (op not in OPS and op not in EFFECTS and not 0x80 <= op <= 0x9f
-              and op not in (0x17, 0x1b, 0x20, 0x52)):
+              and op not in (0x17, 0x1b, 0x20, 0x52, 0x59)):
             return False
         pc += 1
     return False
@@ -136,7 +136,7 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
             hint = lift_emit.shuffle(out, op, pc)
             step = f".pre ({hint})" if effects else hint
             return f"({step} {walk(pc + 1, tuple(out), seen)})"
-        if effects and (op == 0x52 or 0xa0 <= op <= 0xa4):
+        if effects and (op in (0x52, 0x59) or 0xa0 <= op <= 0xa4):
             hint, used = lift_emit.scan(code, pc, stack, visited=() if kernels else visited, fuel=left + 1,
                                         terminal=terminal, ops=OPS, effects=EFFECTS, reject=REJECT,
                                         calculation=calculation if memory_arithmetic else None)

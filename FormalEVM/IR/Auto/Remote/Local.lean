@@ -203,6 +203,10 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
       rw [List.take_append_drop] at step
       exact ((cont _ _ _ proof rfl).localOp step (by simp) (by omega) lim).weaken
         (by simp [emitLimit])
+  case msize =>
+    rw [EmitOp.eval] at proof
+    split at proof <;> try contradiction
+    exact (cont _ _ _ proof rfl).pureOp (g := 2) (payload_msize ok) (by decide) (by simp; omega)
   case hashPair =>
     rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
     rcases ws with _|⟨a,_|⟨b,_|ws⟩⟩ <;> try contradiction

@@ -77,7 +77,7 @@ def emitWords (words : Nat) : EmitOp → Nat
 def emitLimit (words : Nat) : EmitOp → Nat
   | .next op => op.maxGas
   | .store => 22100
-  | .clock => 2
+  | .clock | .msize => 2
   | .go _ => 8
   | .log k => 375 + 375*k + 8*(32*words)
   | .logFrom k start => 375 + 375*k + 8*(32*(words-start))
