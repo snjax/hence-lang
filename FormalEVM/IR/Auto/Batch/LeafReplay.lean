@@ -25,6 +25,28 @@ def Source.runtime : Source → DSL.Contract
   | .contract c => c
   | .bounded p => p.runtime
 
+/-- Use the entire published ABI, even when the local replay profile
+    deliberately omits a writer that can query another contract. -/
+def Source.functions : Source → List DSL.Signature
+  | .contract c => c.abi.functions
+  | .bounded p => p.abi.functions
+
+/-- Both supported source languages have named entry points only, with
+    no implicit receive or fallback. Reject reserved declarations as well.
+    A disabled method, a malformed source declaration or a dynamic input
+    is never a static ABI miss. Keep the Solidity trailing-byte convention. -/
+def Source.staticMiss (p : Source) (f : Frame) : Bool :=
+  let abi := p.functions
+  if f.value != 0 || abi.any (fun h =>
+      h.name.isEmpty || h.name == "fallback" || h.name == "receive") then false
+  else if f.data.length < 4 then true
+  else
+    match abi.filter (fun h => EVM.methodID h.canonical == EVM.read 4 f.data) with
+    | [] => true
+    | [h] => h.valid && (f.data.length < 4 + 32 * h.inputs.length ||
+        !h.accepts (decode h.inputs.length (f.data.drop 4)))
+    | _ => false
+
 structure Model where
   image : Nat
   program : Source
@@ -144,10 +166,7 @@ def create (m : Model) (sender owner : Address) (input : Bytes) (logs : List EVM
     Except String Instance := do
   if !input.isEmpty then throw "expected a specialized leaf constructor"
   let rs := routes m.program m.staticQueries
-  let abi := match m.program with
-    | .contract c => c.abi
-    | .bounded b => b.abi
-  let allTags := abi.functions.map fun sig => EVM.methodID sig.canonical
+  let allTags := m.program.functions.map fun sig => EVM.methodID sig.canonical
   if !m.program.runtime.valid || !allTags.Nodup then throw "invalid leaf program"
   let book ← match m.program with
     | .contract c => do
@@ -174,23 +193,29 @@ private def stringResult (field : DSL.Bounded.Field) (s : Book) : Except String 
   return EVM.write 32 32 ++ EVM.write 32 n ++ data.take (32 * ((n + 31) / 32))
 
 def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Storage.Log)
-    (children : StaticQueries.Children := []) :
-    Except String Instance := do
-  if f.value != 0 || f.data.length < 4 then throw "unsupported leaf envelope"
-  let some route := i.dispatch.lookup (EVM.read 4 f.data) | throw "unsupported leaf selector"
+    (children : StaticQueries.Children := []) (writes : FrameReplay.Writes := {})
+    (observed : List Observation := []) : Except String Instance := do
+  let clean := result == .reverted [] && logs.isEmpty && children.isEmpty && observed.isEmpty &&
+    writes.persistent.isEmpty && writes.transient.isEmpty
+  let reject (reason : String) : Except String Instance := do
+    if !i.model.program.staticMiss f then throw reason
+    if !clean then throw "malformed leaf did not revert cleanly"
+    return i
+  if f.value != 0 || f.data.length < 4 then return ← reject "unsupported leaf envelope"
+  let some route := i.dispatch.lookup (EVM.read 4 f.data) | reject "unsupported leaf selector"
   if !children.isEmpty && !i.model.staticQueries then throw "unexpected leaf child"
   let queries := if children.isEmpty then none else some (f,children)
   match route with
   | .method m =>
-    if f.data.length < 4 + 32 * m.inputs.length then throw "short leaf calldata"
+    if f.data.length < 4 + 32 * m.inputs.length then return ← reject "short leaf calldata"
     let args := decode m.inputs.length (f.data.drop 4)
+    if !m.toSignature.accepts args then return ← reject "invalid leaf arguments"
     let book ← applyPlan i.model.program.runtime f.owner i.book m
       {sender := f.sender.val,args,static := f.readOnly} result logs queries
     return {i with book}
   | .writer a =>
     let some args ← StaticQueries.decode a (f.data.drop 4) | do
-      if result != .reverted [] || !logs.isEmpty || !children.isEmpty then
-        throw "malformed writer did not revert cleanly"
+      if !clean then throw "malformed writer did not revert cleanly"
       return i
     let book ← applyPlan i.model.program.runtime f.owner i.book a.method
       {sender := f.sender.val,args,static := f.readOnly} result logs queries
@@ -215,7 +240,7 @@ def visit : Nat → Books → FrameReplay.Node → Except String Books
       let before := entry.ledger.state.logs
       let after := o.pending.ledger.state.logs
       if after.take before.length != before then throw "prior journal changed"
-      let updated ← invoke i f o.exit (after.drop before.length) children
+      let updated ← invoke i f o.exit (after.drop before.length) children writes o.observed
       next := (f.owner, updated) :: books.filter (·.1 != f.owner)
     else
       for (kind,child) in children do
