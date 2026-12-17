@@ -2,7 +2,7 @@
 import FormalEVM.CurveLP.Arguments
 import FormalEVM.CurveLP.Layout
 import FormalEVM.DSL.CurveLP.Metadata
-import FormalEVM.IR.Auto.TextRefinement
+import FormalEVM.IR.Auto.TextExecution
 
 namespace FormalEVM.CurveLP
 open EVM IR.Auto
@@ -47,14 +47,25 @@ theorem textBinding : textSource.Bound textLayout := by
   · exact (DSL.CurveLP.set_name_iff valid caller.isLt hx hy).mpr (by
       simp [DSL.CurveLP.renameResult,DSL.CurveLP.ownerEffect,textSource])
 
-def InstalledText (image : Bytes) := textSource.Success image (Accepts .set_name)
+theorem textErrors : textSource.Rejects := by
+  intro s x y caller ro r valid hx hy denied
+  apply (DSL.CurveLP.set_name_iff valid caller.isLt hx hy).mpr
+  rcases denied with failed | static
+  · simp [DSL.CurveLP.renameResult,DSL.CurveLP.ownerEffect,textSource,failed]
+  · rw [static]
+    by_cases bad : r ≠ .returned caller.val <;>
+      simp [DSL.CurveLP.renameResult,DSL.CurveLP.ownerEffect,textSource,bad]
+
+def InstalledText (image : Bytes) :=
+  textSource.Complete textLayout image (Accepts .set_name) readCost setupCost storageBudget
 
 theorem installedText : InstalledText code := by
   have rd := installedArguments
   have wr := installedWrites
   unfold InstalledArguments at rd
   unfold InstalledWrites at wr
-  exact Dynamic.TextSource.prove textBinding rd wr textSlots
+  exact ⟨Dynamic.TextSource.prove textBinding rd wr textSlots,textErrors,
+    storageEffect,textSlots,Dynamic.TextSource.execute textBinding rd wr⟩
 
 attribute [irreducible] InstalledText
 

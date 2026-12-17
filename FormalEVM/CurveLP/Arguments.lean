@@ -312,4 +312,7 @@ theorem installedWrites : InstalledWrites code := by
 
 attribute [irreducible] InstalledWrites
 
+def readCost := price .set_name + 214
+def setupCost : Nat := 29
+
 end FormalEVM.CurveLP

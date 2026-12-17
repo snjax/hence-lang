@@ -129,6 +129,11 @@ def _query(method, action, code, pc, price, count, query, caller_reject, writer)
     if caller_reject is not None:
         fragments, guard = _guard(code, load+3, caller_reject, names, cases, spec, writer)
         path += "\n" + fragments
+        if writer:
+            guard += f"""
+def readCost := price .{method} + {price}
+def setupCost : Nat := {fee}
+"""
     return path, f"""
 def InstalledQuery (image : EVM.Bytes) : Prop :=
   Dynamic.InstalledQuery {spec}

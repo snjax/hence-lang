@@ -19,7 +19,7 @@ def render(contract, dsl, method, action, *, fields=("title", "ticker"),
 import FormalEVM.{contract}.Arguments
 import FormalEVM.{contract}.Layout
 import FormalEVM.{dsl}.Metadata
-import FormalEVM.IR.Auto.TextRefinement
+import FormalEVM.IR.Auto.TextExecution
 
 namespace FormalEVM.{contract}
 open EVM IR.Auto
@@ -64,14 +64,25 @@ theorem textBinding : textSource.Bound textLayout := by
   · exact ({dsl}.{method}_iff valid caller.isLt hx hy).mpr (by
       simp [{dsl}.{action}Result,{dsl}.ownerEffect,textSource])
 
-def InstalledText (image : Bytes) := textSource.Success image (Accepts .{method})
+theorem textErrors : textSource.Rejects := by
+  intro s x y caller ro r valid hx hy denied
+  apply ({dsl}.{method}_iff valid caller.isLt hx hy).mpr
+  rcases denied with failed | static
+  · simp [{dsl}.{action}Result,{dsl}.ownerEffect,textSource,failed]
+  · rw [static]
+    by_cases bad : r ≠ .returned caller.val <;>
+      simp [{dsl}.{action}Result,{dsl}.ownerEffect,textSource,bad]
+
+def InstalledText (image : Bytes) :=
+  textSource.Complete textLayout image (Accepts .{method}) readCost setupCost storageBudget
 
 theorem installedText : InstalledText code := by
   have rd := installedArguments
   have wr := installedWrites
   unfold InstalledArguments at rd
   unfold InstalledWrites at wr
-  exact Dynamic.TextSource.prove textBinding rd wr textSlots
+  exact ⟨Dynamic.TextSource.prove textBinding rd wr textSlots,textErrors,
+    storageEffect,textSlots,Dynamic.TextSource.execute textBinding rd wr⟩
 
 attribute [irreducible] InstalledText
 
