@@ -119,6 +119,23 @@ theorem branchInsist {p : Prop} [Decidable p] {yes no : Trace} {msg : String}
       ((DSL.Fixed.insist p msg).bind k) := by
   by_cases h : p <;> simp only [DSL.Fixed.insist,h,ite_true,ite_false,DSL.Fixed.Flow.bind] <;> assumption
 
+/-- A typed guard may reach its denial edge only with representable arguments.
+    Make this an explicit proof obligation even if the runtime outcome is empty. -/
+theorem branchRequireOr {p : Prop} [Decidable p] {yes no : Trace} {decl : ErrorDecl}
+    {values : List Nat} {k : Unit → DSL.Fixed.Flow (Result σ)}
+    (ok : yes.eval data i e clock logs Q xs t ws (k ()))
+    (fit : ¬p → decl.accepts values = true)
+    (denied : ∀ h : ¬p, no.eval data i e clock logs Q xs t ws
+      (.reason (.custom decl values (fit h)))) :
+    Trace.eval data i e clock logs Q (if p then yes else no) xs t ws
+      ((DSL.Fixed.requireOr p decl values).bind k) := by
+  unfold DSL.Fixed.requireOr
+  by_cases h : p
+  · rw [ite_eq_left h, ite_eq_left h]
+    exact ok
+  · rw [ite_eq_right h, ite_eq_right h, dite_eq_left (fit h)]
+    exact denied h
+
 /-- Keep storage offsets small while suppressing reduction of every 256-bit power. -/
 theorem shortIndex {k : Nat} (small : k < 65536) : k % 2^256 = k :=
   Nat.mod_eq_of_lt (Nat.lt_trans small (by decide +kernel))
