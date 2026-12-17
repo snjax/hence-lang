@@ -159,6 +159,7 @@ class Dispatch(unittest.TestCase):
             getters(range(1, 65), call_weights={"g0": 1, "g1": 3, "0x000000ff": 2}),
             getters(range(1, 16), expected_calls=10000),
             getters([0, 2, 3], call_weights={"g0": 1}),
+            getters(SHORT[:3], minimax_dispatch=True, call_weights={"g0": 100, "0x10000001": 4}),
             getters(range(1, 17), expected_calls=3000, place_methods=True,
                     call_weights={f"g{i}": 1 for i in range(4)}),
         )):
@@ -305,6 +306,53 @@ class Dispatch(unittest.TestCase):
             getters(tags, match_code=placed.code[:-1] + bytes([placed.code[-1] ^ 1]))
         with self.assertRaises(ValueError):
             getters(tags, place_methods=1, **profile)
+
+    def test_minimax_dispatch(self):
+        # Ensure the profile only influences compilation. The three-method
+        # table loses on average at any volume, yet improves the final hit.
+        for tags, peak in ((SHORT[:2], 55), (SHORT[:3], 68), (range(1, 9), 68),
+                           (range(1, 24), 74), (range(1, 65), 96)):
+            out = getters(tags, minimax_dispatch=True, call_weights={"g0": 100, "0x10000001": 4})
+            self.assertEqual(fixed_dispatch.worst(out.dispatch_tags, out.mode, out.encoding), peak)
+            self.assertEqual(getters(tags, match_code=out.code), out)
+            if len(tags) == 3:
+                self.assertEqual(getters(tags, expected_calls=10000).encoding, "linear8")
+                self.assertEqual(out.encoding, "absolute")
+                for pc in (3, 11, 49, len(out.code)-1):
+                    with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                        getters(tags, match_code=out.code[:pc] + bytes([out.code[pc] ^ 1]) + out.code[pc+1:])
+        with self.assertRaises(ValueError):
+            getters(SHORT, minimax_dispatch=1)
+        with self.assertRaisesRegex(ValueError, "only applies when building"):
+            getters(SHORT, match_code=out.code, minimax_dispatch=True)
+        with self.assertRaisesRegex(ValueError, "--zero-transfer-percent requires"):
+            getters(SHORT, minimax_dispatch=True, zero_transfer_percent=10)
+
+    @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for receipts")
+    def test_minimax_unknown(self):
+        sys.path.insert(0, str(ROOT / "experiment/erc20"))
+        import chain
+        with chain.anvil() as rpc:
+            base = {"from": rpc.call("eth_accounts")[0], "gas": hex(2_000_000)}
+            for n in (2, 8, 23, 64):
+                tags = list(range(1, n + 1))
+                out = getters(tags, minimax_dispatch=True)
+                create = "0x" + constructor.creation(out.code, [], []).hex()
+                addr = rpc.send(dict(base, data=create))["contractAddress"]
+                # One non-method selector per reachable chain, with
+                # non-zero and equal calldata charges. Include empty cells.
+                measured = []
+                for i in range(32):
+                    tag = 0x11111120 + i
+                    tx = dict(base, to=addr, data=f"0x{tag:08x}")
+                    failed = rpc.send(tx)
+                    self.assertEqual(failed["status"], "0x0")
+                    # Exclude intrinsic, lock check and JUMPDEST PUSH0 PUSH0 REVERT.
+                    charge = int(failed["gasUsed"], 16) - 21064 - 115 - 5
+                    counts = dict.fromkeys(tags, 0) | {tag: 1}
+                    self.assertEqual(charge, fixed_dispatch.routing(tags, out.mode, out.encoding, counts))
+                    measured.append(charge)
+                self.assertEqual(max(measured), fixed_dispatch.worst(tags, out.mode, out.encoding))
 
     def test_forecast(self):
         # Consecutive tags exercise the divisor-5 table with five pairs.

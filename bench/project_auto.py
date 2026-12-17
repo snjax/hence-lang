@@ -10,11 +10,14 @@ import project_pool as pp
 
 def measure(name, package):
     versions = pm.toolchain.activate()
-    market = name == "MarketAuto"
+    market = name.startswith("Market")
+    minimax = name.endswith("Minimax")
     folder = pm.OUT if market else pp.OUT
+    variant = "minimax" if minimax else "auto"
+    client = "fixed/auto-minimax" if minimax else "fixed/auto"
     source = pm.EXAMPLES / (name + ".json")
     plan = pm.fixed_project.read(source)
-    assert plan.guided and plan.profiles == pm.fixed_project.automatic_profiles(True)
+    assert plan.guided and plan.profiles == pm.fixed_project.automatic_profiles(True, minimax=minimax)
     paths, abis, project = pm.checked_images(package, plan, pm.liq.MARKET if market else pm.liq.SHARE)
     assert project["history"]["sha256"] == plan.history.digest
     images = {k: pm.fingerprints(pm.code(d)) for k, d in zip(pm.PARTS, paths, strict=True)}
@@ -33,18 +36,18 @@ def measure(name, package):
         deploy = groups["deployMarket"] + groups["deployToken"]
         total = sum(h.gas)
         summary = [["image", "client", "token", *groups, "deploy", "calls", "total"],
-                   [name, "fixed/auto", "fixed/auto", *groups.values(), deploy, total-deploy, total]]
+                   [name, client, "fixed/auto", *groups.values(), deploy, total-deploy, total]]
         # Keep measurement independent of the choice to package receipts later.
         meta = dict(images={name: images}, hardfork="Cancun", versions=versions,
                     historySHA256=pm.digest(saved), profileSHA256=plan.history.digest,
                     forecasts=project["history"]["forecasts"], compilerOptions=plan.profiles)
-        yield base / "auto", {"settings.tsv": pm.tsv(summary), "gas.tsv": pm.tsv(rows),
-                             "inputs.json": json.dumps(meta, indent=2, sort_keys=True) + "\n"}
+        yield base / variant, {"settings.tsv": pm.tsv(summary), "gas.tsv": pm.tsv(rows),
+                               "inputs.json": json.dumps(meta, indent=2, sort_keys=True) + "\n"}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=("MarketAuto", "PoolAuto"))
+    parser.add_argument("name", choices=("MarketAuto", "PoolAuto", "MarketMinimax", "PoolMinimax"))
     parser.add_argument("package", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")

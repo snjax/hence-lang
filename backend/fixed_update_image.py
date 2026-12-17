@@ -140,7 +140,7 @@ def _prefix(targets, mode, width, absolute, guarded=True, wide=()):
 
 
 def _link(body, methods, names, expected_calls, match_code, creation_plan, call_weights, guarded=True,
-          mixed_jumps=False, place_methods=False):
+          mixed_jumps=False, place_methods=False, minimax_dispatch=False):
     tags = [tag for tag, _, _ in methods.values()]
     if not tags or len(set(tags)) != len(tags):
         raise ValueError("expected distinct method selectors in a nonempty table")
@@ -187,7 +187,7 @@ def _link(body, methods, names, expected_calls, match_code, creation_plan, call_
     mismatch = match_code is not None and default[0] != match_code
     if fixed_dispatch.supported(len(tags)) and (expected_calls is not None or mismatch):
         return fixed_dispatch.choose(tags, default, assemble, creation_plan, expected_calls, match_code, weights,
-                                     guarded=guarded, hybrid=place_methods)
+                                     guarded=guarded, hybrid=place_methods, minimax=minimax_dispatch)
     if len(default[0]) > 24576:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     return default
@@ -418,7 +418,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
-                    share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False):
+                    share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
+                    minimax_dispatch=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -453,7 +454,13 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     borrow_targets reuses live addresses in the shared STATICCALL window.
     place_methods compares jump-delimited block placements and permits
     deeper indexed chains on skewed call mixes. Replay only needs match_code.
+    minimax_dispatch minimizes the worst selector path first, then the
+    usual forecast cost among eligible layouts with that same maximum.
     """
+    if type(minimax_dispatch) is not bool:
+        raise ValueError("expected a boolean minimax dispatch option")
+    if minimax_dispatch and match_code is not None:
+        raise ValueError("minimax dispatch only applies when building")
     if type(borrow_targets) is not bool:
         raise ValueError("expected a boolean borrow targets option")
     if type(place_getters) is not bool:
@@ -482,6 +489,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         raise ValueError("zero transfer percentage must be an integer from 0 to 100")
     if zero_transfer_percent and expected_calls is None and call_weights is None:
         raise ValueError("--zero-transfer-percent requires --expected-calls or --call-weight")
+    if minimax_dispatch and expected_calls is None and call_weights is None:
+        expected_calls = 0
     getters = getters or fixed.Getters(())
     reads = tuple(fixed_remote.Read.parse(r) for r in remotes) if remotes is not None else ()
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
@@ -511,7 +520,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
-                      reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets)
+                      reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
+                      minimax_dispatch)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -520,7 +530,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters, borrow_targets):
+            retire_formula, place_getters, borrow_targets, minimax_dispatch):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -548,7 +558,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         def link(body):
             def route(source):
                 return _link(source, methods, names, expected_calls, match_code, creation_plan,
-                             call_weights, guarded, mixed_jumps, place_methods)
+                             call_weights, guarded, mixed_jumps, place_methods, minimax_dispatch)
 
             if not place_methods and match_code is None:
                 return route(body)
@@ -572,7 +582,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             if match_code is not None:
                 return placed
             if fixed_dispatch.prefer_direct(original, placed, methods, creation_plan,
-                                            expected_calls, call_weights, {}):
+                                            expected_calls, call_weights, {}, minimax=minimax_dispatch):
                 return placed
             return original
 
@@ -607,7 +617,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 delta = {k: baseline.get(k, 0) + extra.get(k, 0) for k in baseline.keys() | extra.keys()}
                 gains = {k: delta.get(k, 0) - best_costs.get(k, 0) for k in best_costs.keys() | delta.keys()}
                 if best is None or fixed_dispatch.prefer_direct(
-                        best, linked, methods, creation_plan, expected_calls, call_weights, gains):
+                        best, linked, methods, creation_plan, expected_calls, call_weights, gains,
+                        minimax=minimax_dispatch):
                     best, best_costs = linked, delta
         for name, delta in best_costs.items():
             costs[name] = costs.get(name, 0) + delta
@@ -902,7 +913,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             continue
         difference = {name: gains.get(name, 0) - best.get(name, 0) for name in gains.keys() | best.keys()}
         if linked is None or fixed_dispatch.prefer_direct(
-                linked, choice, methods, creation_plan, expected_calls, call_weights, difference):
+                linked, choice, methods, creation_plan, expected_calls, call_weights, difference,
+                minimax=minimax_dispatch):
             linked, best = choice, gains
     if linked is None and match_code is None:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")

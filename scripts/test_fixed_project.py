@@ -53,6 +53,19 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project.read(source)
 
+    def test_minimax_profile(self):
+        for name in ("Market", "Pool"):
+            original = project.read(EXAMPLES / (name + "Auto.json"))
+            plan = project.read(EXAMPLES / (name + "Minimax.json"))
+            self.assertTrue(plan.guided)
+            self.assertEqual(plan.history.requests, original.history.requests)
+            self.assertEqual(plan.profiles["providers"], original.profiles["providers"])
+            self.assertEqual(plan.profiles["client"], original.profiles["client"] | {"minimax_dispatch": True})
+        for key in ("client", "providers"):
+            self.assertEqual(project.profiles({key: {"minimaxDispatch": True}}), {key: {"minimax_dispatch": True}})
+            with self.assertRaises(ValueError):
+                project.profiles({key: {"minimaxDispatch": 1}})
+
     def test_read_sharing_profile(self):
         self.assertEqual(project.profiles({"client": {"shareReads": False}}), {"client": {"share_reads": False}})
         for profile in ({"providers": {"shareReads": True}}, {"client": {"shareReads": 1}},

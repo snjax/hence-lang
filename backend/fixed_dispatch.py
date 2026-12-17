@@ -97,6 +97,19 @@ def routing(tags, mode, encoding, weights):
     return total
 
 
+def worst(tags, mode, encoding):
+    """Largest routing charge for any selector, down to (but excluding) its landing.
+
+    The final linear equality costs the same on a hit and on a miss. In
+    an occupied bucket a miss adds one PUSH + JUMP after the last comparison.
+    A four-byte non-method selector exists for each reachable bucket.
+    """
+    if encoding.startswith("linear"):
+        return 11 + 22 * len(tags)
+    _, misses, _ = bucket.costs(tags, False, mode, sized_arms=True)
+    return max(misses) - (6 if encoding == "absolute" else 0)
+
+
 def linear_widths(code, count, *, guarded=True):
     """Read only structural hints. Never trust a destination from this image."""
     pc = 10 if guarded else 5
@@ -156,22 +169,25 @@ def chain_order(tags, mode, *, weights=None, code=None, reference=None, guarded=
 
 def alternatives(tags, default, assemble, *, hybrid=False):
     yield default
-    if len(tags) <= 3:
+    # For three methods even a perfect table loses on uniform hits, but
+    # can beat the final linear comparison. A two-method chain always wins.
+    tiny = len(tags) <= 3
+    if tiny and not (hybrid and len(tags) == 3):
         return
     small = linear_fits(len(tags))
-    if small:
+    if small and not tiny:
         yield assemble("high", 1)
     # Include collisions as a middle ground between linear and perfect tables,
     # while bounding the extra work on any individual indexed hit. Larger
     # ABIs can trade selectors per bucket for fewer JUMPDESTs and less padding.
     depth = 2 if small and not hybrid else 8
     for mode in bucket.MODES:
-        if mode != default[1] and all(len(group) <= depth for group in
-                                      bucket.groups(tags, mode, sized_arms=True)):
+        if (tiny or mode != default[1]) and all(len(group) <= depth for group in
+                                                bucket.groups(tags, mode, sized_arms=True)):
             yield assemble(mode, 0)
 
 
-def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True, hybrid=False):
+def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, guarded=True, hybrid=False, minimax=False):
     """Choose by deployment + N * average routing gas, breaking ties by routing gas.
 
     During package verification, recover only the selector order and infer
@@ -182,7 +198,8 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
     # Compare short linear chains inside a bucket even for small ABIs
     # when a caller supplies a nonuniform profile. Uniform prices cannot
     # rule out a cheap small table that separates only the hot methods.
-    deep = match_code is not None or (hybrid and weights is not None)
+    check_peak = minimax or match_code is not None
+    deep = check_peak or (hybrid and weights is not None and len(tags) > 3)
     for image in alternatives(tags, default, assemble, hybrid=deep):
         code, mode, _, encoding, _ = image
         if len(code) <= 24576:
@@ -194,24 +211,36 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
         return deep and image != default and not image[3].startswith("linear") and any(
             len(group) > 2 for group in bucket.groups(tags, image[1], sized_arms=True))
 
-    # Keep previous tie-breaking and replay eligibility for archived layouts.
-    classic = ([row for row in options if not additional(row[2])]
+    # Preserve the historical tie-break even on replay, when the search
+    # also considers minimax-only layouts with three methods.
+    classic = ([row for row in options if row[2] == default or len(tags) > 3 and not additional(row[2])]
                if deep and linear_fits(len(tags)) else options)
 
-    def winner(n):
-        return min(classic, key=lambda row: (row[0] + n * row[1], row[1]))[2]
+    def winner(n, rows=classic):
+        return min(rows, key=lambda row: (row[0] + n * row[1], row[1]))[2]
 
-    def eligible(cost, hit, image):
-        # Keep the existing set of accepted small images. For wide ABIs
-        # a table that loses under uniform hits can win on the actual mix.
-        # Replay still requires an exact match of the locally rebuilt bytes.
-        if not linear_fits(len(tags)) or additional(image):
-            return True
+    def can_win(cost, hit, image, rows):
         # First integral N where this image beats all slower alternatives.
         # If a faster or tied one already wins there, it always will.
-        n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in classic if h > hit])
-        return winner(n) == image
+        n = max([0] + [-((d - cost) // (h - hit)) for d, h, _ in rows if h > hit])
+        return winner(n, rows) == image
 
+    # A table minimizing the longest chain can lose the uniform-cost
+    # comparison for every N. Admit its own canonical winners on replay.
+    fastest = []
+    if check_peak and linear_fits(len(tags)):
+        peaks = [worst(tags, image[1], image[3]) for _, _, image in options]
+        bound = min(peaks)
+        fastest = [row for row, peak in zip(options, peaks) if peak == bound]
+
+    def eligible(cost, hit, image):
+        if not linear_fits(len(tags)) or additional(image):
+            return True
+        return (can_win(cost, hit, image, classic)
+                or (bool(fastest) and can_win(cost, hit, image, fastest)))
+
+    if minimax and weights is None:
+        weights = dict.fromkeys(tags, 1)
     if weights is not None:
         # Sorting within each chain is optimal for its fixed layout.
         # No target or instruction width changes, so deployment cost is stable.
@@ -228,8 +257,9 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
                 image = assemble(image[1], int(linear), ranked)
             code, mode, _, encoding, order = image
             cost = routing(order, mode, encoding, weights)
-            ranked_options.append((volume * deployment(code, plan) + calls * cost, cost, image))
-        return min(ranked_options, key=lambda row: row[:2])[2]
+            peak = worst(order, mode, encoding) if minimax else 0
+            ranked_options.append((peak, volume * deployment(code, plan) + calls * cost, cost, image))
+        return min(ranked_options, key=lambda row: row[:3])[3]
     if calls is not None:
         return winner(calls)
     for row in options:
@@ -247,12 +277,18 @@ def choose(tags, default, assemble, plan, calls, match_code, weights=None, *, gu
     return None
 
 
-def prefer_direct(shared, direct, methods, plan, calls, weights, savings):
+def prefer_direct(shared, direct, methods, plan, calls, weights, savings, *, minimax=False):
     """Compare linked images, including the forecast's hit and miss paths.
 
     The savings are per completed method. A known selector that fails its
     argument/ETH checks earlier still counts as a hit for this estimate.
     """
+    if minimax:
+        # Different bodies can leave different headroom under EIP-170.
+        a = worst(shared[4], shared[1], shared[3])
+        b = worst(direct[4], direct[1], direct[3])
+        if a != b:
+            return b < a
     delta = deployment(direct[0], plan) - deployment(shared[0], plan)
     if calls is None and weights is None:
         # Do not spend extra bytes or deployment gas in the default profile.
