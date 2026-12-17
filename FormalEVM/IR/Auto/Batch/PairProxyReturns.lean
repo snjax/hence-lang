@@ -63,6 +63,19 @@ theorem insisted {p : Prop} [Decidable p] {msg : String}
   · trivial
   · exact ok
 
+/-- Even in a symbolic context the error buffer size depends only on arity. -/
+theorem typedGuard {p : Prop} [Decidable p] {decl : ErrorDecl} {values : List Nat}
+    (ok : 4 + 32 * values.length ≤ limit) :
+    FitsFlow limit (fun _ => True) (requireOr p decl values) := by
+  unfold requireOr
+  split
+  · trivial
+  · split
+    · apply reason
+      rw [failureBytes_custom_size]
+      exact ok
+    · trivial
+
 theorem optional {v : Option α} : FitsFlow limit (fun _ => True) (liftM v) := by
   cases v <;> trivial
 
@@ -140,6 +153,7 @@ macro "verify_reply_bound" : tactic =>
       | (with_reducible refine FitsFlow.bind ?_ (fun _ => ?_))
       | (with_reducible exact FitsFlow.required)
       | (with_reducible refine FitsFlow.insisted ?_)
+      | (with_reducible refine FitsFlow.typedGuard ?_)
       | (with_reducible exact FitsFlow.optional)
       | (with_reducible exact FitsFlow.read)
       | (with_reducible exact FitsFlow.sent)
