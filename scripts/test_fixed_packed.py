@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from test_fixed_dispatch import ROOT, getters
 import fixed_project
@@ -19,6 +20,29 @@ def table():
 
 
 class Packed(unittest.TestCase):
+    def test_multiple_moduli(self):
+        # Unknown selector 11 collides with 3 modulo 8, but is a cheap
+        # empty cell modulo 11. Search every divisor even with shared code.
+        weights = {f"g{i}": 10000 for i in range(len(TAGS))} | {"0x0000000b": 1000}
+        args = dict(guarded=False, packed_entry=True, call_weights=weights)
+        with patch.object(fixed_packed, "_source", wraps=fixed_packed._source) as blocks, \
+             patch.object(fixed_packed, "_relocate", wraps=fixed_packed._relocate) as trials, \
+             patch.object(fixed_packed, "divisors", wraps=fixed_packed.divisors) as searches:
+            result = getters(TAGS, **args)
+            self.assertEqual(searches.call_count, 1)
+            self.assertGreater(trials.call_count, blocks.call_count)
+        self.assertEqual((result.encoding, result.mode), ("packed", 11))
+        self.assertEqual(getters(TAGS, guarded=False, match_code=result.code), result)
+
+        variants = fixed_packed.variants
+
+        def independent(body, methods, names, moduli):
+            for n in moduli:
+                yield from variants(body, methods, names, (n,))
+
+        with patch.object(fixed_packed, "variants", independent):
+            self.assertEqual(getters(TAGS, **args), result)
+
     def test_forecast(self):
         out = table()
         self.assertEqual((out.encoding, out.mode), ("packed", 8))

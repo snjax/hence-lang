@@ -53,26 +53,39 @@ def _source(body, methods, names):
 
 
 def link(body, methods, names, n):
-    if any(tag % 256 == 0 for tag, _, _ in methods.values()):
-        return None
+    return next(variants(body, methods, names, (n,)), None)
+
+
+def variants(body, methods, names, moduli):
+    """Sort the entry blocks once. Relocate for each proposed table size."""
     tags = tuple(tag for tag, _, _ in methods.values())
-    if len({tag % n for tag in tags}) != len(tags):
-        return None
+    if any(tag % 256 == 0 for tag in tags):
+        return
+    moduli = [n for n in moduli if len({tag % n for tag in tags}) == len(tags)]
+    if not moduli:
+        return
     source = _source(body, methods, names)
     if source is None:
-        return None
+        return
     # Every method entry must be within 255 bytes of PC. Put long
     # fallthroughs and separate helpers behind the other entry points.
     groups = list(fixed_placement._blocks(source))
     if groups[-1][-1] not in ("JUMP", "STOP", "RETURN", "REVERT"):
-        return None
+        return
     labels = {v + ".landing:" for v in names.values()}
     groups.sort(key=lambda b: (b[0] not in labels, fixed_placement._measure(b, Counter())[0]))
-    source = [op for b in groups for op in b]
+    prepared = generate.Image([op for b in groups for op in b]).prepared()
+    for n in moduli:
+        image = _relocate(prepared, methods, names, tags, n)
+        if image is not None:
+            yield image
+
+
+def _relocate(prepared, methods, names, tags, n):
     pc = 14 + n
     # First rejection instruction is three bytes after PC.
     pre = bytes.fromhex("5f3560e01c") + bytes([95+n]) + bytes([3])*n + tail(n) + bucket.refusal(None)
-    data, pos, targets = bucket.fixed_layout(generate.Image(source), methods, pre, names, reject_pc=pc+3)
+    data, pos, targets = bucket.fixed_layout(prepared, methods, pre, names, reject_pc=pc+3)
     if len(data) > 24576 or max(targets.values()) > pc + 255:
         return None
     code = bytearray(pre + data[len(pre):])

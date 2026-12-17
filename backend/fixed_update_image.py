@@ -649,6 +649,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     # The baseline table depends on the validated selector order alone.
     # Keep this memo local; every alternative body is still linked and priced.
     choose_mode = cache(bucket.choose)
+    moduli = ()
+    if packed_entry and match_code is None:
+        weights = fixed_dispatch.profile(methods, call_weights) if call_weights is not None else None
+        moduli = tuple(fixed_packed.divisors(methods, weights))
 
     def candidate(lock_local, *, costs=None, windows=False, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -695,13 +699,11 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             if reverse_joint and (not packed_entry or literals):
                 return None
             original = None if reverse_joint else ordinary(body)
-            if packed_entry and not literals:
-                weights = fixed_dispatch.profile(methods, call_weights) if call_weights is not None else None
-                for n in fixed_packed.divisors(methods, weights):
-                    image = fixed_packed.link(body, methods, names, n)
-                    if image and (original is None or fixed_dispatch.prefer_direct(
+            if moduli and not literals:
+                for image in fixed_packed.variants(body, methods, names, moduli):
+                    if original is None or fixed_dispatch.prefer_direct(
                             original, image, methods, creation_plan, expected_calls, call_weights, {},
-                            minimax=minimax_dispatch, price_headers=price_headers)):
+                            minimax=minimax_dispatch, price_headers=price_headers):
                         original = image
             return original
 
