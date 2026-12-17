@@ -7,6 +7,7 @@ import lp
 from segments import render
 import dynamic_abi
 import storage_suffix
+import text_binding
 
 ROOT = lp.ROOT
 PROFILE = b"Curve.fi DAI/USDC/USDT", b"3Crv", 18, 0
@@ -207,6 +208,7 @@ def artifacts():
         writer="FormalEVM.CurveLP.RenameBlocks")
     yield "FormalEVM/CurveLP/RenameBlocks.lean", storage_suffix.render(
         "FormalEVM.CurveLP", rt, labels["commitName"], 2 * len(list(dynamic_abi.fields(RENAME))))
+    yield "FormalEVM/CurveLP/Text.lean", text_binding.render("CurveLP", "DSL.CurveLP", "set_name", "rename")
 
 
 if __name__ == "__main__":

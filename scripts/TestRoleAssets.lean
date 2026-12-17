@@ -25,7 +25,10 @@ example : CurveLP.InstalledGuard CurveLP.code :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.1
 
 example : CurveLP.InstalledWrites CurveLP.code :=
-  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2
+  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.1
+
+example : CurveLP.InstalledText CurveLP.code :=
+  delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.2.2
 
 example : NetworkRoles ThreePool.code ThreePool.Ready ThreePool.peerAddresses codes :=
   delivered.2.2.2.2.2.2.2.2.2.2.2.2.2.2
@@ -71,5 +74,22 @@ example {v : Calls.Visit} (effect : Calls.Movement CurveLP.External.profile live
   | leaf code _ _ =>
     have diff : CurveLP.code ≠ Token.code := by decide +kernel
     exact False.elim (diff (code.symm.trans erc))
+
+end FormalEVM.TestRoleAssets
+
+namespace FormalEVM.TestRoleAssets
+open IR.Auto.Dynamic
+
+-- Each slot must come from the layout. The inferred effect alone could
+-- otherwise silently follow a backend that writes a different slot.
+example : True := by
+  fail_if_success
+    have wrong : ({CurveLP.textLayout with first := CurveLP.symbolKey, second := CurveLP.nameKey}).Matches CurveLP.storageEffect 64 32 := by
+      apply TextLayout.check (by decide) (by decide)
+      intro i e s a b
+      rfl
+  trivial
+
+example : ({CurveLP.textLayout with first := CurveLP.extraKey}).apart = false := by decide +kernel
 
 end FormalEVM.TestRoleAssets
