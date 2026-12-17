@@ -17,11 +17,16 @@ example {ds roots : List Bundle.Item} {j : State} {xs : List Request}
   exact ⟨qs,k,ran,code,fun d mem pass => each d mem (quiet_stable seen pass)⟩
 
 private def counter : Bytes := [0x5f,0x54,0x60,1,0x01,0x5f,0x55,0]
-private def host : Bytes := [0x5f,0x5f,0x5f,0x5f,0x5f,0x60,100,0x5a,0xf1,0]
+private def host (owner : UInt8) : Bytes := [0x5f,0x5f,0x5f,0x5f,0x5f,0x60,owner,0x5a,0xf1,0]
+private def staticHost (owner : UInt8) : Bytes := [0x5f,0x5f,0x5f,0x5f,0x60,owner,0x5a,0xfa,0]
 private def world : State :=
   {ledger := {state := {}, code := fun a =>
-    if a = 100 then counter else if a = 200 then host else
-    if a = 201 then host.dropLast ++ [0x5f,0x5f,0xfd] else []}}
+    if a = 100 then counter else if a = 200 then host 100 else
+    if a = 201 then (host 100).dropLast ++ [0x5f,0x5f,0xfd] else
+    if a = 202 then staticHost 100 else if a = 203 then staticHost 101 else
+    if a = 101 then [0x5f,0x54,0] else
+    if a = 204 then host 102 else if a = 205 then host 101 else
+    if a = 102 then [0x5f,0x5f,0xfd] else []}}
 private def call (owner : Address) (keep := true) : Request :=
   {frame := ⟨owner,owner,300,0,[],100000,false⟩, keep, opening := some {}}
 private def playback (xs : List Request) :=
@@ -43,5 +48,34 @@ private def playback (xs : List Request) :=
 example : ¬Admits [] (fun _ _ => True) (fun _ _ => True) world [call 200] := by
   rintro ⟨_,mem,_⟩
   exact List.not_mem_nil mem
+
+private def visits (target : Address) (xs : List Request) :=
+  (driveJournal world xs).map fun (qs,k) =>
+    (quiet target qs, safeVisits target (fun _ => false) qs,
+      qs.flatMap fun (q : RecordedCall) =>
+        q.receipt.observed.map fun (o : Observation) => (o.frame.readOnly,o.exit.success),
+      k.ledger.state.current target 0)
+
+-- STATICCALL succeeds on SLOAD, fails on SSTORE. Neither writes the slot.
+#guard visits 101 [call 203] == some (false,true,[(true,true)],0)
+#guard visits 100 [call 202] == some (false,true,[(true,false)],0)
+-- Ordinary CALL reverts. The parent commits, preserving child storage.
+#guard visits 102 [call 204] == some (false,true,[(false,false)],0)
+-- A plain CALL to a getter still needs semantic evidence. The filter
+-- reports a candidate for the supplied rule, not evidence by itself.
+#guard visits 101 [call 205] == some (false,false,[(false,true)],0)
+#guard (driveJournal world [call 205]).map (fun (qs,_) =>
+  safeVisits 101 (fun f => f.sender == 205) qs) == some true
+-- A committed ordinary increment must not pass. A parent rollback or
+-- discard restores the slot even when the child itself succeeds.
+#guard visits 100 [call 200] == some (false,false,[(false,true)],1)
+#guard visits 100 [call 201,call 200 false] == some (true,true,[(false,true),(false,true)],0)
+
+-- Granting a selector never suffices without its semantic proof.
+example {ds qs k owner} {permit : Frame → Bool} (seen : ServiceNetwork.Observed ds qs k)
+    (pass : safeVisits owner permit qs = true) (rule : Preserves ds owner permit qs) :
+    Stable owner qs := by
+  fail_if_success exact static_stable seen pass
+  exact safe_stable seen pass rule
 
 end FormalEVM.TestServiceRoots

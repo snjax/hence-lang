@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.ServiceNetwork
-import FormalEVM.World.LeafHistory
+import FormalEVM.World.GateStatic
 
 /-! Interleave calls to any linked service roots in the same world. Code coverage
     and receipt production do not depend on storage independence. Projection
@@ -31,14 +31,6 @@ def quiet (owner : Address) (qs : List RecordedCall) : Bool :=
   qs.all fun q => q.frame.owner == owner || !q.keep || !q.receipt.exit.success ||
     q.receipt.observed.all fun o => o.frame.owner != owner
 
-private def frozen (owner : Address) (j : State) : LeafSpec Unit where
-  target := owner
-  accepts := fun _ => False
-  ready := fun k _ => k.ledger.state.current owner = j.ledger.state.current owner
-  post := fun _ _ _ _ _ => False
-  transport := fun before _ same => same.trans before
-  certify := fun _ _ _ denied => False.elim denied
-
 variable {ds roots : List Bundle.Item} {j k : State} {allowed check : Domain}
   {inputs : List Request} {qs : List RecordedCall} {owner : Address}
 
@@ -54,16 +46,134 @@ theorem freeCalls (fit : ∀ i ∈ inputs, i.frame.value = 0 ∧
     exact ⟨⟨by rw [zero]; exact Nat.zero_le _,fun _ => zero⟩,own,addr,ok _,trivial,
       fun _ _ => ih (fun _ h => fit _ (.tail _ h))⟩
 
+/-- Pure filter on the observed frames. Failed visits and entire static
+    subtrees cannot commit a write. Passing a writable child requires a
+    proof about its code in addition to this filter. -/
+def safeVisits (owner : Address) (permits : Frame → Bool) (qs : List RecordedCall) : Bool :=
+  qs.all fun q => q.frame.owner == owner || !q.keep || !q.receipt.exit.success ||
+    q.receipt.observed.all fun o => o.frame.owner != owner || !o.exit.success ||
+      o.frame.readOnly || permits o.frame
+
+/-- Needed only at the first entry into this owner from a different owner.
+    The initial slots can carry an established invariant. The admitted child
+    may execute arbitrary callbacks, whose effects its own rule must cover. -/
+def Preserves (ds : List Bundle.Item) (owner : Address) (permits : Frame → Bool)
+    (qs : List RecordedCall) : Prop :=
+  ∀ q ∈ qs, q.frame.owner ≠ owner → q.keep = true → q.receipt.exit.success = true →
+    ∀ {j : State} {f : Frame} {a : Outcome}, f.owner = owner → f.codeAt = f.owner →
+      f.readOnly = false → permits f = true → a.exit.success = true →
+      (∃ o ∈ q.receipt.observed, o.frame = f ∧ o.exit = a.exit) →
+      Coverage.Descendant q.entry q.frame j f →
+      j.ledger.state.current owner = q.entry.ledger.state.current owner →
+      Bundle.Applies ds j f a → Executed j f a →
+      a.pending.ledger.state.current owner = j.ledger.state.current owner
+
+/-- A rule about an installed image can be applied without a supplied child
+    receipt or a separate assertion about the code at its dynamic address. -/
+theorem Preserves.of_rule {d : Bundle.Item} {permits : Frame → Bool} (member : d ∈ ds)
+    (rule : ∀ q ∈ qs, q.frame.owner ≠ d.target → q.keep = true → q.receipt.exit.success = true →
+      ∀ {j : State} {f : Frame} {a : Outcome}, f.owner = d.target → Installed d.image j f →
+        f.readOnly = false → permits f = true → a.exit.success = true →
+        (∃ o ∈ q.receipt.observed, o.frame = f ∧ o.exit = a.exit) →
+        Coverage.Descendant q.entry q.frame j f →
+        j.ledger.state.current d.target = q.entry.ledger.state.current d.target →
+        run j f = some a → a.pending.ledger.state.current d.target = j.ledger.state.current d.target) :
+    Preserves ds d.target permits qs := by
+  intro q mem other keep ok j f a here direct rw pass good seen visit same linked child
+  have code := direct.trans here
+  have img : Installed d.image j f :=
+    ⟨direct,by rw [code,linked.1 d member],child.supported⟩
+  exact rule q mem other keep ok here img rw pass good seen visit same
+    (linked.2 d member code run (fun _ _ _ _ => rfl))
+
+private theorem ranChild {j : State} {f : Frame} {a : Outcome} (exec : Executed j f a) :
+    run j f = some a := by
+  obtain ⟨fuel,ran⟩ := exec.ran
+  rw [run,exec.supported]
+  exact (drive_eq j (start j f) (Nat.lt_succ_self _)
+    (Nat.lt_of_lt_of_le (Nat.lt_succ_self f.gas) (Nat.le_max_right fuel _))).trans
+    (drive_more ran (Nat.le_max_left _ _))
+
+private theorem foreignSlots {q : RecordedCall} {p : Process} {a : Outcome}
+    {permits : Frame → Bool} (tree : Watched (Bundle.Applies ds) j p a)
+    (verified : Preserves ds owner permits qs)
+    (pass : safeVisits owner permits qs = true)
+    (mem : q ∈ qs) (other : q.frame.owner ≠ owner)
+    (keep : q.keep = true) (ok : q.receipt.exit.success = true)
+    (away : p.env.owner ≠ owner)
+    (now : p.journal.ledger.state.current owner = q.entry.ledger.state.current owner)
+    (scope : a.observed ⊆ q.receipt.observed) (success : a.exit.success = true)
+    (reached : ∃ g, Coverage.Descendant q.entry q.frame j g ∧ Coverage.Reached (start j g) p) :
+    a.pending.ledger.state.current owner = q.entry.ledger.state.current owner := by
+  induction tree with
+  | next move _ ih =>
+    obtain ⟨g,node,path⟩ := reached
+    have step := Gate.localStep move
+    exact ih (step.owner ▸ away) ((step.foreign _ away.symm).persistent.trans now) scope success
+      ⟨g,node,path.next move⟩
+  | halt stop =>
+    simp only [close] at success ⊢
+    simpa [success] using now
+  | @enter j p t a b move ran linked child rest ih ih' =>
+    obtain ⟨g,node,path⟩ := reached
+    have visit := node.enter path move
+    have call := Calls.entered (Gate.localEnter move).1
+    have branch : (⟨t.msg.kind,t.child,b.exit,b.gasLeft⟩ :: b.observed) ⊆ q.receipt.observed := by
+      obtain ⟨visits,h,_⟩ := rest.observations
+      intro o m
+      apply scope
+      rw [h]
+      exact List.mem_append_left _ (List.mem_append_right _ m)
+    refine ih' (by change t.suspended.env.owner ≠ owner; rw [call.owner]; exact away) ?_ scope success
+      ⟨g,node,path.returned move (ranChild ran)⟩
+    change (b.finish t.suspended.journal).ledger.state.current owner = _
+    unfold Attempt.finish
+    split
+    · next good =>
+      have entry := (Gate.entry_frozen call (Gate.Intact.refl owner p.journal.ledger).toFrozen).persistent.trans now
+      by_cases here : t.child.owner = owner
+      · refine Eq.trans ?_ entry
+        cases ro : t.child.readOnly with
+        | true => rw [(Gate.staticTree child ro rfl rfl).2]
+        | false =>
+          have seen := branch (List.mem_cons_self ..)
+          have allowed := List.all_eq_true.mp pass q mem
+          simp only [other, beq_iff_eq, keep, ok, Bool.not_true, Bool.or_false, false_or,
+            Bool.or_eq_true] at allowed
+          have valid := List.all_eq_true.mp allowed _ seen
+          exact verified q mem other keep ok here ((Gate.route call.dispatch away here).trans here.symm)
+            ro (by simpa [here,good,ro] using valid) good ⟨_,seen,rfl,rfl⟩ visit entry linked ran
+      · exact ih here entry (fun _ m => branch (.tail _ m)) good ⟨_,visit,.start⟩
+    · rw [call.touch]
+      exact now
+
+theorem safe_stable {permits : Frame → Bool} (seen : ServiceNetwork.Observed ds qs k)
+    (pass : safeVisits owner permits qs = true) (verified : Preserves ds owner permits qs) :
+    Stable owner qs :=
+  fun q mem other keep ok => foreignSlots (seen.2 q mem).2 verified pass mem other keep ok
+    other rfl (List.Subset.refl _) ok ⟨_,.root,.start⟩
+
+/-- Reuse a linked pure runtime certificate for ordinary CALLs. -/
+theorem pure_stable {d : Bundle.Item} {bill : EVM.Input → EVM.Bill}
+    (seen : ServiceNetwork.Observed ds qs k) (member : d ∈ ds)
+    (pure : Bundle.Implements d (Bundle.pureRule bill)) : Stable d.target qs := by
+  apply safe_stable (permits := fun _ => true) seen (by simp [safeVisits])
+  intro _ _ _ _ _ j f a here direct _ _ _ _ _ _ linked _
+  have eq := Option.some.inj (linked.2 d member (direct.trans here) _ pure)
+  rw [← eq]
+  unfold Pure.expected
+  split <;> rfl
+
+/-- Static and failed children require no contract-specific premises. -/
+theorem static_stable (seen : ServiceNetwork.Observed ds qs k)
+    (pass : safeVisits owner (fun _ => false) qs = true) : Stable owner qs :=
+  safe_stable seen pass (by intro _ _ _ _ _ _ _ _ _ _ _ no; contradiction)
+
 theorem quiet_stable (seen : ServiceNetwork.Observed ds qs k)
     (pass : quiet owner qs = true) : Stable owner qs := by
-  intro q mem away keep ok
-  have avoided : (frozen owner q.entry).acceptsAll q.receipt.observed := by
-    have h := List.all_eq_true.mp pass q mem
-    simp [away, keep, ok] at h
-    exact fun o m eq => h o m eq
-  obtain ⟨_,_,_,same⟩ := (frozen owner q.entry).watch (seen.2 q mem).2
-    (s := ()) (u := ()) rfl rfl away avoided
-  exact same
+  apply static_stable seen
+  simp [safeVisits,quiet] at pass ⊢
+  grind
 
 /-- Every root can use its existing single-service theorem on exactly its
     ordered subhistory if no other committed parent changes its storage. -/
