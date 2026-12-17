@@ -19,33 +19,59 @@ def remap(data, addresses, prefix):
     return data[:start] + "".join(addresses.get(w, w) for w in words)
 
 
+def submit(node, timestamp, tx):
+    node.rpc("evm_setNextBlockTimestamp", timestamp)
+    digest = node.rpc("eth_sendTransaction", tx)
+    for _ in range(200):
+        receipt = node.rpc("eth_getTransactionReceipt", digest)
+        if receipt:
+            assert int(receipt["effectiveGasPrice"], 16) == int(tx["gasPrice"], 16)
+            return digest, receipt
+        time.sleep(.01)
+    raise TimeoutError(digest)
+
+
+def fees_for(limit, used, price):
+    return dict(price=price, upfront=limit * price, returnedWei=(limit - used) * price, paidWei=used * price)
+
+
 def deploy(node, package):
-    # CREATE has no modeled fee. Charge zero on chain, then use actual
-    # post-CREATE balances as the available funds for the paid suffix.
     source = json.loads(EXAMPLE.read_bytes())
     addresses = {curve.words(source["deployments"][0]["from"]): curve.words(node.sender)}
     images, gas, sites = {}, [], {}
-    for row in source["deployments"]:
+    fees, transactions = [], []
+    prices = (1_000_000_001, 2_100_000_003, 4_700_000_007, 3_500_000_033, 7_000_000_011)
+    for row, price in zip(source["deployments"], prices, strict=True):
         role = row["role"]
         base = "token" if role.startswith("coin") else "curve_lp" if role == "lp" else ""
         init = hexcode(ROOT / "backend" / f"{base}.creation.hex" if base else package / "creation.hex")
         runtime = hexcode(package / (base + ".runtime.hex" if base else "runtime.hex"))
         args = remap(row["input"], addresses, 0)
-        receipt = node.tx(None, "0x" + init.hex() + args[2:], seconds=row["timestamp"] - node.timestamp)
+        tx = {"from": node.sender, "gas": hex(row["gasLimit"]), "gasPrice": hex(price),
+              "data": "0x" + init.hex() + args[2:]}
+        transactions.append(tx)
+        before = balances(node, [node.sender])
+        digest, receipt = submit(node, row["timestamp"], tx)
+        mined = node.rpc("eth_getTransactionByHash", digest)
+        assert int(mined["gas"], 16) == row["gasLimit"] and mined["input"] == tx["data"]
+        assert receipt["status"] == "0x1"
         addr = receipt["contractAddress"]
         assert node.rpc("eth_getCode", addr, "latest") == "0x" + runtime.hex()
-        assert int(receipt["effectiveGasPrice"], 16) == 0 and row["gasLimit"] == 12_000_000
         images[role] = dict(address=addr, init=sha256(init).hexdigest(), runtime=sha256(runtime).hexdigest())
         gas.append(int(receipt["gasUsed"], 16))
+        fees.append(fees_for(row["gasLimit"], gas[-1], price))
+        assert balances(node, [node.sender])[node.sender] == before[node.sender] - fees[-1]["paidWei"]
         addresses[curve.words(row["to"])] = curve.words(addr)
         sites[row["to"]] = addr
-        row.update({"from": node.sender, "to": addr, "input": args})
+        row.update({"from": node.sender, "to": addr, "input": args, "gasPrice": price})
     rows = source["requests"]
     for r in rows:
         r.update({"from": node.sender, "to": sites[r["to"]], "input": remap(r["input"], addresses, 4)})
-    source["balances"] = balances(node, [node.sender, *sites.values()])
-    source["requests"] = requests(rows, node.timestamp)
-    return source, images, gas
+    source["balances"] = balances(node, [node.sender, *sites.values()], "0x0")
+    source["requests"] = requests(rows, source["deployments"][-1]["timestamp"])
+    deployed = balances(node, source["balances"])
+    assert source["balances"][node.sender] - deployed[node.sender] == sum(f["paidWei"] for f in fees)
+    return source, transactions, dict(images=images, deployGas=gas, deployFees=fees, afterDeployment=deployed)
 
 
 def requests(rows, start):
@@ -71,8 +97,8 @@ def requests(rows, start):
     return calls
 
 
-def balances(node, accounts):
-    return {a: int(node.rpc("eth_getBalance", a, "latest"), 16) for a in accounts}
+def balances(node, accounts, block="latest"):
+    return {a: int(node.rpc("eth_getBalance", a, block), 16) for a in accounts}
 
 
 def mine(node, row):
@@ -86,35 +112,54 @@ def mine(node, row):
           "gas": hex(limit), "value": hex(value), "gasPrice": hex(price)}
     if "accessList" in row:
         tx["accessList"] = row["accessList"]
-    node.rpc("evm_setNextBlockTimestamp", row["timestamp"])
-    digest = node.rpc("eth_sendTransaction", tx)
-    for _ in range(200):
-        receipt = node.rpc("eth_getTransactionReceipt", digest)
-        if receipt:
-            break
-        time.sleep(.01)
-    else:
-        raise TimeoutError(digest)
+    digest, receipt = submit(node, row["timestamp"], tx)
     mined = node.rpc("eth_getTransactionByHash", digest)
     trace = node.rpc("debug_traceTransaction", digest, {"tracer": "callTracer"})
     assert int(mined["gas"], 16) == limit and int(trace["gas"], 16) == row["frameGas"]
     assert mined.get("accessList", []) == row.get("accessList", [])
-    assert int(receipt["effectiveGasPrice"], 16) == price and int(mined["value"], 16) == value
+    assert int(mined["value"], 16) == value
     error = trace.get("error", "").lower()
     status = "returned" if not error else "reverted" if "revert" in error else "exception"
     assert int(receipt["status"], 16) == (status == "returned")
     used = int(receipt["gasUsed"], 16)
     call = dict(status=status, output=trace.get("output", "0x"), gasUsed=used, keep=True,
                 children=len(trace.get("calls", [])), logs=len(receipt["logs"]))
-    refund = (limit - used) * price
-    return call, dict(price=price, upfront=limit * price, returnedWei=refund, paidWei=used * price), digest
+    return call, fees_for(limit, used, price), digest
+
+
+def insufficient(attempt):
+    try:
+        attempt()
+    except RuntimeError as exc:
+        assert "insufficient funds for gas * price + value" in str(exc).lower(), exc
+    else:
+        raise AssertionError("Anvil admitted an unfunded transaction")
+
+
+def check_deploy_limit(node, source, transactions, measured):
+    # The first two CREATEs commit. A check based on the initial balance
+    # or on actual gas used would wrongly let the third one through.
+    fees = measured["deployFees"]
+    needed = fees[2]["upfront"] - 1
+    opening = needed + fees[0]["paidWei"] + fees[1]["paidWei"]
+    node.rpc("anvil_setBalance", node.sender, hex(opening))
+    for tx, row in zip(transactions[:2], source["deployments"][:2], strict=True):
+        _, receipt = submit(node, row["timestamp"], tx)
+        assert receipt["status"] == "0x1" and receipt["contractAddress"] == row["to"]
+    third = source["deployments"][2]
+    assert balances(node, [node.sender])[node.sender] == needed
+    insufficient(lambda: submit(node, third["timestamp"], transactions[2]))
+    assert node.rpc("eth_getCode", third["to"], "latest") == "0x"
+    assert balances(node, [node.sender])[node.sender] == needed
+    measured["rejectedOpening"] = opening
 
 
 def measure(node, package):
     node.rpc("anvil_setBalance", node.sender, hex(10**18))
-    source, images, deploy_gas = deploy(node, package)
+    snapshot = node.rpc("evm_snapshot")
+    source, transactions, measured = deploy(node, package)
     calls, fees = [], []
-    last = source["balances"]
+    last = measured["afterDeployment"]
     for index, row in enumerate(source["requests"]):
         call, charge, digest = mine(node, row)
         current = balances(node, last)
@@ -144,14 +189,11 @@ def measure(node, package):
     # exceeding post-settlement funds by one wei must fail before execution.
     short = dict(source["requests"][6], timestamp=source["requests"][-1]["timestamp"] + 1,
                  value=last[node.sender] - fees[6]["upfront"] + 1)
-    try:
-        mine(node, short)
-    except RuntimeError as exc:
-        assert "insufficient funds for gas * price + value" in str(exc).lower(), exc
-    else:
-        raise AssertionError("Anvil admitted an unfunded CALL")
+    insufficient(lambda: mine(node, short))
     assert balances(node, last) == last
-    return source, short, dict(images=images, deployGas=deploy_gas, calls=calls, fees=fees, final=last)
+    assert node.rpc("evm_revert", snapshot)
+    check_deploy_limit(node, source, transactions, measured)
+    return source, short, dict(measured, calls=calls, fees=fees, final=last)
 
 
 def check(work, package, source, short, measured):
@@ -170,12 +212,17 @@ def check(work, package, source, short, measured):
     execution = scenario["journals"]["inputs"]["execution"]
     assert execution["deployGas"] == measured["deployGas"]
     assert execution["funding"]["initial"] == source["balances"]
+    assert execution["funding"]["afterDeployment"] == measured["afterDeployment"]
     assert execution["funding"]["final"] == measured["final"]
     for i, (proved, mined) in enumerate(zip(execution["calls"], measured["calls"], strict=True)):
         assert proved == mined, (i, proved, mined)
     bad = dict(source, requests=source["requests"] + [short])
     path.write_text(json.dumps(bad))
     fem(work, *options, reject=f"Unpayable request index {len(source['requests'])} (zero-based)")
+    creator = source["deployments"][0]["from"]
+    short_deploy = dict(source, balances=source["balances"] | {creator: measured["rejectedOpening"]})
+    path.write_text(json.dumps(short_deploy))
+    fem(work, *options, reject="Unpayable deployment index 2 (zero-based)")
     return dict(certificateSHA256=scenario["certificateSHA256"], requests=source,
                 anvil=measured, lean=execution)
 
@@ -193,8 +240,10 @@ def main():
         evidence = check(Path(folder), args.package.resolve(), source, short, measured)
     if args.report:
         args.report.write_text(json.dumps(evidence, indent=2) + "\n")
+    deploy_cost = sum(c["paidWei"] for c in measured["deployFees"])
     costs = sum(c["paidWei"] for c in measured["fees"])
-    print(f"ThreePool Cancun: 5 CREATE, {len(measured['calls'])} paid calls, {costs} wei, unfunded call rejected")
+    print(f"ThreePool Cancun: 5 CREATE ({deploy_cost} wei), {len(measured['calls'])} CALL ({costs} wei), "
+          "unfunded CREATE and CALL rejected")
 
 
 if __name__ == "__main__":
