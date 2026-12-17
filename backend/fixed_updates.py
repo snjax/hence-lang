@@ -57,6 +57,26 @@ def book_row(row, width):
             return i
         return columns[i - width]
 
+    return _map_slots(row, key)
+
+
+def move_row(row, width):
+    """A debit/credit prefix has two logical columns, independent of scalar storage."""
+    if not row["tests"]:
+        return dict(row, senderBase=width)
+    if (row["types"] != ["address", "uint256"] or row["writes"]
+            or type(width) is not int or not 0 < width <= 2**256 - 2**160):
+        raise ValueError("invalid guarded move")
+
+    def key(i):
+        if type(i) is not int or i not in (0, 1):
+            raise ValueError("unknown balance operand in a move")
+        return BookSlot(width, None if i == 0 else 0)
+
+    return dict(_map_slots(row, key), moveBase=width)
+
+
+def _map_slots(row, key):
     def source(x):
         return ["slot", key(x[1])] if x[0] == "slot" else x
 
@@ -476,6 +496,11 @@ def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=Fa
     emit(done)
 
 
+def needs_sequence(row):
+    """A guarded move can carry either empty or custom revert data."""
+    return bool(row.get("errors")) or "moveBase" in row
+
+
 def _validate_errors(row):
     errors = row["errors"]
     if not isinstance(errors, dict):
@@ -520,7 +545,7 @@ def _typed_parts(row, reject, done, prefix, reuse_bounds, keep):
                 saved[word] = ["temp", depth]
                 depth += 1
         target = reject
-        if (err := row["errors"].get(str(i))) is not None:
+        if (err := row.get("errors", {}).get(str(i))) is not None:
             label = f"{prefix}_{i}"
             # A failure can only use bindings present at this branch.
             faults.append((label, err["selector"], list(map(resolve, err["args"])), depth))
@@ -536,6 +561,15 @@ def _typed_parts(row, reject, done, prefix, reuse_bounds, keep):
             saved["temp", result] = ["temp", depth]
             depth += 1
             result += 1
+    if "moveBase" in row:
+        base = row["moveBase"]
+        src, dst = BookSlot(base), BookSlot(base, 0)
+        amount = resolve(["arg", 1])
+        available = resolve(["slot", src])
+        debit = _debit(reject, True, proven=(tuple(available), tuple(amount)) in funded)
+        emit(f"{source_word(amount, depth)} {source_word(available, depth+1)} {debit} {src} SSTORE")
+        # Read the destination after the debit, even if the prefix saved a snapshot.
+        emit(f"{source_word(amount, depth)} {dst} SLOAD {checked.GUARDS['ADD!']} {reject} {dst} SSTORE")
     writes = [(k, resolve(v)) for k, v in row["writes"]]
     logs = [dict(log, args=[(idx, resolve(v)) for idx, v in log["args"]]) for log in row["logs"]]
     parts.extend(_effects(writes, logs, depth, row.get("log_offset", 0), reuse=bool(keep)))
@@ -559,6 +593,8 @@ def _typed_effects(row, emit, reject, done, prefix, *, reuse_bounds=True, cache=
     best, gas, size = variant(set())
     if cache:
         counts = Counter(tuple(w) for _, a, b in row["tests"] for w in (a, b))
+        if "moveBase" in row:
+            counts.update([("arg", 1), ("arg", 1), ("slot", BookSlot(row["moveBase"]))])
         slots = {w for w, n in counts.items() if w[0] == "slot" and n > 1}
         args = {w for w, n in counts.items() if w[0] == "arg" and n > 1}
         for keep in (slots, slots | args) if args else (slots,):
@@ -934,7 +970,7 @@ class Updates:
              skip_label=None, invert_max=False):
         """A sequence begins at ACQUIRE. Its width checks belong to the lifted trace."""
         row = self.rows[name]
-        if row.get("errors"):
+        if needs_sequence(row):
             arm(name)
             emit(address_checks(row["types"], reject))
             return _typed_effects(row, emit, reject, done, f"fault{self.names.index(name)}",

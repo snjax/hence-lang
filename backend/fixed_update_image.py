@@ -296,12 +296,12 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     # Only mutable methods that acquire the lock need a release.
     actions = len(calls) + sum(r.output is not None for r in reads)
     if lock_local:
-        actions += sum(not row.get("ack") and not row.get("errors") for row in updates.rows.values())
+        actions += sum(not row.get("ack") and not fixed_updates.needs_sequence(row) for row in updates.rows.values())
     # Merge identical trailing LOG sequences across local actions. The
     # payload, indexed topics and storage writes stay in each caller.
     uses = {}
     for name, row in updates.rows.items():
-        if row.get("errors"):
+        if fixed_updates.needs_sequence(row):
             continue
         if (suffix := fixed_updates.final_event(row)) is not None:
             uses.setdefault((suffix, row.get("ack", False)), []).append(name)
@@ -338,7 +338,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
     def arm(name, checks=""):
-        local = not lock_local and name in updates.rows and not updates.rows[name].get("errors")
+        local = not lock_local and name in updates.rows and not fixed_updates.needs_sequence(updates.rows[name])
         arm_gate(image, names, methods, name, checks, local=local, direct=name in direct)
 
     load = {"share_load": True} if getter_layout == "shared_load" else {}
@@ -362,7 +362,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         schedule["fuse_widths"] = True
     for name in updates.names:
         done = ack_done if updates.rows[name].get("ack") else local_done
-        if updates.rows[name].get("errors"):
+        if fixed_updates.needs_sequence(updates.rows[name]):
             # Sequence checks memory and stack before releasing the guard.
             done = "1 0 STORE 32 0 0 0 TSTORE RETURN" if updates.rows[name].get("ack") else "0 0 TSTORE STOP"
         if retain_indexed:
@@ -605,8 +605,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     calls = tuple(fixed_sends.Send.parse(r) for r in sends) if sends is not None else ()
     if not guarded and (calls or reads):
         raise ValueError("direct entry requires local methods without external calls")
-    if not guarded and any(r.get("errors") for r in updates.rows.values()):
-        raise ValueError("typed guard errors require guarded entry")
+    if not guarded and any(fixed_updates.needs_sequence(r) for r in updates.rows.values()):
+        raise ValueError("guarded local sequences require guarded entry")
     methods = _catalogue(updates, getters, methods, order, reads, calls)
     if match_code is not None:
         packed_entry = not guarded and fixed_packed.prefix(match_code) is not None
@@ -651,7 +651,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max, allowance_mix):
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
-    typed = {name for name, row in updates.rows.items() if row.get("errors")}
+    typed = {name for name, row in updates.rows.items() if fixed_updates.needs_sequence(row)}
     sources = {}
     replay_stack = (match_code is not None and (not guarded or isinstance(getters, fixed.PairGetters))
                     and fixed_stack.hint(match_code))
@@ -1106,7 +1106,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         variants.extend(dict.fromkeys(features[:n], True) for n in reversed(range(count)))
     if updates.supports_staging and any(
             fixed_updates.staged_event(row, "@reject JUMPI")
-            for row in updates.rows.values() if "pairBase" not in row and not row.get("errors")):
+            for row in updates.rows.values() if "pairBase" not in row and not fixed_updates.needs_sequence(row)):
         # Archive replay can also select pre-staging layouts.
         variants = [variants[0] | dict(stage=True)] + (variants if match_code is not None else [])
     if type(updates) is fixed_updates.Updates:
@@ -1218,7 +1218,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     remote_indices = tuple(i for i, name in enumerate(methods) if name in remote_names)
     # State values consumed by arithmetic and event payloads need
     # canonical word bounds beyond simple correspondence with storage.
-    bounded = any("senderBase" in r or "pairBase" in r or
+    bounded = any("senderBase" in r or "pairBase" in r or "moveBase" in r or
                   any(t[0] in fixed_updates.ARITHMETIC for t in r["tests"]) or
                   any(x[0] == "slot" for err in r.get("errors", {}).values() for x in err["args"]) or
                   any(x[0] == "slot" for log in r["logs"] for _, x in log["args"])

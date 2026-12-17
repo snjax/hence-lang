@@ -146,7 +146,7 @@ def moved := infer_move_plans (IR.Auto.FrameProof.pick localActions moveIds) usi
 {extra}
 def ordinary := localActions.zipIdx.filterMap fun (d,i) => if {recognized}.contains i then none else some d
 def plans := infer_book_updates ordinary using {layout}"""
-        moves = "#eval IR.Auto.Update.exportPlans moved"
+        moves = f"#eval IR.Auto.Update.exportActions moved (declared_errors {ns})"
     if flow_names:
         # Query the elaborated State. Table fields need not be declared last.
         from fixed_infer_flows import layout_query
@@ -193,7 +193,7 @@ end FormalEVM.FixedRequest
     else:
         getters = fixed.Getters.parse(reads)
     if address:
-        actions.extend(dict(row, senderBase=plan["width"]) for row in json.loads(out.splitlines()[-12]))
+        actions.extend(fixed_updates.move_row(row, plan["width"]) for row in json.loads(out.splitlines()[-12]))
         actions.sort(key=lambda row: names.index(row["name"]))
     if address and any(r["output"] is not None for r in remotes):
         raise ValueError("indexed balances do not yet support remote return values")
@@ -363,6 +363,9 @@ def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
                   "AddressTail.indexR, AddressTail.writeR, AddressTail.limits, Remote.addrBound]")
     if failures and book and narrow:
         replay = replay[:-1] + ", AddressTail.keyOf]"
+        if any("moveBase" in r for r in failures):
+            replay = (replay[:-1] + ", AddressTail.observe, AddressTail.splitLimit, DSL.Fixed.transferUnits, "
+                      "DSL.Fixed.Normalize.liftBind, DSL.Fixed.Normalize.bindAssoc]")
     if any(row.get("reads") for row in sends):
         replay = replay[:-1] + ", DSL.Fixed.readWord]"
     intermediate = any(step.get("before") for row in sends for step in row.get("following", ()))
@@ -401,7 +404,9 @@ def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
     certify = """apply Remote.Sequence.certify (ts := callTraces) (indices := sendIds) entries destinations wired
     rfl (by verify_sequence_paths)
   exact moveSemantics""" if out.guarded else "simp [sendIds, pick]"
-    errors = f"def errors : List ErrorDecl := {dsl}.errors\n" if failures else ""
+    catalog = (f"declared_errors {dsl.removeprefix('_root_.')}"
+               if any("moveBase" in row for row in failures) else f"{dsl}.errors")
+    errors = f"def errors : List ErrorDecl := {catalog}\n" if failures else ""
     return f"""
 {scope}{errors}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
@@ -583,6 +588,10 @@ end FormalEVM.FixedRequest
                  "import FormalEVM.IR.Auto.Remote.Sequence.EventReplay\n" + proof)
     if failures:
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay\n" + proof
+        if any("moveBase" in row for row in failures):
+            # A guarded transfer can have only plain requirements, without
+            # any error declaration or external call in the public spec.
+            proof = "import FormalEVM.IR.Auto.Batch.Mixed\n" + proof
     if out.round_up:
         proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
     if address and (writes or failures):
@@ -897,7 +906,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             print(f"  {row.name} 0x{methods[row.name][0]:08x} slot {row.slot} "
                   f"{row.kind}" + ("" if row.count is None else f"[{row.count}]"))
         for name, row in updates.rows.items():
-            effect = "checked balance transfer" if "senderBase" in row else f"{len(row['writes'])} writes"
+            transfer = "senderBase" in row or "moveBase" in row
+            effect = "checked balance transfer" if transfer else f"{len(row['writes'])} writes"
             if "pairBase" in row:
                 effect = "checked delegated transfer" if row["tests"] else "pair assignment"
             print(f"  {name} 0x{methods[name][0]:08x} {effect}, "
@@ -937,7 +947,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     if paired:
         import fixed_pair_certificate
         groups = fixed_pair_certificate.indices(methods, getters, updates)
-    failures = tuple(r for r in updates.rows.values() if r.get("errors"))
+    failures = tuple(r for r in updates.rows.values() if fixed_updates.needs_sequence(r))
     failures += tuple(dict(r, logs=r.get("effect", {}).get("logs", [])) for r in sends if r.get("errors"))
     remote = bool(remotes or sends)
     if failures:
