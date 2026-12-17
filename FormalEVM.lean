@@ -2,6 +2,8 @@ import FormalEVM.Automation.Checked
 import FormalEVM.CurveLP.Bootstrap
 import FormalEVM.CurveLP.Catalog
 import FormalEVM.CurveLP.Replay
+import FormalEVM.CurveLP.Wire
+import FormalEVM.IR.Auto.Batch.JournalLedger
 import FormalEVM.IR.Auto.Batch.AddressInvariant
 import FormalEVM.IR.Auto.Batch.AddressMigration
 import FormalEVM.IR.Auto.Batch.AddressMoves

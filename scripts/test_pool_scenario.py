@@ -54,7 +54,8 @@ def check(report):
     assert result["certificateSHA256"] == report["trust"]["sourceProofSHA256"]
     audit = result["journals"]["inputs"]
     assert audit["localHistory"]["theorem"] == "JournalReplay.LocalHistory"
-    assert audit["localHistory"]["domain"] == "JournalReplay.requestsWithABI"
+    assert audit["localHistory"]["domain"] == "JournalReplay.requestsExcept"
+    assert audit["localHistory"]["excluded"] == dict(target="lp", selector="0xe1430e06", minBytes=68)
     assert audit["localHistory"]["keep"] == [True, False]
     assert audit["localHistory"]["methods"] == audit["lp"]["methods"]
     assert len(audit["localHistory"]["methods"]) == 13

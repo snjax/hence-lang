@@ -136,7 +136,9 @@ def inputs(work, package, rows):
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
     assert extra["automatic"]["theorem"] == "JournalReplay.Explained"
     assert extra["automatic"]["domain"] == "JournalReplay.requests"
-    assert extra["localHistory"]["domain"] == "JournalReplay.requestsWithABI"
+    assert extra["localHistory"]["domain"] == "JournalReplay.requestsExcept"
+    assert extra["localHistory"]["excluded"] == dict(target="lp", selector="0xe1430e06", minBytes=68)
+    assert "CurveLP.External.rejection" in proof.read_text()
     assert "JournalReplay.LocalHistory boot body" in proof.read_text()
     assert "lpTags.eraseDups.length = 13" in proof.read_text()
     assert ".mergeSort = lpTags.mergeSort" in proof.read_text()

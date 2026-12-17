@@ -149,7 +149,8 @@ def controls(linked):
     probes.extend(["AutoWorld", "AutoWorldProperty", "MemoryBranch", "EmitInv"])
     if linked:
         modules.extend(["CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
-                        "IR.Auto.Batch.JournalCheck"])
+                        "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalLedger", "CurveLP.Wire"])
+        probes.extend(["JournalABI", "LedgerClosure", "LedgerMiss", "LedgerWire", "Stitch"])
         probes.extend(["JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])

@@ -91,7 +91,8 @@ def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
                      "FormalEVM.IR.Auto.Batch.JournalCheck", "FormalEVM.CurveLP.Text",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport",
-                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalLedger")
+                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalLedger",
+                     "FormalEVM.CurveLP.Wire")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -244,9 +245,11 @@ def replay_report(history, trust, requests=None):
                   scope="selected request sequence", answers="executed",
                   keys=["Leaf.Ledger.separated", "TokenPeers.separate"])
     inputs["localHistory"] = dict(
-        theorem="JournalReplay.LocalHistory", domain="JournalReplay.requestsWithABI",
+        theorem="JournalReplay.LocalHistory", domain="JournalReplay.requestsExcept",
         methods=LP_WRITABLE, value=0, fee=None, direct=True, keep=[True, False],
-        calldata="arbitrary on pool and coins, valid local LP ABI including trailing bytes",
+        calldata="arbitrary on pool and coins, all LP except an accepted set_name head",
+        excluded=dict(target="lp", selector="0xe1430e06", minBytes=68),
+        rejection="exact revert or gas exhaustion, unchanged LP state and no children",
         result="same executed journal, pool projection, independent LP and coin histories or key conflicts",
         scope="all admitted request sequences from activation")
     inputs["probed"] = dict(
@@ -386,7 +389,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books ∧
   JournalReplay.LocalHistory boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
-    lpAddress books CurveLP.External.withKeys journalInitial ∧
+    lpAddress books CurveLP.External.withKeys journalInitial (CurveLP.Accepts .set_name)
+    (fun _ => CurveLP.External.rejection) ∧
   JournalReplay.Explained boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books
     JournalReplay.complete ∧
@@ -494,9 +498,13 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   have covered := IR.Auto.Batch.ProjectReplay.mixedFromActivation (roots := roots)
       ThreePool.certified ThreePool.fixedPeers routes peers.1
       (ThreePool.certified.boundRoles routes (IR.Auto.Batch.JournalReplay.fits.services fit peers.2)) active access
-  have localProof := IR.Auto.Batch.JournalReplay.localHistory direct journals origins
-    (IR.Auto.Batch.JournalReplay.within covered present) startLP (by native_decide)
-    (fun _ => rfl) (fun _ => rfl)
+  have registered : (⟨lpAddress,CurveLP.code,some lpTags⟩ : IR.Auto.Batch.ProjectReplay.Root) ∈ roots := by
+    rw [← lpBytes]
+    exact .head _
+  have localProof := IR.Auto.Batch.JournalReplay.certifyHistory
+    (catalog := CurveLP.External.withKeys) (c := lpCatalog) (excluded := CurveLP.Accepts .set_name)
+    covered present journals origins installed startLP registered (by native_decide)
+    CurveLP.External.rejection (fun _ => rfl) (by native_decide) (fun _ => rfl) (fun _ => rfl)
   have query := IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals checked
     (by native_decide : IR.Auto.Batch.ProjectReplay.queryImage
       [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 lpAddress CurveLP.code = true)
@@ -541,6 +549,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
             "import FormalEVM.IR.Auto.Batch.ServiceLeaves\n"
             "import FormalEVM.IR.Auto.Batch.JournalLedger\n"
+            "import FormalEVM.CurveLP.Wire\n"
             "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
