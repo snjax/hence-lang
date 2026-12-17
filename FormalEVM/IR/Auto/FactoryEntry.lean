@@ -1,4 +1,4 @@
-import FormalEVM.DSL.AtomicFactory
+import FormalEVM.IR.FactoryABI
 import FormalEVM.IR.Region.Entry
 import FormalEVM.Proof.Arithmetic
 import FormalEVM.Proof.Steps
@@ -9,7 +9,7 @@ import FormalEVM.IR.Auto.ReadWord
     instruction sequence or gas table. Invalid inputs must execute a concrete
     empty REVERT (or run out of gas) before any stateful instruction. -/
 namespace FormalEVM.IR.Auto.FactoryEntry
-open DSL.AtomicFactory EVM
+open DSL.AtomicFactory IR.FactoryABI EVM
 
 def nonzero : Option Operation → Option Operation
   | some (.create t) => if t = 0 then none else some (.create t)
@@ -40,10 +40,10 @@ def choose (get make v n t sig : Nat) : Option Operation :=
 
 theorem classify {cfg : Config} (ok : valid cfg = true) (i : Input) :
     route cfg i =
-    choose (DSL.AtomicFactory.selector cfg.lookupABI) (DSL.AtomicFactory.selector cfg.createABI)
+    choose (IR.FactoryABI.selector cfg.lookupABI) (IR.FactoryABI.selector cfg.createABI)
       i.value i.data.length (token i) (tag i) := by
-  exact unpack i.value i.data.length (token i) (tag i) (DSL.AtomicFactory.selector cfg.lookupABI)
-    (DSL.AtomicFactory.selector cfg.createABI) (valid cfg) ok
+  exact unpack i.value i.data.length (token i) (tag i) (IR.FactoryABI.selector cfg.lookupABI)
+    (IR.FactoryABI.selector cfg.createABI) (valid cfg) ok
 
 theorem narrow (x : Nat) : (x >>> 160) = 0 ↔ x < 2^160 := by
   rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_zero_iff_lt (by decide)]

@@ -179,9 +179,9 @@ theorem entryLayout :
     {equations} := by native_decide
 
 theorem dispatch : Dispatch net.cfg codeFactory {target} := by
-  have ok : DSL.AtomicFactory.valid net.cfg = true := by native_decide
-  have getId : DSL.AtomicFactory.selector net.cfg.lookupABI = {get} := by native_decide
-  have makeId : DSL.AtomicFactory.selector net.cfg.createABI = {make} := by native_decide
+  have ok : IR.FactoryABI.valid net.cfg = true := by native_decide
+  have getId : IR.FactoryABI.selector net.cfg.lookupABI = {get} := by native_decide
+  have makeId : IR.FactoryABI.selector net.cfg.createABI = {make} := by native_decide
   refine ⟨ok, ?_⟩
   intro i
   rw [Matches, classify ok, getId, makeId, token, tag]

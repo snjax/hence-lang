@@ -6,13 +6,13 @@ import FormalEVM.IR.Auto.CopyInit
     initcode of the linked service. The guard and copy are checked on the
     image, independently of the assembler and the dispatch proof. -/
 namespace FormalEVM.IR.Auto.FactoryEntry
-open DSL.AtomicFactory EVM World.Execution
+open DSL.AtomicFactory IR.FactoryABI EVM World.Execution
 
 def Duplicate (cfg : Config) (code : Bytes) (base : Nat) : Prop :=
   ∀ (j : State) (f : World.Frame) (key : Nat), j.ledger.code f.codeAt = code →
     World.Calls.precompile f.codeAt = false →
     route cfg (World.Pure.input f) = some (.create key) → book j f key ≠ 0 →
-    plan cfg (book j f) (.create key) = none ∧
+    plan (book j f) (.create key) = none ∧
     LocalCreate.run j f = some (
       let cost := base + Storage.sloadCost (j.warmSlot f.owner key)
       if f.gas < cost then ⟨j,.exception,0,[]⟩ else ⟨j,.reverted [],f.gas-cost,[]⟩)
@@ -47,7 +47,7 @@ def ToCreate (cfg : Config) (code boot rt : Bytes) (make : Site) : Prop :=
     route cfg (World.Pure.input f) = some (.create key) → book j f key = 0 →
     let cost := paid make boot j f key
     let p := childSite code boot make j f key
-    plan cfg (book j f) (.create key) = some (.deploy (setupData cfg key)) ∧
+    plan (book j f) (.create key) = some (.deploy key) ∧
     (CreateBoot.Ready p → LocalCreate.step p = CreateBoot.result p 0 [key] boot rt) ∧
     (∀ result : Option Outcome,
       (cost ≤ f.gas → ∀ n, f.gas - cost < n → LocalCreate.drive j n p = result) →

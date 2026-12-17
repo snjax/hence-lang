@@ -25,7 +25,7 @@ private def exercise (ops template : Bytes) (off gas : Nat) : Bool :=
   let f := frame code 5 template sig 37 key
   checked code 5 template sig && fee code 5 template sig == gas &&
     f.pc + 2 == code.length && f.stack == [37,0,off,36,0,0,37,key] &&
-    slice f.memory off 36 == FormalEVM.DSL.AtomicFactory.setupData .market key
+    slice f.memory off 36 == FormalEVM.IR.FactoryABI.setupData .market key
 
 -- The literal version may need a second word of memory, the aliased version
 -- uses the whole preloaded region. PUSH widths can differ on either side.

@@ -1,4 +1,4 @@
-import FormalEVM.DSL.AtomicFactory
+import FormalEVM.IR.FactoryABI
 import FormalEVM.IR.Auto.CreateBoot
 import FormalEVM.World.LocalCreate
 import FormalEVM.IR.Auto.ServiceJournal
@@ -8,7 +8,7 @@ import FormalEVM.IR.Auto.Batch.LeafBudget
     the account's actual code. The expected response, gas and setup observations
     are supplied independently. A failed step is never a missing observation. -/
 namespace FormalEVM.IR.Auto.AtomicFactory
-open DSL.AtomicFactory World World.Execution
+open DSL.AtomicFactory IR.FactoryABI World World.Execution
 
 def Deployment (boot code : Bytes) := ∀ sender addr value gas access,
   EVM.Deployment.run boot sender addr value gas access =
@@ -80,7 +80,7 @@ def agrees (net : Network) (keys : List Nat) (s : Snapshot) : Bool :=
     l.state.current a net.tokenSlot == t && l.state.current a net.factorySlot == f.val)
 
 def observe (net : Network) (addr : Address) (r : Row) (obs : List Observation) :
-    Option (List Effect) := do
+    Option (List WireEffect) := do
   match r.setup, obs with
   | none, [] => return []
   | some c, [x] =>
@@ -139,7 +139,7 @@ def advance (net : Network) (childBoot : Bytes) (keys : List Nat) (s : Snapshot)
   -- Only a permitted deployment can enter a child, even on rollback.
   guard (r.setup.isNone || r.created.map Child.success == some true)
   if r.created.isSome then
-    let some (.deploy _) := (decode net.cfg r.data r.value).bind (plan net.cfg s.book) | none
+    let some (.deploy _) := (decode net.cfg r.data r.value).bind (plan s.book) | none
   let entry := i.credit s.state
   let o ← LocalCreate.run entry i.frame
   guard (childrenMatch childBoot net.child (i.frame.gas+1) (start entry i.frame) r.created r.setup)

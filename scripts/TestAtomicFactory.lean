@@ -1,7 +1,7 @@
-import FormalEVM.DSL.AtomicFactory
+import FormalEVM.IR.FactoryABI
 
 namespace TestAtomicFactory
-open FormalEVM DSL.AtomicFactory
+open FormalEVM DSL.AtomicFactory IR.FactoryABI
 
 -- Independent wire vectors for the linked Market. Only the test contains literals.
 private def packet (tag token : Nat) := EVM.write 4 tag ++ EVM.write 32 token
@@ -33,20 +33,20 @@ private def collision : Config := ⟨"test24846", "test63680", "setup"⟩
 private def other : Config := ⟨"pool", "deploy", "init"⟩
 #guard valid other && (decode other (get 23) 0).isNone
 #guard decode other (packet (EVM.methodID "deploy(address)") 23) 0 == some (.create 23)
-#guard plan other initial (.create 23) == some (.deploy (packet (EVM.methodID "init(address)") 23))
+#guard setupData other 23 == packet (EVM.methodID "init(address)") 23
 
 private def book : Registry := fun t => if t == 12 then 44 else 0
-private def call := Effect.call 77 0 (setup 23) (some [])
-private def test := commit market book (.create 23)
-#guard plan market initial (.lookup 0) == some (.found 0)
-#guard plan market initial (.create 0) == none
-#guard plan market book (.create 12) == none
-#guard (commit market book (.lookup 12) []).map Prod.snd == some (EVM.write 32 44)
-#guard (commit market book (.lookup 12) [call]).isNone
+private def call := WireEffect.call 77 0 (setup 23) (some [])
+private def test := transition market book (create 23) 0
+#guard plan initial (.lookup 0) == some (.found 0)
+#guard plan initial (.create 0) == none
+#guard plan book (.create 12) == none
+#guard (transition market book (get 12) 0 []).map Prod.snd == some (EVM.write 32 44)
+#guard (transition market book (get 12) 0 [call]).isNone
 #guard match test [.deployed 77, call] with
   | some (next, data) =>
     data == EVM.write 32 77 && next 23 == 77 && next 12 == 44 && next 24 == 0 &&
-    (plan market next (.create 23)).isNone
+    (plan next (.create 23)).isNone
   | none => false
 #guard (test []).isNone && (test [.deployed 77]).isNone && (test [call, .deployed 77]).isNone
 #guard (test [.deployed 77, call, call]).isNone

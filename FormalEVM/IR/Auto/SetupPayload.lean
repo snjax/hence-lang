@@ -1,6 +1,6 @@
 import FormalEVM.Proof.Inventory.BootLiteral
 import FormalEVM.Proof.MemOps
-import FormalEVM.DSL.AtomicFactory
+import FormalEVM.IR.FactoryABI
 
 /-! A zero-value CALL with one argument, using either a literal selector
     or four bytes already in the constructor image. The chosen offset comes
@@ -164,8 +164,8 @@ theorem input (ok : checked code pc boot sig = true) (key : Nat) :
   (verified ok key).2
 
 theorem setupData {cfg : DSL.AtomicFactory.Config}
-    (ok : checked code pc boot (DSL.AtomicFactory.selector cfg.setupABI) = true) (key : Nat) :
-    slice (memory code pc boot (DSL.AtomicFactory.selector cfg.setupABI) key) (offset code pc) 36 =
-      DSL.AtomicFactory.setupData cfg key := input ok key
+    (ok : checked code pc boot (IR.FactoryABI.selector cfg.setupABI) = true) (key : Nat) :
+    slice (memory code pc boot (IR.FactoryABI.selector cfg.setupABI) key) (offset code pc) 36 =
+      IR.FactoryABI.setupData cfg key := input ok key
 
 end FormalEVM.IR.Auto.SetupPayload
