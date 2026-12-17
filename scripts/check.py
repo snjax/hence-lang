@@ -1043,7 +1043,7 @@ MARKET_TESTS = (
     "trade_entry", "routes", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
     "token_composition",
 )
-MARKET_BUNDLE_TESTS = ("denial", "model", "recompile", "access")  # Includes tests using the pinned Anvil.
+MARKET_BUNDLE_TESTS = ("fee", "denial", "model", "recompile", "access")  # Includes tests using the pinned Anvil.
 
 
 def market_cases(bundle):

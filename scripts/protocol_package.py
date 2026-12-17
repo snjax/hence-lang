@@ -167,6 +167,9 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         report = replay_reference(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
         report["lpRate"] = {"numerator": n, "denominator": d}
         return report
+    if engine == "market-slices":
+        from market_fee import dispatch
+        return dispatch(source, folder, create, history=history, trace=trace, compare=compare)
     return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare,
                             model=model)
 
@@ -240,6 +243,12 @@ def perform(args):
     print(f"Trust    {policy or 'kernel'}", flush=True)
     files = selected(engine, args.source, model=model)
     if args.command == "explain":
+        if engine == "market-slices":
+            from market_fee import dispatch
+            with TemporaryDirectory() as tmp:
+                for name, data in files.items():
+                    (Path(tmp) / name).write_bytes(data)
+                return dispatch(Path(tmp))
         return explain(engine, files)
     target = args.package.absolute()
     create = args.command == "build"

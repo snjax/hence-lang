@@ -149,9 +149,9 @@ def controls(linked):
     probes.extend(["AutoWorld", "AutoWorldProperty", "MemoryBranch", "EmitInv"])
     if linked:
         modules.extend(["CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
-                        "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalHandoff", "CurveLP.Wire"])
+                        "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalHandoff", "CurveLP.Wire", "DSL.Exchange.Fee"])
         probes.append("TextAudit")
-        probes.extend(["JournalABI", "JournalSelfProbe", "Protected", "LedgerClosure", "LedgerMiss", "LedgerWire"])
+        probes.extend(["JournalABI", "JournalSelfProbe", "Protected", "SwapFee", "LedgerClosure", "LedgerMiss", "LedgerWire"])
         probes.extend(["JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])

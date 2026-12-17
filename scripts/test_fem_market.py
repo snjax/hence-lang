@@ -125,7 +125,7 @@ def main():
         flags = ("--engine", "market-slices")
         explanation = fem(cwd, "explain", source, *flags)
         assert "PARTIAL" in explanation and explanation.split("Methods  ")[1].strip() == reference
-        for name, before, after in (("Exchange.fem", b"997", b"998"),
+        for name, before, after in (("Exchange.fem", b"997 * y", b"998 * y"),
                                     ("LiquidityToken.fem", b"amount <= src.units", b"amount < src.units")):
             assert before in changed[name], name
             (source / name).write_bytes(changed[name].replace(before, after))

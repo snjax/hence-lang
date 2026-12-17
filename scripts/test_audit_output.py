@@ -49,7 +49,7 @@ class LeanBatch(unittest.TestCase):
             ValueReplay CompareReplay MemoryBranch EmitInv
         """.split())
         extra = set("""
-            TextAudit JournalABI JournalSelfProbe Protected LedgerClosure LedgerMiss LedgerWire
+            TextAudit JournalABI JournalSelfProbe Protected SwapFee LedgerClosure LedgerMiss LedgerWire
             FixedDialogue FixedChecked FixedMax FixedMin FixedState TimedProperty Assumed
             InferRemote InferSends FixedPeer TokenPeer TokenSends RoleTokens RoleHistory
             RoleBalances RoleAssets RoleAccounts Ordered TokenCoverage TokenValues
@@ -85,7 +85,7 @@ class LeanBatch(unittest.TestCase):
         paths = {p.stem.removeprefix("test_market_")
                  for p in Path(__file__).parent.glob("test_market_*.py")}
         self.assertCountEqual(check.market_cases(True), paths)
-        self.assertCountEqual(check.market_cases(False), paths - {"access", "denial", "model", "recompile"})
+        self.assertCountEqual(check.market_cases(False), paths - {"access", "denial", "fee", "model", "recompile"})
 
     def test_auto_inventory(self):
         linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select auto_grouped auto_workload " \

@@ -23,6 +23,10 @@ def rebuild(work):
     assert b"997" in files["Exchange.fem"]
     files["Exchange.fem"] = files["Exchange.fem"].replace(b"997", str(NET).encode())
     market.write(files, source)
+    description = fem(work, "explain", source, *FLAGS[:-2])
+    standard = fem(work, "explain", market.ROOT / "examples/historical", *FLAGS[:-2])
+    assert "Swap fee  1 - 998/1000" in description and "PARTIAL" in description
+    assert description.split("Methods  ")[1] == standard.split("Methods  ")[1]
     checked = None
     for action in ("build", "verify"):
         report = json.loads(fem(work, action, source, folder, *FLAGS).splitlines()[-1])
@@ -36,6 +40,8 @@ def rebuild(work):
         print(action, "market-slices", report["swapFee"], flush=True)
 
     images = tuple(market.images(market.read(folder, market.IMAGES)))
+    import test_fee_history
+    test_fee_history.exercise(folder)
     # Substitute a coherent old image pair, keeping the new DSL and ABI.
     for name, current in zip(market.IMAGES, images, strict=True):
         previous = hexfile(market.ROOT / "backend" / ("market." + name))

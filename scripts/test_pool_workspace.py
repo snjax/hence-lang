@@ -45,6 +45,20 @@ def snapshots(root):
         publish(0, b"left")
         assert restore(1, b"left") and restore(2, b"left")
         assert not restore(3, b"other")
+        publish("fee", b"market-slices:998")
+        assert restore("hit", b"market-slices:998")
+        snapshot = workspace("partial")
+        digest = ws._seed(snapshot, b"market-slices:998")
+        assert digest
+        ws._publish(snapshot, b"market-slices:998", digest)
+        extra = Path("lib/lean/FormalEVM/History.olean")
+        (snapshot / ".lake/build" / extra).write_bytes(b"extra")
+        ws._publish(snapshot, b"market-slices:998", digest)
+        updated = workspace("updated")
+        assert ws._seed(updated, b"market-slices:998") != digest
+        assert (updated / ".lake/build" / extra).read_bytes() == b"extra"
+        assert not restore("miss", b"market-slices:999")
+        assert restore("pool", b"left")
         assert base.read_bytes() == b"base"
         cached = root / ".lake/three-pool-local-v1/build" / artifact
         cached.write_bytes(b"lost")

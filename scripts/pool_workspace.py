@@ -1,4 +1,4 @@
-"""Isolated workspace for compiling parameters into a local ThreePool template."""
+"""Isolated workspace for compiling parameters into local protocol templates."""
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -18,8 +18,9 @@ def _sources(root, package=None):
     """Use only local sources. Never hard-link mutable files or inherit .work."""
     for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "FormalEVM.lean"):
         shutil.copy2(ROOT / name, root / name)
-    for name in ("experiment/dispatch/erc20.selectors.json", "experiment/curve/abi.json"):
-        (root / name).parent.mkdir(parents=True)
+    for name in ("experiment/dispatch/erc20.selectors.json", "experiment/curve/abi.json",
+                 "experiment/uniswap/upstream/exchange.txt", "experiment/uniswap/original.hex"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, root / name)
     ignored = shutil.ignore_patterns(".git", ".work", ".lake", "__pycache__")
 
@@ -61,18 +62,19 @@ def _digest(root):
 
 
 @contextmanager
-def _locked(mode):
+def _locked(mode, key=None):
     lake = ROOT / ".lake"
     lake.mkdir(exist_ok=True)
     with (lake / "fem-build.lock").open("a") as lock:
         fcntl.flock(lock, mode)
-        yield lake / "three-pool-local-v1"
+        market = key and key.startswith(b"market-slices:")
+        yield lake / ("market-slices-local-v1" if market else "three-pool-local-v1")
 
 
 def _seed(root, key=None):
     """Take a private copy under the same lock as local Lake writers."""
     expected = None
-    with _locked(fcntl.LOCK_SH) as slot:
+    with _locked(fcntl.LOCK_SH, key) as slot:
         if key and slot.is_dir() and not slot.is_symlink():
             stamp = slot / "stamp"
             if stamp.is_file() and not stamp.is_symlink() and stamp.stat().st_size <= 256:
@@ -90,23 +92,25 @@ def _seed(root, key=None):
     # Do the integrity pass after releasing the lock, on our private copy.
     try:
         if _digest(root / ".lake/build").encode() == expected:
-            return True
+            return expected
     except (ValueError, OSError):
         pass
     shutil.rmtree(root / ".lake/build")
     return _seed(root)
 
 
-def _publish(root, key):
+def _publish(root, key, previous=None):
     """Publish only Lake artifacts, never the workspace, package or replay report."""
     build = root / ".lake/build"
     try:
         digest = _digest(build)
+        if digest.encode() == previous:
+            return
         with TemporaryDirectory(dir=ROOT / ".lake") as tmp:
             entry = Path(tmp)
             build.rename(entry / "build")
             (entry / "stamp").write_bytes(key + b" " + digest.encode())
-            with _locked(fcntl.LOCK_EX) as slot:
+            with _locked(fcntl.LOCK_EX, key) as slot:
                 if slot.exists():
                     if slot.is_symlink() or not (slot / "stamp").is_file():
                         return
@@ -123,6 +127,40 @@ def stage(root):
     _seed(root)
 
 
+@contextmanager
+def isolated(engine, folder, configure):
+    """Compile only local code. Include the selected parameters in the cache key."""
+    package = folder.resolve() if folder is not None else None
+    lake = (ROOT / ".lake").resolve()
+    if package and (package.is_relative_to(lake) or lake.is_relative_to(package)):
+        raise ValueError("Keep the package separate from the local Lake cache")
+    work = ROOT / ".work"
+    work.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="specialized-", dir=work) as tmp:
+        root = Path(tmp)
+        _sources(root, package)
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "LEAN_PATH", "LEAN_SRC_PATH")}
+
+        def run(*args, extra_env=None):
+            result = subprocess.run([sys.executable, "-Bu", *args], env={**env, **(extra_env or {})}, cwd=root,
+                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if result.returncode:
+                raise ValueError(result.stdout[-4000:])
+            return result.stdout
+
+        template = configure(root)
+        # Key the actual frozen tree, including .fem inputs, compiler, Lean sources,
+        # toolchain and build configuration. Lake still checks every import and
+        # dependency trace, even on a hit. No lock spans a compiler or verifier.
+        key = f"{engine}:{template}:{_digest(root)}".encode()
+        previous = _seed(root, key)
+        yield root, run
+        # A build after explain, or a replay after a regular build, may add
+        # more proof modules. Preserve those too, without rewriting cache hits.
+        if folder is not None:
+            _publish(root, key, previous)
+
+
 def specialize(engine, source, folder, create, *, gas=False, trace=None, requests=None):
     """The selected bytes are read by the same Lean code as the stock rule.
 
@@ -134,35 +172,17 @@ def specialize(engine, source, folder, create, *, gas=False, trace=None, request
     if not create and pool.bounded(folder / pool.RATE, 4096) != raw:
         raise ValueError("Packaged DSL differs from the selected source")
     pool.parse_rate(raw)
-    package = folder.resolve()
-    lake = (ROOT / ".lake").resolve()
-    if package.is_relative_to(lake) or lake.is_relative_to(package):
-        raise ValueError("Keep the package separate from the local Lake cache")
-    work = ROOT / ".work"
-    work.mkdir(exist_ok=True)
-    with TemporaryDirectory(prefix="specialized-", dir=work) as tmp:
-        root = Path(tmp)
-        _sources(root, package)
+
+    def configure(root):
         path = root / SOURCE / pool.RATE
-        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "LEAN_PATH", "LEAN_SRC_PATH")}
-
-        def run(*args):
-            result = subprocess.run([sys.executable, "-Bu", *args], env=env, cwd=root,
-                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            if result.returncode:
-                raise ValueError(result.stdout[-4000:])
-            return result.stdout
-
         template = hashlib.sha256(path.read_bytes()).hexdigest()
         path.write_bytes(raw)
         if (source / "Contract.lean").is_file():
             for name in pool.RECURRENCES:
                 (path.parent / name).write_bytes(pool.bounded(source / name, 4096))
-        # Key the actual frozen tree, including .fem inputs, compiler, Lean sources,
-        # toolchain and build configuration. Lake still checks every import and
-        # dependency trace, even on a hit. No lock spans a compiler or verifier.
-        key = f"{engine}:{template}:{_digest(root)}".encode()
-        hit = _seed(root, key)
+        return template
+
+    with isolated(engine, folder, configure) as (_, run):
         run("backend/three_pool.py", "--write")
         flags = ["--trust", "native"] if engine == "three-pool-linked" else []
         if gas:
@@ -174,7 +194,4 @@ def specialize(engine, source, folder, create, *, gas=False, trace=None, request
             flags.extend(["--requests", requests.absolute()])
         output = run("scripts/fem.py", "build" if create else "verify", SOURCE,
                      folder.absolute(), "--engine", engine, *flags)
-        report = json.loads(output.splitlines()[-1])
-        if not hit:
-            _publish(root, key)
-        return report
+        return json.loads(output.splitlines()[-1])

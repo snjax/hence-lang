@@ -1,0 +1,97 @@
+"""Select the local Market price proof from four linked DSL views."""
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+import lake_build
+import pool_workspace
+import verify_market as market
+
+ENGINE = "market-slices"
+TEMPLATE = Path("examples/historical/Exchange.fem")
+
+
+def operands(files):
+    """Ask Lean to expand local transitions and compare both quote directions."""
+    module = "FormalEVM.DSL.Exchange.Fee"
+    lake_build.build(module, stdout=subprocess.DEVNULL)
+    query = f"import {module}\nopen FormalEVM\nset_option maxRecDepth 160000\n"
+    query += market.literal("shares", "List Nat", files["LiquidityToken.fem"])
+    query += market.literal("base", "List Nat", files["Exchange.fem"])
+    query += """
+#eval show IO Unit from do
+  match DSL.SwapFee.read shares base with
+  | .ok (net,scale) => IO.println s!"FEE {net} {scale} {swapNet} {swapScale}"
+  | .error reason => throw (IO.userError reason)
+"""
+    result = lake_build.run(market.ROOT, "env", "lean", "--stdin", text=True,
+                            input=query, capture_output=True)
+    if result.returncode:
+        raise ValueError((result.stdout + result.stderr).strip())
+    line, = [s for s in result.stdout.splitlines() if s.startswith("FEE ")]
+    net, scale, base_net, base_scale = map(int, line.split()[1:])
+    for n, d in ((net, scale), (base_net, base_scale)):
+        if not 256 <= n < d <= 65535:
+            raise ValueError("Invalid price operands")
+    return (net, scale), (base_net, base_scale)
+
+
+def configure(root, wanted, local):
+    """Edit only the compiler's template, never the selected DSL or Lean code."""
+    path = root / TEMPLATE
+    original = path.read_bytes()
+    net, scale = (str(n).encode() for n in local)
+    replace = dict(zip((net, scale), (str(n).encode() for n in wanted), strict=True))
+    numbers = re.compile(rb"\b[0-9]+\b")
+    counts = Counter(k for k in numbers.findall(original) if k in replace)
+    if counts != {net: 3, scale: 2}:
+        raise ValueError("Unexpected local Exchange fee template")
+    path.write_bytes(numbers.sub(lambda m: replace.get(m[0], m[0]), original))
+    return hashlib.sha256(original).hexdigest()
+
+
+def dispatch(source, folder=None, create=False, *, history=None, trace=None, compare=False):
+    import protocol_package as package
+    files = market.read(source, market.SOURCES)
+    wanted, local = operands(files)
+    fee = dict(net=wanted[0], scale=wanted[1])
+    if wanted == local:
+        if folder is None:
+            print(f"Swap fee  1 - {wanted[0]}/{wanted[1]}")
+            return package.explain(ENGINE, files)
+        report = package.replay_reference(ENGINE, source, folder, create, history=history,
+                                          trace=trace, compare=compare)
+        report["swapFee"] = fee
+        return report
+    if os.environ.get("FEM_MARKET_SPECIALIZED"):
+        raise ValueError("Rebuilt price model disagrees with the selected fee")
+
+    with pool_workspace.isolated(ENGINE, folder, lambda root: configure(root, wanted, local)) as (root, run):
+        args = ["--engine", ENGINE]
+        if folder is None:
+            command = "explain"
+        else:
+            command = "build" if create else "verify"
+            args = [folder.absolute(), *args, "--trust", "native"]
+            if history is not None:
+                path = root / "history.json"
+                path.write_bytes(history)
+                args.extend(["--history", path])
+            if trace is not None:
+                args.extend(["--replay", trace.absolute()])
+            if compare:
+                args.append("--compare")
+        output = run("scripts/fem.py", command, source.absolute(), *args,
+                     extra_env={"FEM_MARKET_SPECIALIZED": "1"})
+        if folder is None:
+            details = output[output.index("Swap fee  "):]
+            print(details, end="")
+            return
+        report = json.loads(output.splitlines()[-1])
+        if report["swapFee"] != fee or report["scope"] != "market-linked-slices":
+            raise ValueError("Unexpected specialized verifier result")
+        return report
