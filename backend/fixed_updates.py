@@ -43,32 +43,30 @@ class BookSlot:
 def book_row(row, width):
     """Resolve sender and ABI address columns of a local book before scheduling.
 
-    Use the same hashable key for guards, snapshots, stores and log sources,
-    so overwrites and retained reads see the same aliases as scalar updates.
+    Keep distinct inputs distinct for reuse. The snapshot scheduler handles
+    possible aliases of input values at runtime.
     """
     if type(width) is not int or not 0 < width <= 2**256 - 2**160:
         raise ValueError("invalid local book column")
     columns = [BookSlot(width)] + [BookSlot(width, i) for i, kind in enumerate(row["types"]) if kind == "address"]
-    used = set()
 
     def key(i):
         if type(i) is not int or not 0 <= i < width + len(columns):
             raise ValueError("slot outside the book columns")
         if i < width:
             return i
-        # Different virtual cells may alias at runtime. Multi-key moves
-        # have their own alias-aware scheduler and do not use this path.
-        used.add(i)
-        if len(used) > 1:
-            raise ValueError("multiple dynamic balance keys in a local update")
         return columns[i - width]
 
     def source(x):
         return ["slot", key(x[1])] if x[0] == "slot" else x
 
+    writes = [[key(i), source(v)] for i, v in row["writes"]]
+    # Multiple dynamic writes still require the alias-aware move scheduler.
+    if sum(isinstance(k, BookSlot) for k, _ in writes) > 1:
+        raise ValueError("multiple dynamic balance writes in a local update")
     return dict(row,
                 tests=[[op, source(a), source(b)] for op, a, b in row["tests"]],
-                writes=[[key(i), source(v)] for i, v in row["writes"]],
+                writes=writes,
                 logs=[dict(log, args=[[idx, source(v)] for idx, v in log["args"]]) for log in row["logs"]])
 
 
@@ -217,6 +215,13 @@ def _effects(writes, logs, depth, offset=0, *, reuse=False, stream_top=False, co
                          stream_top=stream_top, consume_field=consume_field)
 
 
+def _reads_written(slots, reads):
+    """Distinct ABI parameters and CALLER may select the same cell."""
+    books = {k.base for k in slots if isinstance(k, BookSlot)}
+    return any(kind == "slot" and (n in slots or isinstance(n, BookSlot) and n.base in books)
+               for kind, n in reads)
+
+
 def _snapshot(writes, log, depth, offset, *, reuse=False, stream_top=False, consume_field=None):
     args = log["args"] if log is not None else ()
     data = [v for indexed, v in args if not indexed]
@@ -231,7 +236,7 @@ def _snapshot(writes, log, depth, offset, *, reuse=False, stream_top=False, cons
     top = (stream_top and depth == 1 and fields[:1] == [["temp", 0]]
            and all(v[0] != "temp" for v in fields[1:])
            and all(v[0] != "temp" or v == fields[0] for _, v in writes))
-    if (depth and not top) or any(kind == "slot" and n in slots for kind, n in reads):
+    if (depth and not top) or _reads_written(slots, reads):
         # Snapshots, including cycles like (a,b) := (b,a). No scratch slot.
         if depth + len(reads) > 1023:
             raise ValueError("update snapshot exceeds stack capacity")
