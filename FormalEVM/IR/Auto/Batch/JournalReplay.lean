@@ -103,6 +103,19 @@ def noCodeQuery (client : Address) (q : Sample) : Bool := Id.run do
     q.receipt.writes.persistent.isEmpty && q.receipt.writes.transient.isEmpty &&
     q.entry.ledger.state.logs == o.pending.ledger.state.logs
 
+/-- A failed lookup on deployed code is distinct from an empty-code reply.
+    The independent leaf audit must match the selector against the callee ABI. -/
+def deniedQuery (client : Address) (q : Sample) : Bool := Id.run do
+  let [(.staticCall,.frame _ g r [] _)] := q.receipt.children | return false
+  let o := q.receipt.result
+  return g.owner != client && StaticQueries.denied q.frame q.receipt.children &&
+    o.observed == [⟨.staticCall,g,r.exit,r.gasLeft⟩] &&
+    (o.exit == .reverted [] || (o.exit == .exception &&
+      QueryBudget.verified q.entry q.frame o q.receipt.children q.receipt.writes)) &&
+    q.receipt.writes.persistent.isEmpty && q.receipt.writes.transient.isEmpty &&
+    q.entry.ledger.state.logs == o.pending.ledger.state.logs &&
+    q.entry.ledger.state.refund == o.pending.ledger.state.refund
+
 def checkQueries {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
     (m : ProjectReplay.Model σ) (client : Address) (s : σ) (q : Sample) : Except String Unit :=
   ProjectReplay.checkTreeViews routes m client s q.tx q.entry q.frame q.receipt
@@ -119,8 +132,8 @@ structure OpeningState (σ : Type) where
   sample : Sample
 
 /-- Audit an arbitrary sequence of fresh or discarded frames. Check client
-    views against both DSLs. A failed query to an address without code is
-    checked against the actual code map and the caller's DSL. -/
+    views against both DSLs. For other destinations distinguish empty
+    accounts from dispatch misses on tracked code. -/
 def auditTrace {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
     (initial : σ) (leaves : LeafReplay.Books) (samples : List Sample)
     : Except String ((σ × LeafReplay.Books) × List (OpeningState σ)) := do
@@ -135,8 +148,9 @@ def auditTrace {σ : Type} (m : ProjectReplay.Model σ) (client : Address)
     if f.owner != client then
       if (books.lookup f.owner).isSome then
         for (_, .frame _ g _ _ _) in q.receipt.children do
-          if (g.owner != client || g.codeAt != client) && !noCodeQuery client q then
-            throw "query outside client or isolated no-code rejection"
+          if (g.owner != client || g.codeAt != client) && !noCodeQuery client q &&
+              !((books.lookup g.owner).isSome && deniedQuery client q) then
+            throw "query outside client or isolated ABI rejection"
       else if !o.observed.isEmpty then throw "call from untracked peer"
     let before := q.entry.ledger.state.logs
     if o.pending.ledger.state.logs.take before.length != before then throw "prior journal changed"

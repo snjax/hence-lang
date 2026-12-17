@@ -32,7 +32,10 @@ def labels (a : Deployment) (samples : List Sample) (token : Address)
       !q.receipt.children.isEmpty && q.receipt.result.exit == .exception
     let inQuery := selected.countP fun q =>
       q.receipt.result.observed.any (·.exit == .exception)
-    return [total,malformed,absent,rejected,exhausted,afterQuery,inQuery]
+    let denied := selected.filter (deniedQuery a.client.target)
+    let self := denied.countP fun q =>
+      q.receipt.result.observed.any (·.frame.owner == token)
+    return [total,malformed,absent,rejected,exhausted,afterQuery,inQuery,denied.length,self]
   else none
 
 end FormalEVM.IR.Auto.Batch.JournalReplay

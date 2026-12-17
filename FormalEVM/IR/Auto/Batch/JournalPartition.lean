@@ -25,7 +25,11 @@ private def counts (c : Leaf.Catalog Unit) (token : Address) (p : DSL.Bounded.Pr
   let mut special := 0
   let mut malformed := 0
   for q in qs do
-    guard (c.covers token (q.receipt.observed.map (·.frame)))
+    if !c.covers token (q.receipt.observed.map (·.frame)) then
+      guard (q.frame.owner == token && q.frame.data.length ≥ 4 &&
+        EVM.read 4 q.frame.data == writer && isolatedWriter token q)
+      let [b] := q.receipt.observed | none
+      guard (b.frame.owner == token && LeafReplay.Source.staticMiss (.bounded p) b.frame)
     if q.frame.owner != token then continue
     guard (q.frame.codeAt == token && q.frame.value == 0)
     if q.frame.data.length ≥ 4 && EVM.read 4 q.frame.data == writer then

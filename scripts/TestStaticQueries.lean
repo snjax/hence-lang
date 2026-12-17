@@ -168,6 +168,32 @@ private def requests (start : State × Books) (correct : DSL.Fixed.Endpoint Nat)
   let wrong ← replaceQuery start.2 ⟨.addr 101,DSL.CurveLP.owner,[],.abi,.closed⟩
   rejected (check correct wrong) "query frame differs"
 
+-- Self entry is legal only for a read that fails at the actual dispatch.
+-- Mutations below keep the outer receipt unchanged.
+private def failedSelf : Except String Unit := do
+  let start ← boot
+  let state ← invokeFrame start (call 101 "set_minter(address)" (EVM.write 32 303))
+  let some (_,node) := LeafReplay.run (Opening.enter {} state.1) (rename [65] [66])
+    | throw "missing self lookup"
+  let .frame initial f o [(.staticCall,child)] w := node | throw "missing child"
+  let .frame j g r [] z := child | throw "not isolated"
+  if o.exit != .reverted [] || r.exit != .reverted [] || g.owner != 303 || !g.readOnly then
+    throw "incorrect self lookup"
+  let _ ← visit 16 state.2 node
+  let refuse := fun k a b cs writes =>
+    rejected (visit 16 state.2 (.frame initial f o [(k,.frame j a b cs writes)] w))
+      "query into tracked provider"
+  refuse (.call 0) g r [] z
+  refuse .staticCall {g with readOnly := false} r [] z
+  refuse .staticCall {g with data := (call 303 "name()" []).data} r [] z
+  refuse .staticCall g {r with exit := .returned (EVM.write 32 111)} [] z
+  refuse .staticCall g {r with exit := .exception, gasLeft := 0} [] z
+  refuse .staticCall g r [(.staticCall,child)] z
+  refuse .staticCall g r [] {z with transient := [0]}
+  refuse .staticCall g r [] {z with persistent := [0]}
+
+example : failedSelf.toOption.isSome = true := by native_decide
+
 private def exercise : Except String Unit := do
   let start ← boot
   let x := List.replicate 64 (0x80 : UInt8)

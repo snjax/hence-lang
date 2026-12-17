@@ -264,7 +264,9 @@ def visit : Nat → Books → FrameReplay.Node → Except String Books
     let mut next := books
     if let some i := books.lookup f.owner then
       for (_, .frame opening child outcome _ _) in children do
-        if (books.lookup child.owner).isSome then throw "query into tracked provider"
+        if let some provider := books.lookup child.owner then
+          if !StaticQueries.denied f children || !provider.model.program.staticMiss child then
+            throw "query into tracked provider"
         validate books opening
         validate books outcome.pending
       let before := entry.ledger.state.logs

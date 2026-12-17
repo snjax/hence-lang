@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.FrameReplay
+import FormalEVM.IR.Auto.Batch.LeafBudget
 import FormalEVM.IR.Auto.Dynamic
 import FormalEVM.DSL.Bounded
 import FormalEVM.World.WireCall
@@ -48,6 +48,19 @@ def arguments (a : DSL.Bounded.Action) (bs : Bytes) : Except String (List Nat) :
 
 abbrev Children := List (Kind × FrameReplay.Node)
 
+/-- Closed ABI reads may reach a different deployed provider, even the caller.
+    Admit only a single failed static leaf with no effects. The provider's
+    catalog must also establish a dispatch miss in LeafReplay. -/
+def denied (parent : Frame) (cs : Children) : Bool := Id.run do
+  let [(.staticCall,.frame j f r [] w)] := cs | return false
+  return f.readOnly && f.sender == parent.owner && f.value == 0 && f.owner == f.codeAt &&
+    !Calls.precompile f.owner && !(j.ledger.code f.owner).isEmpty &&
+    r.observed.isEmpty && w.persistent.isEmpty && w.transient.isEmpty &&
+    j.ledger.state.logs == r.pending.ledger.state.logs &&
+    j.ledger.state.refund == r.pending.ledger.state.refund &&
+    (r.exit == .reverted [] ||
+      (r.exit == .exception && r.gasLeft == 0 && LeafBudget.check j f w))
+
 /-- At a missing response, use the DSL rule itself to recover the expected
 signature and destination. This respects guards and earlier answers. Each
 static query must precede every DSL write or event, with no callbacks. -/
@@ -68,7 +81,8 @@ def execute (m : DSL.Method) (ctx : DSL.Context) (parent : Frame)
           | .log .. => true | _ => false) then throw "query after local effects"
       let (.staticCall,.frame _ f out [] _) :: tail := rest | throw "expected isolated STATICCALL"
       let context := {ctx with responses := state.responses}
-      if Wire.frame Wire.ethereum i context parent f.gas != some f || f.owner == parent.owner then
+      if Wire.frame Wire.ethereum i context parent f.gas != some f ||
+          (f.owner == parent.owner && !denied parent children) then
         throw "query frame differs"
       let answer := (Wire.decode i.method.output out.exit).reply
       let some next := DSL.Frame.step ctx {state with pending := [answer]} rule

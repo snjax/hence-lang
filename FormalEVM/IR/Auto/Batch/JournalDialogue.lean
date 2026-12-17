@@ -39,12 +39,14 @@ def Dialogue.valid (m : ProjectReplay.Model σ) (client : Address) (r : Dialogue
     that case separate from ABI rejection and executed authorization queries. -/
 inductive Visit (σ : Type) where
   | query (row : Dialogue σ)
+  | denied (row : Dialogue σ)
   | noCode (row : Dialogue σ) (sample : Sample)
   | malformed (writer : DSL.Bounded.Action) (sample : Sample)
   | exhausted (writer : DSL.Bounded.Action) (sample : Sample)
 
 def Visit.parent : Visit σ → Frame
   | .query r => r.parent
+  | .denied r => r.parent
   | .noCode _ q => q.frame
   | .malformed _ q => q.frame
   | .exhausted _ q => q.frame
@@ -75,6 +77,9 @@ def exhausted (a : DSL.Bounded.Action) (q : Sample) : Bool :=
 
 def Visit.valid (m : ProjectReplay.Model σ) (client : Address) : Visit σ → Bool
   | .query r => r.valid m client
+  | .denied r =>
+    deniedQuery client r.sample && r.sample.receipt.result.observed == [r.child] &&
+      r.method.execute r.context [.reverted] == some r.plan && r.plan.result == .failure .empty
   | .noCode r q =>
     noCodeQuery client q && q.receipt.result.observed == [r.child] &&
       r.child.exit == .returned [] && r.query.output != .unit &&
@@ -129,6 +134,11 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
   if target != g.owner.val || g.data != EVM.write 4 view ++ data then throw "query request differs"
   let row : Dialogue σ := ⟨q,child,method,ctx,plan,sig,state⟩
   if g.owner != client then
+    if let some provider := books.lookup g.owner then
+      if !deniedQuery client q || !provider.model.program.staticMiss g ||
+          reply != .reverted || plan.result != .failure .empty then
+        throw "expected isolated ABI rejection"
+      return .denied row :: acc
     if !noCodeQuery client q || reply != .malformed || plan.result != .failure .empty then
       throw "expected rejection on empty ABI response"
     return .noCode row q :: acc

@@ -31,13 +31,23 @@ theorem dispatchMiss.sound {q : RecordedCall} (pass : dispatchMiss q = true) :
   · exact ⟨.inl rev,by rw [rev]; rfl,quiet⟩
   · exact ⟨.inr ⟨ex,z,(LeafBudget.check_sound gas).2⟩,by rw [ex]; rfl,quiet⟩
 
-/-- The extension may call other contracts. Require that none of them reenters
-    this storage context. A writer inside a foreign root remains out of scope. -/
+/-- The only permitted self entry is a single failed read-only child.
+    There can be no intervening query and the parent must roll back. -/
+def isolatedWriter (token : Address) (q : RecordedCall) : Bool := Id.run do
+  if q.receipt.observed.all (fun b => b.frame.owner != token) then return true
+  let [b] := q.receipt.observed | return false
+  let g := b.frame
+  return b.kind == .staticCall && g.owner == token && g.codeAt == token &&
+    g.sender == token && g.readOnly && g.value == 0 &&
+    (b.exit == .reverted [] || (b.exit == .exception && b.gasLeft == 0)) &&
+    !q.receipt.exit.success
+
+/-- A writer inside a foreign root remains out of scope. -/
 def coversWriter (c : Leaf.Catalog Unit) (token : Address)
     (accepts : EVM.Input → Prop) [∀ i, Decidable (accepts i)] (qs : List RecordedCall) :=
   qs.all fun q =>
     if q.frame.owner = token ∧ accepts (Pure.input q.frame) then
-      q.receipt.observed.all fun b => b.frame.owner != token
+      isolatedWriter token q
     else if q.frame.owner = token ∧ ¬ c.admits q.frame = true then
       dispatchMiss q
     else c.covers token (visits [q])
@@ -75,7 +85,7 @@ inductive WithWriter (l : LeafSpec DSL.State) (accepts : EVM.Input → Prop) :
   | writer {q : RecordedCall} {qs s u t}
       (own : q.frame.owner = l.target) (image : q.frame.codeAt = l.target)
       (admitted : accepts (Pure.input q.frame))
-      (isolated : q.receipt.observed.all (fun b => b.frame.owner != l.target) = true)
+      (isolated : isolatedWriter l.target q = true)
       (entry : l.ready q.entry s) (step : TextStep p q s u) (pending : l.ready q.receipt.pending u)
       (tail : WithWriter l accepts (if q.keep && q.receipt.exit.success then u else s) qs t) :
       WithWriter l accepts s (q :: qs) t
