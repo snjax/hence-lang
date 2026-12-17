@@ -304,9 +304,8 @@ macro "normalize_account_events" "[" rules:ident,* "]" : tactic =>
              try normalize_events [$[$rules:ident],*]))
 
 macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(tactic|
-  (repeat
-    apply addWrite
-    · constructor
+  (replay_each_endpoint
+      constructor
       · check_widths [ackAction]
       intro j f a s req valid
       have senderWidth := f.sender.isLt
@@ -416,8 +415,7 @@ macro "replay_account_paths " columns:ident "[" rules:ident,* "]" : tactic => `(
             check_account_events
             left
             exact ⟨_, y, rfl, rfl, by assumption, fit⟩
-        | finish_events
-   exact True.intro))
+        | finish_events))
 
 open Lean Meta Elab Inference
 

@@ -72,6 +72,28 @@ contract Negative{i} (s, _msg) {{
         raise AssertionError("accepted unsupported or ambiguous scalar conservation")
 
 
+def reject_redirected_write(src, package):
+    # Change the destination in the compiler's proposal and regenerate all
+    # paths. The consistency check must fail at the third method's post-state.
+    source = compiler.prelude(src)
+    plan = compiler.propose(source, src.stem)
+    writes = plan[2].rows["freeze"]["writes"]
+    locked, = (w for w in writes if w[0] == 1)
+    locked[0] = 3
+    wrong = compiler.generate_package("build", src, None, "native", src.read_text(),
+                                      proposal=compiler.Proposal(src.stem, source, plan))
+    assert wrong["runtime.hex"] != (package / "runtime.hex").read_text()
+    assert wrong["abi.json"] == (package / "abi.json").read_text()
+    try:
+        compiler.replay(wrong, "native")
+    except SystemExit as exc:
+        if ('replay failed for method "freeze" (row 3)' not in str(exc)
+                or "first goal" not in str(exc) or "True.intro" in str(exc)):
+            raise
+    else:
+        raise AssertionError("redirected SSTORE passed semantic replay")
+
+
 def check(tmp):
     compiler.build_modules("DSL.Fixed.Balances")
     refusals()
@@ -81,6 +103,8 @@ def check(tmp):
         src.write_text(inferred)
         gas = priced("build", src, package, methods, "native")
         assert priced("verify", src, package, methods, "native") == gas
+        if name == "Capital":
+            reject_redirected_write(src, package)
         src.write_text(plain)
         explicit = compiler.generate_package("build", src, None, "native", plain)
         for key in ("abi.json", "runtime.hex", "creation.hex"):
