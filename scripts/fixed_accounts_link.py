@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 
 import account_package
 import auto_trust
-from fixed_upgrade import scope
+from fixed_upgrade import scope, scoped_abi
 import fixed_views as views
 
 MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.AccountPeer", "IR.Auto.InferRemote",
@@ -61,7 +61,7 @@ def Joint : Prop :=
     Remote.Local.Serves requests code ∧
     Timed.TotalWithCatalog {boot} {code} p {client}.init Client.slots inv router
       {client}.methods groups (Views.ready Client.slots inv) targets [code]
-#eval IO.println ("ABI " ++ (Lean.toJson [Client.abi.json, publicABI]).compress)
+#eval IO.println ("ABI " ++ (Lean.toJson [{scoped_abi(item[0], client, "Client")}, publicABI]).compress)
 end FormalEVM.Request
 """
     closed = auto_trust.Tactics(trust).closed

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import fixed_funding as fuel
-from fixed_upgrade import scope
+from fixed_upgrade import scope, scoped_abi
 import fixed_views as views
 
 MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.TokenValues", "IR.Auto.InferRemote",
@@ -38,7 +38,7 @@ def assemble(item, init, runtime, trust, table=None):
     if mode != "TotalWithPeers":
         raise ValueError("token link requires a Fixed client with external requests")
     client = "_root_." + names[0]
-    inputs, glue, binding = obligation(client, boot, code, init, runtime, trust, table=table,
+    inputs, glue, binding = obligation(client, boot, code, init, runtime, trust, source=item[0], table=table,
                                        grouped=fuel.grouped_reads(item[2]), address=bool(views.address_modules(item[0])))
     return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 
@@ -58,7 +58,7 @@ def token_effects(scope, effects, address, indent):
             f"{indent}· intro a b; cases a; cases b; simp [{scope}.slots]")
 
 
-def obligation(client, boot, code, init, runtime, trust, *, scope="Client", delivery="Delivery",
+def obligation(client, boot, code, init, runtime, trust, *, source, scope="Client", delivery="Delivery",
                table=None, grouped=False, address=False):
     prefix, layout = views.inference_layout(scope, address)
     closed = auto_trust.Tactics(trust).closed
@@ -89,7 +89,7 @@ def peer : Bytes := {runtime}
       (Views.ready {scope}.slots inv) requests targets ∧
 {claim}    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
-#eval IO.println ("ABI " ++ {scope}.abi.json.compress)
+#eval IO.println ("ABI " ++ {scoped_abi(source, client, scope)}.compress)
 end FormalEVM.Request
 """
     glue = f"""

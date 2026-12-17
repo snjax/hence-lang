@@ -309,6 +309,8 @@ def main():
             run(sys.executable, "-B", "scripts/test_fixed_multi_events.py")
             run(sys.executable, "-B", "scripts/test_fixed_errors.py")
             run(sys.executable, "-B", "scripts/test_fixed_indexed_errors.py")
+            run(sys.executable, "-B", "scripts/test_fixed_move_guards.py")
+            run(sys.executable, "-B", "scripts/test_fixed_send_errors.py", "--liquidity")
             run(sys.executable, "-B", "scripts/test_fixed_conserve.py")
             run(sys.executable, "-B", "scripts/test_fixed_issuance.py")
             run(sys.executable, "-B", "scripts/test_fixed_scalar_conserve.py")

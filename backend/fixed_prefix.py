@@ -41,7 +41,7 @@ def _compatible(read, targets, call, slots):
     n = len(targets)
     if (not n or targets != tuple(range(1 + len(read.following))) or
             n != len(slots) or n * 2 + 1 > 16 or
-            call.reads[:n] != tuple(range(n)) or call.caller is not None):
+            call.reads[:n] != tuple(range(n)) or call.caller is not None or call.errors):
         return
     steps = (call, *call.following)[:n]
     if set(s.target for s in steps) != set(slots):
