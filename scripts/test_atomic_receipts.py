@@ -85,5 +85,5 @@ if __name__ == "__main__":
     with chain.anvil() as node:
         report = check(node, compact=args.compact)
     lake_build.build(*verifier.MODULES)
-    files = verifier.market.emit(ROOT / "examples/historical")
+    files = verifier.emit(ROOT / "examples/historical")
     controls(report, files, *build(next(verifier.market.images(files)), compact=args.compact))

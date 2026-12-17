@@ -47,7 +47,7 @@ def main():
                     data = data.replace(b"require " + test, b"require " + test + b" && " + test)
             (edited / name).write_bytes(data)
         cases = {"market": (original, 34, "Market.Delivery"),
-                 "market-factory": (original, 34, "Market.Delivery+AtomicFactory.AllCreates"),
+                 "market-factory": (original, 34, "Market.ModelDelivery+AtomicFactory.AllCreates"),
                  "three-pool-linked": (pool, 38, "ThreePool.Linked+Lifetime+TotalWithChecks"),
                  "three-pool": (pool, 38, "ThreePool.Lifetime+TotalWithChecks"),
                  "market-slices": (edited, 34, "market-linked-slices")}

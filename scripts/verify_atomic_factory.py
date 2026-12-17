@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import subprocess
 from tempfile import TemporaryDirectory
 
 import auto_trust
@@ -22,8 +23,12 @@ import verify_market as market
 
 ROOT = verify.ROOT
 sys.path.insert(0, str(ROOT))
-MODULES = ("FormalEVM.IR.Auto.AtomicFactory", "FormalEVM.Market.Delivery",
-           "FormalEVM.Registry.SetupAdapter", "FormalEVM.DSL.Json", "FormalEVM.DSL.Service.Json")
+SOURCE = "Factory.fem"
+SOURCES = (*market.SOURCES, SOURCE)
+SCHEMA = ("FormalEVM.DSL.AtomicFactorySource", "FormalEVM.DSL.Exchange.Source",
+          "FormalEVM.IR.FactoryABI", "FormalEVM.Exchange.Factory", "FormalEVM.DSL.Json")
+MODULES = (*SCHEMA, "FormalEVM.IR.Auto.AtomicFactory", market.MODEL,
+           "FormalEVM.Registry.SetupAdapter", "FormalEVM.DSL.Service.Json")
 
 
 def quantity(n, bits=64):
@@ -94,8 +99,42 @@ def records(report, boot, code):
     return rows
 
 
-def request(files, boot, code, report=None):
-    sites, entry = auto_entry.factory(code, 0x06f2bf62, 0x1648f38e)
+def declaration(files):
+    return market.literal("factorySource", "List Nat", files[SOURCE]) + """
+def declared := (DSL.AtomicFactorySource.parseLinked factorySource DSL.Exchange.contract).toOption
+"""
+
+
+def schema(files):
+    """Planner only. Recheck parsing and both sides of the link in Required."""
+    query = "".join(f"import {m}\n" for m in SCHEMA)
+    query += "open FormalEVM\nset_option maxRecDepth 160000\n" + declaration(files) + """
+#eval show IO Unit from do
+  let .ok cfg := DSL.AtomicFactorySource.parseLinked factorySource DSL.Exchange.contract
+    | throw (IO.userError "Invalid Factory.fem or Exchange setup ABI")
+  unless cfg.lookupABI == Exchange.Factory.signature do
+    throw (IO.userError "Exchange requires getExchange(address)")
+  unless IR.FactoryABI.valid cfg do throw (IO.userError "Invalid factory ABI or selector collision")
+  IO.println ("NAMES " ++ (Lean.toJson [cfg.lookup,cfg.create,cfg.setup]).compress)
+  IO.println ("IDS " ++ (Lean.toJson [IR.FactoryABI.selector cfg.lookupABI,
+    IR.FactoryABI.selector cfg.createABI]).compress)
+"""
+    lake_build.build(*SCHEMA, stdout=subprocess.DEVNULL)
+    result = lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin",
+                            input=query, text=True, capture_output=True)
+    if result.returncode:
+        raise ValueError((result.stdout + result.stderr).strip())
+    names, = [json.loads(s[6:]) for s in result.stdout.splitlines() if s.startswith("NAMES ")]
+    ids, = [json.loads(s[4:]) for s in result.stdout.splitlines() if s.startswith("IDS ")]
+    if any(not re.fullmatch("[A-Za-z_][A-Za-z_0-9]{0,254}", n) for n in names):
+        raise ValueError("Invalid factory identifier")
+    return dict(zip(("lookup", "create", "setup"), names, strict=True)), tuple(map(int, ids))
+
+
+def request(files, boot, code, report=None, *, plan=None):
+    names, ids = plan or schema(files)
+    cfg = "⟨" + ",".join(json.dumps(name) for name in names.values()) + "⟩"
+    sites, entry = auto_entry.factory(code, *ids)
     pc, paid = sites["lookup"]
     lookup_base = paid + auto_entry.read_fee(code, pc)
     get, make = ('⟨%d,%d⟩' % sites[k] for k in ('lookup', 'create'))
@@ -116,13 +155,16 @@ open IR.Auto.AtomicFactory
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {market.literals(files)}
+{declaration(files)}
 {market.literal("initFactory", "EVM.Bytes", boot)}
 {market.literal("codeFactory", "EVM.Bytes", code)}
-def net : Network := ⟨.market,{factory},codeFactory,body,0,3*2^159⟩
+def net : Network := ⟨{cfg},{factory},codeFactory,body,0,3*2^159⟩
 def records : List Row := [
   {rows}]
 def Required : Prop :=
-  Market.Delivery shares base actions boot body ∧
+  declared = some net.cfg ∧
+  net.cfg.lookupABI = Exchange.Factory.signature ∧
+  Market.ModelDelivery shares base actions boot body ∧
   Deployment initFactory codeFactory ∧
   Installation boot body ∧
   IR.Auto.FactoryEntry.Dispatch net.cfg codeFactory {get} {make} ∧
@@ -156,7 +198,7 @@ theorem delivered : Required :=
     have tailOK : IR.Auto.FactoryRun.checked net.cfg codeFactory boot
         (IR.Auto.FactoryRun.tailPC codeFactory MAKE_SITE) = true := by native_decide
     have creates := IR.Auto.FactoryRun.creates toCreate tailOK (by native_decide)
-    exact ⟨Market.delivery,IR.Auto.CreateBoot.deploy parent,install child,
+    exact ⟨by native_decide,rfl,MODEL_PROOF,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
       dispatch.duplicate guardOK,toCreate,
       IR.Auto.FactoryRun.allCreates toCreate copied tailOK creates,
@@ -165,11 +207,11 @@ theorem delivered : Required :=
 end FormalEVM.Request
 """
     binding = binding.replace("CREATE_PC", str(sites["create"][0])).replace("MAKE_SITE", make)
-    return expected, binding.replace("CONCRETE", concrete)
+    return expected, binding.replace("MODEL_PROOF", market.MODEL_PROOF).replace("CONCRETE", concrete)
 
 
-def replay(files, boot, code, report=None):
-    expected, binding = request(files, boot, code, report)
+def replay(files, boot, code, report=None, *, plan=None):
+    expected, binding = request(files, boot, code, report, plan=plan)
     proof = expected + binding.removeprefix("import Expected\n")
     instrumented, audit = auto_trust.instrument(binding, "native", ("Request",))
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
@@ -199,14 +241,16 @@ def package(source, folder, create, *, history=None):
     report = json.loads(history, object_pairs_hook=verify.unique) if history is not None else None
     if history is not None and not isinstance(report, dict):
         raise ValueError("Expected a factory history object")
-    artifacts = market.read(source, market.SOURCES)
+    artifacts = market.read(source, SOURCES)
+    plan = None
     if history is not None:
         artifacts["history.json"] = history
     if create:
         from backend.atomic_factory import build
         files = dict(artifacts)
         market.compile_images(files, export=True, equivalent=True)
-        boot, code = build(next(market.images(files)), compact=True)
+        plan = schema(files)
+        boot, code = build(next(market.images(files)), compact=True, **plan[0])
         for name, image in zip(market.IMAGES, (boot, code), strict=True):
             artifacts[name] = f"0x{image.hex()}\n".encode()
         for name in market.IMAGES:
@@ -228,7 +272,7 @@ def package(source, folder, create, *, history=None):
         boot, code = market.images(artifacts)
     _, body = market.images(files)
     lake_build.build(*MODULES)
-    proof, audit, abi = replay(files, boot, code, report)
+    proof, audit, abi = replay(files, boot, code, report, plan=plan)
     artifacts.update({"abi.json": encoded(abi["factory"]), "exchange.abi.json": encoded(abi["exchange"]),
                       "Certificate.lean": proof.encode(), "Certificate.lean.trust.json": encoded(audit)})
     if create:
@@ -237,11 +281,17 @@ def package(source, folder, create, *, history=None):
         for name, data in artifacts.items():
             if data != snapshot[name]:
                 raise ValueError(f"Different factory artifact {name}")
-    return dict(scope="Market.Delivery+AtomicFactory.AllCreates", trust=audit,
+    return dict(scope="Market.ModelDelivery+AtomicFactory.AllCreates", trust=audit,
                 transactions=len(report["calls"]) if report is not None else 0,
                 sha256={k: hashlib.sha256(v).hexdigest() for k, v in artifacts.items()},
                 runtimeSHA256=dict(factory=hashlib.sha256(code).hexdigest(),
                                    exchange=hashlib.sha256(body).hexdigest()))
+
+
+def emit(source):
+    files = market.emit(source)
+    files[SOURCE] = market.bounded(source / SOURCE, 16384)
+    return files
 
 
 def main():
@@ -254,9 +304,9 @@ def main():
     args = parser.parse_args()
     report = json.loads(market.bounded(args.history, 1_000_000), object_pairs_hook=verify.unique)
     lake_build.build(*MODULES)
-    files = market.emit(args.source)
+    files = emit(args.source)
     from backend.atomic_factory import build
-    boot, code = build(next(market.images(files)), compact=args.compact)
+    boot, code = build(next(market.images(files)), compact=args.compact, **schema(files)[0])
     certify(files, boot, code, report, args.out)
     print("Verified deployment, dispatch, rejection, lookup, duplicates, creation paths through CALL and registration, and",
           len(report["calls"]), "concrete transactions")

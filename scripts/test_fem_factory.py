@@ -7,7 +7,8 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from test_fem_market import fem
-from verify_market import IMAGES, ROOT, SOURCES, images
+from verify_market import IMAGES, ROOT, images
+from verify_atomic_factory import SOURCES
 
 SOURCE = ROOT / "examples/historical"
 ENGINE = ("--engine", "market-factory", "--trust", "native")
@@ -23,7 +24,7 @@ def package(work, folder, history=None):
     assert {p.name for p in folder.iterdir()} == ARTIFACTS | ({"history.json"} if history else set())
     assert all(p.is_file() and not p.is_symlink() for p in folder.iterdir())
     files = {p.name: p.read_bytes() for p in folder.iterdir()}
-    assert built["scope"] == "Market.Delivery+AtomicFactory.AllCreates"
+    assert built["scope"] == "Market.ModelDelivery+AtomicFactory.AllCreates"
     assert b"IR.Auto.FactoryRun.AllCreates" in files[PROOF]
     assert b"Registry.Setup.Adapter.Creates" in files[PROOF]
     assert (b"checked net " in files[PROOF]) == bool(history)
@@ -100,7 +101,7 @@ def controls(work, folder, files):
     other.mkdir()
     for name in SOURCES:
         (other / name).write_bytes(files[name] + (b"\n" if name == "Exchange.fem" else b""))
-    assert "requires the reference Exchange.fem" in fem(work, "verify", other, folder, *ENGINE, reject=True)
+    assert "Different factory input Exchange.fem" in fem(work, "verify", other, folder, *ENGINE, reject=True)
     print("Rejected changed images, DSL and proof, missing or extra files, symlinks and a foreign source",
           flush=True)
 
