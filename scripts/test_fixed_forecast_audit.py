@@ -3,9 +3,11 @@ import json
 import sys
 import unittest
 
-from test_fixed_predictions import BALANCE, ROOT, collection, encoded
+from test_fixed_predictions import (BALANCE, CLIENT, PULL, ROOT, SEND, TRADER, X, Y,
+                                    collection, encoded, share_pool)
 
 sys.path.insert(0, str(ROOT))
+from fixed_forecast_receipts import validate
 import fixed_gas
 
 
@@ -14,10 +16,20 @@ NATIVE = "FormalEVM.FixedGas.verifiedForecast._native.native_decide.ax_1_2"
 CLAIM = "decide (FormalEVM.FixedGas.forecastRows.isSome = true) = true"
 
 
+def word(n):
+    return list(n.to_bytes(32, "big"))
+
+
+def child(selector, *args, out=1, target=X, static=False, gas=2276, used=2273):
+    data = list(bytes.fromhex(selector)) + [b for arg in args for b in word(arg)]
+    return dict(sender=CLIENT, target=target, data=data, output=word(out), static=static, gas=gas, used=used)
+
+
 class ForecastAudit(unittest.TestCase):
     def setUp(self):
         batch = collection()
         batch["requests"] = batch["requests"][:1]
+        self.request = batch["requests"][0]
         self.raw = encoded(batch)
         self.files = {
             "runtime.hex": "00", "Certificate.lean": "theorem readSemantics :",
@@ -33,7 +45,9 @@ class ForecastAudit(unittest.TestCase):
         self.roots["tokenReads"].append(BASE)
         self.roots["verifiedForecast"] = list(self.facts)
         row = dict(signature="balance()", requests=[BALANCE], frame=7236)
-        self.call = dict(row, returns=[7], cells=[dict(token=200, slot=17)])
+        self.call = dict(row, returns=[7], cells=[dict(token=200, slot=17)],
+                         intrinsic=21064, gross=28293, refund=0, used=28293, logs=[],
+                         children=[child("70a08231", CLIENT, out=7, static=True)])
         code = (ROOT / "backend/token.runtime.hex").read_text().strip().removeprefix("0x")
         self.data = dict(methods=[dict(signature="balance()", selector=0xb69ef8a8, view=True,
                                        entryFee=188, minCalldataBytes=4)],
@@ -107,6 +121,79 @@ class ForecastAudit(unittest.TestCase):
             with self.subTest(cells=cells), self.assertRaises(ValueError):
                 self.call["cells"] = cells
                 self.parse()
+
+    def test_receipt(self):
+        validate(self.request, self.call, CLIENT)
+        for key in ("intrinsic", "gross", "refund", "used", "logs", "children", "returns"):
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate(self.request, {k: v for k, v in self.call.items() if k != key}, CLIENT)
+        for patch in (dict(intrinsic=21065), dict(gross=28301, used=28301),
+                      dict(used=28292), dict(gross=28293.0), dict(refund=True),
+                      dict(refund=5659, used=22634), dict(gross=22000, used=22000),
+                      dict(returns=[2**256]), dict(returns=[False]), dict(returns=7),
+                      dict(children=[]), dict(children=self.call["children"] * 2),
+                      dict(logs=None), dict(logs=[dict(address=X, topics=[], data=[])])):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate(self.request, dict(self.call, **patch), CLIENT)
+
+    def test_child(self):
+        frame, = self.call["children"]
+        data = frame["data"]
+        for patch in (dict(sender=TRADER), dict(sender=float(CLIENT)), dict(target=Y),
+                      dict(target=2**160), dict(static=1), dict(static=False), dict(used=-1),
+                      dict(gas=7237), dict(gas=2272), dict(used=0), dict(used=2273.0),
+                      dict(output=word(7)[:-1]), dict(output=[True] + word(7)[1:]),
+                      dict(output=word(7) + [0]), dict(data=data[:-1]), dict(data=data + [0]),
+                      dict(data=data[:4] + word(2**160 + CLIENT)), dict(data=[256] + data[1:]),
+                      dict(data=[0] + data[1:]), dict(unknown=True)):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate(self.request, dict(self.call, children=[dict(frame, **patch)]), CLIENT)
+
+    def test_reads(self):
+        supply = child("18160ddd", out=10**24, static=True, used=150)
+        allowance = child("dd62ed3e", TRADER, CLIENT, out=100, static=True, gas=2600, used=2366)
+        call = dict(self.call, requests=["totalSupply()", "allowance(address,address)"],
+                    children=[supply, allowance])
+        validate(self.request, call, CLIENT)
+        for patch in (dict(children=[allowance, supply]), dict(cells=[]),
+                      dict(children=[dict(supply, target=CLIENT), allowance]),
+                      dict(requests=["totalSupply()", "approve(address,uint256)"])):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate(self.request, dict(call, **patch), CLIENT)
+
+    def test_multi_token(self):
+        req = share_pool()["requests"][1]
+        # The two token logs follow the payment order. Client events are separate.
+        tag = 0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef
+        collect = child("23b872dd", TRADER, CLIENT, 100, gas=78841, used=15364)
+        send = child("a9059cbb", TRADER, 181, target=Y, gas=62753, used=27270)
+        first = dict(address=X, topics=[tag, TRADER, CLIENT], data=word(100))
+        last = dict(address=Y, topics=[tag, CLIENT, TRADER], data=word(181))
+        note = dict(address=CLIENT, topics=[29], data=word(3))
+        call = dict(signature="sellX(uint256,uint256)", frame=94741, returns=[],
+                    cells=[dict(token=t, slot=i) for i, t in enumerate([X, Y, X, X, X, X, Y, Y])],
+                    requests=[BALANCE, BALANCE, PULL, BALANCE, SEND],
+                    children=[child("70a08231", CLIENT, out=1000, static=True, gas=88268),
+                              child("70a08231", CLIENT, out=2000, static=True, target=Y, gas=81295),
+                              collect, child("70a08231", CLIENT, out=1100, static=True, gas=63519, used=273),
+                              send],
+                    intrinsic=21344, gross=79760, refund=9600, used=70160,
+                    logs=[first, last, note])
+        validate(req, call, CLIENT)
+        validate(req, dict(call, refund=15952, used=63808), CLIENT)  # Exactly a fifth of gross.
+        prefix = call["children"][:-1]
+        for patch in (dict(children=list(reversed(call["children"]))),
+                      dict(children=prefix + [dict(send, static=True)]),
+                      dict(children=prefix + [dict(send, output=word(0))]),
+                      dict(children=prefix + [dict(send, gas=90000)]),
+                      dict(logs=[last, first, note]), dict(logs=[first, note]),
+                      dict(logs=[first, dict(last, data=word(180))]),
+                      dict(logs=[first, last, dict(note, topics=[0] * 5)]),
+                      dict(logs=[first, last, dict(note, topics=[2**256])]),
+                      dict(logs=[first, last, dict(note, data=[-1])]),
+                      dict(logs=[first, last, dict(note, address=2**160)])):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate(req, dict(call, **patch), CLIENT)
 
 
 if __name__ == "__main__":
