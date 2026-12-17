@@ -180,8 +180,8 @@ end FormalEVM.FixedRequest
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
         json.loads, out.splitlines()[-11:])
-    if any(row.get("type") == "error" for row in abi) and (address or shared_modules(source)):
-        raise ValueError("typed guards currently require the scalar storage profile")
+    if any(row.get("type") == "error" for row in abi) and (pairs or shared_modules(source)):
+        raise ValueError("typed guards currently support scalar storage and one local address table")
     if address:
         actions = [fixed_updates.book_row(row, plan["width"]) for row in actions]
     if pairs:
@@ -346,7 +346,7 @@ def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
 """
 
 
-def call_methods(dsl, out, sends, *, split=True, failures=()):
+def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
     hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True, arithmetic=True)
              for i in out.send_indices]
     narrow = any("address" in r["types"] for r in (*sends, *failures))
@@ -354,14 +354,14 @@ def call_methods(dsl, out, sends, *, split=True, failures=()):
     replay = (f"{tactic} [callTraces, slots, Safe, condition, DSL.Fixed.transfer, "
               "DSL.Fixed.transferFrom, DSL.Fixed.send, DSL.Fixed.unchanged]" if hints else "exact True.intro")
     local_rules = ""
-    if any("senderBase" in row for row in sends):
+    if failures and not sends:
+        replay = f"{tactic} [callTraces, slots, Safe, condition]"
+    if (failures and book) or any("senderBase" in row for row in sends):
         replay = (replay[:-1] + ", scalarSlots, accountBase, AddressTail.store, AddressTail.index, "
                   "AddressTail.indexR, AddressTail.writeR, AddressTail.limits, Remote.addrBound]")
     if any(row.get("reads") for row in sends):
         replay = replay[:-1] + ", DSL.Fixed.readWord]"
     intermediate = any(step.get("before") for row in sends for step in row.get("following", ()))
-    if failures and not sends:
-        replay = f"{tactic} [callTraces, slots, Safe, condition]"
     if failures or intermediate or any("effect" in row for row in sends):
         replay = replay[:-1] + ", FrameProof.Words, List.forall_mem_cons, List.not_mem_nil, false_implies]"
         logs = any(row.get("effect", {}).get("logs") for row in sends) or any(r["logs"] for r in failures)
@@ -437,7 +437,7 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     # PairCertificate reuses Batch.Mixed.regular even when both external groups are empty.
     remote = pairs is not None or bool(out.remote_indices or out.send_indices)
     remote_proof = (remote_methods(dsl, out, methods, remotes, split=split, address=address)
-                    + call_methods(dsl, out, sends, split=split, failures=failures)) if remote else ""
+                    + call_methods(dsl, out, sends, split=split, failures=failures, book=book)) if remote else ""
     profile = "Mixed" if remote else "Local"
     ids = " remoteIds sendIds" if remote else ""
     param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
