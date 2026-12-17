@@ -86,7 +86,21 @@ private def sample : Option Deployment :=
 example : checkWriter sample inputs token CurveLP.External.withKeys
     (CurveLP.Accepts .set_name) = true := by native_decide
 
-example : checkWriter sample [req 50 (rename.take 67)] token CurveLP.External.withKeys
-    (CurveLP.Accepts .set_name) = false := by native_decide
+-- A short head reaches the dispatch guard, which reverts without a query.
+private def short := req 50 (rename.take 67)
+
+example : checkWriter sample [req 50 rename,short,req 50 (rename.take 4),req 50 getName]
+    token CurveLP.External.withKeys (CurveLP.Accepts .set_name) = true := by native_decide
+
+-- Bad implementations of this rejection must not qualify, even on discard.
+private def incorrect (image : Bytes) : Bool :=
+  let j := boot owner
+  let net := {j with ledger := {j.ledger with code := fun a => if a = token then image else j.ledger.code a}}
+  match driveJournal net [{short with keep := false}] with
+  | some (qs,_) => !allowed qs
+  | _ => false
+
+example : incorrect [0x00] && incorrect [0x50] && incorrect [0x60,1,0x5f,0xfd] &&
+    incorrect ([0x5f,0x5f,0x5f,0x5f,0x60,101,0x5a,0xfa,0x50,0x5f,0x5f,0xfd]) := by native_decide
 
 end FormalEVM.TestJournalWriter

@@ -17,6 +17,8 @@ def coversWriter (c : Leaf.Catalog Unit) (token : Address)
   qs.all fun q =>
     if q.frame.owner = token ∧ accepts (Pure.input q.frame) then
       q.receipt.observed.all fun b => b.frame.owner != token
+    else if q.frame.owner = token ∧ ¬ c.admits q.frame = true then
+      decide (q.receipt.exit = .reverted [] ∧ q.receipt.observed = [])
     else c.covers token (visits [q])
 
 variable {scope : Type} (p : Dynamic.TextSource scope)
@@ -43,6 +45,12 @@ inductive WithWriter (l : LeafSpec DSL.State) (accepts : EVM.Input → Prop) :
       (step : Sequence l s [q] u)
       (tree : Watched l.inspect q.entry (start q.entry q.frame) q.receipt)
       (tail : WithWriter l accepts u qs t) : WithWriter l accepts s (q :: qs) t
+  | rejected {q : RecordedCall} {qs s t}
+      (own : q.frame.owner = l.target) (image : q.frame.codeAt = l.target)
+      (outside : ¬ accepts (Pure.input q.frame)) (absent : ¬ l.accepts q.frame)
+      (entry : l.ready q.entry s) (empty : q.receipt.exit = .reverted [])
+      (quiet : q.receipt.observed = []) (restored : q.receipt.pending = q.entry)
+      (tail : WithWriter l accepts s qs t) : WithWriter l accepts s (q :: qs) t
   | writer {q : RecordedCall} {qs s u t}
       (own : q.frame.owner = l.target) (image : q.frame.codeAt = l.target)
       (admitted : accepts (Pure.input q.frame))
@@ -101,16 +109,28 @@ theorem joinWriter (live : scope)
     have next := fun {u} (h : (c.peer token ()).ready (i.settle j o) u) =>
       ih h tail (fun q mem => direct q (.tail _ mem))
         (List.all_eq_true.mpr (fun q mem => List.all_eq_true.mp covered q (.tail _ mem)))
+    let l := c.peer token ()
+    have entry := l.transport initial (congrFun (i.images j) _) (congrFun (i.slots j) _)
+    have opened := l.transport initial (congrFun (i.opened j).1 _) (congrFun (i.opened j).2 _)
     split at head
     next test =>
-      let l := c.peer token ()
-      have entry := l.transport initial (congrFun (i.images j) _) (congrFun (i.slots j) _)
-      have opened := l.transport initial (congrFun (i.opened j).1 _) (congrFun (i.opened j).2 _)
       have code := (direct _ (.head _)).trans test.1
       obtain ⟨u,post,pending⟩ := writeStep live repr cert i.keep entry test.1 code test.2 ran
       obtain ⟨t,seq,last⟩ := next (i.leafReady j o (l := l) opened pending)
       exact ⟨t,.writer test.1 code test.2 head entry post pending seq,last⟩
-    next =>
+    next outside =>
+      split at head
+      next missing =>
+        obtain ⟨empty,quiet⟩ := of_decide_eq_true head
+        have failed : o.exit.success = false := by
+          change o.exit = .reverted [] at empty
+          rw [empty]; rfl
+        have same := (Rollback.ofRun ran failed).pending
+        have ready := i.leafReady j o (l := l) opened (u := s) (same.symm ▸ entry)
+        rw [ite_self] at ready
+        obtain ⟨t,seq,last⟩ := next ready
+        exact ⟨t,.rejected missing.1 ((direct _ (.head _)).trans missing.1)
+          (fun h => outside ⟨missing.1,h⟩) missing.2 entry empty quiet same seq,last⟩
       have one : driveJournal j [i] = some ([i.record j o],i.settle j o) := by
         simp only [driveJournal, funds,ite_false,ran,bind,Option.bind,pure,Pure.pure]
       have visit (f : Frame) (mem : f ∈ visits [i.record j o]) :=
