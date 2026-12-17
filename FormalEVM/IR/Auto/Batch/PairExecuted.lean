@@ -6,7 +6,7 @@ The actual run supplies the outcome for every classified invocation. -/
 namespace FormalEVM.IR.Auto.Batch
 open EVM World.Execution DSL.Fixed FrameProof Coverage
 
-variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
+variable {σ : Type} {guarded : Bool} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
   {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat} {safe : σ → Prop}
   {p : Bucket.Plan} {events : List Event} {ds : List (Endpoint σ)}
   {gs : List (Group σ)} {r w : List Nat} {live : LP.Scope}
@@ -15,22 +15,24 @@ variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor
 namespace PairHistory
 
 theorem executed {j : State} {addr : World.Address} {a : σ}
-    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (initial : Linked addr j.ledger.code code (Ready live slots pairs safe) j a)
     (native : World.Calls.precompile addr = false)
     (direct : ∀ i ∈ calls, Direct addr i.frame)
     (sep : LP.Separate live) (scope : ∀ i ∈ calls, Covers ds r w live i.frame)
-    (ran : series calls j = some (receipts,final)) :
+    (ran : series calls j = some (receipts,final))
+    (policy : guarded = false → localRows gs = true := by intro h; contradiction) :
     ∃ b, Explains (Linked addr j.ledger.code code (Ready live slots pairs safe))
-      (ReceiptAt true p events slots pairs ds (groups gs r w)) calls j a receipts final b ∧
+      (ReceiptAt guarded p events slots pairs ds (groups gs r w)) calls j a receipts final b ∧
       Linked addr j.ledger.code code (Ready live slots pairs safe) final b ∧ DSL.Fixed.History ds a b := by
   have one : ∀ {k z f o}, Linked addr j.ledger.code code (Ready live slots pairs safe) k z →
       Direct addr f ∧ Covers ds r w live f → World.Execution.run k f = some o →
-      ∃ b, ReceiptAt true p events slots pairs ds (groups gs r w) k z f o b ∧
+      ∃ b, ReceiptAt guarded p events slots pairs ds (groups gs r w) k z f o b ∧
         Linked addr j.ledger.code code (Ready live slots pairs safe) o.pending b := by
     rintro k z f o h ⟨⟨image,owner⟩,covered⟩ actual
     have pre : Ready live slots pairs safe z (project k f.owner) := owner.symm ▸ h.1.2
-    obtain ⟨classified,effect⟩ := dispatch (j := k) (f := f) cert (by simp) (by simp)
+    obtain ⟨classified,effect⟩ := dispatch (j := k) (f := f) cert policy
+      (fun _ busy => busy (owner.symm ▸ h.2.2))
       (image.symm ▸ h.1.1) (image.symm ▸ native) (image.trans owner.symm) pre covered
     obtain ⟨b,transition,post⟩ := close cert sep pre (effect o actual)
     have same := Remote.keepImages h.2.1 actual
@@ -49,19 +51,20 @@ end PairHistory
 open PairHistory
 
 theorem PairCertificate.executed
-    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w)
+    (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     {request : Creation.Request} {data runtime : Bytes} {s : Storage.State} {fee : Nat}
     {peers : World.Calls.Ledger Accounts} {op : Opening}
     (deployed : Creation.run (boot ++ data) request = .created runtime s fee)
     (native : World.Calls.precompile request.addr = false)
     (direct : ∀ i ∈ calls, Direct request.addr i.frame)
     (sep : LP.Separate live) (scope : ∀ i ∈ calls, Covers ds r w live i.frame)
-    (ran : series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final)) :
+    (ran : series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final))
+    (policy : guarded = false → localRows gs = true := by intro h; contradiction) :
     request.value = 0 ∧ plan.acceptsLength data.length ∧ runtime = code ∧
     ∃ a b, Timed.invoke ctor request (decode plan.types.length data) = .done a ∧
       Timed.Exact (slots a) s ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
       Explains (Linked request.addr (fun x => if x = request.addr then code else peers.code x)
-        code (Ready live slots pairs safe)) (ReceiptAt true p events slots pairs ds (groups gs r w))
+        code (Ready live slots pairs safe)) (ReceiptAt guarded p events slots pairs ds (groups gs r w))
         calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
       Linked request.addr (fun x => if x = request.addr then code else peers.code x)
         code (Ready live slots pairs safe) final b ∧ DSL.Fixed.History ds a b := by
@@ -73,7 +76,7 @@ theorem PairCertificate.executed
     ⟨PairState.Represents.initial exactSlots zero (cert.disjoint a),valid,good,
       by rw [zero]; exact fun _ _ => (by decide : 0 < modulus)⟩
   obtain ⟨b,path,last,history⟩ := PairHistory.executed (a := a) cert
-    ⟨⟨image,ready.same current⟩,rfl,rfl⟩ native direct sep scope ran
+    ⟨⟨image,ready.same current⟩,rfl,rfl⟩ native direct sep scope ran policy
   exact ⟨empty,len,rfl,a,b,source,exactSlots,good,zero,path,last,history⟩
 
 end FormalEVM.IR.Auto.Batch

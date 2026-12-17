@@ -1,5 +1,4 @@
-import FormalEVM.IR.Auto.Callback
-import FormalEVM.IR.Auto.Batch.History
+import FormalEVM.IR.Auto.Batch.Isolation
 import FormalEVM.IR.Auto.ServiceUniversal
 
 /-! Lift any fixed-layout compiler certificate to arbitrarily interleaved requests.
@@ -134,6 +133,7 @@ def Journals (init : Bytes) (plan : Plan) (ctor : Constructor σ) (encode : σ �
 def Deployments (init rt : Bytes) (plan : Plan) (ctor : Constructor σ) (encode : σ → List Nat)
     (inv : σ → Prop) (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (Group σ))
     (ready : σ → Storage.State → Prop) : Prop :=
+  Isolation init rt (ds.map Endpoint.header) ∧
   ∀ {roots network : List Bundle.Item} {j : State},
     Bundle.Installed network j →
     (∀ d ∈ network, ServiceNetwork d network j World.Execution.Coverage.Ordinary) →
@@ -142,6 +142,7 @@ def Deployments (init rt : Bytes) (plan : Plan) (ctor : Constructor σ) (encode 
 
 theorem deployments (v : Certified init rt plan ctor encode inv router events ds groups ready) :
     Deployments init rt plan ctor encode inv router ds groups ready := by
+  refine ⟨Timed.Lifetime.isolation v.lifetime, ?_⟩
   intro roots network j installed linked subset made xs fit
   let c := checks (spec init plan ctor encode inv router ds groups ready) trivial (fun _ _ => trivial)
   let policy : ServiceRoots.Checks.DomainRule c := ⟨fun _ _ => True,fun _ _ => trivial⟩

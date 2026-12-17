@@ -110,7 +110,7 @@ theorem networkFromActivation
     refine ⟨m,installed,slots,ordinary,code ▸ all v.target,?_⟩
     intro k f eq _ allowed l g node
     exact ⟨by rw [node.images,eq]; exact all _, allowed node⟩
-  refine ⟨installed,rule installed links ?_ ?_⟩
+  refine ⟨installed,rule.2 installed links ?_ ?_⟩
   · intro v h
     cases List.mem_singleton.mp h
     exact .head _

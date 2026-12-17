@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.FixedNetwork
-import FormalEVM.IR.Auto.Batch.PairScope
+import FormalEVM.IR.Auto.Batch.PairExecuted
 
 /-! Infer one finite allowance domain per instance from all reached frames.
     Provider and client certificates use the same journal. A discarded
@@ -131,10 +131,24 @@ def Inputs (guarded : Bool) (roots : List Bundle.Item) : Domain :=
   fun u f => guarded = false → ∀ ⦃v g⦄, World.Execution.Coverage.Descendant u f v g →
     g.owner ∈ Bundle.sites roots → ¬ Gate.locked v g.owner
 
+/-- The scope depends on actual request bytes. The installed peers do not
+    need to belong to a registry for the callback guarantee. -/
+def Separated (ds : List (Endpoint σ)) (r w : List Nat) (calls : List Invocation) :=
+  LP.Separate (PairScope.scope (PairScope.collect ds r w calls))
+
+theorem isolation (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
+    (onlyLocal : guarded = false → localRows gs = true) :
+    Isolation boot code (ds.map Endpoint.header) (Separated ds r w) := by
+  intro request data runtime s fee peers op calls receipts final made native direct sep ran
+  obtain ⟨_,_,image,_,_,_,_,_,_,path,_⟩ :=
+    cert.executed made native direct sep PairScope.covers ran onlyLocal
+  exact ⟨image,isolatedSeries (fun h => h.classified.reentry h.actual) path⟩
+
 def Deployments (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
     (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)
     (p : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ)) (gs : List (Group σ))
     (r w : List Nat) (guarded : Bool := true) : Prop :=
+  Isolation boot code (ds.map Endpoint.header) (Separated ds r w) ∧
   let c := checks boot plan ctor slots pairs safe p events ds gs r w guarded
   ∀ {roots network : List Bundle.Item} {j : State},
     Bundle.Installed network j →
@@ -151,8 +165,8 @@ def Deployments (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
 theorem deployments (cert : PairCertificate boot code plan ctor slots pairs safe p events ds gs r w guarded)
     (onlyLocal : guarded = false → localRows gs = true) :
     Deployments boot code plan ctor slots pairs safe p events ds gs r w guarded := by
-  intro roots network j installed linked subset made xs fit
-  let c := checks boot plan ctor slots pairs safe p events ds gs r w guarded
+  refine ⟨isolation cert onlyLocal, ?_⟩
+  intro c roots network j installed linked subset made xs fit
   have domain := fit.mapDomain (after := c.ReachableDomain policy roots)
     (fun _ _ h _ _ node own off => h off node own)
   obtain ⟨qs,k,ran,ordered,images,seen,all,proof⟩ :=

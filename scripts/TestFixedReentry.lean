@@ -86,4 +86,21 @@ example {live : LP.Scope}
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,isolated⟩ := h
   exact isolated
 
+-- The auditor needs only the constructor bytes, runtime bytes, and ABI.
+-- These projections must not require an assumed or certified peer.
+example {ready : σ → EVM.Storage.State → Prop}
+    (h : Timed.FixedNetwork.Deployments boot code plan ctor encode safe p ds gs ready) :
+    Isolation boot code (ds.map Endpoint.header) := h.1
+
+example (h : PairNetwork.Deployments boot code plan ctor encode pairs safe p events ds gs r w guarded) :
+    Isolation boot code (ds.map Endpoint.header) (PairNetwork.Separated ds r w) := h.1
+
+example {headers : List Header} (h : Isolated headers j f o)
+    (write : ∀ d ∈ headers, EVM.read 4 f.data = EVM.methodID d.canonical → d.view = false) :
+    ∀ v ∈ o.observed, Gate.Blocked f.owner v := by
+  rcases h with blocked | ⟨d,mem,isView,hit,_⟩
+  · exact blocked
+  rw [write d mem hit] at isView
+  contradiction
+
 end TestFixedReentry

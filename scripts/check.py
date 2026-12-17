@@ -62,6 +62,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "ThreePool.tradeRejected", "IR.Auto.FrameProof.Remote.Sequence.boundedIndex",
     "IR.Auto.Batch.Timed.Exact.preserved", "IR.Auto.Batch.Timed.Certified.lifetime",
     "IR.Auto.Coverage.Complete.strictHistory", "IR.Auto.Coverage.StrictStep.rejection",
+    "IR.Auto.Batch.Timed.Lifetime.isolation", "IR.Auto.Batch.PairNetwork.isolation",
+    "IR.Auto.Batch.Timed.FixedNetwork.deployments", "IR.Auto.Batch.PairNetwork.deployments",
+    "IR.Auto.Batch.PairHistory.Total.reentry", "IR.Auto.Batch.PairHistory.WithRoles.reentry",
     "IR.Auto.Coverage.StrictStep.exception", "IR.Auto.Coverage.StrictStep.noRevert",
     "IR.Auto.Coverage.Complete.progress", "IR.Auto.Coverage.StrictStep.progress",
     "IR.Auto.Batch.Timed.Extension.resumeWithPeers",
@@ -701,6 +704,9 @@ def audit(tmp):
     lines = ["import FormalEVM", "open FormalEVM",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
+    lines.append("example : IR.Auto.Batch.Isolation ThreePool.init ThreePool.code "
+                 "(DSL.ThreePool.methods.map (fun d => d.header)) := "
+                 "IR.Auto.Batch.Timed.Lifetime.isolation ThreePool.lifetime")
     for theorem, cert in [("Complete", "complete"), ("Dispatch", "dispatch")]:
         lines.append(f"example : IR.Auto.Coverage.{theorem} ThreePool.code ThreePool.plan ThreePool.storage "
                      f"DSL.ThreePool.Events.all DSL.ThreePool.methods ThreePool.groups := ThreePool.{cert}")

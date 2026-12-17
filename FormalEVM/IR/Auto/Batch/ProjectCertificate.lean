@@ -51,8 +51,8 @@ theorem clientRule (cert : PairCertificate init rt p0 ctor slots pairs safe p ev
   let item := client d init rt s fee
   have domain := fit.mapDomain (after := PairNetwork.Inputs true [item])
     (fun _ _ _ off => by contradiction)
-  obtain ⟨rs,last,played,_,_,_,_,proof⟩ := PairNetwork.deployments cert
-    (by intro h; contradiction) ready.installed ready.linked
+  obtain ⟨rs,last,played,_,_,_,_,proof⟩ := (PairNetwork.deployments cert
+    (by intro h; contradiction)).2 ready.installed ready.linked
     (show [item] ⊆ _ by simp [plan,item,entry]) (by simpa [item] using origin) xs domain
   cases Option.some.inj (played.symm.trans ran)
   exact ⟨rfl,fun h => proof (by simpa [item] using h)⟩
