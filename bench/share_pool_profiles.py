@@ -24,10 +24,12 @@ def frequencies():
     return dict(sorted(counts.items()))
 
 
-def certify(folder, expected, weights):
+def certify(folder, expected, weights, *, skip_unlimited=False):
     args = [sys.executable, "-B", bench.ROOT / "scripts/fem.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix", "--optimize",
             "--expected-calls", str(expected), "--pair-scope", REQUESTS]
+    if skip_unlimited:
+        args.append("--skip-unlimited")
     for method, count in weights.items():
         args.extend(["--call-weight", f"{method}={count}"])
     subprocess.run(args, check=True, cwd=bench.ROOT)

@@ -1,0 +1,67 @@
+{
+  "allow_constructor_suffix": true,
+  "assumptions_sha256": "534882faf41a57a0a77a62fd0002dcd3f0bd98fe8fdb671ccc9a5d0f94970f83",
+  "hardfork": "Cancun",
+  "history_sha256": "8bf2567332cb32a03aeaeee53f8a7bd2a4e8e3d7c0164d9248c4cf51ef7fcf6d",
+  "images": {
+    "uniform100": {
+      "creation_sha256": "5630eb4aacf04ca28bb61907e61140a1fa2b6d4a5434a8d8768de11e2e97c449",
+      "runtime_sha256": "59ccd6885a49478571cd2b293542032d9631cf3d81af5ca99d76ad2f9044759f",
+      "scope_native_obligations": 8,
+      "scope_sha256": "202aeda729848c6ccfa66cfab5723e04f84798e0772e8a76126075932699e1a6",
+      "trust_sha256": "9ff8b6e4ad1444dada0d25299ae982b472e8ee574536273534e0f97562a5ef8d"
+    },
+    "uniform100000": {
+      "creation_sha256": "b3227f545e05c72437aff918d20fa31e1468f7538f83036b1818cc4ac2394c0d",
+      "runtime_sha256": "9b28720db88ba0af7437d17dfec109058cf48625334b8d90f72b5b8602154bdd",
+      "scope_native_obligations": 8,
+      "scope_sha256": "1875721ec9c34942c0df06581612911267f7c25e755b4294f22112ee7a4bd481",
+      "trust_sha256": "7862a455a32c3a5e78395c2e60dc541bb5fdc24aa5bc25c57c31173f5f1fc970"
+    },
+    "unlimited100": {
+      "creation_sha256": "158a296f36407e2f65dfff8e48bb914365b04df91f8c3c3b34cb15c5d664dc5c",
+      "runtime_sha256": "5087afd07efb2273fc2ecc875eeefcfd0b0b8c516e8f22de0a4f4a5a6e711837",
+      "scope_native_obligations": 8,
+      "scope_sha256": "4f7408460bc954b1d7ff912756d2244f7b5347c7199e52c8882fd60a85773d0b",
+      "trust_sha256": "28c33db37fbe5ef67b6cb28c66fbf187f5431d0154216a3993d3bc0fa4286887"
+    },
+    "unlimited100000": {
+      "creation_sha256": "6bfa22fec0e639fb8b108949d6ac0ed4c87cd379438071d88670260d668031c2",
+      "runtime_sha256": "d083a1ecafee0b366f3350d1d7f60921d1dded22dcd1fb4b00aacabd90efb6fc",
+      "scope_native_obligations": 8,
+      "scope_sha256": "3b4654ef20c6a7b598eca78b1c7a01d47675c3c2b8a0505b6e4b0503d304e46a",
+      "trust_sha256": "4f1160d0f378c14e496e5fccd68e23f874a7dfed5cacd69474ae4ee98e9df9f5"
+    }
+  },
+  "native_obligations": 7,
+  "references": {
+    "v22": {
+      "constructor_suffix": true,
+      "creation_sha256": "8d89467bf28f43445d974f3a677511041f85fcb86b379df68368335b46f0b389",
+      "runtime_sha256": "e7b97b35b3b2b464919c27d614a5bd9a3ec30be3ed574ffb546e581bb86f33b7"
+    },
+    "v91": {
+      "constructor_suffix": true,
+      "creation_sha256": "dc29cf78e6ca6b3a681099088523c460aa30f202a7201b2b48a9d87e74e6fa01",
+      "runtime_sha256": "39ff0861458adde88e92c7b305c3bd5fab6d75c1c7f3373785ce1435fa4fa40c"
+    },
+    "v92": {
+      "constructor_suffix": true,
+      "creation_sha256": "f26bf8e847bd7719dfee943215ca7fc0b1e97d4947939c84d286ec1fc412e0ff",
+      "runtime_sha256": "e8930cea8a64636f35df4b81c7e5389f92d6c2f8d9544bcc9cf4889b2cb43131"
+    }
+  },
+  "requests_sha256": "9a89332b3e774284d54f2303b4aa364a30a2f05f8231537aac2cc2b1fc8d2746",
+  "source_sha256": "dbdb12f69f5966c86ba1a50a32b740f13e88e794526ca48dd05edef1edf1f4d8",
+  "token": {
+    "creation": "82d8890960c13bcc331f4875152a08c46d902a93ce8e5ca125f3103a156284cf",
+    "runtime": "2429b202bf18c902550287fbf90fc8259f978994721ecf1729fac2674d24ff3e"
+  },
+  "tools": {
+    "anvil": "1.4.4+05794498",
+    "lithe": "0.7.0+ce0b12f7",
+    "solar": "0.3.1+a849fe3d",
+    "solc": "0.9.0+e1c1dafd"
+  },
+  "weights": "uniform"
+}
