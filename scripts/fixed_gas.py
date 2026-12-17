@@ -280,6 +280,12 @@ def evaluate(folder, ns, files, trust, *, shared, requests=None):
     proc = lake_build.read(["lean", "--trust=0", f"--root={folder}", "-o", path.with_suffix(".olean"),
                             path], env=env, cwd=verify.ROOT, capture_output=True, text=True)
     if proc.returncode:
-        raise ValueError(proc.stdout + proc.stderr)
+        diagnostic = proc.stdout + proc.stderr
+        if requests is not None and "forecastRows.isSome = true\nis false" in diagnostic:
+            raise ValueError("Fixed token forecast failed. Check constructor arguments, selectors, "
+                             "token addresses, balances, approvals and method preconditions.")
+        # Lean may continue evaluating #eval and printing axioms after an error.
+        raise ValueError("\n".join(line for line in diagnostic.splitlines()
+                                   if not line.startswith(("FIXED_GAS ", "FEM_AXIOM "))))
     verify._check_modules(env, "FixedGas")
     return parse(proc.stdout, files, trust, shared=shared, requests=requests)
