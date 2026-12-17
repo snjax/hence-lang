@@ -129,16 +129,17 @@ def sections(labels):
     return result
 
 
-def table(labels, mode, plan):
+def wire_table(labels, mode, plan):
     tags = entries(plan)
     pick = "." + mode if isinstance(mode, str) else f".divisor {mode}"
     rows = ", ".join("." + name for name in tags)
     listing = "\n".join(f"  | {name}" for name in tags)
     indices = "\n".join(f"  | .{name} => {j}" for j, name in enumerate(tags))
     entries_lean = "\n".join(f"  | .{name} => ⟨0x{tags[name][0]:08x},{labels[name]}⟩" for name in tags)
+    wire = "\n".join(
+        f'  | .{r["name"]} => ({json.dumps(r["canonical"])}, {r["size"]})' for r in plan["abi"])
     return f"""import FormalEVM.Exchange.Code
 import FormalEVM.IR.StaticABI
-import FormalEVM.DSL.Exchange.Source
 
 namespace FormalEVM.Exchange
 open EVM IR
@@ -159,18 +160,15 @@ def entry : Method → Bucket.Method
 
 def plan : Bucket.Plan := ⟨{pick},rows.map entry,none,.indexed⟩
 
-def method (m : Method) :=
-  DSL.Exchange.program.contract.methods[index m]'(by cases m <;> decide +kernel)
-
-theorem complete : rows.map method = DSL.Exchange.program.contract.methods := by rfl
+-- Check the router once per ABI and byte image, independently of method bodies.
+def wireRow : Method → String × Nat
+{wire}
 
 theorem checked : Bucket.check code plan = true := by decide +kernel
 
-theorem selectors (m : Method) :
-    methodID (method m).toSignature.canonical = (entry m).tag := by
-  cases m <;> decide +kernel
-
-def router : StaticABI.Table Method code where
+def routerFor (method : Method → DSL.Method)
+    (linked : ∀ m, ((method m).toSignature.canonical, StaticABI.size (method m)) = wireRow m) :
+    StaticABI.Table Method code where
   rows := rows
   entry := entry
   method := method
@@ -178,18 +176,45 @@ def router : StaticABI.Table Method code where
   complete := by intro m; cases m <;> decide
   contents := rfl
   injective := by intro m n; cases m <;> cases n <;> decide
-  selectors := selectors
+  selectors := by
+    intro m
+    rw [show (method m).toSignature.canonical = (wireRow m).1 from congrArg Prod.fst (linked m)]
+    cases m <;> decide +kernel
   checked := checked
   bounded := by decide +kernel
   closed := rfl
   reject := by decide +kernel
-  gates := by intro m; cases m <;> decide +kernel
+  gates := by
+    intro m
+    rw [show StaticABI.size (method m) = (wireRow m).2 from congrArg Prod.snd (linked m)]
+    cases m <;> decide +kernel
 
 end FormalEVM.Exchange
 """
 
 
+def table():
+    return """import FormalEVM.Exchange.WireTable
+import FormalEVM.DSL.Exchange.Source
 
+namespace FormalEVM.Exchange
+open EVM IR
+set_option maxRecDepth 48000
+set_option maxHeartbeats 12000000
+
+def method (m : Method) :=
+  DSL.Exchange.program.contract.methods[index m]'(by cases m <;> decide +kernel)
+
+theorem complete : rows.map method = DSL.Exchange.program.contract.methods := by rfl
+
+def router : StaticABI.Table Method code :=
+  routerFor method (by intro m; cases m <;> rfl)
+
+theorem selectors (m : Method) :
+    methodID (method m).toSignature.canonical = (entry m).tag := router.selectors m
+
+end FormalEVM.Exchange
+"""
 
 
 def artifacts():
@@ -201,7 +226,8 @@ def artifacts():
     yield "backend/exchange.json", json.dumps(labels, indent=2) + "\n"
     yield "FormalEVM/Exchange/Code.lean", lean_module("Exchange", rt, init, labels["reject"])
     yield "FormalEVM/Exchange/Prices.lean", price.binding("FormalEVM.Exchange", labels)
-    yield "FormalEVM/Exchange/Table.lean", table(labels, mode, plan)
+    yield "FormalEVM/Exchange/WireTable.lean", wire_table(labels, mode, plan)
+    yield "FormalEVM/Exchange/Table.lean", table()
     yield "FormalEVM/Exchange/Binding.lean", lp.binding("FormalEVM.Exchange", labels)
     queries = [(name, labels[name + ".body"], labels[name + ".price"], "", ())
                for name in (row["name"] for row in plan["quotes"])]
