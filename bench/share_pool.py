@@ -31,8 +31,11 @@ def reference(sources, ext, *, strict):
         else:
             guard = ": bool raises forwarded is {\n  check(not transient.guard.locked);"
             store = "  transient.guard.locked := false;"
-        assert extra.count(guard) == len(MOVES)
-        extra = extra.replace(guard, guard + "\n" + store)
+        # approve unconditionally writes the allowance. Only the transfers
+        # need an early static trap before a failing debit or allowance check.
+        head, transfers = extra.split("function move(")
+        assert head.count(guard) == 1 and transfers.count(guard) == 2
+        extra = head + "function move(" + transfers.replace(guard, guard + "\n" + store)
     if ext == "sol":
         assert base.count("contract PoolShares {") == 1
         return base.replace("contract PoolShares {", "contract SharePool {").replace(
@@ -160,14 +163,25 @@ def local_controls(env, deploy, data, market, *, strict):
 
     # Explicitly check the off-history difference under STATICCALL. No LP
     # shares belong to this fresh relay, so a regular transfer would revert.
-    payload = data("transfer", 0, 1)
     relay = Image()
     relay.emit(f"0 LOAD 0 STORE 32 LOAD 32 STORE 64 LOAD 64 STORE 0 0 SIZE 0 {market} 50000 STATICCALL POP STOP")
     receiver = create(env.rpc, env.deployer, relay.link())
-    failed, = env.send(env.deployer, receiver, payload)
-    assert (failed["type"], failed["to"], failed["input"]) == ("STATICCALL", market, payload)
-    error = "StateChangeDuringStaticCall" if strict else "execution reverted"
-    assert failed["error"] == error and (int(failed["gasUsed"], 16) == 50000) == strict
+
+    def static(payload, *, trap):
+        failed, = env.send(env.deployer, receiver, payload)
+        assert (failed["type"], failed["from"], failed["to"], failed["input"]) == ("STATICCALL", receiver, market, payload)
+        assert failed["error"] == ("StateChangeDuringStaticCall" if trap else "execution reverted")
+        assert int(failed["gas"], 16) == 50000 and (int(failed["gasUsed"], 16) == 50000) == trap
+        assert failed.get("output", "0x") == "0x" and not failed.get("calls")
+
+    static(data("transfer", 0, 1), trap=strict)
+    # Both a zero-to-zero approval and a real change must trap, while a
+    # malformed argument must still revert in the ABI decoder before writing.
+    grant = data("approve", env.deployer, 1)
+    static(grant, trap=True)
+    static(data("approve", env.deployer, 0), trap=True)
+    static(grant[:-2], trap=False)
+    static(data("approve", 2**160, 1), trap=False)
 
     # A zero transfer works even for a caller without shares or allowance.
     # Check it separately so that an unrelated failure cannot hide a missing lock.

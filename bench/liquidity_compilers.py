@@ -136,9 +136,15 @@ class History:
             expected = ["TLOAD", *kinds] if view else ["TLOAD", "TSTORE", *kinds, "TSTORE"]
             local = self.profile.scenario is share and method in share.MOVES
             if local:
-                # Early TSTORE enforces an exception in a static frame.
                 assert not kinds
                 expected = ["TLOAD", "TSTORE"] if self.strict else ["TLOAD"]
+                if method == "approve" and [g["op"] for g in gates] == ["TLOAD"]:
+                    # A plain assignment traps at the write itself. Checked
+                    # transfers still need TSTORE before any possible rejection.
+                    store, = (i for i, s in enumerate(steps) if s["op"] == "SSTORE")
+                    assert boundaries[0] < store and int(steps[store]["stack"][-2], 16) == int(tx["data"][-64:], 16)
+                    assert not any(s["op"].startswith("LOG") for s in steps[:store])
+                    expected = ["TLOAD"]
             assert [g["op"] for g in gates] == expected, (method, [g["op"] for g in gates], expected)
             if self.lock is None:
                 self.lock = gates[0]["stack"][-1]
