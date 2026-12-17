@@ -454,7 +454,7 @@ def replay(items, fields, token, trust, *, accounts=(), products=(), distinct=()
 
 
 def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), products=(), distinct=(),
-         funded=False, pair_scope=None, peer_scope=None, flow_rules=None):
+         funded=False, pair_scope=None, peer_scope=None, flow_rules=None, infer_flows=False):
     if funded:
         require_tokens(tokens, peers, accounts)
     fields = [name for name, _, _ in (*peers, *accounts)] + tokens
@@ -464,7 +464,10 @@ def link(client, package, peers, tokens, out=None, *, trust=None, accounts=(), p
             views.pair_layout(client.read_text()) or all(views.pair_layout(Path(p).read_text()) for _, p, _ in peers)):
         import fixed_pair_link
         return fixed_pair_link.link(client, package, peers, out, trust, distinct,
-                                    pair_scope=pair_scope, peer_scope=peer_scope, flow_rules=flow_rules)
+                                    pair_scope=pair_scope, peer_scope=peer_scope, flow_rules=flow_rules,
+                                    infer_flows=infer_flows)
+    if infer_flows:
+        raise ValueError("--infer-flows requires mixed-table --peer links")
     if pair_scope is not None or peer_scope is not None or flow_rules is not None:
         raise ValueError("--pair-scope, --peer-scope and --flow-rules require mixed-table --peer links")
     inputs = [(client, package)] + [(Path(path), Path(directory)) for _, path, directory in peers]

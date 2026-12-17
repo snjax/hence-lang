@@ -19,7 +19,7 @@ TRIPLE = BASE / "LiquidityMarket.peers.rules"
 CLIENT = "_root_.ClientDSL.SharePool"
 COMMAND = ["fem", "link-roles", POOL, "pool", "--peer", "coinX", TOKEN, "token",
            "--peer", "coinY", TOKEN, "token", "--pair-scope", BASE / "SharePool.scope.json",
-           "--peer-scope", BASE / "Token.scope.json", "--trust", "native", "--flow-rules"]
+           "--peer-scope", BASE / "Token.scope.json", "--trust", "native"]
 LEAN = ("env", "lean", "--trust=0", "--stdin")
 
 
@@ -66,6 +66,20 @@ class Documents(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "direct entry requires a local pair profile"):
             link.assemble([item(POOL, "5f3560e01c"), guarded], ["coinX", "coinY"], [1, 1], "native", [])
 
+    def test_inference_conflicts(self):
+        with patch.object(link.views, "join") as join:
+            for args in (("--flow-rules", RULES, "--infer-flows"), ("--infer-flows", "--flow-rules", RULES)):
+                with self.subTest(args=args), redirect_stderr(StringIO()) as stderr:
+                    with self.assertRaises(SystemExit):
+                        cli(*args)
+                    self.assertIn("--infer-flows", stderr.getvalue())
+                    self.assertIn("--flow-rules", stderr.getvalue())
+            with redirect_stderr(StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    cli("--infer-flows", "--token", "third")
+                self.assertIn("--infer-flows requires mixed-table --peer links", stderr.getvalue())
+            join.assert_not_called()
+
     def test_rejected_before_package_replay(self):
         original = RULES.read_text()
         cases = [
@@ -84,10 +98,10 @@ class Documents(unittest.TestCase):
                 path.write_text(text)
                 with self.subTest(error=error), redirect_stderr(StringIO()) as stderr:
                     with self.assertRaises(SystemExit):
-                        cli(path)
+                        cli("--flow-rules", path)
                     self.assertIn(error, stderr.getvalue())
             with redirect_stderr(StringIO()) as stderr, self.assertRaises(SystemExit):
-                cli(RULES, "--flow-rules", RULES)
+                cli("--flow-rules", RULES, "--flow-rules", RULES)
             self.assertIn("specify --flow-rules only once", stderr.getvalue())
             join.assert_not_called()
 
@@ -105,7 +119,7 @@ class PairFlows(unittest.TestCase):
             return link.views.fixed._lake(*LEAN, source=src).splitlines()[-1]
         cls.abi, cls.token, cls.market = abi(POOL), abi(TOKEN), abi(MARKET)
 
-    def generate(self, rules):
+    def generate(self, *args):
         # Replace only package loading and whole-image replay. The CLI, rule
         # parser, joint declaration and individual Lean tactics are exercised.
         def join(inputs, trust, out, modules, replay, *, direct_providers):
@@ -119,7 +133,7 @@ class PairFlows(unittest.TestCase):
 
         with patch.object(link.views, "join", join), patch.object(link.auto_trust, "check") as check, \
                 redirect_stdout(StringIO()):
-            cli(rules)
+            cli(*args)
         check.assert_called_once()
         files, _, expected, *_ = check.call_args.args
         return expected, files["Certificate.lean"]
@@ -139,7 +153,7 @@ class PairFlows(unittest.TestCase):
             self.assertIn(error, log)
 
     def test_provider_effects(self):
-        expected, proof = self.generate(RULES)
+        expected, proof = self.generate("--flow-rules", RULES)
         source = expected.split("namespace FormalEVM.Request\n", 1)[0]
         source += "\nnamespace FormalEVM.PairLink\nopen EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed\n"
         source += "set_option maxHeartbeats 2000000\n"
@@ -156,7 +170,7 @@ class PairFlows(unittest.TestCase):
             link.asset(1, "Token", missing)
 
     def test_delivery_and_tactics(self):
-        expected, proof = self.generate(RULES)
+        expected, proof = self.generate("--flow-rules", RULES)
         statement = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
         self.assertIn(f"Batch.PairScope.Covered {CLIENT}.methods rd0 wr0 clientInputs", statement)
         self.assertIn("Batch.PairScope.VisitScope _root_.Provider1DSL.Token.methods rd1 wr1 peerInputs", statement)
@@ -205,12 +219,25 @@ class PairFlows(unittest.TestCase):
                           proof)
         self.replay_rules(expected, proof)
 
+    def test_inferred_coverage(self):
+        # Explicit distinctness in the opposite order must not be duplicated.
+        expected, proof = self.generate("--infer-flows", "--distinct", "coinY", "coinX")
+        statement = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+        self.assertIn("import FormalEVM.IR.Auto.Batch.FlowCoverage", expected)
+        self.assertIn(f"Batch.PairHistory.CompleteFlows {CLIENT}.methods Client.slots Client.pairBase gs0",
+                      statement)
+        self.assertEqual(statement.count("Timed.DeployedApart "), 1)
+        self.assertEqual(statement.count("Batch.Asset.MixedHistory "), 5)
+        self.assertEqual(proof.count("], rfl, Client.certified.flow (flow :="), 5)
+        self.assertIn("Batch.PairScope.Covered ", statement)
+        self.assertIn("Batch.PairScope.VisitScope ", statement)
+
     def test_wrong_fee_and_side(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "changed.rules"
             path.write_text(RULES.read_text().replace("997 1000", "996 1000", 1)
                             .replace("liquidity add addLiquidity", "liquidity remove addLiquidity"))
-            expected, proof = self.generate(path)
+            expected, proof = self.generate("--flow-rules", path)
         self.replay_rules(expected, proof, ("could not verify observed product sellX coinX coinY 996 1000",
                                             "could not verify liquidity remove addLiquidity"))
 

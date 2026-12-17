@@ -702,11 +702,18 @@ def _publish_variants(variants, results):
             raise
 
 
-def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None, flow_rules=None):
+def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_scope=None, flow_rules=None,
+         infer_flows=False):
+    if infer_flows and flow_rules is not None:
+        raise ValueError("choose either --flow-rules or --infer-flows")
     requests = fixed_pair_scope.read_link(pair_scope) if pair_scope is not None else None
     peer_requests = fixed_pair_scope.read_link(peer_scope) if peer_scope is not None else None
     inputs, fields, indices = _inputs(client, package, peers)
-    rules = read_rules(flow_rules, fields) if flow_rules is not None else None
+    if infer_flows:
+        from fixed_infer_flows import from_source
+        rules = from_source(client, fields=fields, distinct=distinct)
+    else:
+        rules = read_rules(flow_rules, fields) if flow_rules is not None else None
     if rules:
         fixed_roles.validate(fields, (*distinct, *rules.distinct))
 
@@ -724,6 +731,8 @@ def link(client, package, peers, out, trust, distinct, *, pair_scope=None, peer_
     print("Verified client history and Fixed provider receipts for", ", ".join(fields))
     if rules:
         distinct = (*distinct, *rules.distinct)
+        if rules.complete_flows:
+            print("Verified inferred rules for every sequence method in the bytecode certificate.")
         print("Verified rules on actual requests, replies and client storage for",
               ", ".join([r[0] for r in rules.products] + [r[1] for r in rules.liquidity]))
         print("Verified balanceOf and exact per-account deltas for successful transfer and transferFrom "
