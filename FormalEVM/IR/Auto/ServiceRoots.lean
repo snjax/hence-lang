@@ -150,4 +150,69 @@ theorem certify (installed : Bundle.Installed ds j)
   exact ⟨qs,k,ran,ordered,code,ServiceNetwork.observe installed ran,checked,
     fun d m => record d m d.post (links d m).start⟩
 
+/-- A service family states its own domain and conclusion. The latter can
+    existentially quantify a model and include a complete inductive audit.
+    A separate parameter per address allows independent key scopes. -/
+structure Interface (α : Type) where
+  valid : α → Prop
+  allowed : α → Domain
+  result : α → Bundle.Item → List RecordedCall → EVM.Storage.State → Prop
+
+namespace Interface
+variable {α : Type} (spec : Interface α) {d : Bundle.Item}
+
+def Rule (item : Bundle.Item) : Prop :=
+  ∀ a, spec.valid a → ∀ calls last,
+    Recorded item.image item.target (spec.allowed a) item.post calls last →
+    spec.result a item calls last
+
+/-- The one-root theorem requires no stability condition. -/
+def Single (item : Bundle.Item) (plan : List Bundle.Item) (start : State) (test : Domain) : Prop :=
+  ∀ a, spec.valid a → ∀ xs, Eligible item.target (spec.allowed a) test start xs →
+    ∃ calls finish last, driveJournal start xs = some (calls,finish) ∧
+      calls.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
+      spec.result a item calls last ∧ finish.ledger.state.current item.target = last.current ∧
+      ServiceNetwork.Observed plan calls finish
+
+theorem single (net : ServiceNetwork d ds j check) (rule : spec.Rule d) :
+    spec.Single d ds j check := by
+  intro a ok xs fit
+  obtain ⟨calls,finish,last,ran,order,record,slots,observed⟩ := net.recorded fit
+  exact ⟨calls,finish,last,ran,order,rule a ok _ _ record,slots,observed⟩
+
+/-- Every selected call is admitted in its own domain, even when two
+    instances of the service use different scopes. Preserve all keep bits. -/
+private theorem localize (index : Address → α) {st last}
+    (record : Recorded d.image d.target (fun k f => spec.allowed (index f.owner) k f) st qs last) :
+    Recorded d.image d.target (spec.allowed (index d.target)) st qs last := by
+  induction record with
+  | nil => exact .nil
+  | cons own image domain same ran _ rest =>
+    exact .cons own image (by rw [← own]; exact domain) same ran rest
+
+/-- One execution with a common code map and observed tree. The independent
+    audits are conditional per root. Neither a rollback nor an outer discard
+    requires a proof about any foreign storage changes it undid. -/
+def Audits (items plan : List Bundle.Item) (start : State) (test : Domain) : Prop :=
+  ∀ index : Address → α, ∀ xs,
+    Admits items (fun k f => spec.allowed (index f.owner) k f) test start xs →
+    ∃ calls finish, driveJournal start xs = some (calls,finish) ∧
+      calls.map (fun q => (q.frame,q.keep)) = xs.map (fun i => (i.frame,i.keep)) ∧
+      finish.ledger.code = start.ledger.code ∧ ServiceNetwork.Observed plan calls finish ∧
+      (∀ q ∈ calls, Coverage.Network q.entry q.frame) ∧
+      ∀ item ∈ items, spec.valid (index item.target) → Stable item.target calls →
+        ∃ last, spec.result (index item.target) item (selected item.target calls) last ∧
+          finish.ledger.state.current item.target = last.current
+
+theorem audits (shared : Histories roots ds j check) (rules : ∀ item ∈ roots, spec.Rule item) :
+    spec.Audits roots ds j check := by
+  intro index xs fit
+  obtain ⟨calls,finish,ran,order,code,seen,covered,each⟩ := shared _ xs fit
+  refine ⟨calls,finish,ran,order,code,seen,fun q mem => (covered q mem).2,?_⟩
+  intro item mem ok stable
+  obtain ⟨last,record,slots⟩ := each item mem stable
+  exact ⟨last,rules item mem _ ok _ _ (spec.localize index (d := item) record),slots⟩
+
+end Interface
+
 end FormalEVM.IR.Auto.ServiceReplay.ServiceRoots

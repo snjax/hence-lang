@@ -18,7 +18,25 @@ example (h : NetworkDelivery) : Histories site2 := h.2.2.2.1
 example (h : NetworkDelivery) : Histories site3 := h.2.2.2.2.1
 example (h : NetworkDelivery) :
     ServiceRoots.Histories [site2,site3] plan launched World.Execution.Coverage.Ordinary :=
-  h.2.2.2.2.2
+  h.2.2.2.2.2.1
+
+-- Choose independent key scopes for the two roots. The shared execution is
+-- unconditional on storage stability, which is needed per audit only.
+example (h : NetworkDelivery) (scope : World.Address → LP.Scope)
+    (xs : List IR.Auto.ServiceReplay.Request)
+    (fit : ServiceRoots.Admits [site2,site3] (fun j f => Market.Replay.Inputs (scope f.owner) j f)
+      World.Execution.Coverage.Ordinary launched xs) :
+    ∃ qs k, driveJournal launched xs = some (qs,k) ∧
+      ∀ d ∈ [site2,site3], LP.Separate (scope d.target) → ServiceRoots.Stable d.target qs →
+        ∃ last u, Market.Audit (scope d.target) DSL.empty
+          ((ServiceRoots.selected d.target qs).map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
+          DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents (scope d.target) last u ∧
+          k.ledger.state.current d.target = last.current := by
+  obtain ⟨qs,k,ran,_,_,_,_,each⟩ := h.2.2.2.2.2.2 scope xs fit
+  refine ⟨qs,k,ran,?_⟩
+  intro d mem sep stable
+  obtain ⟨last,⟨u,audit,valid,clean,post⟩,slots⟩ := each d mem sep stable
+  exact ⟨last,u,audit,valid,clean,post,slots⟩
 
 -- The pools have identical constructor and runtime images. Swapping the two
 -- roles must still break both the receipt binding and the CREATE derivation.

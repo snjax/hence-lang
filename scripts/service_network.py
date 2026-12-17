@@ -11,7 +11,7 @@ OPEN = "open Proof IR.Auto.ServiceReplay\n"
 
 
 def generate(replay, roles, constructors, root_index, *, arguments, properties, prove, root_proof):
-    """Connect one domain's history theorem to every deployment of its image."""
+    """Lift the caller's serviceSpec and root_proof to single and mixed histories."""
     names, items, receipts, roots = [], [], [], []
     for i, (role, image) in enumerate(roles.items()):
         name = f"site{i}"
@@ -37,7 +37,14 @@ def generate(replay, roles, constructors, root_index, *, arguments, properties, 
     # Positional witnesses avoid reducing equality of whole runtime images
     # (and function-valued postconditions) while searching for a duplicate.
     goals = " ∧\n  ".join(f"Histories {names[i]}" for i in roots)
-    calls = ",\n    ".join(root_proof.format(site=names[i], index=i) for i in roots)
+    proofs = "".join(f"  have rule{i} : serviceSpec.Rule {names[i]} := "
+                     f"{root_proof.format(site=names[i], index=i)}\n" for i in roots)
+    calls = ",\n    ".join(f"serviceSpec.single (linked {names[i]} "
+                           f"(List.getElem_mem (l := plan) (n := {i}) (by decide))) rule{i}"
+                           for i in roots)
+    rules = "(List.forall_mem_nil serviceSpec.Rule)"
+    for i in reversed(roots):
+        rules = f"(List.forall_mem_cons.mpr ⟨rule{i}, {rules}⟩)"
     members = "List.Sublist.slnil"
     for i in reversed(range(len(names))):
         ctor = "cons_cons" if i in roots else "cons"
@@ -69,12 +76,16 @@ def launched := Bundle.result settled plan
 
 {properties}
 
+def Histories (root : Bundle.Item) : Prop :=
+  serviceSpec.Single root plan launched World.Execution.Coverage.Ordinary
+
 def NetworkDelivery : Prop :=
   matchesPlan trace plan = true ∧
   Bundle.Certified creator 0 plan ∧
   Bundle.Deployed creator settled plan launched ∧
   {goals} ∧
-  ServiceRoots.Histories serviceRoots plan launched World.Execution.Coverage.Ordinary
+  ServiceRoots.Histories serviceRoots plan launched World.Execution.Coverage.Ordinary ∧
+  serviceSpec.Audits serviceRoots plan launched World.Execution.Coverage.Ordinary
 """
     valid = "Bundle.receiptsNil"
     for i in reversed(range(len(names))):
@@ -96,8 +107,10 @@ theorem networkDelivery {arguments} : NetworkDelivery := by
       ServiceNetwork d plan launched World.Execution.Coverage.Ordinary :=
     ServiceNetwork.dynamic cert free mem (extra := []) (fun _ _ => .inl rfl) checked
   have subset : serviceRoots ⊆ plan := List.Sublist.subset {members}
+  have shared := ServiceRoots.certify (cert.deployed settled free).installed linked subset
+{proofs}  have rules : ∀ d ∈ serviceRoots, serviceSpec.Rule d := {rules}
   exact ⟨by native_decide, cert, cert.deployed settled free,
     {calls},
-    ServiceRoots.certify (cert.deployed settled free).installed linked subset⟩
+    shared, serviceSpec.audits shared rules⟩
 """
     return declarations, binding

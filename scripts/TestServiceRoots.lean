@@ -19,7 +19,9 @@ example {ds roots : List Bundle.Item} {j : State} {xs : List Request}
 private def counter : Bytes := [0x5f,0x54,0x60,1,0x01,0x5f,0x55,0]
 private def host : Bytes := [0x5f,0x5f,0x5f,0x5f,0x5f,0x60,100,0x5a,0xf1,0]
 private def world : State :=
-  {ledger := {state := {}, code := fun a => if a = 100 then counter else if a = 200 then host else []}}
+  {ledger := {state := {}, code := fun a =>
+    if a = 100 then counter else if a = 200 then host else
+    if a = 201 then host.dropLast ++ [0x5f,0x5f,0xfd] else []}}
 private def call (owner : Address) (keep := true) : Request :=
   {frame := ⟨owner,owner,300,0,[],100000,false⟩, keep, opening := some {}}
 private def playback (xs : List Request) :=
@@ -33,6 +35,11 @@ private def playback (xs : List Request) :=
   some ([1,2],[true,false],false,true,3)
 -- The discarded host call also visits the counter. Its nested write rolls back.
 #guard playback [call 100,call 200 false,call 100] == some ([0,1],[false],true,true,2)
+-- A failing parent also restores a successful child, even when keep is true.
+#guard playback [call 100,call 201,call 100] == some ([0,1],[],true,true,2)
+#guard (driveJournal world [call 201]).map (fun (qs,_) =>
+  qs.map (fun (q : RecordedCall) => (q.receipt.exit.success,q.receipt.observed.length))) ==
+  some [(false,1)]
 example : ¬Admits [] (fun _ _ => True) (fun _ _ => True) world [call 200] := by
   rintro ⟨_,mem,_⟩
   exact List.not_mem_nil mem

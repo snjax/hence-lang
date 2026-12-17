@@ -33,29 +33,22 @@ def network(replay):
     return service_network.generate(replay, ROLES, constructors, 0,
         arguments="(token : TokenPeer.Installed init1 image1) (provider : Registry.Certified registry init2 image2)",
         properties="""
-def Histories (root : Bundle.Item) : Prop :=
-  ∀ scope : LP.Scope, LP.Separate scope → ∀ inputs : List IR.Auto.ServiceReplay.Request,
-    Eligible root.target (Market.Replay.Inputs scope) World.Execution.Coverage.Ordinary
-      launched inputs →
-    ∃ qs k last u, driveJournal launched inputs = some (qs,k) ∧
-      qs.map (fun q => (q.frame,q.keep)) = inputs.map (fun i => (i.frame,i.keep)) ∧
-      Market.Audit scope DSL.empty (qs.map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
-      DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u ∧
-      k.ledger.state.current root.target = last.current ∧ ServiceNetwork.Observed plan qs k
+def serviceSpec : ServiceRoots.Interface LP.Scope where
+  valid := LP.Separate
+  allowed := Market.Replay.Inputs
+  result := fun scope _ qs last => ∃ u,
+    Market.Audit scope DSL.empty (qs.map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
+    DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u
 """, prove="""
-theorem rootHistory (d : Bundle.Item)
-    (net : ServiceNetwork d plan launched World.Execution.Coverage.Ordinary)
+theorem rootRule (d : Bundle.Item)
     (same : d.image = Market.code) (fresh : d.post = EVM.Deployment.initial d.target.val [])
-    (budget : 742708 + EVM.Deployment.accessFee [] ≤ d.limit) : Histories d := by
-  intro scope sep inputs fit
-  obtain ⟨qs,k,last,ran,ordered,record,slots,history⟩ := net.recorded fit
+    (budget : 742708 + EVM.Deployment.accessFee [] ≤ d.limit) : serviceSpec.Rule d := by
+  intro scope sep qs last record
   rw [same,fresh] at record
   have recorded : Market.Recorded scope d.target (EVM.Deployment.initial d.target.val [])
       (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last := by repack_service record
-  obtain ⟨u,audit,valid,clean,post⟩ := (Market.delivery.many creator.val d.limit [] budget sep recorded).2
-  exact ⟨qs,k,last,u,ran,ordered,audit,valid,clean,post,slots,history⟩
-""", root_proof="rootHistory {site} (linked {site} "
-        "(List.getElem_mem (l := plan) (n := {index}) (by decide))) rfl rfl (by decide)")
+  exact (Market.delivery.many creator.val d.limit [] budget sep recorded).2
+""", root_proof="rootRule {site} rfl rfl (by decide)")
 
 
 def request(files, pairs, replay, baseline=None, *, model=False):
