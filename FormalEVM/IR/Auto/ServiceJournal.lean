@@ -4,8 +4,8 @@ import FormalEVM.World.CodeNetwork
 /-! Service invocations sharing the entire reversible world. The input to
     each call is a message and an optional transaction opening. Account
     balances, code and storage come from the preceding committed journal.
-    An optional effective gas price selects ordinary Cancun call fees without
-    access lists. Signing, nonce sequencing and fee recipients are external. -/
+    An optional effective gas price selects ordinary Cancun call fees.
+    Signing, nonce sequencing and fee recipients are external. -/
 namespace FormalEVM.IR.Auto.ServiceReplay
 open World World.Execution
 attribute [local irreducible] run project
@@ -15,13 +15,35 @@ structure Request extends Invocation where
 
   /-- None retains frame-only execution. Some 0 still marks a live sender. -/
   fee : Option Nat := none
+  access : EVM.Deployment.AccessList := []
 
 namespace Request
 
 def intrinsic (data : Bytes) : Nat :=
   data.foldl (fun n b => n + if b == 0 then 4 else 16) 21000
 
-def limit (i : Request) : Nat := i.frame.gas + intrinsic i.frame.data
+def limit (i : Request) : Nat :=
+  i.frame.gas + intrinsic i.frame.data + EVM.Deployment.accessFee i.access
+
+/-- Derive the opening and frame from the same transaction. Duplicates are
+    charged for every occurrence, while warming the union of all keys. -/
+def funded (sender target : Address) (value : Nat) (data : Bytes) (gas price : Nat)
+    (now : Fin EVM.modulus) (access : EVM.Deployment.AccessList := [])
+    (coinbase : Option Address := none) : Option Request := do
+  let base := intrinsic data + EVM.Deployment.accessFee access
+  guard (base ≤ gas ∧ gas < 2^64 ∧ price < EVM.modulus)
+  guard (!Calls.precompile target && !Calls.precompile sender)
+  guard (access.all fun (a,ks) => decide (a < 2^160) && ks.all (· < EVM.modulus))
+  let entry : Opening := {
+    timestamp := now
+    warm := fun a => a == sender || a == target || Calls.precompile a ||
+      coinbase == some a || access.any (fun pair => pair.1 == a.val)
+    warmSlot := fun a => (EVM.Deployment.initial a.val access).warm }
+  return {
+    frame := ⟨target,target,sender,value,data,gas - base,false⟩
+    opening := some entry
+    fee := some price
+    access := access }
 
 def free (i : Request) : Prop := i.frame.value = 0 ∧ i.fee = none
 

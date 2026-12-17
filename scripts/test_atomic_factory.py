@@ -1,7 +1,7 @@
 """PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_atomic_factory.py [--compact]
 
 Run on private Cancun Anvil. Print reproducible call inputs and gas for EVM replay.
-The factory nonce before each CREATE is one unless specified otherwise.
+The factory nonce advances with each successful creation, including access-list calls.
 """
 import argparse
 from functools import partial
@@ -24,10 +24,15 @@ def raw(data):
 
 
 def child_address(rpc, factory, nonce):
-    # RLP([factory, nonce]) for the first two CREATE operations.
+    # Single-byte positive nonce in RLP([factory, nonce]).
     assert 1 <= nonce < 128
     encoded = b"\xd6\x94" + bytes.fromhex(factory[2:]) + bytes([nonce])
     return "0x" + rpc.keccak(encoded)[-40:]
+
+
+def access_fee(entries):
+    # Intrinsic gas counts every occurrence, even if a slot is already warm.
+    return sum(2_400 + 1_900 * len(item["storageKeys"]) for item in entries)
 
 
 def check(rpc, *, compact=False):
@@ -60,7 +65,7 @@ def check(rpc, *, compact=False):
     token = 0xabcd
 
     def measured(name, tx, receipt, output, children=()):
-        cost = intrinsic(bytes.fromhex(tx["data"][2:]))
+        cost = intrinsic(bytes.fromhex(tx["data"][2:])) + access_fee(tx.get("accessList", ()))
         used = int(receipt["gasUsed"], 16)
         rows[name] = dict(tx=tx, output=output, success=receipt["status"] == "0x1", used=used,
                           frame=int(tx["gas"], 16) - cost, frameUsed=used - cost,
@@ -91,12 +96,17 @@ def check(rpc, *, compact=False):
         assert int(rpc.call("eth_getStorageAt", address, hex(key), "latest"), 16) == stored
 
     def trial(name, address, init, key=token, nonce=1, tail=b"", gas=1_000_000,
-              failure=None, attempted=("CREATE", "CALL"), create_tag=create, setup_tag=setup):
+              failure=None, attempted=("CREATE", "CALL"), create_tag=create, setup_tag=setup, access=()):
         child = child_address(rpc, address, nonce)
         state(address, key, nonce)
         assert rpc.call("eth_getCode", child, "latest") == "0x"
         tx = dict(base, to=address, data=raw(create_tag + word(key) + tail), gas=hex(gas))
+        if access:
+            tx["accessList"] = access
         receipt = rpc.send(tx)
+        if access:
+            mined = rpc.call("eth_getTransactionByHash", receipt["transactionHash"])
+            assert mined["accessList"] == access
         trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
         children = trace["calls"]
         assert tuple(c["type"] for c in children) == attempted
@@ -152,6 +162,35 @@ def check(rpc, *, compact=False):
     simple("lookup", get + word(token), int(first, 16))
     simple("lookupSuffix", get + word(maximum) + b"\xff", int(second, 16))
     state(factory, token, 3, int(first, 16))
+
+    # Warm slots at the next CREATE address before its code exists. Keep the
+    # same calldata price as retry, so only distinct accessed slots save gas.
+    def entry(address, *keys):
+        return dict(address=address, storageKeys=[raw(word(k)) for k in keys])
+
+    def warmed(name, nonce, slots, setup_cost, *, registry=False, fail=False):
+        key = token + nonce
+        child = child_address(rpc, factory, nonce)
+        access = [entry(child, *group) for group in slots]
+        if registry:
+            access.append(entry(factory, key))
+        frame = rows["retry"]["frameUsed"] - (44_496 - setup_cost) - (2_000 if registry else 0)
+        limit = intrinsic(create + word(key)) + access_fee(access) + frame
+        trial(name, factory, market, key, nonce, gas=limit - int(fail), access=access,
+              failure=(oog, None) if fail else None)
+        row = rows[name]
+        assert row["children"][1]["used"] == setup_cost, (name, row)
+        assert row["frameUsed"] == row["frame"] == frame - int(fail), (name, row)
+
+    factory_slot = 3 << 159
+    warmed("warmToken", 3, [(0,)], 42_496)
+    warmed("warmFactory", 4, [(factory_slot,)], 42_496)
+    warmed("warmBothOOG", 5, [(0, factory_slot)], 40_496, fail=True)
+    warmed("warmBoth", 5, [(0, factory_slot)], 40_496)
+    warmed("warmDuplicates", 6, [(0, 0), (factory_slot, 0)], 40_496)
+    warmed("warmUnused", 7, [(1,)], 44_496)
+    warmed("warmRegistry", 8, [], 44_496, registry=True)
+    state(factory, token, 9, int(first, 16))
 
     # Deliberately mislinked templates. Each is embedded in a separate factory.
     def template(code):

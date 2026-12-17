@@ -40,7 +40,7 @@ end IR.Auto.FactoryFinalize
 namespace Registry.Setup.Adapter
 
 /-- State required at the beginning of an arbitrary payload encoder.
-    The address may already be warm. Only its storage keys must be cold. -/
+    The access list may already include the address or either storage key. -/
 structure Site (p : Process) (pool asset : Address) : Prop where
   image : p.journal.ledger.code pool = Market.code
   ordinary : Calls.precompile pool = false
@@ -48,7 +48,6 @@ structure Site (p : Process) (pool asset : Address) : Prop where
   token : asset.val ≠ 0
   creator : p.env.owner.val ≠ 0
   fresh : p.journal.ledger.state.current pool = fun _ => 0
-  cold : p.journal.warmSlot pool = fun _ => false
   original : p.journal.ledger.state.original pool = fun _ => 0
   writable : p.env.readOnly = false
 
@@ -56,22 +55,24 @@ variable {p : Process} {pool asset : Address} {cfg : DSL.AtomicFactory.Config}
 
 theorem Site.advance (h : Site p pool asset) (gas : Nat) (cpu : EVM.Frame) :
     Site (next p gas cpu p.journal) pool asset :=
-  ⟨h.image,h.ordinary,h.free,h.token,h.creator,h.fresh,h.cold,h.original,h.writable⟩
+  ⟨h.image,h.ordinary,h.free,h.token,h.creator,h.fresh,h.original,h.writable⟩
 
 def post (cfg : DSL.AtomicFactory.Config) (p : Process) (pool asset : Address) :=
   configured (AbiCall.entry p pool)
     (AbiCall.child p pool (IR.FactoryABI.setupData cfg asset.val)) asset
 
+def charge (p : Process) (pool : Address) : Nat := setupCost (p.journal.warmSlot pool)
+
 theorem Site.child (h : Site p pool asset) (sig : FactoryRun.sig cfg = 0x66d38203) :
-    FactoryFinalize.Child p pool (IR.FactoryABI.setupData cfg asset.val) 44496
+    FactoryFinalize.Child p pool (IR.FactoryABI.setupData cfg asset.val) (charge p pool)
       (post cfg p pool asset) := by
   have request : Pure.input (AbiCall.child p pool (IR.FactoryABI.setupData cfg asset.val)) =
       input asset := by
     unfold FactoryRun.sig at sig
     rw [IR.FactoryABI.setupData,sig]
     rfl
-  exact freshCall (j := AbiCall.entry p pool) h.image h.ordinary h.free request
-    h.token h.creator h.fresh h.cold h.original h.writable
+  exact freshCallAt (j := AbiCall.entry p pool) h.image h.ordinary h.free request
+    h.token h.creator h.fresh h.original h.writable
 
 def closedSetup (cfg : DSL.AtomicFactory.Config) (code boot : Bytes) (pc : Nat)
     (j : State) (p : Process) (pool asset : Address) : Option Outcome :=
@@ -80,7 +81,7 @@ def closedSetup (cfg : DSL.AtomicFactory.Config) (code boot : Bytes) (pc : Nat)
     some ⟨j,.exception,0,p.observations⟩
   else FactoryFinalize.closedCall code (SetupPayload.after code pc (FactoryRun.sig cfg)+2) j q
     pool asset.val (SetupPayload.offset code pc) (IR.FactoryABI.setupData cfg asset.val)
-    44496 (post cfg q pool asset)
+    (charge q pool) (post cfg q pool asset)
 
 theorem Site.setup (h : Site p pool asset) (sig : FactoryRun.sig cfg = 0x66d38203)
     (code boot : Bytes) (pc : Nat) (j : State) :
@@ -97,7 +98,6 @@ theorem Site.setup (h : Site p pool asset) (sig : FactoryRun.sig cfg = 0x66d3820
 structure Environment (p : Process) (asset : Address) : Prop where
   ordinary : Calls.precompile (CreateBoot.destination p) = false
   free : p.journal.ledger.state.transient (CreateBoot.destination p) 0 = 0
-  cold : p.journal.warmSlot (CreateBoot.destination p) = fun _ => false
   token : asset.val ≠ 0
   creator : p.env.owner.val ≠ 0
 
@@ -106,8 +106,7 @@ theorem Environment.installed (h : Environment p asset) (ready : Ready p) (size 
     Site (resumed p 0 size [asset.val] (CreateBoot.installed p Market.code)
       (destination p).val gas) (destination p) asset := by
   have image := installed_image p Market.code
-  refine ⟨image.1,h.ordinary,h.free,h.token,h.creator,image.2.2,?_,?_,ready.writable⟩
-  · simp only [resumed,CreateBoot.installed,LocalCreate.install,ite_true,h.cold]
+  refine ⟨image.1,h.ordinary,h.free,h.token,h.creator,image.2.2,?_,ready.writable⟩
   · simp only [resumed,CreateBoot.installed,LocalCreate.install,ite_true]
 
 def closedAfter (cfg : DSL.AtomicFactory.Config) (code boot : Bytes) (pc : Nat)

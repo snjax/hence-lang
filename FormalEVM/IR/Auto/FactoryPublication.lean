@@ -106,7 +106,7 @@ def observeAt (addr : Address) (s : State) (price : Nat) (cfg : DSL.AtomicFactor
   let pc := CheckCreated.after code (p.cpu.pc+1)
   let before := next q 138 ⟨pc,[addr.val,asset.val],q.cpu.memory⟩ q.journal
   let call := SetupPayload.prepared before code pc boot (FactoryRun.sig cfg) addr asset.val
-  seen call addr (FactoryABI.setupData cfg asset.val) 44496
+  seen call addr (FactoryABI.setupData cfg asset.val) (Adapter.charge call addr)
 
 def observeFor (image : Bytes) (cfg : DSL.AtomicFactory.Config) (code boot : Bytes) (p : Process)
     (asset : Address) : Observation :=
@@ -141,10 +141,10 @@ private theorem resume (p : Process) (addr asset : Address) (s : State) (n gas :
 
 private theorem callAt (cfg : DSL.AtomicFactory.Config) (code : Bytes) (pc off : Nat)
     (j : State) (p : Process) (addr asset : Address) (nz : addr.val ≠ 0) :
-    Checked j p.observations (seen p addr (FactoryABI.setupData cfg asset.val) 44496)
+    Checked j p.observations (seen p addr (FactoryABI.setupData cfg asset.val) (Adapter.charge p addr))
       (successAt addr p.journal p asset) addr
       (FactoryFinalize.closedCall code pc j p addr asset.val off (FactoryABI.setupData cfg asset.val)
-        44496 (Adapter.post cfg p addr asset)) := by
+        (Adapter.charge p addr) (Adapter.post cfg p addr asset)) := by
   have eq : publish {Adapter.post cfg p addr asset with depth := p.journal.depth}
       p.env asset.val addr.val = successAt addr p.journal p asset := by
     simp only [successAt, Adapter.post, publish, configured, context, AbiCall.child]
@@ -153,7 +153,7 @@ private theorem callAt (cfg : DSL.AtomicFactory.Config) (code : Bytes) (pc off :
 theorem setup (cfg : DSL.AtomicFactory.Config) (code boot : Bytes) (pc : Nat)
     (j : State) (p : Process) (addr asset : Address) (nz : addr.val ≠ 0) :
     let q := SetupPayload.prepared p code pc boot (FactoryRun.sig cfg) addr asset.val
-    Checked j p.observations (seen q addr (FactoryABI.setupData cfg asset.val) 44496)
+    Checked j p.observations (seen q addr (FactoryABI.setupData cfg asset.val) (Adapter.charge q addr))
       (successAt addr p.journal p asset) addr
       (Adapter.closedSetup cfg code boot pc j p addr asset) := by
   intro q
@@ -171,7 +171,7 @@ theorem after (cfg : DSL.AtomicFactory.Config) (code boot : Bytes) (pc : Nat)
     let start := CheckCreated.after code pc
     let q := next p 138 ⟨start,[addr.val,asset.val],p.cpu.memory⟩ p.journal
     let call := SetupPayload.prepared q code start boot (FactoryRun.sig cfg) addr asset.val
-    Checked j p.observations (seen call addr (FactoryABI.setupData cfg asset.val) 44496)
+    Checked j p.observations (seen call addr (FactoryABI.setupData cfg asset.val) (Adapter.charge call addr))
       (successAt addr p.journal p asset) addr
       (Adapter.closedAfter cfg code boot pc j p addr asset) := by
   intro start q call

@@ -66,11 +66,12 @@ def child(c, op):
 def row(r, factory):
     fields(r, "tx output success used frame frameUsed children")
     tx = r["tx"]
-    fields(tx, "from to gas data", optional=("value",))
+    fields(tx, "from to gas data", optional=("value", "accessList"))
     if quantity(tx["to"], 160) != factory:
         raise ValueError("unexpected request target")
     data = payload(tx["data"])
-    base = gas_meter.intrinsic(bytes(data))
+    access = gas_meter.access_list(tx.get("accessList", []))
+    base = gas_meter.intrinsic(bytes(data)) + gas_meter.access_fee(access)
     gas, used = quantity(tx["gas"]), quantity(r["used"])
     if (int(gas) != base + int(quantity(r["frame"])) or
             int(used) != base + int(quantity(r["frameUsed"]))):
@@ -81,7 +82,7 @@ def row(r, factory):
     created = child(calls[0], "CREATE") if calls else "none"
     setup = child(calls[1], "CALL") if len(calls) == 2 else "none"
     return (f'⟨{quantity(tx["from"], 160)}, {quantity(tx.get("value", 0), 256)}, '
-            f'{data}, {gas}, {used}, {flag(r["success"])}, {payload(r["output"])}, {created}, {setup}⟩')
+            f'{data}, {gas}, {used}, {flag(r["success"])}, {payload(r["output"])}, {created}, {setup}, {access}⟩')
 
 
 def records(report, boot, code):
