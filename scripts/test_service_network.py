@@ -52,7 +52,10 @@ def main():
         _, report, trust = market.certify(files, directory, path)
         network = report["serviceNetwork"]
         assert network["deployments"] == 5 and network["roots"] == ["poolA", "poolB"]
-        assert network["oneRootPerHistory"] and not network["transactionFees"]
+        assert not network["oneRootPerHistory"] and not network["transactionFees"]
+        assert network["auditScope"] == "singleRoot"
+        assert network["interleaved"]["projectionRequires"] == ["ServiceRoots.Stable"]
+        assert "Coverage.Network" in network["interleaved"]["guarantees"]
         assert any(".networkDelivery." in f["name"] for f in trust["additional"])
         assert {f["provider"] for f in trust["additional"]} == {"native_decide"}
         # Recompile only the shared definitions for the negative controls.

@@ -61,11 +61,11 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
   | .error reason => throw (IO.userError reason)
 """
         if engine == "market":
-            modules += ("FormalEVM.DSL.Exchange.Full",)
+            modules += ("FormalEVM.DSL.Exchange.Full", "FormalEVM.IR.Auto.ServiceEquiv")
             program += """
 #eval show IO Unit from do
   let deps := DSL.Exchange.Full.dependencies shares base
-  unless (DSL.Service.parse actions deps).toOption == some DSL.Exchange.Full.program do
+  unless DSL.Service.Equivalence.accepts actions deps DSL.Exchange.Full.program do
     throw (IO.userError "Different Exchange model")
 """
     lake_build.build(*modules, stdout=subprocess.DEVNULL)

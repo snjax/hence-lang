@@ -1,4 +1,6 @@
 import FormalEVM.DSL.Exchange.Sources
+import FormalEVM.DSL.Exchange.Full
+import FormalEVM.IR.Auto.ServiceEquiv
 import FormalEVM.DSL.Exchange.Route.Model
 import FormalEVM.DSL.Service.Conjunction
 import FormalEVM.IR.Auto.MarketSurface
@@ -253,6 +255,11 @@ private def bytes (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 
 private def program : Json → Except String (Service.Program × Option String)
   | .str actions => do return (← Service.parse (bytes actions) imports, none)
+  | .arr #[.str "model", .str lp, .str exchange, .str actions] => do
+    let deps := dependencies (bytes lp) (bytes exchange)
+    unless Service.Equivalence.accepts (bytes actions) deps DSL.Exchange.Full.program do
+      throw "Different Exchange model"
+    return (DSL.Exchange.Full.program, none)
   | .arr #[.str lp, .str exchange, .str actions] =>
     planSources (bytes lp) (bytes exchange) (bytes actions)
   | _ => .error "expected an action source or three market sources"

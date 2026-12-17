@@ -15,10 +15,7 @@ SOURCES = ("LiquidityToken.fem", "Exchange.fem", "ExchangeActions.fem")
 IMAGES = ("creation.hex", "runtime.hex")
 FILES = {*SOURCES, *IMAGES, "abi.json"}
 MODEL = "FormalEVM.Market.Equivalent"
-MODEL_PROOF = """Market.modelDelivery {
-    token := ⟨by native_decide⟩
-    market := ⟨by native_decide⟩
-    linked := by native_decide }"""
+MODEL_PROOF = "Market.modelDelivery ⟨by native_decide⟩ ⟨by native_decide⟩ (by native_decide)"
 
 
 def bounded(path, limit):
@@ -116,11 +113,11 @@ def load(source, package):
     return files
 
 
-def compile_images(files, *, export):
+def compile_images(files, *, export, equivalent=False):
     """Untrusted compiler. The independent request checks both byte arrays."""
     import market_replay as replay
     sources = [files[name].decode("utf-8") for name in SOURCES]
-    plan, = replay.market.trade_plans([sources])
+    plan, = replay.market.trade_plans([sources], equivalent=equivalent)
     if isinstance(plan, str):
         raise ValueError(plan)
     code, labels, _ = replay.market.link_runtime(plan)
@@ -135,7 +132,7 @@ def compile_images(files, *, export):
 
 def emit(source):
     files = read(source, SOURCES)
-    compile_images(files, export=True)
+    compile_images(files, export=True, equivalent=True)
     return files
 
 

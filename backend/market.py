@@ -22,13 +22,15 @@ WORD = "ISZERO 32 RETURNDATASIZE LT OR " + FAIL
 CLEAN = "DUP1 160 SHR " + FAIL
 
 
-def trade_plans(sources):
+def trade_plans(sources, *, equivalent=False):
     """Ask Lean for the elaborated guards, preserving the checked settlement blocks."""
     lake_build.build("FormalEVM.DSL.Exchange.Sources", "FormalEVM.DSL.Exchange.Route.Model",
+                     "FormalEVM.DSL.Exchange.Full", "FormalEVM.IR.Auto.ServiceEquiv",
                      "FormalEVM.DSL.Service.Conjunction", "FormalEVM.IR.Auto.MarketSurface",
                      stdout=subprocess.DEVNULL)
+    batch = [["model", *source] for source in sources] if equivalent else sources
     p = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketTrade.lean",
-                       text=True, input=json.dumps(sources), capture_output=True)
+                       text=True, input=json.dumps(batch), capture_output=True)
     if p.returncode:
         raise ValueError((p.stdout + p.stderr).strip())
     results = [json.loads(line) for line in p.stdout.splitlines()]

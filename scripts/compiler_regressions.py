@@ -136,16 +136,17 @@ def controls(linked):
     # Build their entry modules even when the example has no recorded history.
     modules.extend(["IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.CompareReplay",
                     "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
-    modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens"])
-    probes = ["ServiceEffects", "ServiceTrace", "FixedMeasure", "FixedProperties",
+    modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens", "IR.Auto.ServiceEquiv"])
+    modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport"])
+    probes = ["ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]
     modules.extend(["IR.Auto.WorldProperty", "IR.Auto.FrameGas", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
-                        "IR.Auto.ServiceNetwork", "Market.Delivery", "Market.StateHistory"])
-        probes.append("ServiceNetwork")
+                        "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.StateHistory"])
+        probes.extend(["ServiceNetwork", "ServiceRoots"])
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
@@ -199,6 +200,7 @@ def main():
                  "test_fixed_share_payments", "test_value_replay"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
+        run(sys.executable, "-B", "scripts/test_market_model.py")
         run(sys.executable, "-B", "scripts/test_auto_debit.py")
         run(sys.executable, "-B", "scripts/test_fixed_wide_profile.py")
         run(sys.executable, "-B", "scripts/test_fixed_remote_image.py")

@@ -126,12 +126,17 @@ def certify(files, directory, out, *, compare=False, model=False):
         auto_trust.publish(out, proof, audit.report)
     print(f"Market, Token and Registry certified. Finite replay verified {len(replay.steps)} receipts, "
           f"{replay.nested} nested calls and {replay.gas} gas with ETH settlement.")
-    print("CREATE plan certified. Arbitrary eligible single-root histories verified "
-          "for both Market instances, with nested execution and rollback.")
+    print("CREATE plan and interleaved execution verified for both Market instances. "
+          "The DSL audit covers eligible histories at each fixed root.")
     network_report = dict(
         creator=replay.rows[0]["from"], firstNonce=0, deployments=len(ROLES),
-        roots=[name for name, i in ROLES.items() if i == 0], oneRootPerHistory=True,
+        roots=[name for name, i in ROLES.items() if i == 0], oneRootPerHistory=False,
         initialBalances="afterCreatePrefix", transactionFees=False,
+        interleaved=dict(requires=["Request.payable", "ServiceRoots.Admits", "Coverage.Ordinary"],
+                         guarantees=["driveJournal", "order", "codePreserved", "Coverage.Network",
+                                     "ServiceNetwork.Observed"],
+                         projectionRequires=["ServiceRoots.Stable"]),
+        auditScope="singleRoot",
         requires=["LP.Separate", "Request.payable", "Market.Replay.Inputs", "Coverage.Ordinary"],
         guarantees=["driveJournal", "Market.Audit", "Exchange.Represents", "ServiceNetwork.Observed"])
     summary["serviceNetwork"] = network_report

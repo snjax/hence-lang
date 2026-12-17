@@ -12,6 +12,10 @@ def variant(original):
     files = move_transitions(original)
     name = market.SOURCES[0]
     files[name] = edits(original)[name]
+    actions = market.SOURCES[2]
+    guard = b"      require registered == self"
+    assert files[actions].count(guard) == 1
+    files[actions] = files[actions].replace(guard, guard + b"\n" + guard)
     assert all(files[key] != value for key, value in original.items())
     return files
 
@@ -30,7 +34,7 @@ def main():
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 3
         assert all(x["provider"] == "native_decide" for x in trust["additional"])
-        assert any("DSL.Service.parse" in x["claim"] for x in trust["additional"])
+        assert any("Equivalence.accepts" in x["claim"] for x in trust["additional"])
         assert fem(work, "verify", *args) == report
         files = market.load(source, package)
         for name in market.IMAGES:
