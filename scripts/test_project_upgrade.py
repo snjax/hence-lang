@@ -186,6 +186,20 @@ class TestTransition(unittest.TestCase):
                 self.assertEqual(rule.count("ProjectNetwork.Proxy.viaRule "), 2)
                 self.assertEqual(rule.count("clearImage1"), 2)
 
+                mixed.proxy = up.GuardedProxy(PROXY, "native")
+                mixed.proxy.wrapper = [1, 2, 3]
+                claim, rule = mixed.proxy_history("First", "Next", ["left", "right"], "native_decide")
+                self.assertEqual(claim.count("ProjectNetwork.Guarded.via "), 2)
+                self.assertIn("Guarded.Blocked proxyConfig.gatedRuntime", claim)
+                self.assertIn("PairProxy.Delivers", claim)
+                self.assertNotIn("proxyConfig.runtime", claim)
+                self.assertEqual(rule.count("Guarded.protects proxyConfig"), 2)
+
+    def test_guard_requires_roles(self):
+        with self.assertRaisesRegex(ValueError, "requires --proxy-config"):
+            up.verify(None, None, None, None, gated_proxy=True)
+        self.assertNotEqual(up.GuardedProxy(PROXY, "native").proxy, up.ProviderProxy(PROXY, "native").proxy)
+
     def test_proxy_config(self):
         with self.assertRaisesRegex(ValueError, "distinct"):
             up.ProviderProxy([PROXY[0], PROXY[1], PROXY[1]], "native")
@@ -274,7 +288,7 @@ def check_missing_reserve(proof):
     assert errors.count("error:") == errors.count("error: " + reason) == 2, errors
 
 
-def check_journals(proof, *, proxy=False):
+def check_journals(proof, *, proxy=False, gated=False):
     # Execute the same images as the universal certificate, retaining
     # approvals and balances across either type of upgrade.
     head, marker, _ = proof.partition("set_option maxHeartbeats 16000000 in\ndef Delivery : Prop :=")
@@ -294,7 +308,8 @@ private def tx (addr : World.Address) (name : String) (xs : List Nat) (sender :=
   let data := write 4 (EVM.methodID name) ++ xs.flatMap (write 32)
   {frame := ⟨addr,addr,sender,0,data,1000000,false⟩, opening := some {}}
 """
-    source += PROXY_JOURNALS if proxy else """
+    runtime = "proxyConfig.gatedRuntime" if gated else "proxyConfig.runtime"
+    source += PROXY_JOURNALS.replace("proxyConfig.runtime", runtime) if proxy else """
 private def sampled {α : Type} (ds : List (DSL.Fixed.Endpoint α)) (inputs : List PairScope.Request) :=
   let ids := fun names : List String =>
     ds.zipIdx.filterMap fun (d,i) => if names.contains d.header.name then some i else none
@@ -390,7 +405,7 @@ end FormalEVM.Request
 """
 
 
-def linked(folder, packages, *, reserve=False, proxy=False):
+def linked(folder, packages, *, reserve=False, proxy=False, gated=False):
     old, new = reserved_inputs(folder) if reserve else (POOL, NEXT)
     if packages:
         first, second = [p.resolve() for p in packages]
@@ -401,16 +416,24 @@ def linked(folder, packages, *, reserve=False, proxy=False):
     proof = folder / "Upgrade.lean"
     subprocess.run([sys.executable, "-B", "scripts/verify_project_upgrade.py", old, first,
                     new, second, "--trust", "native", "--out", proof,
-                    *(["--proxy-config", *PROXY] if proxy else [])], check=True, cwd=ROOT)
+                    *(["--proxy-config", *PROXY] if proxy else []),
+                    *(["--gated-proxy"] if gated else [])], check=True, cwd=ROOT)
     check_artifacts(folder, proof, first, second, reserve=reserve)
     check_roles(proof.read_text())
     if proxy:
         text = proof.read_text()
-        assert text.count("ProjectNetwork.Proxy.viaRule ") == text.count("ProjectNetwork.Proxy.via ") == 2
-        assert "PairProxy.checkTemplate proxyConfig proxyInit pE " in text
+        route = "ProjectNetwork.Guarded" if gated else "ProjectNetwork.Proxy"
+        check = route if gated else "PairProxy"
+        runtime = "proxyConfig.gatedRuntime" if gated else "proxyConfig.runtime"
+        assert text.count(f"{route}.viaRule ") == text.count(f"{route}.via ") == 2
+        assert f"{check}.checkTemplate proxyConfig proxyInit pE " in text
+        if gated:
+            assert "Guarded.Blocked proxyConfig.gatedRuntime" in text
+            assert "PairProxy.Delivers" in text
+            assert text.count("verify_reply_bound") == 2
         assert "(2, proxyConfig.first), (3, proxyConfig.second)" in text
-        assert "ProjectSymbolic.Family proxyInit proxyConfig.runtime proxyPeers " in text
-        check_journals(text, proxy=True)
+        assert f"ProjectSymbolic.Family proxyInit {runtime} proxyPeers " in text
+        check_journals(text, proxy=True, gated=gated)
         print("Proxy passed both rollbacks, authorization, gas, delegated activation and reuse of prior allowances.")
     if reserve:
         check_missing_reserve(proof.read_text())
@@ -427,7 +450,7 @@ def check_network(text, indices):
     assert text.count("ProjectNetwork.throughRule ") == len(indices)
     for i in set(indices):
         assert text.count(f"theorem leaf{i} : World.Execution.Coverage.localOnly EarlierPeers.runtime{i} ") == 1
-        assert text.count(f" leaf{i} (by rfl)") == indices.count(i) * (2 if "Proxy.viaRule " in text else 1)
+        assert text.count(f" leaf{i} (by rfl)") == indices.count(i) * (2 if "Proxy.viaRule " in text or "Guarded.viaRule " in text else 1)
     for pos, i in enumerate(indices):
         assert f"peer{pos}.addr EarlierPeers.creation{i} EarlierPeers.runtime{i} plan{i} " in text
         assert f"(i := {i}) (x := peer{pos}.addr) upgradedCoverage Provider{i}.certified " in text
@@ -524,17 +547,19 @@ if __name__ == "__main__":
     parser.add_argument("--reserve", action="store_true", help="test a reserved scalar and two provider images")
     parser.add_argument("--multiple-tokens", action="store_true", help="additional direct-entry migration replay")
     parser.add_argument("--unscoped", action="store_true", help="check migration without request lists")
+    parser.add_argument("--gated-proxy", action="store_true", help="run the proxy scenario with the entry gate")
     parser.add_argument("--proxy", action="store_true", help="check real proxy activation and nested rollbacks")
     parser.add_argument("--packages", nargs=2, type=Path, metavar=("OLD", "NEW"))
     args = parser.parse_args()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestTransition)
     if not unittest.TextTestRunner().run(suite).wasSuccessful():
         raise SystemExit(1)
+    args.proxy |= args.gated_proxy
     if args.proxy and args.reserve:
         parser.error("--proxy uses the default SharePool versions")
     if args.linked or args.packages or args.reserve or args.proxy:
         with TemporaryDirectory() as tmp:
-            linked(Path(tmp), args.packages, reserve=args.reserve, proxy=args.proxy)
+            linked(Path(tmp), args.packages, reserve=args.reserve, proxy=args.proxy, gated=args.gated_proxy)
     if args.multiple_tokens:
         with TemporaryDirectory() as tmp:
             multiple_tokens(Path(tmp))

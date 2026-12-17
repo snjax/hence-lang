@@ -198,11 +198,15 @@ def proxyPeers : ProjectReplay.Images :=
 def proxyTargets (a : _root_.{name}.State) :=
   EarlierPeers.targets a ++ [proxyConfig.first.val, proxyConfig.second.val]
 """
+        ns = "ProjectReplay.ProjectNetwork"
+        host = ns + (".Guarded" if self.proxy.gated else ".Proxy")
+        runtime = "proxyConfig.gatedRuntime" if self.proxy.gated else "proxyConfig.runtime"
+        validator = host if self.proxy.gated else "PairProxy"
         def check(plan):
-            return (f"PairProxy.checkTemplate proxyConfig proxyInit {plan} "
+            return (f"{validator}.checkTemplate proxyConfig proxyInit {plan} "
                     f"_root_.{name}.methods _root_.{later}.methods = true")
 
-        images = "((proxyInit, proxyConfig.runtime) :: proxyPeers)"
+        images = f"((proxyInit, {runtime}) :: proxyPeers)"
         self.proof += f"""
 theorem proxyChecked : {check('Earlier.creationPlan')} := by {closed}
 theorem proxyCoverage : {images}.all
@@ -215,30 +219,45 @@ theorem proxyCoverage : {images}.all
         first = len(self.plan.paths)
         roles = "[" + ", ".join([*(f"({i}, {d}.addr)" for i, d in peers),
                                   f"({first}, proxyConfig.first)", f"({first + 1}, proxyConfig.second)"]) + "]"
-        ns = "ProjectReplay.ProjectNetwork"
         ps = "ProjectReplay.ProjectSymbolic"
         txs = f"({ps}.history {images} {records} rootDeploy)"
         model = term = None
         for pos, (i, d) in enumerate(peers):
             v, args, mode = self.provider_inputs[i]
             member, policy = network.role_evidence(pos, i, mode)
-            audit = f"({ns}.Proxy.via proxyConfig {txs} {d}.addr {args})"
-            rule = (f"({ns}.Proxy.viaRule (cfg := proxyConfig) (i := {i}) (x := {d}.addr) "
+            audit = f"({host}.via proxyConfig {txs} {d}.addr {args})"
+            rule = (f"({host}.viaRule (cfg := proxyConfig) (i := {i}) (x := {d}.addr) "
                     f"{v}.certified {policy} leaf{i} (by rfl) {member} "
                     f"({ps}.active valid rolesMatch {member}))")
             model = f"({ns}.combine {model}\n          {audit})" if pos else audit
             term = f"({ns}.Applies.both {term}\n          {rule})" if pos else rule
         claim = f"""{check('pE')} ∧
-    Timed.Verified proxyInit proxyConfig.runtime pE _root_.{name}.init Earlier.slots
+    Timed.Verified proxyInit {runtime} pE _root_.{name}.init Earlier.slots
       (fun a => Earlier.condition a ∧ Earlier.pairBase a = fun _ _ => 0) ∧
     (∀ {binders} : {ps}.Deploy,
-      {ps}.Family proxyInit proxyConfig.runtime proxyPeers _root_.{name}.init proxyTargets
+      {ps}.Family proxyInit {runtime} proxyPeers _root_.{name}.init proxyTargets
         {records} rootDeploy {roles} {model}) ∧
     """
-        proof = f"""proxyChecked, {ns}.Proxy.template Earlier.certified proxyChecked,
+        proof = f"""proxyChecked, {host}.template Earlier.certified proxyChecked,
       (fun {binders} =>
-        {ps}.family ({ns}.Proxy.template Earlier.certified proxyChecked) proxyCoverage
+        {ps}.family ({host}.template Earlier.certified proxyChecked) proxyCoverage
           (fun valid rolesMatch => {term})), """
+        if self.proxy.gated:
+            claim += f"{host}.Blocked {runtime} ∧\n    "
+            proof += f"{host}.blocked proxyConfig, "
+            earlier = fixed_proxy.implementation("Earlier", name)
+            newer = fixed_proxy.implementation("Later", later)
+            claim += f"""PairProxy.Delivers {earlier} {newer} proxyConfig migrate ∧
+    """
+            for version, client in [("Earlier", name), ("Later", later)]:
+                self.proof += f"""
+theorem {version}Width : PairProxy.ReplyBound _root_.{client}.methods 100 := by
+  verify_reply_bound
+"""
+            proof += f"""PairProxy.delivers (PairProxy.Model.verified Earlier.certified)
+        (PairProxy.Model.verified Later.certified) compatible
+        (PairProxy.relay ({host}.protects proxyConfig Earlier.certified)
+          ({host}.protects proxyConfig Later.certified)) EarlierWidth LaterWidth, """
         return claim, proof
 
     def claim(self, args, specs):
@@ -310,6 +329,11 @@ class ProviderProxy(fixed_proxy.Template):
     modules = ("IR.Auto.Batch.ProjectProxy",)
 
 
+class GuardedProxy(ProviderProxy):
+    gated = True
+    modules = ("IR.Auto.Batch.GuardedDelivery", "IR.Auto.Batch.GuardedUpgrade")
+
+
 def migration(plans, groups, trust, requests, *, proxy=None):
     clients = [items[0] for items in groups]
     assignments = "".join(roles(version, plan, items) + "\n"
@@ -351,8 +375,11 @@ def bind_images(roots, groups):
                 compare(roots[0] / image.name, image)
 
 
-def verify(old, first, new, second, *, trust=None, out=None, proxy_config=None):
-    proxy = ProviderProxy(proxy_config, trust) if proxy_config is not None else None
+def verify(old, first, new, second, *, trust=None, out=None, proxy_config=None, gated_proxy=False):
+    if gated_proxy and proxy_config is None:
+        raise ValueError("--gated-proxy requires --proxy-config ADMIN FIRST SECOND")
+    template = GuardedProxy if gated_proxy else ProviderProxy
+    proxy = template(proxy_config, trust) if proxy_config is not None else None
     candidates = (first, second)
     for path in candidates:
         if path.is_symlink() or not path.is_dir():
@@ -402,7 +429,12 @@ def verify(old, first, new, second, *, trust=None, out=None, proxy_config=None):
     if proxy:
         print("Provider DSL histories also span upgrade() on the generated proxy, including failed calls.")
         print("Both journals require admission and combined key separation per provider, including discarded visits.")
-        print("Client DSL equivalence under delegation and cross-version economics are outside this theorem.")
+        if proxy.gated:
+            print("Locked entries fail, including upgrade(). Unlocked direct calls execute the selected DSL step,")
+            print("migration or rollback given pinned code, tracked state, supported calls and separated keys.")
+            print("The proxy theorem covers one call from any such state. Cross-version economics are excluded.")
+        else:
+            print("Client DSL equivalence under delegation and cross-version economics are outside this theorem.")
     else:
         print("Proxy execution and cross-version economic rules are outside this theorem.")
 
@@ -415,10 +447,12 @@ def main():
     parser.add_argument("--out", type=Path, help="save the migration theorem and its optional trust report")
     parser.add_argument("--proxy-config", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"),
                         help="verify provider histories across a proxy upgrade at these three 20-byte addresses")
+    parser.add_argument("--gated-proxy", action="store_true",
+                        help="add a transient lock check before routing all calls, including upgrade()")
     args = parser.parse_args()
     try:
         verify(args.old_manifest, args.old_project, args.new_manifest, args.new_project,
-               trust=args.trust, out=args.out, proxy_config=args.proxy_config)
+               trust=args.trust, out=args.out, proxy_config=args.proxy_config, gated_proxy=args.gated_proxy)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         raise SystemExit(str(exc)) from exc
 

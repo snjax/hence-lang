@@ -57,6 +57,12 @@ def nat(value, label):
     return value
 
 
+def implementation(version, name):
+    short = version[0]
+    return f"""⟨{version}Image, {version}.slots, {version}.pairBase, {version}.condition, router{short},
+        {version}.events, _root_.{name}.methods, gs{short}, reads{short}, writes{short}, true⟩"""
+
+
 class _Wrapper:
     providers = ()
 
@@ -86,15 +92,14 @@ class _Wrapper:
             f"def {v}Init : EVM.Bytes := {boot}\ndef {v}Image : EVM.Bytes := {code}\n"
             for v, _, boot, code, _ in specs)
         self.declarations += f"def proxyInit : EVM.Bytes := {list(self.wrapper)}\n"
-        old, new = (f"_root_.{spec[1]}" for spec in specs)
-        return f"""proxyInit pE {old}.init
-      ⟨EarlierImage, Earlier.slots, Earlier.pairBase, Earlier.condition, routerE,
-        Earlier.events, {old}.methods, gsE, readsE, writesE, true⟩
-      ⟨LaterImage, Later.slots, Later.pairBase, Later.condition, routerL,
-        Later.events, {new}.methods, gsL, readsL, writesL, true⟩ migrate"""
+        old, new = (spec[1] for spec in specs)
+        return f"""proxyInit pE _root_.{old}.init
+      {implementation('Earlier', old)}
+      {implementation('Later', new)} migrate"""
 
 
 class Template(_Wrapper):
+    gated = False
     modules = ("IR.Auto.Batch.PairProxyTemplate",)
     arguments = b""
     count = None
@@ -109,7 +114,7 @@ class Template(_Wrapper):
         if len({admin, one, two}) != 3:
             raise ValueError("both implementations and admin must be distinct")
         self.closed = auto_trust.Tactics(trust).closed
-        self.proxy = Config.runtime_for(admin, one, two, wide=True)
+        self.proxy = Config.runtime_for(admin, one, two, wide=True, gated=self.gated)
         self.config = f"⟨{admin},{one},{two},true⟩"
 
     def claim(self, _, specs):
