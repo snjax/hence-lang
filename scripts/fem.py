@@ -423,7 +423,9 @@ def main():
                              help="check Cancun receipts and exact gas on market, market-slices or three-pool-linked "
                                   "with --trust native")
             cmd.add_argument("--requests", type=Path, default=argparse.SUPPRESS, metavar="JSON",
-                             help="Fixed: check requests with --gas --trust native (except shared kernels). "
+                             help="fixed: with --gas --trust native, check independent calls from the "
+                                  "client constructor result and seeded Token.code balances and allowances "
+                                  "(no shared kernels or live chain data). "
                                   "three-pool-linked: execute deployments and requests, or a request "
                                   "array from the --replay CREATE prefix")
             cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,

@@ -439,6 +439,17 @@ python3 scripts/fem.py verify examples/fixed/Limits.lean .work/Limits --engine f
 
 Флаг `--gas` при сборке и проверке выводит [условия и границы газа для локальных методов Fixed и вызовов проверенного ERC‑20](../examples/fixed/README.md#верхняя-граница-газа). Для методов с `prediction` оценка предполагает успешное выполнение модели и соответствие токенов условиям `token.conditions`. Для `--engine three-pool-linked --trust native` отчёт также содержит [границы для вызовов с участием других контрактов](../examples/historical/ThreePool.md).
 
+В Fixed флаг `--requests` вместе с `--gas --trust native` проверяет [независимые вызовы с заданными балансами и разрешениями](../examples/fixed/README.md#независимые-вызовы-с-токенами). Например, для [Collection](../examples/fixed/Collection.requests.json) оба запроса `balance()` возвращают 7, хотя между ними в файле стоит `collect(100)`.
+
+```sh
+python3 scripts/fem.py build examples/fixed/Collection.lean .work/CollectionForecast \
+  --engine fixed --gas --trust native --requests examples/fixed/Collection.requests.json
+python3 scripts/fem.py verify examples/fixed/Collection.lean .work/CollectionForecast \
+  --engine fixed --gas --trust native --requests examples/fixed/Collection.requests.json
+```
+
+Каждый вызов начинается с результата конструктора клиента и одного и того же начального состояния токенов `Token.code`. В `gas.token.requests` указаны точная стоимость развёртывания клиента и достаточный газ для каждого вызова при перечисленных условиях. Адреса задают модель. CLI не читает состояние сети и не доказывает историю развёртывания токенов.
+
 [Проверка свойства для всех вызовов](../examples/fixed/README.md#свойство-для-всех-вызовов) доступна через `prove --engine fixed`. Для `Buckets.lean` задай `--constant 'left + right + reserve'`. С параметром `--package` файл `--out` включает и доказательство для конкретного байткода.
 
 [Внешний вызов через `readWord`](../examples/fixed/README.md#внешнее-чтение) использует `STATICCALL`. В `assumptions.json` перечислены запросы и условие выполнения вложенных вызовов. Команда [`link`](../examples/fixed/README.md#проверенный-внешний-геттер) проверяет это условие по второму пакету Fixed и связывает успешные ответы с состоянием его DSL.
