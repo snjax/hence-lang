@@ -92,6 +92,7 @@ def build_replay():
 
 
 LP_METHODS = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
+LP_WRITABLE = LP_METHODS + ["approve"]
 
 
 def lp_suffix(history):
@@ -126,6 +127,9 @@ def replay_report(history, trust):
                       scope="any represented boundary followed by covered direct and nested LP inputs",
                       initialized=dict(theorem="ProjectReplay.Initialized", starts=initializations(history),
                                        scope="all balances and allowances, covered direct and nested LP inputs"),
+                      writable=dict(methods=LP_WRITABLE,
+                                    scope="any checked LP key set, covered direct and nested LP inputs",
+                                    initialized=True),
                       sampledAfter=skip, sampledVisits=visits)
     activation = dict(theorem="ProjectReplay.FromActivation", transaction=start["index"],
                       address=start["to"].lower(), calls="arbitrary direct invocations",
@@ -187,9 +191,19 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress CurveLP.External.core ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog ∧
 """
-    for i in range(len(bases)):
-        statement += f"""  ProjectReplay.Initialized boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog
-    setup{i} () (DSL.CurveLP.initial issuer{i}.val lpName lpSymbol 18 0) ∧
+
+    def starts(catalog):
+        return " ∧\n  ".join(
+            f"ProjectReplay.Initialized boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress {catalog}\n"
+            f"    setup{i} () (DSL.CurveLP.initial issuer{i}.val lpName lpSymbol 18 0)"
+            for i in range(len(bases)))
+
+    statement += f"""  {starts("lpCatalog")} ∧
+  (∀ d : Leaf.Ledger.Domain,
+  let writable := CurveLP.External.withKeys d
+  writable.entries.map (·.name) = {json.dumps(LP_WRITABLE)} ∧
+  ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress writable ∧
+  {starts("writable")}) ∧
 """
     proof = """  have network : IR.Auto.FrameProof.Remote.networkChecks ThreePool.code ThreePool.roles
       [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
@@ -201,18 +215,37 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
       (roots := roots) ThreePool.certified ThreePool.fixedPeers routes
       (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
       bound active (by native_decide)
+  have present : IR.Auto.Batch.ProjectReplay.installed ThreePool.init ThreePool.code
+    [(init1,image1),(init2,image2)] trace0 lpAddress lpCatalog = true := by native_decide
   have role := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
-    (token := lpAddress) (c := lpCatalog) (by native_decide)
-  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, ?_, role, """ + "?_, " * len(bases) + """?_⟩
+    (token := lpAddress) (c := lpCatalog) present
+"""
+    for i in range(len(bases)):
+        proof += f"""  have clean{i} : (IR.Auto.Batch.ProjectReplay.permitted roots setup{i} &&
+      IR.Auto.Batch.ProjectReplay.Shield.check CurveLP.Bootstrap.protectedKeys lpAddress
+        (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
+        [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
+"""
+    proof += """  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
-  · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed (by native_decide)
+  · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present
 """
-    for i in range(len(bases)):
-        proof += f"""  · exact IR.Auto.Batch.ProjectReplay.initialized role
-      (CurveLP.Bootstrap.repr issuer{i} lpName lpSymbol 18 CurveLP.External.allPairs) (by native_decide)
+
+    def initialized(role, scope, indent):
+        return "".join(
+            f"{indent}· exact IR.Auto.Batch.ProjectReplay.initialized {role}\n"
+            f"{indent}    (CurveLP.Bootstrap.repr issuer{i} lpName lpSymbol 18 {scope}) clean{i}\n"
+            for i in range(len(bases)))
+
+    proof += initialized("role", "CurveLP.External.allPairs", "  ")
+    proof += """  · intro d
+    have writable := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
+      (token := lpAddress) (c := CurveLP.External.withKeys d) present
+    refine ⟨rfl, writable, """ + ", ".join(["?_"] * len(bases)) + """⟩
 """
+    proof += initialized("writable", "d.live", "    ")
     return ("import FormalEVM.CurveLP.Replay\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
