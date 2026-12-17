@@ -101,6 +101,18 @@ class TestProject(unittest.TestCase):
             self.assertNotIn("Client.pairWriteIds", claim)
             self.assertEqual("rd0 wr0 trace0" in claim, tables)
             self.assertEqual("Client.pairReadIds Client.pairWriteIds trace0" in proof, tables)
+            rec = client.history.replays[0]
+            audit, checked, applied = rec.network(
+                0, client.rules.tokens, client.indices, ["clientArgs", "peerArgs"], {1: " false"},
+                "Client.certified" if tables else "Client.paired", "native_decide")
+            self.assertIn("ProjectNetwork.Certified init0 image0 [(init1, image1)]", audit)
+            self.assertEqual(audit.count("ProjectNetwork.provider "), len(client.indices))
+            self.assertEqual(applied.count("ProjectNetwork.providerRule "), len(client.indices))
+            for name in client.rules.tokens:
+                addr = rec.workload.addresses[name]
+                self.assertIn(f"Bootstrap.starts 1 {addr} trace0", checked)
+                self.assertIn(f"trace0 1 {addr} peerArgs false", audit)
+                self.assertIn(f"(x := {addr})", applied)
         self.assertEqual([len(r.steps) for r in history.replays], [63, 117])
         replay = project.fixed_project_replay
         for data in (b"", b"index\tx\tx\n1\t1\t2", b"index\tx\n2\t1", b"index\tx\n",
@@ -331,8 +343,11 @@ def replay(package, tmp, anvil, source):
         assert history["forecasts"]["provider1"]["expected_calls"] == 43
         assert sum(history["forecasts"]["provider1"]["call_weights"].values()) == 130
         if source == REPLAY:
-            assert cert.count(b"theorem trace") == 2
+            assert cert.count(b"ProjectNetwork.Certified ") == 2
+            assert cert.count(b"ProjectNetwork.providerRule ") == 2 * len(manifest["roles"])
             for i in range(2):
+                assert f"theorem trace{i}Checked ".encode() in cert
+                assert f"ProjectNetwork.certify trace{i}Ready ".encode() in cert
                 assert f"ProjectReplay.requests trace{i} 1".encode() in cert
             assert cert.count(b"Batch.ProjectReplay.firstDivergence ") == 4
             assert cert.count(b"Batch.ProjectReplay.binds ") == 4

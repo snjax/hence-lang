@@ -95,11 +95,40 @@ class Replay:
         return dict(**self.workload.summary(), gasSha256=self.digest, column=self.column,
                     gasUsed=sum(self.used))
 
+    def roles(self, fields, indices):
+        return [(i, self.workload.addresses[f]) for f, i in zip(fields, indices, strict=True)]
+
+    def network(self, index, fields, indices, inputs, modes, certificate, closed):
+        """Use the checked activation as a common starting point for all future requests."""
+        tag = f"trace{index}"
+        ns = "Batch.ProjectReplay.ProjectNetwork"
+        roles = self.roles(fields, indices)
+        peers = "[" + ", ".join(f"({i}, {address})" for i, address in roles) + "]"
+        others = "[" + ", ".join(f"(init{i}, image{i})" for i in modes) + "]"
+        images = f"((init0, image0) :: {others})"
+        proof = [f"theorem {tag}Ready : {ns}.available {images} {peers} {tag} = true := by {closed}"]
+        model = f"({ns}.main {inputs[0]})"
+        rule = f"({ns}.clientRule {certificate})"
+        for pos, (i, address) in enumerate(roles):
+            start = f"{tag}Start{pos}"
+            proof.append(f"theorem {start} : Batch.ProjectReplay.Bootstrap.starts {i} {address} "
+                         f"{tag} = true := by {closed}")
+            member = "(.tail _ " * pos + "(.head _)" + ")" * pos
+            policy = (f"(fun _ => by rfl) (fun _ => clearImage{i})" if modes[i] else
+                      "(by intro h; contradiction) (by intro h; contradiction)")
+            provider = f"({ns}.provider {images} {tag} {i} {address} {inputs[i]}{modes[i]})"
+            model = f"({ns}.combine {model}\n      {provider})"
+            instance = (f"({ns}.providerRule (i := {i}) (x := {address}) Provider{i}.certified "
+                        f"{policy} (by rfl) {member} {start})")
+            rule = f"({ns}.Applies.both {rule}\n      {instance})"
+        claim = f"{ns}.Certified init0 image0 {others} {peers} {tag} {model}"
+        return claim, "\n".join(proof), f"{ns}.certify {tag}Ready {rule}"
+
     def render(self, index, fields, indices, client, closed, *, targets="targets",
                slots="Client.slots", tables=False, replay="Batch.ProjectReplay.firstDivergence"):
         tag = f"trace{index}"
-        peers = ", ".join(f"({i}, {self.workload.addresses[f]})"
-                          for f, i in zip(fields, indices, strict=True))
+        peers = ", ".join(f"({i}, {address})"
+                          for i, address in self.roles(fields, indices))
         images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices)))
         steps = ",\n  ".join(self.steps)
         definition = f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]"

@@ -417,11 +417,20 @@ theorem service{k} : Remote.Service ({proved[i]}) role{k} image{i} :=
                               f"(asset{i}.settles {v}.certified.routed) "
                               f"(supply{i}.settles {v}.certified.routed) ({history}) {check}")
     if observed:
+        if observed.replays:
+            for i, mode in modes.items():
+                if mode:
+                    proofs.append(f"theorem clearImage{i} : ServiceReplay.Unlocked.image image{i} = true "
+                                  f":= by {closed}")
         for k, replay in enumerate(observed.replays):
             definition, claim, proof, term = replay.render(
                 k, fields, indices, client, closed, tables=not scalar,
                 slots="Client.slots" if scalar else "Client.scalarSlots")
             parts.append(definition)
+            clauses.append(claim)
+            proofs.append(proof)
+            evidence.append(term)
+            claim, proof, term = replay.network(k, fields, indices, inputs, modes, cert, closed)
             clauses.append(claim)
             proofs.append(proof)
             evidence.append(term)
@@ -501,6 +510,7 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
         modules["import FormalEVM.IR.Auto.Batch.PairObserved"] = None
         if observed.replays:
             modules["import FormalEVM.IR.Auto.Batch.ModelReplay"] = None
+            modules["import FormalEVM.IR.Auto.Batch.ProjectCertificate"] = None
     modules.update(imports)
     expected = "\n".join([*modules, spec_head, spec_tail])
     proof = proof_head + "\n" + proof_tail
