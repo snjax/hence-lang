@@ -97,6 +97,11 @@ def main():
     lookup = "let target = findExchange(asset)"
     modified = split_limits(split_routes(original)).replace(lookup, "require asset != zero\n    " + lookup, 1)
     modified = modified.replace("tokenToTokenSwapInput", "hopIntoPool")
+    # A real PUSH32 operand with embedded JUMPDEST must remain a single instruction.
+    cap = (1 << 248) + 0x5b00
+    guard = "require eth > minEth"
+    assert modified.count(guard) == 1
+    modified = modified.replace(guard, f"{guard} && eth < {cap}")
     sources = [original, modified]
     counts = []
     for source, plan in zip(sources, replay.market.trade_plans(sources)):
@@ -106,6 +111,15 @@ def main():
         counts.append(accepted(proof + exercise, plan, source == modified))
     assert counts == [2, 4]
 
+    # Re-lift the mutated runtime so the byte checks are fresh. Only the comparison
+    # with the source must fail, even though the stack effect and gas are identical.
+    bad = bytearray(code)
+    start = at["hopIntoPool.limits"]
+    literal = b"\x7f" + cap.to_bytes(32, "big")
+    pos = bad.index(literal, start, at["riCollected"])
+    bad[pos + 32] ^= 1
+    rejected(certificate(modified, plan, bytes(bad), at), {"routedLimit0"})
+
     # Alter only the price table, preserving the original traces and bytes.
     for path in (at["hopIntoPool.body"], at["routeInput"]):
         key = "def routeCosts : IR.Auto.ServiceTrades.GuardCosts := ["
@@ -114,7 +128,7 @@ def main():
     key = "def routePrices : IR.Auto.ServiceTrades.GuardCosts := ["
     assert key in proof
     rejected(proof.replace(key, key + f"({at['acquire_hopIntoPool']}, 0), "), {"routeLimits"})
-    print("Verified eight metered routes and split limits, rejected wrong entry, peer and limit costs")
+    print("Verified eight metered routes, rejected a changed PUSH32 limit and wrong entry, peer and limit costs")
 
 
 if __name__ == "__main__":
