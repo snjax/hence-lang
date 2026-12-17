@@ -101,6 +101,8 @@ def inputs(work, package, rows):
     assert extra["source"] == "requests" and extra["sha256"] == sha256(path.read_bytes()).hexdigest()
     assert extra["count"] == len(xs) and extra["audit"] == "JournalReplay.divergence"
     assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
+    assert extra["universal"]["theorem"] == "JournalReplay.Linked"
+    assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
 
 

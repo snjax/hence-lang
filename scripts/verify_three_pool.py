@@ -201,6 +201,8 @@ def replay_report(history, trust, requests=None):
                     books=dict(theorem="ProjectReplay.BooksFromActivation", tokens=list(ROLES[1:]),
                                keys="direct and nested frames of each journal", requires="Token.separated"))
     inputs = dict(afterCreate=start["index"], domain="JournalReplay.Eligible",
+                  universal=dict(theorem="JournalReplay.Linked", client="pool",
+                                 tokens=list(ROLES[1:]), scope="all eligible requests"),
                   audit="JournalReplay.divergence", models=["ThreePool", "CurveLP"],
                   scope="selected request sequence", answers="executed",
                   keys=["Leaf.Ledger.separated", "TokenPeers.separate"])
@@ -246,7 +248,7 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
     workload = (f"JournalReplay.inputs (trace0.drop {handoff})" if requests is None else
                 "[\n  " + ",\n  ".join(requests[0]) + "]")
     defs += f"""def deployment := JournalReplay.deploy [(init0,image0),(init1,image1),(init2,image2)]
-  (trace0.take {handoff}) roots
+  trace0 roots
 def journalKeys := JournalReplay.ledgerKeys [lpAddress] books
 def journalInputs := {workload}
 def journalModels (ts : List ProjectReplay.Transaction) :=
@@ -289,6 +291,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots ∧
   ProjectReplay.QueriesFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress lpImage ∧
+  JournalReplay.Linked boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots [lpAddress] books ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.divergence journalClient journalModels deployment journalInputs = none ∧
   ProjectReplay.BooksFromActivation boot body [(init1,image1),(init2,image2)] trace0 books ∧
@@ -320,6 +324,9 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     [(init1,image1),(init2,image2)] trace0 roots = true := by native_decide
   have journals := IR.Auto.Batch.ProjectReplay.networkFromActivation
     (IR.Auto.Batch.Timed.FixedNetwork.deployments ThreePool.certified) active (by native_decide) access
+  have origins : IR.Auto.Batch.ProjectReplay.BooksFromActivation ThreePool.init ThreePool.code
+      [(init1,image1),(init2,image2)] trace0 books :=
+    IR.Auto.Batch.ProjectReplay.booksFromActivation (by native_decide)
   have mixed := IR.Auto.Batch.ProjectReplay.mixedFromActivation
       (roots := roots) ThreePool.certified ThreePool.fixedPeers routes
       (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
@@ -335,16 +342,16 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
         (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
-    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, ?_, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
     native_decide
   · exact IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals
       (by native_decide) (by native_decide)
+  · exact IR.Auto.Batch.JournalReplay.linked journals origins
   · exact IR.Auto.Batch.JournalReplay.admits.sound (by native_decide)
   · native_decide
-  · exact IR.Auto.Batch.ProjectReplay.booksFromActivation (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present
 """

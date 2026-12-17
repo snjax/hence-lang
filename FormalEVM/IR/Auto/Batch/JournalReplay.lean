@@ -129,13 +129,13 @@ structure Deployment where
   creates : List ProjectReplay.Transaction
   client : ProjectReplay.Transaction
 
-/-- Only constructor receipts are consumed. The client is deployed last. -/
-def deploy (images : ProjectReplay.Images) (creates : List ProjectReplay.Transaction)
+/-- Only constructor receipts up to and including the client are consumed. -/
+def deploy (images : ProjectReplay.Images) (txs : List ProjectReplay.Transaction)
     (roots : List ProjectReplay.Root) : Option Deployment := do
   let (init,rt) :: _ := images | none
-  if !ProjectReplay.creationPrefix creates ||
-      (creates.dropLast.any fun t => t.deploy == some 0) then none else
-    let d ← ProjectReplay.locate images creates
+  if !ProjectReplay.creationPrefix txs then none else
+    let d ← ProjectReplay.locate images txs
+    let creates := txs.takeWhile (·.deploy != some 0) ++ [d.tx]
     let .created code post fee := Creation.run (init ++ d.tx.input) d.request | none
     let j := Creation.activate d.request.addr code post d.peers {}
     if rt != code || roots.any (fun r => j.ledger.code r.addr != r.code) then none else
@@ -182,5 +182,45 @@ def call (sender target : Address) (data : Bytes) (gas : Nat) (now : Fin EVM.mod
 
 def inputs (txs : List ProjectReplay.Transaction) : List Request :=
   txs.map fun t => {toInvocation := ProjectReplay.setup t}
+
+open ProjectReplay DSL.Fixed Timed
+
+/-- Universal consequence of admission for the *same* request list, journal,
+    deployment and final state. No LP audit or client DSL output is assumed. -/
+def Linked {σ : Type} (init rt : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
+    (encode : σ → List Nat) (inv : σ → Prop) (router : Bucket.Plan) (ds : List (Endpoint σ))
+    (groups : List (IR.Auto.Coverage.Group σ)) (pre : σ → EVM.Storage.State → Prop)
+    (peers : Images) (txs : List Transaction) (roots : List Root)
+    (providers : List Address) (books : List Book) : Prop :=
+  let c := FixedNetwork.checks (FixedNetwork.spec init plan ctor encode inv router ds groups pre)
+    trivial (fun _ _ => trivial)
+  ∀ xs, Eligible (deploy ((init,rt)::peers) txs roots) (ledgerKeys providers books) xs →
+    ∃ a qs k item, deploy ((init,rt)::peers) txs roots = some a ∧
+      a.network = item :: roots.map (peer a.entry) ∧ driveJournal a.entry xs = some (qs,k) ∧
+      c.Projected [item] a.network a.entry xs qs k ∧
+      ∀ b ∈ books, TokenPeers.Accounted b.token b.creator a.entry qs k
+
+theorem linked {σ : Type} {init rt : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
+    {encode : σ → List Nat} {inv : σ → Prop} {router : Bucket.Plan} {ds : List (Endpoint σ)}
+    {groups : List (IR.Auto.Coverage.Group σ)} {pre : σ → EVM.Storage.State → Prop}
+    {peers : Images} {txs : List Transaction} {roots : List Root} {providers : List Address}
+    {books : List Book}
+    (network : NetworkFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots)
+    (origins : BooksFromActivation init rt peers txs books) :
+    Linked init rt plan ctor encode inv router ds groups pre peers txs roots providers books := by
+  obtain ⟨d,s,fee,found,created,all⟩ := network
+  intro xs fit
+  obtain ⟨a,deployed,admit,qs,k,played,separated,direct⟩ := fit
+  have installed := deployed
+  simp only [deploy,bind,Option.bind,pure,Pure.pure,found,created] at deployed
+  split at deployed <;> try contradiction
+  split at deployed <;> try contradiction
+  cases Option.some.inj deployed
+  obtain ⟨rs,last,run,_,_,_,projected⟩ := (all {}).2 xs admit
+  cases Option.some.inj (played.symm.trans run)
+  refine ⟨_,_,_,_,installed,rfl,played,projected,?_⟩
+  intro b hb
+  apply (origins _ found s {}).2 xs qs k played direct b hb
+  exact TokenPeers.separate.sound (List.all_eq_true.mp (Bool.and_eq_true_iff.mp separated).2 b hb)
 
 end FormalEVM.IR.Auto.Batch.JournalReplay
