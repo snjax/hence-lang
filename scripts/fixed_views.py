@@ -52,7 +52,8 @@ def address_modules(program):
     # Only a profile hint. Lean checks the complete State type and the
     # resulting theorems refer to the original endpoints and invariant.
     if re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*\]", program):
-        extra = ("IR.Auto.Batch.PairLayout", "IR.Auto.Batch.PairMoves") if pair_layout(program) else ()
+        extra = ("IR.Auto.Batch.PairLayout", "IR.Auto.Batch.PairMoves",
+                 "IR.Auto.Batch.PairNetwork") if pair_layout(program) else ()
         return ("IR.Auto.Batch.AddressLayout", "IR.Auto.Batch.AddressInit",
                 "IR.Auto.Batch.AddressReplay", "IR.Auto.Batch.AddressInvariant",
                 "IR.Auto.Batch.AddressProjection", *extra)

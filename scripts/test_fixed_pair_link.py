@@ -70,6 +70,7 @@ def controls(proof, packages, log):
         assert f"def init{i} : Bytes := {list(boot)}" in definitions
         assert f"def image{i} : Bytes := {list(image(package, 'runtime'))}" in definitions
         assert f"Batch.PairCertificate init{i} image{i} p{i}" in statement
+        assert f"Batch.PairNetwork.Deployments init{i} image{i} p{i}" in statement
         assert f"p{i}.allowSuffix = {str(views._suffix_hint(boot)).lower()}" in statement
         if i:
             methods = f"_root_.Provider{i}DSL.Token.methods"

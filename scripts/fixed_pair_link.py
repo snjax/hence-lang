@@ -16,7 +16,7 @@ import fixed_views as views
 
 
 MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.PairScalar",
-           "IR.Auto.Batch.Apart")
+           "IR.Auto.Batch.Apart", "IR.Auto.Batch.PairNetwork")
 
 
 def dependencies(rules):
@@ -265,7 +265,10 @@ theorem routed : Routes roles targets {client}.methods := by
         mode, total = fixed_pair_certificate.entry_proof(bytes(runtime), local=i != 0)
         clauses += [f"Batch.PairCertificate {decl}{mode}",
                     f"p{i}.allowSuffix = {str(views._suffix_hint(bytes(boot))).lower()}"]
-        evidence += [f"{v}.certified" if i else cert, "rfl"]
+        certificate = f"{v}.certified" if i else cert
+        evidence += [certificate, "rfl"]
+        clauses.append(f"Batch.PairNetwork.Deployments {decl}{mode}")
+        evidence.append(fixed_pair_certificate.network_proof(certificate, mode))
         if scalar and i == 0:
             clauses += ["rd0 = []", "wr0 = []"]
             evidence += ["rfl", "rfl"]

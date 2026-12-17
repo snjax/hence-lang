@@ -110,6 +110,11 @@ def entry_proof(code, local):
     return " false", "localTotal (by rfl)"
 
 
+def network_proof(certificate, mode):
+    policy = "(fun _ => by rfl)" if mode else "(by intro h; contradiction)"
+    return f"IR.Auto.Batch.PairNetwork.deployments {certificate} {policy}"
+
+
 def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False):
     """Pin the same deployment, state encoding, routing and partition for both claims."""
     if type(allow_constructor_suffix) is not bool:
@@ -119,7 +124,7 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
     inputs = f"""{list(boot)} {list(code)} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""
     imports, claim, witness = local_claim(dsl, local)
-    expected = imports + "import FormalEVM.IR.Auto.Batch.PairHistory\n" + source + f"""
+    expected = imports + "import FormalEVM.IR.Auto.Batch.PairNetwork\n" + source + f"""
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
@@ -127,6 +132,7 @@ def Delivery : Prop :=
   ∃ p router gs reads writes,
     Batch.PairCertificate {inputs} ∧
     Batch.PairHistory.Total {inputs} ∧
+    Batch.PairNetwork.Deployments {inputs} ∧
     {claim}p.allowSuffix = {str(allow_constructor_suffix).lower()}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
@@ -140,7 +146,8 @@ theorem delivered : Delivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
-  exact ⟨FixedRequest.certified, FixedRequest.certified.{total}, {witness}rfl⟩
+  exact ⟨FixedRequest.certified, FixedRequest.certified.{total},
+    {network_proof("FixedRequest.certified", mode)}, {witness}rfl⟩
 #print axioms delivered
 end FormalEVM.Request
 """
