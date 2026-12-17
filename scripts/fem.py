@@ -226,13 +226,14 @@ def perform(args, source):
                        "pack", "layout_from", "router", "smt")
         if any(getattr(args, k, None) is not None and getattr(args, k) is not False
                for k in unsupported):
-            raise ValueError("fixed accepts only --trust, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --skip-unlimited, --place-methods, --share-payments "
+            raise ValueError("fixed accepts only --trust, --optimize, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --skip-unlimited, --place-methods, --share-payments "
                              "and --allow-constructor-suffix")
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
                                guarded=not getattr(args, "direct_entry", False),
                                compact_pairs=getattr(args, "compact_pairs", False),
                                skip_unlimited=getattr(args, "skip_unlimited", False),
+                               optimize=getattr(args, "optimize", False),
                                place_methods=getattr(args, "place_methods", False),
                                call_history=(fixed_views.call_counts(args.call_history)
                                              if getattr(args, "call_history", None) else None),
@@ -360,6 +361,10 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
 
     def build_options(cmd):
+        cmd.add_argument("--optimize", action="store_true",
+                         help="Fixed: use auto-latest. Minimize deployment unless a call forecast is given. "
+                              "Use direct entry only for local pair tables when the proof permits it. "
+                              "Pass --skip-unlimited separately to skip unlimited allowance writes.")
         cmd.add_argument("--share-payments", action="store_true",
                          help="Fixed: price a common strict CALL and acknowledgement across input widths.")
         cmd.add_argument("--place-methods", action="store_true",
@@ -572,6 +577,13 @@ def main():
             parser.error("--call-history requires --engine fixed")
         if args.call_weight:
             parser.error("choose either --call-weight or --call-history")
+    if getattr(args, "optimize", False):
+        if args.engine != "fixed":
+            parser.error("--optimize requires --engine fixed")
+        for hint in ("direct-entry", "compact-indexed", "compact-debits", "compact-pairs", "mixed-jumps",
+                     "fuse-widths", "share-payments", "place-methods"):
+            if getattr(args, hint.replace("-", "_")):
+                parser.error(f"--optimize cannot be combined with --{hint}")
     if getattr(args, "place_methods", False) and args.engine != "fixed":
         parser.error("--place-methods requires --engine fixed")
     if getattr(args, "compact_pairs", False) and args.engine != "fixed":
@@ -635,7 +647,7 @@ def main():
                                          fuse_widths=args.fuse_widths, compact_indexed=args.compact_indexed,
                                          share_payments=args.share_payments,
                                          compact_pairs=args.compact_pairs, place_methods=args.place_methods,
-                                         skip_unlimited=args.skip_unlimited,
+                                         skip_unlimited=args.skip_unlimited, optimize=args.optimize,
                                          allow_constructor_suffix=args.allow_constructor_suffix,
                                          expected_calls=args.expected_calls,
                                          zero_transfer_percent=getattr(args, "zero_transfer_percent", 0),

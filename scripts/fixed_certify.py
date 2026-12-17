@@ -30,11 +30,12 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
             tokens=(), products=(), distinct=(), liquidity=(), allow_constructor_suffix=False, pair_scope=None,
             zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
             fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None,
-            skip_unlimited=False):
+            skip_unlimited=False, invert_max=False, optimize=False):
     views.validate("build", source, directory, trust)
     if directory.is_symlink() or directory.exists():
         raise FileExistsError(directory)
-    if not guarded and (link_token or tokens or pair_scope is None):
+    require_guard = bool(link_token or tokens or pair_scope is None)
+    if not guarded and require_guard:
         raise ValueError("--direct-entry requires --pair-scope without --token or --link-token")
     if link_token and tokens:
         raise ValueError("choose either --link-token or --token FIELD")
@@ -94,7 +95,8 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
                                    mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                                    share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
                                    compact_pairs=compact_pairs, place_methods=place_methods, skip_unlimited=skip_unlimited,
-                                   call_history=call_history,
+                                   call_history=call_history, invert_max=invert_max, optimize=optimize,
+                                   require_guard=require_guard,
                                    allow_constructor_suffix=allow_constructor_suffix)
     jobs = []
     if pair_scope is not None and not tokens:

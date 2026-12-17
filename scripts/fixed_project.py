@@ -100,18 +100,21 @@ def profiles(spec, *, base=Path()):
     return result
 
 
-def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False, packed=False, stack=False, sized=False):
+def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, guard=False, memory=False, packed=False, stack=False, sized=False, latest=False):
     """Use the linked layout search without asking the author to pick EVM encodings.
 
     Only local, certified pair providers can omit the entry guard. A client can
     have outbound calls even if the recorded workload never reached one.
     """
+    sized = sized or latest
     stack = stack or sized
     packed = packed or stack
     memory = memory or packed
     guard = guard or memory
     entry = entry or guard
     common = dict(mixed_jumps=True, place_methods=True)
+    if latest:
+        common["invert_max"] = True
     if entry:
         common["price_headers"] = True
     if not guided:
@@ -187,7 +190,8 @@ def read(source):
     minimax = spec.get("optimization") == "auto-minimax"
     compact = spec.get("optimization") == "auto-compact"
     entry = spec.get("optimization") == "auto-entry"
-    sized = spec.get("optimization") == "auto-sized"
+    latest = spec.get("optimization") == "auto-latest"
+    sized = latest or spec.get("optimization") == "auto-sized"
     stack = sized or spec.get("optimization") == "auto-stack"
     packed = stack or spec.get("optimization") == "auto-packed"
     memory = packed or spec.get("optimization") == "auto-memory"
@@ -234,7 +238,7 @@ def read(source):
                 raise ValueError("duplicate set of proof obligations after inferring history scope")
             seen.append(option)
     if auto:
-        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard, memory=memory, packed=packed, stack=stack, sized=sized)
+        hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard, memory=memory, packed=packed, stack=stack, sized=sized, latest=latest)
     return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
 
 

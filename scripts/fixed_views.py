@@ -702,6 +702,23 @@ def call_counts(path):
     return dict(Counter("0x" + data[:4].ljust(4, b"\0").hex() for _, _, data in rows))
 
 
+def automatic_layout(*, paired, remote, require_guard, guided):
+    """Choose by inferred external calls, never by the forecast or the contract name."""
+    from fixed_project import automatic_profiles
+    local = paired and not remote
+    opts = automatic_profiles(guided, latest=True)["providers" if local else "client"]
+    if local and require_guard:
+        opts.update(guarded=True)
+        # Both searches assume the dispatcher starts at byte zero.
+        del opts["packed_entry"], opts["stack_windows"]
+    return opts
+
+
+def indexed_finite(updates):
+    return any(row["tests"] and row["tests"][0][0] == "subFinite" and fixed_updates.indexed_log(row)
+               for row in updates.rows.values())
+
+
 def generate_package(action, path, directory, trust, program, *, mixed_built=False,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False, workload=None,
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
@@ -709,7 +726,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      place_methods=False, call_history=None, share_reads=False, retire_formula=False,
                      place_getters=False, borrow_targets=False, minimax_dispatch=False, compact_sequences=False,
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
-                     stack_windows=False, sized_entry=False, skip_unlimited=False):
+                     stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
+                     optimize=False, require_guard=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -720,6 +738,10 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             raise ValueError("creation.hex differs from local compilation") from None
     source = _prelude(path.stem, program)
     paired = pair_layout(program)
+    if type(optimize) is not bool or (optimize and (action != "build" or shared_modules(program))):
+        raise ValueError("--optimize applies to Fixed builds without shared arithmetic")
+    if type(invert_max) is not bool or (invert_max and action != "build"):
+        raise ValueError("invert_max is a boolean build hint")
     if size_keys and (action != "build" or not paired):
         raise ValueError("sizeKeys applies to Fixed builds with pair storage")
     if skip_unlimited and (action != "build" or not paired):
@@ -843,20 +865,27 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             raise ValueError("runtime.hex differs from local compilation") from None
     if paired and match_code is not None and not remote:
         guarded = not fixed_pair_certificate.direct(match_code)
+    layout = dict(guarded=guarded, mixed_jumps=mixed_jumps, compact_debits=compact_debits,
+                  share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
+                  compact_pairs=compact_pairs, place_methods=place_methods, share_reads=share_reads,
+                  retire_formula=retire_formula, place_getters=place_getters,
+                  borrow_targets=borrow_targets, minimax_dispatch=minimax_dispatch,
+                  compact_sequences=compact_sequences, early_topic=early_topic,
+                  price_headers=price_headers, guard_args=guard_args, size_keys=size_keys,
+                  packed_entry=packed_entry, stack_windows=stack_windows, sized_entry=sized_entry,
+                  skip_unlimited=skip_unlimited, invert_max=invert_max)
+    if optimize:
+        guided = expected_calls is not None or call_weights is not None
+        options = automatic_layout(paired=paired, remote=remote, require_guard=require_guard, guided=guided)
+        expected_calls = options.pop("expected_calls", expected_calls)
+        layout.update(options)
+    if layout["invert_max"]:
+        layout["invert_max"] = indexed_finite(updates)
     out = fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
                                              order=list(methods), remotes=reads, sends=sends,
                                              expected_calls=expected_calls, match_code=match_code,
                                              creation_plan=plan, call_weights=call_weights,
-                                             zero_transfer_percent=zero_transfer_percent, guarded=guarded,
-                                             mixed_jumps=mixed_jumps, compact_debits=compact_debits,
-                                             share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
-                                             compact_pairs=compact_pairs, place_methods=place_methods, share_reads=share_reads,
-                                             retire_formula=retire_formula, place_getters=place_getters,
-                                             borrow_targets=borrow_targets, minimax_dispatch=minimax_dispatch,
-                                             compact_sequences=compact_sequences, early_topic=early_topic,
-                                             price_headers=price_headers, guard_args=guard_args, size_keys=size_keys,
-                                             packed_entry=packed_entry, stack_windows=stack_windows, sized_entry=sized_entry,
-                                             skip_unlimited=skip_unlimited)
+                                             zero_transfer_percent=zero_transfer_percent, **layout)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
@@ -1040,8 +1069,10 @@ def join(inputs, trust, out, modules, replay_joint, *, before_publish=None, dire
 def run(action, path, directory, trust=None, *, expected_calls=None, call_weights=None, gas=False,
         allow_constructor_suffix=False, zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
         fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False, call_history=None,
-        skip_unlimited=False):
+        skip_unlimited=False, invert_max=False, optimize=False):
     validate(action, path, directory, trust)
+    if action != "build" and (optimize or invert_max):
+        raise ValueError("optimization hints can only be selected when building a Fixed package")
     if not guarded and gas:
         raise ValueError("--gas does not yet support --direct-entry")
     if not guarded and action != "build":
@@ -1060,7 +1091,8 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
                              zero_transfer_percent=zero_transfer_percent, guarded=guarded,
                              mixed_jumps=mixed_jumps, compact_debits=compact_debits,
                              share_payments=share_payments, fuse_widths=fuse_widths, compact_indexed=compact_indexed,
-                             compact_pairs=compact_pairs, place_methods=place_methods, skip_unlimited=skip_unlimited)
+                             compact_pairs=compact_pairs, place_methods=place_methods, skip_unlimited=skip_unlimited,
+                             invert_max=invert_max, optimize=optimize, require_guard=gas)
     if action != "explain":
         with TemporaryDirectory() as tmp:
             report = replay(files, trust, Path(tmp))
