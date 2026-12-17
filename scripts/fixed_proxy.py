@@ -10,7 +10,8 @@ timestamp are natural numbers.
 
 The constructor data is the ABI suffix for the first package. A call's gas
 is its entry-frame budget. Calls open fresh transactions with zero ETH and
-no fee accounting, all effects kept. The installation itself is assumed.
+no fee accounting, all effects kept. The wrapper creation is verified.
+Both implementation accounts are assumed to contain the supplied code.
 """
 import json
 import re
@@ -90,6 +91,8 @@ class Proxy:
             calls.append(f"{{frame := ⟨{host},{host},{sender},0,{calldata},{budget},false⟩, "
                          f"opening := some {{timestamp := {timestamp}}}}}")
         self.count = len(calls)
+        self.arguments = bytes(data)
+        self.proxy = bytes(images[0])
         self.scenario = f"""def proxyScenario : PairProxy.Scenario where
   config := ⟨{admin},{one},{two},true⟩
   proxy := {images[0]}
@@ -101,19 +104,39 @@ class Proxy:
   expected := [{', '.join(expected)}]
 """
 
+    def prepare(self, earlier):
+        """Use the constructor inference over the same pinned local source.
+        Only the byte proposal is used. Lean rechecks it against the plan
+        of the earlier package, including guards and exact suffix policy.
+        """
+        import fixed_views as views
+        source, ns, files = earlier
+        driver = "\n".join(line for line in views.fixed.CONSTRUCTOR.read_text().splitlines()
+                           if not line.startswith("import "))
+        request = views._prelude(ns, source) + "\n" + driver + f"""
+#eval FormalEVM.IR.Auto.Batch.Timed.printPlan _root_.{ns}.init
+  FormalEVM.FixedRequest.scalarSlots (some FormalEVM.FixedRequest.accountBase)
+"""
+        raw = views.fixed._lake("env", "lean", "--stdin", source=request)
+        plan = json.loads(raw.splitlines()[-1])
+        del plan["width"]
+        plan["allow_suffix"] = views._suffix_hint(bytes.fromhex(files["creation.hex"]))
+        self.wrapper = views.constructor.creation(self.proxy, **plan)
+
     def claim(self, _, specs):
         # Keep the installation supplied by the user separate from the two
         # independently regenerated images. Their equality is a Lean goal.
         self.declarations = "".join(
             f"def {v}Init : EVM.Bytes := {boot}\ndef {v}Image : EVM.Bytes := {code}\n"
-            for v, _, boot, code, _ in specs) + self.scenario
+            for v, _, boot, code, _ in specs)
+        self.declarations += f"def proxyInit : EVM.Bytes := {list(self.wrapper)}\n" + self.scenario
         old, new = (f"_root_.{spec[1]}" for spec in specs)
-        self.proof = f"""theorem proxyChecked : PairProxy.test proxyScenario EarlierInit EarlierImage LaterImage
-    {old}.methods {new}.methods Earlier.pairReadIds Earlier.pairWriteIds
+        self.proof = f"""theorem proxyChecked : PairProxy.test proxyScenario proxyInit EarlierImage LaterImage
+    Earlier.creationPlan {old}.methods {new}.methods Earlier.pairReadIds Earlier.pairWriteIds
     Later.pairReadIds Later.pairWriteIds = true := by
   {self.closed}
 """
-        return f"""PairProxy.Delivered proxyScenario EarlierInit pE {old}.init
+        return f"""PairProxy.Delivered proxyScenario proxyInit pE {old}.init
       ⟨EarlierImage, Earlier.slots, Earlier.pairBase, Earlier.condition, routerE,
         Earlier.events, {old}.methods, gsE, readsE, writesE, true⟩
       ⟨LaterImage, Later.slots, Later.pairBase, Later.condition, routerL,

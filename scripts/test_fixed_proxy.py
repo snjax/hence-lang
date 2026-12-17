@@ -53,14 +53,21 @@ def mutations(program):
         for field in ("pairReadIds", "pairWriteIds"):
             names[version + field] = scoped.split(f"def {field} : List Nat := ", 1)[1].splitlines()[0]
     indices = " ".join(names.values())
+    plan = proof.split("def creationPlan : ", 1)[1].split("def router :", 1)[0]
     cases = expected + marker + f"""
 namespace FormalEVM.Request
 open IR.Auto.Batch
-def runProxy (s : PairProxy.Scenario) :=
-  PairProxy.test s EarlierInit EarlierImage LaterImage EarlierDSL.Token.methods LaterDSL.Token.methods
-    {indices}
+def creationPlan : {plan}
+def runWrapper (wrapper : EVM.Bytes) (s : PairProxy.Scenario) :=
+  PairProxy.test s wrapper EarlierImage LaterImage creationPlan
+    EarlierDSL.Token.methods LaterDSL.Token.methods {indices}
+def runProxy := runWrapper proxyInit
 def sc := proxyScenario
 example : runProxy sc = true := by native_decide
+example : runWrapper EarlierInit sc = false := by native_decide
+-- A different credit base leaves the allowance test intact but must still
+-- fail the independent constructor check against the original layout.
+example : runWrapper (proxyInit.set 35 2) sc = false := by native_decide
 example : runProxy {{sc with first := sc.second}} = false := by native_decide
 example : runProxy {{sc with second := sc.first}} = false := by native_decide
 example : runProxy {{sc with proxy := sc.proxy ++ [0]}} = false := by native_decide
@@ -101,16 +108,23 @@ def run(folder, packages=None):
             raise AssertionError("malformed proxy request accepted")
     request.write_text(json.dumps(doc))
     out = folder / "Switch.lean"
+    deploy = folder / "init.hex"
     subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", SOURCE, first, SOURCE, second,
                     "--engine", "fixed", "--trust", "native", "--keep-behavior",
-                    "--proxy", request, "--out", out], cwd=ROOT, check=True)
+                    "--proxy", request, "--proxy-init", deploy, "--out", out], cwd=ROOT, check=True)
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
     assert any(r["name"].startswith("FormalEVM.FixedUpgrade.proxyChecked.") for r in audit["additional"])
     program = out.read_text()
-    assert "PairProxy.Delivered proxyScenario EarlierInit pE" in program
+    assert "PairProxy.Delivered proxyScenario proxyInit pE" in program
+    init = bytes.fromhex(deploy.read_text())
+    wrapper = bytes(json.loads(program.split("def proxyInit : EVM.Bytes := ", 1)[1].splitlines()[0]))
+    assert init == wrapper + bytes.fromhex(doc["creation"]["data"][2:])
+    assert wrapper.endswith(bytes.fromhex(doc["proxy"]["runtime"][2:]))
+    assert wrapper[34:39] == bytes.fromhex("6001330155")
     assert "PairHistory.Upgrade " in program and "Timed.KeepsBehavior projectState" in program
     mutations(program)
-    print("Rejected both swapped images, an altered proxy, missing constructor data, wrong output and no upgrade.")
+    print("Rejected wrong constructor, credit base, both swapped images, altered proxy, "
+          "missing constructor data, wrong output and no upgrade.")
 
 
 if __name__ == "__main__":

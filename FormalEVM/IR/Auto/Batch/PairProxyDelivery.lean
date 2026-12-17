@@ -1,8 +1,8 @@
 import FormalEVM.IR.Auto.Batch.PairProxy
 
 /-! Concrete requests for a proxy with two local Fixed implementations.
-    A fresh constructor is executed at the host. Installing the proxy onto
-    the resulting storage and installing its peers are explicit inputs. -/
+    A fresh deployment installs the proxy with exactly the first DSL's
+    constructor and layout. Peer code at both addresses remains an input. -/
 namespace FormalEVM.IR.Auto.Batch.PairProxy
 open EVM World.Execution DSL.Fixed FrameProof Coverage PairHistory
 open Proof.Account.Proxy ServiceReplay ProxyJournal
@@ -42,9 +42,10 @@ def Scenario.matches (sc : Scenario) (qs : List RecordedCall) : Bool :=
 
 /-- The executable projection omits noncomputable storage functions.
     Group locality is discharged separately on the certified groups. -/
-def test (sc : Scenario) (boot first second : Bytes) (ds : List (Endpoint α))
-    (ds' : List (Endpoint β)) (r w r' w' : List Nat) : Bool :=
-  match Creation.run (boot ++ sc.data) sc.request with
+def test (sc : Scenario) (wrapper first second : Bytes) (plan : Timed.Plan)
+    (ds : List (Endpoint α)) (ds' : List (Endpoint β)) (r w r' w' : List Nat) : Bool :=
+  Timed.checked wrapper sc.proxy plan && decide (wrapper.length + 32*plan.types.length ≤ 49152) &&
+  match Creation.run (wrapper ++ sc.data) sc.request with
   | .created _ s _ =>
     match ProxyJournal.replay sc.config sc.request.addr first second (sc.installed s) sc.calls with
     | some (qs,_) =>
@@ -56,14 +57,16 @@ def test (sc : Scenario) (boot first second : Bytes) (ds : List (Endpoint α))
     | none => false
   | _ => false
 
-def Delivered (sc : Scenario) (boot : Bytes) (plan : Timed.Plan) (ctor : Constructor α)
+def Delivered (sc : Scenario) (wrapper : Bytes) (plan : Timed.Plan) (ctor : Constructor α)
     (left : Model α) (right : Model β) (extend : α → β) : Prop :=
   sc.proxy = sc.config.runtime ∧ sc.first = left.code ∧ sc.second = right.code ∧
+  Timed.Verified wrapper sc.proxy plan ctor left.slots
+    (fun a => left.safe a ∧ left.pairs a = fun _ _ => 0) ∧
   ∃ s fee a qs k last,
     let j := sc.installed s
     let keys := joint sc.config left right qs
     let live := PairScope.scope keys
-    Creation.run (boot ++ sc.data) sc.request = .created left.code s fee ∧
+    Creation.run (wrapper ++ sc.data) sc.request = .created sc.proxy s fee ∧
     Timed.invoke ctor sc.request (decode plan.types.length sc.data) = .done a ∧
     Timed.Exact (left.slots a) s ∧
     driveJournal j sc.calls = some (qs,k) ∧ sc.matches qs = true ∧
@@ -74,7 +77,10 @@ def Delivered (sc : Scenario) (boot : Bytes) (plan : Timed.Plan) (ctor : Constru
     Audit left right extend sc.config live (.inl a) qs last ∧
     Tracks left right live last (project k sc.request.addr)
 
-theorem deliver {sc : Scenario} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor α}
+/-- The wrapper has different CODECOPY/MLOAD offsets and returns a different
+    runtime. Checking these bytes against the same constructor plan reuses
+    all source-level obligations, including the initial credit. -/
+theorem deliver {sc : Scenario} {wrapper boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor α}
     {slots : α → List Nat} {pairs : α → Nat → Nat → Nat} {safe : α → Prop}
     {router : Bucket.Plan} {events : List Event} {ds : List (Endpoint α)}
     {gs : List (Group α)} {r w : List Nat} {guarded : Bool}
@@ -83,10 +89,15 @@ theorem deliver {sc : Scenario} {boot code : Bytes} {plan : Timed.Plan} {ctor : 
     (later : right.Verified)
     (migration : Migration previous current slots right.slots pairs right.pairs safe right.safe extend)
     (localE : localRows gs = true) (localL : localRows right.gs = true)
-    (ok : test sc boot code right.code ds right.ds r w right.r right.w = true) :
-    Delivered sc boot plan ctor (Model.ofCertificate earlier) right extend := by
+    (ok : test sc wrapper code right.code plan ds right.ds r w right.r right.w = true) :
+    Delivered sc wrapper plan ctor (Model.ofCertificate earlier) right extend := by
   unfold test at ok
-  cases created : Creation.run (boot ++ sc.data) sc.request <;> rw [created] at ok <;>
+  obtain ⟨checkedInit,ok⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨checkedBytes,size⟩ := Bool.and_eq_true_iff.mp checkedInit
+  have installed : Timed.Verified wrapper sc.proxy plan ctor slots
+      (fun a => safe a ∧ pairs a = fun _ _ => 0) :=
+    ⟨checkedBytes,of_decide_eq_true size,earlier.installed.abi,earlier.installed.link⟩
+  cases created : Creation.run (wrapper ++ sc.data) sc.request <;> rw [created] at ok <;>
     try contradiction
   rename_i rt s fee
   dsimp only at ok
@@ -110,7 +121,7 @@ theorem deliver {sc : Scenario} {boot code : Bytes} {plan : Timed.Plan} {ctor : 
       rw [executed]
       simp only [Option.bind,bind,checked,ite_true]
       rfl
-    obtain ⟨_,_,img,a,source,exactSlots,valid,good,zero⟩ := earlier.installed.deployed created
+    obtain ⟨_,_,img,a,source,exactSlots,valid,good,zero⟩ := installed.deployed created
     subst rt
     have start : Ready (PairScope.scope (joint sc.config left right qs)) slots pairs safe a s :=
       ⟨PairState.Represents.initial exactSlots zero (earlier.disjoint a),valid,good,
@@ -120,7 +131,7 @@ theorem deliver {sc : Scenario} {boot code : Bytes} {plan : Timed.Plan} {ctor : 
       start.same (by unfold Scenario.installed; exact Creation.activated.2)
     obtain ⟨ran,agreement,record,z,path,post⟩ := certify (Model.verified earlier) later
       migration played ready
-    exact ⟨proxy,first,second,s,fee,a,qs,k,z,created,source,exactSlots,ran,outputs,
+    exact ⟨proxy,first,second,installed,s,fee,a,qs,k,z,created,source,exactSlots,ran,outputs,
       agreement,record,path,post⟩
 
 end FormalEVM.IR.Auto.Batch.PairProxy

@@ -328,8 +328,14 @@ def certify(items, trust, out, **options):
 
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
-            pair_scope=None, proxy=None):
+            pair_scope=None, proxy=None, proxy_init=None):
     extra = None
+    if proxy_init is not None:
+        if proxy is None:
+            raise ValueError("--proxy-init requires --proxy")
+        auto_trust.check_output(proxy_init, None)
+        if out and proxy_init.resolve() in {out.resolve(), out.with_name(out.name + ".trust.json").resolve()}:
+            raise ValueError("--proxy-init requires a path distinct from --out and its trust report")
     if proxy is not None:
         import fixed_proxy
         extra = fixed_proxy.Proxy(proxy, trust)
@@ -346,6 +352,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         return dependencies(earlier, keep_behavior, requests is not None) + (extra.modules if extra else ())
 
     def check(items, trust):
+        if extra is not None:
+            extra.prepare(items[0])
         return replay_upgrade(items, trust, keep_abi=keep_abi, keep_behavior=keep_behavior,
                               requests=requests, extra=extra)
 
@@ -358,9 +366,14 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     elif pairs:
         print("Preserved the full pair table. Physical agreement requires one separated scope covering both histories.")
     if extra is not None:
-        print(f"Checked {extra.count} proxy calls, outputs, both code images and an authorized upgrade.")
-        print("Proved pair separation for this proxy history. Assumes installation of the proxy over "
-              "the first constructor's storage and both implementations at the declared addresses.")
+        print(f"Checked proxy creation, {extra.count} calls, outputs, both code images and an authorized upgrade.")
+        print("Proved pair separation for this proxy history. Assumes both implementation runtimes "
+              "are installed at the declared addresses.")
+        if proxy_init is not None:
+            proxy_init.parent.mkdir(parents=True, exist_ok=True)
+            with proxy_init.open("x") as stream:
+                stream.write((extra.wrapper + extra.arguments).hex() + "\n")
+            print(f"Verified proxy creation input including constructor arguments at {proxy_init}.")
     if keep_abi or keep_behavior:
         print("Preserved all published methods, return types, view flags and indexed event fields.")
     if keep_behavior:
