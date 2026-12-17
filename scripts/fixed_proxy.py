@@ -1,5 +1,9 @@
 """Bind a Fixed pair upgrade to an installed proxy and exact call/exit bytes.
 
+With --proxy-config, only the three roles admin, first and second are fixed.
+The output creation bytes then exclude the constructor arguments. With
+--proxy, a JSON document also specifies a deployment and a concrete history.
+
 The JSON document contains three installed contracts named proxy, first
 and second, each with address and runtime, an admin address, creation
 and a nonempty calls array. The wide proxy is Config.runtime(wide=True)
@@ -53,8 +57,76 @@ def nat(value, label):
     return value
 
 
-class Proxy:
+class _Wrapper:
     providers = ()
+
+    def prepare(self, earlier):
+        """Use the constructor inference over the same pinned local source.
+        Only the byte proposal is used. Lean rechecks it against the plan
+        of the earlier package, including guards and exact suffix policy.
+        """
+        import fixed_views as views
+        source, ns, files = earlier
+        driver = "\n".join(line for line in views.fixed.CONSTRUCTOR.read_text().splitlines()
+                           if not line.startswith("import "))
+        request = views._prelude(ns, source) + "\n" + driver + f"""
+#eval FormalEVM.IR.Auto.Batch.Timed.printPlan _root_.{ns}.init
+  FormalEVM.FixedRequest.scalarSlots (some FormalEVM.FixedRequest.accountBase)
+"""
+        raw = views.fixed._lake("env", "lean", "--stdin", source=request)
+        plan = json.loads(raw.splitlines()[-1])
+        del plan["width"]
+        plan["allow_suffix"] = views._suffix_hint(bytes.fromhex(files["creation.hex"]))
+        self.wrapper = views.constructor.creation(self.proxy, **plan)
+
+    def models(self, specs):
+        # The quantified and concrete results must use the exact same
+        # models and constructor plan as the package certificates.
+        self.declarations = "".join(
+            f"def {v}Init : EVM.Bytes := {boot}\ndef {v}Image : EVM.Bytes := {code}\n"
+            for v, _, boot, code, _ in specs)
+        self.declarations += f"def proxyInit : EVM.Bytes := {list(self.wrapper)}\n"
+        old, new = (f"_root_.{spec[1]}" for spec in specs)
+        return f"""proxyInit pE {old}.init
+      ⟨EarlierImage, Earlier.slots, Earlier.pairBase, Earlier.condition, routerE,
+        Earlier.events, {old}.methods, gsE, readsE, writesE, true⟩
+      ⟨LaterImage, Later.slots, Later.pairBase, Later.condition, routerL,
+        Later.events, {new}.methods, gsL, readsL, writesL, true⟩ migrate"""
+
+
+class Template(_Wrapper):
+    modules = ("IR.Auto.Batch.PairProxyTemplate",)
+    arguments = b""
+    count = None
+    launch = False
+
+    def __init__(self, roles, trust):
+        from account_proxy import Config
+        if len(roles) != 3:
+            raise ValueError("--proxy-config requires admin, first and second addresses")
+        admin, one, two = [address(value, label) for value, label in
+                           zip(roles, ("admin", "first", "second"))]
+        if len({admin, one, two}) != 3:
+            raise ValueError("both implementations and admin must be distinct")
+        self.closed = auto_trust.Tactics(trust).closed
+        self.proxy = Config.runtime_for(admin, one, two, wide=True)
+        self.config = f"⟨{admin},{one},{two},true⟩"
+
+    def claim(self, _, specs):
+        models = self.models(specs)
+        self.declarations += f"def proxyConfig : Proof.Account.Proxy.Config := {self.config}\n"
+        old, new = (f"_root_.{spec[1]}" for spec in specs)
+        self.proof = f"""theorem templateChecked : PairProxy.checkTemplate proxyConfig proxyInit
+    Earlier.creationPlan {old}.methods {new}.methods = true := by
+  {self.closed}
+"""
+        self.witness = ("PairProxy.template Earlier.certified (PairProxy.Model.verified Later.certified) "
+                        "compatible (by rfl) (by rfl) (by verify_proxy_replies) "
+                        "(by verify_proxy_replies) templateChecked")
+        return f"PairProxy.Template proxyConfig {models}"
+
+
+class Proxy(_Wrapper):
     deliver = ("PairProxy.deliver Earlier.certified (PairProxy.Model.verified Later.certified) "
                "compatible (by rfl) (by rfl) ")
 
@@ -137,43 +209,13 @@ class Proxy:
   expected := [{', '.join(expected)}]
 """
 
-    def prepare(self, earlier):
-        """Use the constructor inference over the same pinned local source.
-        Only the byte proposal is used. Lean rechecks it against the plan
-        of the earlier package, including guards and exact suffix policy.
-        """
-        import fixed_views as views
-        source, ns, files = earlier
-        driver = "\n".join(line for line in views.fixed.CONSTRUCTOR.read_text().splitlines()
-                           if not line.startswith("import "))
-        request = views._prelude(ns, source) + "\n" + driver + f"""
-#eval FormalEVM.IR.Auto.Batch.Timed.printPlan _root_.{ns}.init
-  FormalEVM.FixedRequest.scalarSlots (some FormalEVM.FixedRequest.accountBase)
-"""
-        raw = views.fixed._lake("env", "lean", "--stdin", source=request)
-        plan = json.loads(raw.splitlines()[-1])
-        del plan["width"]
-        plan["allow_suffix"] = views._suffix_hint(bytes.fromhex(files["creation.hex"]))
-        self.wrapper = views.constructor.creation(self.proxy, **plan)
-
     def claim(self, _, specs):
-        # Keep the installation supplied by the user separate from the two
-        # independently regenerated images. Their equality is a Lean goal.
-        self.declarations = "".join(
-            f"def {v}Init : EVM.Bytes := {boot}\ndef {v}Image : EVM.Bytes := {code}\n"
-            for v, _, boot, code, _ in specs)
-        self.declarations += f"def proxyInit : EVM.Bytes := {list(self.wrapper)}\n" + self.scenario
+        models = self.models(specs)
+        self.declarations += self.scenario + self.prefix
         old, new = (f"_root_.{spec[1]}" for spec in specs)
-        self.declarations += self.prefix
         check = f"""PairProxy.test proxyScenario proxyInit EarlierImage LaterImage
     Earlier.creationPlan {old}.methods {new}.methods Earlier.pairReadIds Earlier.pairWriteIds
     Later.pairReadIds Later.pairWriteIds"""
-        models = f"""proxyInit pE {old}.init
-      ⟨EarlierImage, Earlier.slots, Earlier.pairBase, Earlier.condition, routerE,
-        Earlier.events, {old}.methods, gsE, readsE, writesE, true⟩
-      ⟨LaterImage, Later.slots, Later.pairBase, Later.condition, routerL,
-        Later.events, {new}.methods, gsL, readsL, writesL, true⟩ migrate"""
-
         universal = f"PairProxy.Universal proxyScenario.config {models}"
         concrete = f"PairProxy.Delivered proxyScenario {models}"
 

@@ -328,17 +328,20 @@ def certify(items, trust, out, **options):
 
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
-            pair_scope=None, proxy=None, proxy_init=None):
+            pair_scope=None, proxy=None, proxy_init=None, proxy_config=None):
     extra = None
+    if proxy is not None and proxy_config is not None:
+        raise ValueError("choose either --proxy or --proxy-config")
     if proxy_init is not None:
-        if proxy is None:
-            raise ValueError("--proxy-init requires --proxy")
+        if proxy is None and proxy_config is None:
+            raise ValueError("--proxy-init requires --proxy or --proxy-config")
         auto_trust.check_output(proxy_init, None)
         if out and proxy_init.resolve() in {out.resolve(), out.with_name(out.name + ".trust.json").resolve()}:
             raise ValueError("--proxy-init requires a path distinct from --out and its trust report")
-    if proxy is not None:
+    if proxy is not None or proxy_config is not None:
         import fixed_proxy
-        extra = fixed_proxy.Proxy(proxy, trust)
+        extra = (fixed_proxy.Proxy(proxy, trust) if proxy is not None else
+                 fixed_proxy.Template(proxy_config, trust))
     requests = None
     if pair_scope is not None:
         import fixed_pair_scope
@@ -348,7 +351,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         earlier, later = programs
         _, pairs = compatible_profiles(earlier, later)
         if extra is not None and not pairs:
-            raise ValueError("--proxy requires Fixed contracts with pair tables")
+            raise ValueError("proxy upgrades require Fixed contracts with pair tables")
         return dependencies(earlier, keep_behavior, requests is not None) + (extra.modules if extra else ())
 
     def check(items, trust):
@@ -366,8 +369,11 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     elif pairs:
         print("Preserved the full pair table. Physical agreement requires one separated scope covering both histories.")
     if extra is not None:
-        print(f"Checked proxy creation, {extra.count} calls, outputs, both code images and an authorized upgrade.")
-        print("Proved pair separation for this proxy history.")
+        if proxy_config is None:
+            print(f"Checked proxy creation, {extra.count} calls, outputs, both code images and an authorized upgrade.")
+            print("Proved pair separation for this proxy history.")
+        else:
+            print("Checked proxy constructor, admin, implementation addresses and both DSL interfaces.")
         print("Verified arbitrary direct proxy histories after any successful constructor, given installed images,")
         print("fresh zero-value calls without fee accounting and separated pair keys outside the version slot.")
         if extra.launch:
@@ -378,7 +384,10 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
             proxy_init.parent.mkdir(parents=True, exist_ok=True)
             with proxy_init.open("x") as stream:
                 stream.write((extra.wrapper + extra.arguments).hex() + "\n")
-            print(f"Verified proxy creation input including constructor arguments at {proxy_init}.")
+            if proxy_config is None:
+                print(f"Verified proxy creation input including constructor arguments at {proxy_init}.")
+            else:
+                print(f"Verified proxy creation bytes at {proxy_init}. Append the original constructor arguments.")
     if keep_abi or keep_behavior:
         print("Preserved all published methods, return types, view flags and indexed event fields.")
     if keep_behavior:

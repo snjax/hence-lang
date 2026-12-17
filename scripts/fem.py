@@ -487,11 +487,16 @@ def main():
                     help="retain published methods, returns, view flags and indexed event fields")
     up.add_argument("--pair-scope", type=Path, metavar="REQUESTS.json",
                     help="prove separation for the union of both Fixed versions' pair keys")
-    up.add_argument("--proxy", type=Path, metavar="HISTORY.json",
-                    help="Fixed local pair tables: certify proxy creation and calls across an authorized "
-                         "upgrade. Include creation.nonce to also verify both implementation CREATEs")
+    proxy = up.add_mutually_exclusive_group()
+    proxy.add_argument("--proxy", type=Path, metavar="HISTORY.json",
+                       help="Fixed local pair tables: certify proxy creation and calls across an authorized "
+                            "upgrade. Include creation.nonce to also verify both implementation CREATEs")
+    proxy.add_argument("--proxy-config", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"),
+                       help="Fixed local pair tables: certify the proxy constructor and arbitrary direct calls "
+                            "without an example. Supply three distinct 20-byte hex addresses")
     up.add_argument("--proxy-init", type=Path, metavar="INIT.hex",
-                    help="with --proxy, write the verified creation bytes including constructor arguments")
+                    help="write verified creation bytes, including constructor arguments with --proxy "
+                         "and excluding them with --proxy-config")
     up.add_argument("earlier", type=Path, help="original source")
     up.add_argument("first", type=Path, help="original package")
     up.add_argument("later", type=Path, help="replacement source")
@@ -655,9 +660,10 @@ def main():
                 from fixed_upgrade import upgrade
                 return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                                trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
-                               pair_scope=args.pair_scope, proxy=args.proxy, proxy_init=args.proxy_init)
-            if args.proxy is not None or args.proxy_init is not None:
-                raise ValueError("--proxy and --proxy-init require --engine fixed")
+                               pair_scope=args.pair_scope, proxy=args.proxy, proxy_init=args.proxy_init,
+                               proxy_config=args.proxy_config)
+            if args.proxy is not None or args.proxy_init is not None or args.proxy_config is not None:
+                raise ValueError("--proxy, --proxy-config and --proxy-init require --engine fixed")
             if args.pair_scope is not None:
                 raise ValueError("--pair-scope requires --engine fixed")
             from auto_upgrade import upgrade

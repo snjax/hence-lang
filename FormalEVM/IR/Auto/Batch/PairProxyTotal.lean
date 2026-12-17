@@ -210,6 +210,23 @@ theorem Requests.inputs (left : Model α) (right : Model β) (ok : Requests addr
     fun _ key => List.mem_flatMap.mpr ⟨i,mem,List.mem_append_left _ key⟩,
     fun _ key => List.mem_flatMap.mpr ⟨i,mem,List.mem_append_right _ key⟩⟩
 
+/-- Only the two implementation images and ordinary distinct sites are
+    supplied. The code at the new proxy address comes from Creation.run. -/
+def Implementations (d : Config) (addr : World.Address) (first second : Bytes)
+    (peers : World.Calls.Ledger Accounts) : Prop :=
+  addr ≠ d.first ∧ addr ≠ d.second ∧ d.first ≠ d.second ∧
+  World.Calls.precompile addr = false ∧ World.Calls.precompile d.first = false ∧
+  World.Calls.precompile d.second = false ∧
+  peers.code d.first = first ∧ peers.code d.second = second
+
+theorem Implementations.activate {peers : World.Calls.Ledger Accounts} {first second rt : Bytes}
+    {s : Storage.State} (h : Implementations d addr first second peers) (img : rt = d.runtime) :
+    checkImages d addr first second (Creation.activate addr rt s peers {}) = true := by
+  obtain ⟨one,two,both,a,b,c,firstCode,secondCode⟩ := h
+  simp only [checkImages,Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne,beq_iff_eq]
+  exact ⟨⟨⟨⟨⟨⟨⟨⟨one,two⟩,both⟩,a⟩,b⟩,c⟩,Creation.activated.1.trans img⟩,
+    (Creation.others one.symm).1.trans firstCode⟩,(Creation.others two.symm).1.trans secondCode⟩
+
 /-- No sample calldata, journal, supplied state alignment or selected
     migration boundary. Each successful creation starts at version zero. -/
 def Universal (d : Config) (wrapper : Bytes) (plan : Timed.Plan) (ctor : Constructor α)
@@ -218,7 +235,7 @@ def Universal (d : Config) (wrapper : Bytes) (plan : Timed.Plan) (ctor : Constru
     (peers : World.Calls.Ledger Accounts),
     let j := Creation.activate req.addr rt s peers {}
     Creation.run (wrapper ++ data) req = .created rt s fee →
-    checkImages d req.addr left.code right.code j = true →
+    Implementations d req.addr left.code right.code peers →
     rt = d.runtime ∧ ∃ a, Timed.invoke ctor req (decode plan.types.length data) = .done a ∧
       Timed.Exact (left.slots a) s ∧
       ∀ xs, Requests req.addr xs → apart (footprint left right xs) = true →
@@ -238,7 +255,7 @@ theorem Checked.universal {wrapper : Bytes} {plan : Timed.Plan} {ctor : Construc
   obtain ⟨reserved,separated⟩ := Bool.and_eq_true_iff.mp ok
   have context : Checked left right extend ks :=
     { h with sep := PairScope.separate separated, reserved := protects.sound reserved }
-  refine context.total small code (requests.inputs left right) ?_
+  refine context.total small (code.activate img) (requests.inputs left right) ?_
   obtain ⟨_,_,_,cert⟩ := h.earlier
   have before : Tracks left right (PairScope.scope ks) (.inl a) s := by
     refine ⟨?_, PairState.Represents.initial exactSlots zero (cert.disjoint a),valid,good,?_⟩
