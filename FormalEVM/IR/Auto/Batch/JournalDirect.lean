@@ -155,10 +155,10 @@ theorem automatic
   have total : TotalSeries (Allowed roots d.request.addr) entry := by
     intro calls fit
     obtain ⟨rs,k,_,ran,_⟩ := all {} calls fit
-    exact ⟨rs,k,ran⟩
+    exact ⟨rs,k,ran,by simp⟩
   intro xs ok
   have inputs := requests.sound ok
-  obtain ⟨qs,k,ran⟩ := total.journal inputs
+  obtain ⟨qs,k,ran,_⟩ := total.journal inputs
   have sites (i : Request) (m : i ∈ xs) : i.frame.codeAt = i.frame.owner ∧
       i.frame.owner ∈ Bundle.sites (client d init rt s fee :: roots.map (peer entry)) := by
     obtain ⟨_,same,hit⟩ := inputs i m
