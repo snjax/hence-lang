@@ -83,8 +83,14 @@ def check(report, folder, market, compare):
         assert replay["activation"] == dict(theorem="ProjectReplay.FromActivation", transaction=5,
                                              address=replay["addresses"]["pool"],
                                              calls="arbitrary direct invocations",
-                                             accounting="represented peer states and separated token keys")
-        assert any("ProjectReplay.activation" in row["claim"] for row in trust["additional"])
+                                             accounting="represented peer states and separated token keys",
+                                             interleaved=dict(
+                                                 theorem="ProjectReplay.MixedFromActivation",
+                                                 coins=["coin0", "coin1", "coin2"],
+                                                 lp="ABI selectors except set_name",
+                                                 result="exact client storage and DSL history, no peer accounting"))
+        for check_name in ("ProjectReplay.activation", "ProjectReplay.access"):
+            assert any(check_name in row["claim"] for row in trust["additional"])
     if compare:
         assert replay["comparison"] == dict(deploy=dict(count=5, marketGas=2038253, v1Gas=6021779),
                                             calls=dict(count=167, marketGas=6103077, v1Gas=6492775),

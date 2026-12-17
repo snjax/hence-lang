@@ -34,4 +34,29 @@ private def active (txs : List Transaction) (peer := 303) (images := [code]) :=
 #guard !activation init code plan (boot [] fun _ => (.fail : Flow Nat)) (fun a => [a])
   [code] [(init,code)] [other,deploy]
 
+private def permits (peer : ProjectReplay.Root) :=
+  access init code [(init,code)] [other,deploy] [peer]
+
+#guard permits ⟨303,code,none⟩
+#guard !permits ⟨304,code,none⟩
+#guard !permits ⟨303,[0x00],none⟩
+#guard !permits ⟨303,code,some [0x266cf109]⟩
+#guard !publicRoles [⟨303,[0xf1],none⟩] (fun _ => [0xf1])
+#guard !publicRoles [⟨3,code,none⟩] (fun _ => code)
+
+private def incoming : World.Frame :=
+  ⟨303,303,101,0,EVM.write 4 0x266cf109,0,true⟩
+private def exposed : ProjectReplay.Root := ⟨303,code,some [0x266cf109]⟩
+
+-- Membership is only a domain check. It cannot substitute for publicRoles.
+example : exposed.admits incoming := by
+  unfold ProjectReplay.Root.admits exposed
+  decide
+example : ¬exposed.admits {incoming with data := EVM.write 4 0x266cf108} := by
+  unfold ProjectReplay.Root.admits exposed
+  decide
+example : ¬exposed.admits {incoming with codeAt := 304} := by
+  unfold ProjectReplay.Root.admits exposed
+  decide
+
 end TestActivation

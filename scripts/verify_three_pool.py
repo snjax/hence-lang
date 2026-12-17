@@ -95,7 +95,10 @@ def replay_report(history, trust):
     start, = (t for t in history.workload.trace if t["type"] == "CREATE" and t["role"] == "pool")
     activation = dict(theorem="ProjectReplay.FromActivation", transaction=start["index"],
                       address=start["to"].lower(), calls="arbitrary direct invocations",
-                      accounting="represented peer states and separated token keys")
+                      accounting="represented peer states and separated token keys",
+                      interleaved=dict(theorem="ProjectReplay.MixedFromActivation",
+                                       coins=list(ROLES[1:]), lp="ABI selectors except set_name",
+                                       result="exact client storage and DSL history, no peer accounting"))
     return dict(**history.report(), activation=activation, certificateSHA256=trust["sourceProofSHA256"])
 
 
@@ -109,15 +112,32 @@ def trace_binding(history):
     lp = literal("init2", peer_image(ROOT / "backend/curve_lp.creation.hex"))
     defs = ("open IR.Auto IR.Auto.Batch\ndef init0 := boot\ndef image0 := body\n"
             "def image1 := coinImage\ndef image2 := lpImage\n" + coins + lp + definition + "\n")
+    addresses = history.workload.addresses
+    rows = [f"⟨{addresses['lp']},lpImage,some lpTags⟩",
+            *(f"⟨{addresses[key]},coinImage,none⟩" for key in ROLES[1:])]
+    defs += """def lpTags : List Nat :=
+  (DSL.CurveLP.program.abi.functions.filter (fun h => h.name != "set_name")).map
+    (fun h => EVM.methodID h.canonical)
+def roots : List ProjectReplay.Root := [""" + ", ".join(rows) + "]\n"
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ {claim}) ∧
   ProjectReplay.FromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     (Timed.Calls.AssetsAccounted CurveLP.External.profile) [(init1,image1),(init2,image2)] trace0 ∧
+  ProjectReplay.MixedFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
+    ThreePool.effects [(init1,image1),(init2,image2)] trace0 roots ∧
 """
-    proof = """  refine ⟨linked, ?_, ?_, ?_⟩
+    proof = """  have network : IR.Auto.FrameProof.Remote.networkChecks ThreePool.code ThreePool.roles
+      [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
+  have linked := ThreePool.link network
+  obtain ⟨_,_,routes,_,_,_,_,bound,assets,_,_,_,total,_⟩ := linked
+  have active := IR.Auto.Batch.ProjectReplay.fromActivation total assets
+    (peers := [(init1,image1),(init2,image2)]) (txs := trace0) (by native_decide)
+  refine ⟨ThreePool.link network, ?_, active, ?_, ?_⟩
   · native_decide
-  · obtain ⟨_,_,_,_,_,_,_,_,assets,_,_,_,total,_⟩ := linked
-    exact IR.Auto.Batch.ProjectReplay.fromActivation total assets (by native_decide)
+  · exact IR.Auto.Batch.ProjectReplay.mixedFromActivation ThreePool.certified ThreePool.fixedPeers routes
+      (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
+      bound active (by native_decide)
 """
     return ("import FormalEVM.IR.Auto.Batch.ModelReplay\n"
             "import FormalEVM.IR.Auto.Batch.Activation\n", defs, statement, proof)
@@ -150,8 +170,6 @@ def request(files, *, peers=None, native_images=False, history=None):
 """
         if history is None:
             proof += "  refine ⟨ThreePool.link (by native_decide), ?_⟩\n"
-        else:
-            proof += "  have linked := ThreePool.link (by native_decide)\n"
     if history is not None:
         mod, extra, prop, step = trace_binding(history)
         imports += mod
@@ -278,7 +296,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         print("LP and coin ABI, route and exact runtime coverage verified. LP supply, mint, burn and "
               "coin effects require valid represented token states and key premises.")
         if history is not None:
-            print("Verified arbitrary direct invocations from activation and exact gas for the trace",
+            print("Verified arbitrary direct invocations and allowed interleavings from activation, exact gas for the trace",
                   json.dumps(replay_report(history, audit.report), sort_keys=True))
     return abi, audit.report if audit else None
 
@@ -373,7 +391,7 @@ def main():
     parser.add_argument("--lp", type=Path, help="LP runtime in hex, default backend/curve_lp.runtime.hex")
     parser.add_argument("--coin", type=Path, help="coin runtime in hex, default backend/token.runtime.hex")
     parser.add_argument("--replay", type=Path, metavar="DIR",
-                        help="with --link-peers, certify history.jsonl, gas.tsv and direct calls from activation")
+                        help="with --link-peers, certify history.jsonl, gas.tsv and mixed calls from activation")
     args = parser.parse_args()
     try:
         run(args.source, args.package, export=args.export, rebuild=args.rebuild,
