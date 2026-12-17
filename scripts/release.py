@@ -1403,7 +1403,7 @@ def build_share_pool(source, folder, version=SHARE_POOL_FORMAT):
     if version not in SHARE_POOL_SCOPES:
         raise ValueError("Unsupported SharePool format")
     command = "build" if version == 1 else "certify"
-    flags = [] if version == 1 else ["--rules", SHARE_POOL_RULES, "--pair-scope", SHARE_POOL_REQUESTS]
+    flags = [] if version == 1 else ["--optimize", "--rules", SHARE_POOL_RULES, "--pair-scope", SHARE_POOL_REQUESTS]
     controls = [] if version == 1 else ["--linked"]
     subprocess.run([sys.executable, "-B", "scripts/fem.py", command, SHARE_POOL_SOURCE, folder,
                     "--engine", "fixed", "--trust", "native", *flags, "--expected-calls", "100"],

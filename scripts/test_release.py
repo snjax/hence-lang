@@ -1075,7 +1075,7 @@ class Bundle(unittest.TestCase):
             self.assertIs(release.build_share_pool(self.root, bundle), linked.record.return_value)
             self.assertEqual(run.call_args_list, [
                 call([release.sys.executable, "-B", "scripts/fem.py", "certify", "examples/fixed/SharePool.lean",
-                      bundle, "--engine", "fixed", "--trust", "native", "--rules", "examples/fixed/SharePool.rules",
+                      bundle, "--engine", "fixed", "--trust", "native", "--optimize", "--rules", "examples/fixed/SharePool.rules",
                       "--pair-scope", "bench/results/share_pool_compilers/strict/requests.json",
                       "--expected-calls", "100"], cwd=self.root, check=True),
                 call([release.sys.executable, "-B", "scripts/test_release_share_pool.py", bundle, "--linked"],
