@@ -21,6 +21,7 @@ python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
 | Профиль | Исходник | Гарантии и ограничения |
 |---|---|---|
 | `market` | [Три эталонных файла](../examples/historical/Exchange.md) | [Market.Delivery](../FormalEVM/Market/Delivery.lean) связывает создание, 34 метода и приём ETH с моделью. Для последовательности вызовов нужны запись поддержанных исполнений и разделение ключей хранилища. |
+| `market-factory` | [Factory и три файла Exchange](../examples/historical/Factory.md) | Lean проверяет ABI и байткод обоих контрактов, включая регистрацию и откат при произвольном бюджете газа. Для точной стоимости `setup` нужны холодные ключи нового пула и [остальные условия](../examples/historical/Factory.md#что-гарантирует-сертификат). Требуется `--trust native`. Флаг `--history` добавляет [проверку истории прямых вызовов фабрики](../examples/historical/Factory.md#проверка-конкретной-истории). |
 | `market-slices` | Три исходника с [проверкой импортов](../FormalEVM/DSL/Exchange/Sources.lean) | **Частичная проверка**. Генератор пересобирает код. Lean проверяет [связь действий с байткодом](../FormalEVM/Market/Replay.lean) и [историю хранилища](../FormalEVM/Market/StateHistory.lean) после развёртывания. Для сборки и проверки требуется `--trust native`. |
 | `three-pool` | [Формула комиссии](../examples/historical/ThreePool.fem) или каталог [модулей пула](../FormalEVM/DSL/ThreePool/Contract.lean) с формулами | Для 38 методов проверяется [пакет с условиями на внешние интерфейсы](verify_three_pool.py). |
 | `three-pool-linked` | Те же исходники и два образа внешних контрактов | [ThreePool.Linked](../FormalEVM/ThreePool/Linked.lean) связывает пул с LP и тремя экземплярами одной реализации ERC‑20. Для проверки требуется `--trust native`. |
@@ -29,6 +30,10 @@ python3 scripts/fem.py verify examples/checked/Square.fem .work/Square
 python3 scripts/fem.py explain examples/historical --engine market
 python3 scripts/fem.py build examples/historical .work/V1 --engine market
 python3 scripts/fem.py verify examples/historical .work/V1 --engine market
+
+python3 scripts/fem.py explain examples/historical --engine market-factory --trust native
+python3 scripts/fem.py build examples/historical .work/Factory --engine market-factory --trust native
+python3 scripts/fem.py verify examples/historical .work/Factory --engine market-factory --trust native
 
 python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
 python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/Pool --engine three-pool
