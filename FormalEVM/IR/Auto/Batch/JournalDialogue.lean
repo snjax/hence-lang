@@ -28,17 +28,19 @@ def Dialogue.valid (m : ProjectReplay.Model σ) (client : Address) (r : Dialogue
     (r.method.execute r.context [(Wire.decode r.query.output r.child.exit).reply] == some r.plan &&
     (ProjectReplay.checkViews routes m client r.state r.tx).toOption.isSome)))
 
-/-- Rejection before an external query is distinct from a denied writer
-    whose authorization query really ran. Preserve the executed sample. -/
+/-- A writer may exhaust its budget before even decoding the input. Keep
+    that case separate from ABI rejection and executed authorization queries. -/
 inductive Visit (σ : Type) where
   | query (row : Dialogue σ)
   | noCode (row : Dialogue σ) (sample : Sample)
   | malformed (writer : DSL.Bounded.Action) (sample : Sample)
+  | exhausted (writer : DSL.Bounded.Action) (sample : Sample)
 
 def Visit.parent : Visit σ → Frame
   | .query r => r.parent
   | .noCode _ q => q.frame
   | .malformed _ q => q.frame
+  | .exhausted _ q => q.frame
 
 def rejects (a : DSL.Bounded.Action) (q : Sample) : Bool :=
   let r := q.receipt
@@ -48,6 +50,22 @@ def rejects (a : DSL.Bounded.Action) (q : Sample) : Bool :=
     r.writes.persistent.isEmpty && r.writes.transient.isEmpty &&
     q.entry.ledger.state.logs == r.result.pending.ledger.state.logs
 
+/-- No query or write may have completed. LeafBudget.check_sound recovers
+    the executed prefix and verifies that the failing instruction progresses
+    on a local gas top-up. The wire head may be incomplete at this point. -/
+def exhausted (a : DSL.Bounded.Action) (q : Sample) : Bool :=
+  let f := q.frame
+  let r := q.receipt
+  let o := r.result
+  let pre := q.entry.ledger
+  let post := o.pending.ledger
+  o.exit == .exception && o.gasLeft == 0 && r.children.isEmpty && o.observed.isEmpty &&
+    r.writes.persistent.isEmpty && r.writes.transient.isEmpty &&
+    f.owner == f.codeAt && f.value == 0 && !f.readOnly &&
+    f.data.length ≥ 4 && EVM.methodID a.abi.canonical == EVM.read 4 f.data &&
+    pre.state.logs == post.state.logs && pre.state.refund == post.state.refund &&
+    pre.balance f.owner == post.balance f.owner && LeafBudget.check q.entry q.frame {}
+
 def Visit.valid (m : ProjectReplay.Model σ) (client : Address) : Visit σ → Bool
   | .query r => r.valid m client
   | .noCode r q =>
@@ -55,6 +73,7 @@ def Visit.valid (m : ProjectReplay.Model σ) (client : Address) : Visit σ → B
       r.child.exit == .returned [] && r.query.output != .unit &&
       r.method.execute r.context [.malformed] == some r.plan && r.plan.result == .failure .empty
   | .malformed a q => rejects a q
+  | .exhausted a q => JournalReplay.exhausted a q
 
 /-- Distinguish a successful view from a call to an address without code.
     Reject skipped or nested queries, additional children and observations
@@ -68,9 +87,13 @@ def observe (m : ProjectReplay.Model σ) (client token : Address) (selector view
   let some i := books.lookup token | throw "missing query caller"
   let some route := i.dispatch.lookup selector | throw "missing caller method"
   if let .writer a := route then
-    if (← StaticQueries.decode a (f.data.drop 4)).isNone then
+    let args ← StaticQueries.decode a (f.data.drop 4)
+    if exhausted a q then return .exhausted a q :: acc
+    if args.isNone then
       if !rejects a q then throw "invalid pre-query rejection"
       return .malformed a q :: acc
+    if q.receipt.result.exit == .exception then
+      throw "unverified writer exception"
   let (method,args) ← match route with
     | .method d => pure (d,decode d.inputs.length (f.data.drop 4))
     | .writer a => do pure (a.method,← StaticQueries.arguments a (f.data.drop 4))

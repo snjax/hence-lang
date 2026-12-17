@@ -115,6 +115,30 @@ private def requests (start : State × Books) (correct : DSL.Fixed.Endpoint Nat)
   let (_, [.malformed a attempt]) ← JournalReplay.auditWith model 202 111 start.2 [failed] record []
     | throw "bad input wasn't rejected"
   if !JournalReplay.rejects a attempt then throw "bad rejection"
+  -- The same writer can exhaust gas before a well-formed query or before
+  -- rejecting a short ABI head. The following funded retry must still run.
+  let low := [input {q.frame with gas := 1},input {bad with gas := 1} false,input q.frame]
+  let some (samples,_) := JournalReplay.play start.1 low | throw "missing low-budget samples"
+  let (_,visits) ← JournalReplay.auditWith model 202 111 start.2 samples record []
+  let [.query _,.exhausted _ short,.exhausted _ full] := visits
+    | throw "exhaustion not distinguished from ABI rejection"
+  if !visits.all (JournalReplay.Visit.valid model 202) ||
+      visits.reverse.map (·.parent) != JournalReplay.selected 303 selector samples ||
+      JournalReplay.rejects a short || JournalReplay.exhausted a failed then
+    throw "incorrect pre-query classification"
+  for forged in [{full with frame := q.frame},
+                 {full with receipt.result.gasLeft := 1},
+                 {full with receipt.result.exit := .reverted []},
+                 {full with receipt.children := q.receipt.children},
+                 {full with receipt.result.observed := q.receipt.result.observed},
+                 {full with receipt.writes.persistent := [0]},
+                 {full with receipt.writes.transient := [1]},
+                 {full with receipt.result.pending.ledger.state.logs := [⟨303,[],[]⟩]},
+                 {full with receipt.result.pending.ledger.state.refund := 1},
+                 {full with entry.ledger.code := fun _ => [0x50]}] do
+    if JournalReplay.exhausted a forged then throw "forged gas exhaustion"
+  rejected (record [] 111 start.2 {full with frame := q.frame}) "unverified writer exception"
+  rejected (record [] 111 start.2 {q with receipt.result.exit := .exception}) "unverified writer exception"
   for forged in [{failed with receipt.result.exit := .returned []},
                  {failed with receipt.result.exit := .exception},
                  {failed with receipt.result.exit := .reverted [1]},
