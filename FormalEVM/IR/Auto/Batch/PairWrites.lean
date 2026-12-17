@@ -137,6 +137,16 @@ theorem finiteQuotient {x n : Nat} (fits : x < EVM.modulus) :
   · rw [Nat.mod_eq_of_lt (show 1 + x < EVM.modulus by unfold EVM.modulus at *; omega)]
     rw [EVM.flag, ite_eq_left (by omega), Nat.div_one]
 
+/-- Specialize a conditional debit using the actual word guard in the path.
+    Neither rule applies to a branch with an unrelated stack operand. -/
+theorem waived {x n : Nat} (fits : x < 2^256) (h : (1+x) % 2^256 = 0) :
+    finiteDebit x n = 0 := by
+  simpa [EVM.modulus, h, EVM.flag] using (finiteQuotient (n:=n) fits).symm
+
+theorem charged {x n : Nat} (fits : x < 2^256) (h : (1+x) % 2^256 ≠ 0) :
+    finiteDebit x n = n := by
+  simpa [EVM.modulus, h, EVM.flag] using (finiteQuotient (n:=n) fits).symm
+
 theorem finiteBound {x n : Nat} (h : n < EVM.modulus) : finiteDebit x n < EVM.modulus := by
   unfold finiteDebit
   split
@@ -201,16 +211,20 @@ elab "replay_pair_updates " store:ident " with " events:ident " using " "[" extr
           normalize_event_steps (false, false) [ackAction, WidthGuard.acknowledges, Field.decode, Atom.decode,
             List.range_succ, Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone,
             Normalize.liftSome, arguments, result, effect, cell, Accounts.spends,
-            asKey, literalKey, reducedKey, skipAbove, below, finiteBound, MemoryPath.eval, AddressTail.limits, AddressTail.store,
+            asKey, literalKey, reducedKey, skipAbove, below, finiteBound, MemoryPath.eval, MemoryPath.evalBranch,
+            AddressTail.limits, AddressTail.store,
             AddressTail.index, AddressTail.indexR, AddressTail.keyOf, AddressTail.observe, storeAbove, readAbove, transferUnits,
             Normalize.liftBind, Normalize.bindAssoc, Accounts.liftedFailure, $[$rules:ident],*]
           repeat' first | apply And.intro | intro
+          all_goals try simp (disch := assumption) only [waived, charged, noDebit,
+            Normalize.liftSome, DSL.Fixed.Flow.bind, sameStore]
           all_goals try normalize_debit
           all_goals try simp_all only [↓reduceIte, Normalize.liftNone, Normalize.liftSome,
             DSL.Fixed.Flow.bind, true_and, EVM.modulus]
           all_goals try normalize_noop
           all_goals try normalize_event_steps (true, false) [Normalize.bindAssoc, Accounts.liftedFailure,
             Normalize.liftNone, Normalize.liftSome, assign, $[$rules:ident],*]
+          all_goals try simp (disch := assumption) only [sameStore]
           all_goals try
             run_tac do unless (← getMainTarget).isAppOf ``LT.lt do failure
             split <;> first | assumption | (apply bounds.2; assumption) | exact Nat.mod_lt _ (by decide)
