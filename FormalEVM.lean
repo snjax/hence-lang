@@ -643,6 +643,7 @@ import FormalEVM.DSL.Examples.StableComplete
 import FormalEVM.World.Execution
 import FormalEVM.World.LocalCreate
 import FormalEVM.IR.Auto.AtomicFactory
+import FormalEVM.DSL.AtomicFactorySource
 import FormalEVM.IR.Auto.FactoryCreate
 import FormalEVM.IR.Auto.CallWindow
 import FormalEVM.IR.Auto.SetupPayload
