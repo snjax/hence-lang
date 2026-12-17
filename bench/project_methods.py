@@ -27,7 +27,8 @@ def references(directory, *, frontier=False):
     return gas, best
 
 
-def report(directory, *, entry=False, memory=False, packed=False, stack=False):
+def report(directory, *, entry=False, memory=False, packed=False, stack=False, sized=False):
+    stack = stack or sized
     packed = packed or stack
     memory = memory or packed
     # One measured binary pair per compiler and workload, even for losing methods.
@@ -39,6 +40,13 @@ def report(directory, *, entry=False, memory=False, packed=False, stack=False):
         layouts += ("packed-topic", "packed")
     if stack:
         layouts += ("stack-topic", "stack")
+    if sized:
+        layouts += ("sized",)
+        old, new = (json.loads((directory / label / "inputs.json").read_text()) for label in ("stack", "sized"))
+        left, = old["images"].values()
+        right, = new["images"].values()
+        if left["provider1"] != right["provider1"] or old["forecasts"] != new["forecasts"]:
+            raise ValueError(f"{directory} provider or forecast changed for sized")
     for before, after in (("guard", "memory"), ("memory", "packed"), ("packed", "stack")):
         if after not in layouts:
             continue
@@ -79,6 +87,8 @@ def report(directory, *, entry=False, memory=False, packed=False, stack=False):
                     raise ValueError(f"{directory} MSIZE regression on receipt {row['index']}")
         if stack and any(int(row["MarketStack" + s]) > int(row["MarketPacked" + s]) for s in ("", "Topic")):
             raise ValueError(f"{directory} stack regression on receipt {row['index']}")
+        if sized and int(row["MarketSized"]) > int(row["MarketStack"]):
+            raise ValueError(f"{directory} merged header regression on receipt {row['index']}")
         key = row["group"], row["method"], row["ok"]
         groups.setdefault(key, []).append(row)
     print(directory.relative_to(BASE.parent))
@@ -100,6 +110,8 @@ if __name__ == "__main__":
                         help="include packed selectors and compare MarketPacked by method")
     parser.add_argument("--stack", action="store_true",
                         help="compare stack windows with packed entry per receipt and method")
+    parser.add_argument("--sized", action="store_true",
+                        help="compare the merged length check and word return with the stack profile")
     args = parser.parse_args()
     for path in (BASE, BASE / "holdout"):
-        report(path, entry=args.entry, memory=args.memory, packed=args.packed, stack=args.stack)
+        report(path, entry=args.entry, memory=args.memory, packed=args.packed, stack=args.stack, sized=args.sized)

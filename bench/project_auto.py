@@ -12,7 +12,8 @@ def measure(name, package):
     versions = pm.toolchain.activate()
     market = name.startswith("Market")
     minimax = name.endswith("Minimax")
-    stack = name.endswith("Stack")
+    sized = name.endswith("Sized")
+    stack = sized or name.endswith("Stack")
     packed = stack or name.endswith("Packed")
     memory = packed or name.endswith("Memory")
     guard = memory or name.endswith("Guard")
@@ -33,12 +34,14 @@ def measure(name, package):
         variant, token = "packed", token + "+packed"
     if stack:
         variant, token = "stack", token + "+stack"
+    if sized:
+        variant, client = "sized", "fixed/auto-sized"
     if topic:
         variant, token = "topic", "fixed/auto+early-topic"
     source = pm.EXAMPLES / (name + ".json")
     plan = pm.fixed_project.read(source)
     expected = pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact, entry=entry,
-                                                   guard=guard, memory=memory, packed=packed, stack=stack)
+                                                   guard=guard, memory=memory, packed=packed, stack=stack, sized=sized)
     if topic:
         expected["providers"]["early_topic"] = True
     if name in ("MarketGuardTopic", "MarketMemoryTopic", "MarketPackedTopic", "MarketStackTopic"):
@@ -86,7 +89,7 @@ if __name__ == "__main__":
     parser.add_argument("name", choices=("MarketAuto", "PoolAuto", "MarketMinimax", "PoolMinimax",
                                          "MarketLeanOps", "PoolLeanOps", "MarketTopic", "MarketEntry", "MarketGuard", "MarketGuardTopic",
                                          "MarketMemory", "MarketMemoryTopic", "MarketPacked", "MarketPackedTopic",
-                                         "MarketStack", "MarketStackTopic"))
+                                         "MarketStack", "MarketStackTopic", "MarketSized"))
     parser.add_argument("package", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")

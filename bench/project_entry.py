@@ -142,7 +142,7 @@ def providers(name, package, baseline):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=("MarketTopic", "MarketEntry", "MarketMemory", "MarketMemoryTopic",
-                                         "MarketPacked", "MarketPackedTopic", "MarketStack", "MarketStackTopic"))
+                                         "MarketPacked", "MarketPackedTopic", "MarketStack", "MarketStackTopic", "MarketSized"))
     parser.add_argument("package", type=Path)
     parser.add_argument("--provider-baseline", type=Path,
                         help="run the direct provider corpus against this MarketPacked package")
