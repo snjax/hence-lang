@@ -348,7 +348,7 @@ def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
 """
 
 
-def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
+def call_methods(dsl, out, sends, *, split=True, failures=(), book=False, native_hashes=False):
     hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True, arithmetic=True)
              for i in out.send_indices]
     narrow = any("address" in r["types"] for r in (*sends, *failures))
@@ -375,7 +375,9 @@ def call_methods(dsl, out, sends, *, split=True, failures=(), book=False):
         if failures or logs:
             entry = ("replay_sequence_errors errors" + (" withEvents events" if logs else "")
                      if failures else "replay_sequence_events events")
-            replay = replay.replace(tactic, entry + (" narrow" if narrow else ""))
+            # Keep existing non-error certificate text reproducible.
+            mode = " nativeHashes" if failures and native_hashes else ""
+            replay = replay.replace(tactic, entry + (" narrow" if narrow else "") + mode)
             if narrow:
                 # Reduce each stack step before visiting its continuation under ABI guards.
                 local_rules = ("open Remote.Sequence in\n"
@@ -417,7 +419,7 @@ def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False, failures=()):
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False, failures=(), native_hashes=True):
     if not out.guarded:
         if pairs is None or out.remote_indices or out.send_indices or remotes or sends:
             raise ValueError("direct entry requires a local pair profile")
@@ -445,7 +447,8 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     # PairCertificate reuses Batch.Mixed.regular even when both external groups are empty.
     remote = pairs is not None or bool(out.remote_indices or out.send_indices)
     remote_proof = (remote_methods(dsl, out, methods, remotes, split=split, address=address)
-                    + call_methods(dsl, out, sends, split=split, failures=failures, book=book)) if remote else ""
+                    + call_methods(dsl, out, sends, split=split, failures=failures, book=book,
+                                   native_hashes=native_hashes and tactics.closed == "native_decide")) if remote else ""
     profile = "Mixed" if remote else "Local"
     ids = " remoteIds sendIds" if remote else ""
     param = " (remoteIds := remoteIds) (sends := sendIds)" if remote else ""
@@ -723,7 +726,8 @@ def build_modules(*extra, gas=False):
     if local:
         local += ("IR.Auto.Remote.Replay",)
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", "IR.Auto.HeaderUpdates", *local,
-                             "DSL.Fixed.CheckedMax", "IR.Auto.Remote.Sequence.RoundUp", *MODULES, *extra))
+                             "DSL.Fixed.CheckedMax", "IR.Auto.Remote.Sequence.RoundUp",
+                             "IR.Auto.Remote.Sequence.ErrorReplay", *MODULES, *extra))
     fixed._lake("build", *("FormalEVM." + m for m in modules))
 
 
@@ -952,10 +956,11 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
     failures = tuple(r for r in updates.rows.values() if fixed_updates.needs_sequence(r))
     failures += tuple(dict(r, logs=r.get("effect", {}).get("logs", [])) for r in sends if r.get("errors"))
     remote = bool(remotes or sends)
-    if failures:
-        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay")
     if (remote or paired or failures) and not mixed_built:
+        # Never request an exclusive Lake build from a prebuilt replay worker.
         extra = ("IR.Auto.Batch.PairHistory",) if paired else ()
+        if failures:
+            extra += ("IR.Auto.Remote.Sequence.ErrorReplay",)
         fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp",
                     *("FormalEVM." + m for m in (*MIXED, *extra)))
     plan = dict(plan, allow_suffix=allow_constructor_suffix)
@@ -1035,10 +1040,18 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         if remote:
             print("ABI only. Execution requires supported child frames (Coverage.SupportedSeries).")
     if action == "verify" or (paired and action == "renew"):
-        if remote and not paired:
+        if failures or (remote and not paired):
             supplied = (directory / "Certificate.lean").read_bytes()
-            if supplied != proof.encode():
-                _, legacy = certificate(*args, split=False, book=bool(address_modules(program)), failures=failures)
+            if failures and trust is not None and supplied != proof.encode():
+                # Older trusted packages kept closed ABI hashes in the kernel.
+                # Reconstruct the entire tactic from local inputs before replay.
+                _, previous = certificate(*args, pairs=groups, book=bool(address_modules(program)),
+                                          failures=failures, native_hashes=False)
+                if supplied == previous.encode():
+                    files["Certificate.lean"] = previous
+            if remote and not paired and supplied != files["Certificate.lean"].encode():
+                _, legacy = certificate(*args, split=False, book=bool(address_modules(program)),
+                                        failures=failures, native_hashes=False)
                 files["Certificate.lean"] = legacy if supplied == legacy.encode() else inline_semantics(legacy)
         for name, data in files.items():
             target = directory / name

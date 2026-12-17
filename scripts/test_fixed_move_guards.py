@@ -1,9 +1,11 @@
 """Guarded transfers must check the caller before any credit, including aliases."""
+import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
 from allowance_fixture import ROOT, chain, execute, hexfile, word
+import fixed_certify
 import fixed_views as compiler
 from test_fixed_views import priced
 
@@ -95,6 +97,25 @@ def guarded_token(name, *, typed):
     return source
 
 
+def guarded_book(folder):
+    src = folder / "Token.lean"
+    src.write_text(guarded_token("Token", typed=True))
+    result = folder / "scoped"
+    fixed_certify.certify(src, result, None, trust="native", optimize=True,
+                          pair_scope=ROOT / "examples/fixed/Token.scope.json")
+    package = result / "package"
+    assert "verify_no_peers" in (result / "PairScope.lean").read_text()
+    extra = json.loads((package / "trust.json").read_bytes())["additional"]
+    assert any("selector" in f["claim"] and f["provider"] == "native_decide" for f in extra)
+    assert any("Eventful.tag" in f["claim"] and f["provider"] == "native_decide" for f in extra)
+    methods = {"totalSupply()", "balanceOf(address)", "transfer(address,uint256)",
+               "approve(address,uint256)", "allowance(address,address)", "transferFrom(address,address,uint256)"}
+    report = priced("verify", src, package, methods, "native")
+    assert [e["signature"] for e in report["errors"]] == ["Insufficient(address,uint256,uint256)"]
+    with chain.anvil() as rpc:
+        exercise(rpc, package, typed=True)
+
+
 def main():
     if not __debug__:
         raise SystemExit("assertions must be enabled")
@@ -114,6 +135,8 @@ def main():
                 exercise(rpc, package, typed=typed)
             if typed:
                 reject_wrong_balance(src, package)
+    with TemporaryDirectory() as tmp:
+        guarded_book(Path(tmp))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """A failing guard must imply the declared error argument widths on all inputs."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from allowance_fixture import chain, execute, hexfile, word
 import fixed_views as compiler
@@ -41,6 +42,15 @@ def forged_bool(src, package):
     # Zero is itself canonical, but it is the wrong bytecode when n = 1.
     source = compiler.prelude(src)
     plans = compiler.propose(source, src.stem)
+    # Regeneration under the strict profile must never inherit native
+    # hashes from a package. Replay workers have frozen imports.
+    proposal = compiler.Proposal(src.stem, source, plans)
+    with patch.object(compiler.fixed, "_lake", side_effect=AssertionError("nested Lake build")):
+        strict = compiler.generate_package("build", src, None, None, SOURCE, mixed_built=True,
+                                           proposal=proposal)
+    assert "nativeHashes" not in strict["Certificate.lean"]
+    assert "nativeHashes" in (package / "Certificate.lean").read_text()
+    assert strict["runtime.hex"] == (package / "runtime.hex").read_text()
     plans[2].rows["set"]["errors"]["0"]["args"][1] = ["lit", 0]
     files = compiler.generate_package("build", src, None, "native", SOURCE,
                                      proposal=compiler.Proposal(src.stem, source, plans))
