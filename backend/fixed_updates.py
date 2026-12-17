@@ -485,6 +485,7 @@ class MoveLayout:
     zero: str | None = None
     reply: tuple[str, bool] | None = None
     empty_exit: str | None = None
+    early_topic: bool = False
 
 
 def joint_moves(rows):
@@ -546,7 +547,7 @@ def shared_zero(moves, joins, percent):
     return moves | changed, dict.fromkeys(changed, 14 - percent // 10)
 
 
-def joint_replies(rows, joins):
+def joint_replies(rows, joins, *, early_topic=False):
     """A grant and a joint move can use one LOG3 and boolean return.
 
     Each path still prepares its own topics, data offset and length.
@@ -565,13 +566,13 @@ def joint_replies(rows, joins):
         return None
     label = "logReply"
     shared = dict(joins)
-    shared[owner] = replace(joins[owner], reply=(label, True))
-    shared.update({name: MoveLayout(reply=(label, False)) for name in grants})
+    shared[owner] = replace(joins[owner], reply=(label, True), early_topic=early_topic)
+    shared.update({name: MoveLayout(reply=(label, False), early_topic=early_topic) for name in grants})
     # One JUMPDEST for each caller of the shared move, and an extra
-    # SWAP2 plus PUSH + JUMP + JUMPDEST on the grant path.
+    # PUSH + JUMP + JUMPDEST and an optional SWAP2 on the grant path.
     gains = {name: -1 for name, plan in joins.items()
              if plan.joint and plan.joint[0] == joins[owner].joint[0]}
-    return shared, gains | dict.fromkeys(grants, -15)
+    return shared, gains | dict.fromkeys(grants, -12 if early_topic else -15)
 
 
 def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
@@ -584,6 +585,12 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
     reply = layout.reply if layout else None
     framed = join or reply or (zero and row["tests"])
     window = f"{0 if zero else offset} 32" if framed else ""
+    log = row["logs"][0]
+    early_grant = reply and layout.early_topic and not reply[1]
+    if early_grant:
+        # The grant has its own topic. Put [tag, size, offset] on the
+        # stack in LOG order, then jump past the joint move's SWAP2.
+        window = f"{log['tag']} 32 {offset}"
     src = 4 if framed else 2
     if row["tests"]:
         emit(f"36 LOAD 4 LOAD {window} 68 LOAD")
@@ -597,9 +604,10 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
         if zero:
             emit(f"DUP1 ISZERO @{zero} JUMPI")
     if "pairBase" in row and not row["tests"]:
-        # The intervening log offset and length increase the spender's
-        # depth by two. After DUP1, both constants are at depth four.
-        key = fixed.pair_key("CALLER", "DUP6" if framed else "DUP4", window_depth=4 if framed else 0)
+        if early_grant:
+            key = fixed.pair_key("CALLER", "DUP7", window_depth=(5, 3))
+        else:
+            key = fixed.pair_key("CALLER", "DUP6" if framed else "DUP4", window_depth=4 if framed else 0)
         emit(f"DUP1 {key} SSTORE")
     else:
         if join:
@@ -613,7 +621,9 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
         # check the debit and then credit the updated slot.
         for depth, op in ((src, _debit(reject, compact)), (src+1, f"{checked.GUARDS['ADD!']} {reject}")):
             emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {op} SWAP1 SSTORE")
-    log = row["logs"][0]
+    if early_grant:
+        emit(f"DUP2 STORE @{reply[0]} JUMP")
+        return
     if zero:
         emit(f"{zero}: DEST")
     if framed:
@@ -623,8 +633,12 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient):
             if not first:
                 emit(f"@{label} JUMP")
                 return
+            if layout.early_topic:
+                emit("SWAP2")
             emit(f"{label}: DEST")
-        emit(f"SWAP2 LOG3 {done}")
+        if not reply or not layout.early_topic:
+            emit("SWAP2")
+        emit(f"LOG3 {done}")
     else:
         emit_effects(row, emit, reject, done, event, planned=[f"{offset} STORE", event_tail(log, offset)])
 

@@ -46,7 +46,7 @@ def profiles(spec, *, base=Path()):
             fields.update(("sharePayments", "shareReads", "retireFormula", "borrowTargets", "compactSequences"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
-                           "compactPairs", "placeGetters"))
+                           "compactPairs", "placeGetters", "earlyTopic"))
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
@@ -54,13 +54,15 @@ def profiles(spec, *, base=Path()):
                           ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("borrowTargets", "borrow_targets"), ("minimaxDispatch", "minimax_dispatch"),
-                          ("compactSequences", "compact_sequences"),
+                          ("compactSequences", "compact_sequences"), ("earlyTopic", "early_topic"),
                           ("shareReads", "share_reads"), ("retireFormula", "retire_formula"),
                           ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
             if flag in hints:
                 if type(hints[flag]) is not bool:
                     raise ValueError(f"{flag} must be boolean")
                 options[arg] = not hints[flag] if flag == "directEntry" else hints[flag]
+        if options.get("early_topic") and not options.get("compact_indexed"):
+            raise ValueError("earlyTopic requires compactIndexed")
         if "expectedCalls" in hints:
             count = hints["expectedCalls"]
             if type(count) is not int or count < 0:

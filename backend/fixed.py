@@ -257,8 +257,12 @@ def address_checks(types, reject, *, retained=(), fuse=False):
 def pair_key(owner, spender, *, window_depth=0):
     """LP.limit hashes two ABI words, with the balance range excluded by bit 161."""
     # A retained LOG frame contains both the hash length and the
-    # second word's offset. Each is at the same depth when consumed.
-    second, length = (f"DUP{window_depth}",) * 2 if window_depth else ("32", "64")
+    # second word's offset. A preloaded LOG topic reverses the window
+    # to [size, offset] so 32 is deeper and 64 is nearer the top.
+    if isinstance(window_depth, tuple):
+        second, length = (f"DUP{i}" for i in window_depth)
+    else:
+        second, length = (f"DUP{window_depth}",) * 2 if window_depth else ("32", "64")
     return f"{owner} 0 STORE {spender} {second} STORE {length} 0 KECCAK 1 161 SHL OR"
 
 

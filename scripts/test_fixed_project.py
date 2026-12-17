@@ -21,6 +21,18 @@ POOL = EXAMPLES / "Pool.json"
 
 
 class TestProject(unittest.TestCase):
+    def test_topic_profile(self):
+        plan = project.read(EXAMPLES / "MarketTopic.json")
+        expected = project.automatic_profiles(True, compact=True)
+        self.assertNotIn("early_topic", expected["providers"])
+        expected["providers"]["early_topic"] = True
+        self.assertEqual(expected, plan.profiles)
+        self.assertTrue(plan.guided)
+        with self.assertRaisesRegex(ValueError, "earlyTopic requires"):
+            project.profiles({"providers": {"earlyTopic": True}})
+        with self.assertRaisesRegex(ValueError, "unsupported client"):
+            project.profiles({"client": {"earlyTopic": True}})
+
     def test_auto_profile(self):
         for name in ("Market", "Pool"):
             plan = project.read(EXAMPLES / (name + "Auto.json"))

@@ -401,11 +401,11 @@ def _fold_pair_keys(image, names, selected, reuse_window=False):
             if use_literal:
                 folded[-3:] = [str(1 << 161)]
             elif reuse_window and folded[-8:-4] in (["DUP3", "STORE", "DUP3", "0"],
-                                                   ["DUP4", "STORE", "DUP4", "0"]):
-                # fixed.pair_key reads the 64-byte offset below the LOG
-                # length. After KECCAK, the hash occupies one word, so
-                # the same DUP reaches that 32. 32 << 156 = 1 << 161.
-                folded[-3:] = [folded[-6], "156", "SHL"]
+                                                   ["DUP4", "STORE", "DUP4", "0"],
+                                                   ["DUP5", "STORE", "DUP3", "0"]):
+                # KECCAK replaces the consumed spender with the hash.
+                # Reuse the same DUP as for its 32-byte word offset.
+                folded[-3:] = [folded[-8], "156", "SHL"]
         folded.append(op)
     image.source = folded
 
@@ -420,7 +420,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
-                    minimax_dispatch=False, compact_sequences=False):
+                    minimax_dispatch=False, compact_sequences=False, early_topic=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -441,6 +441,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     fuse_widths shares SHR and JUMPI between two address words in
     local ABI gates. compact_indexed emits a short unlimited mask and
     compares LOG3 and ordinary getter sharing, including jump costs.
+    early_topic additionally lets grants bypass a SWAP2 before a shared LOG3.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
     compact_pairs reuses LOG lengths and prices an SLOAD/RETURN
     at the end of a paired read, shared with ordinary getters.
@@ -461,6 +462,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     minimax_dispatch minimizes the worst selector path first, then the
     usual forecast cost among eligible layouts with that same maximum.
     """
+    if type(early_topic) is not bool:
+        raise ValueError("early_topic must be boolean")
+    if early_topic and match_code is not None:
+        raise ValueError("early_topic is a build hint")
+    if early_topic and not compact_indexed:
+        raise ValueError("early_topic requires compact_indexed")
     if type(compact_sequences) is not bool:
         raise ValueError("expected a boolean compact sequences option")
     if compact_sequences and match_code is not None:
@@ -522,14 +529,14 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     windows = (compact_pairs,)
     if match_code is not None:
         modes = (True, False) if b"\x17\x60\xa0\x1c\x60" in match_code else (False,)
-        has_window = any(bytes([0x20, dup, 0x60, 156, 0x1b, 0x17]) in match_code for dup in (0x82, 0x83))
+        has_window = any(bytes([0x20, dup, 0x60, 156, 0x1b, 0x17]) in match_code for dup in (0x82, 0x83, 0x84))
         windows = (True, False) if has_window else (False,)
     for batch, fuse, reuse_window in product(batches, modes, windows):
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
-                      minimax_dispatch, compact_sequences)
+                      minimax_dispatch, compact_sequences, early_topic)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -538,7 +545,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
-            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences):
+            retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -843,9 +850,14 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                         shared, extra = fixed_updates.shared_zero(moves, joins, zero_transfer_percent)
                         adjusted = costs | {name: costs[name] + gas for name, gas in extra.items()}
                         latest.append((dict(opts, joins=shared), adjusted))
-        if compact_indexed or (match_code is not None and b"\x5b\x91\xa3" in match_code):
-            for opts, gains in tuple(latest):
-                joint_exit = fixed_updates.joint_replies(updates.rows, opts.get("joins", {}))
+        topics = (False, True) if early_topic else ((False,) if compact_indexed else ())
+        if match_code is not None:
+            topics = tuple(early for early, prefix in ((True, b"\x91\x5b\xa3"), (False, b"\x5b\x91\xa3"))
+                           if prefix in match_code)
+        candidates = tuple(latest)
+        for early in topics:
+            for opts, gains in candidates:
+                joint_exit = fixed_updates.joint_replies(updates.rows, opts.get("joins", {}), early_topic=early)
                 if joint_exit:
                     moves, delta = joint_exit
                     costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}

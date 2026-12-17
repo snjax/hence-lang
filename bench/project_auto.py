@@ -12,13 +12,20 @@ def measure(name, package):
     versions = pm.toolchain.activate()
     market = name.startswith("Market")
     minimax = name.endswith("Minimax")
-    compact = name.endswith("LeanOps")
+    topic = name.endswith("Topic")
+    compact = topic or name.endswith("LeanOps")
     folder = pm.OUT if market else pp.OUT
     variant = "minimax" if minimax else ("compact" if compact else "auto")
     client = "fixed/auto" if variant == "auto" else "fixed/auto-" + variant
+    token = "fixed/auto"
+    if topic:
+        variant, token = "topic", "fixed/auto+early-topic"
     source = pm.EXAMPLES / (name + ".json")
     plan = pm.fixed_project.read(source)
-    assert plan.guided and plan.profiles == pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact)
+    expected = pm.fixed_project.automatic_profiles(True, minimax=minimax, compact=compact)
+    if topic:
+        expected["providers"]["early_topic"] = True
+    assert plan.guided and plan.profiles == expected
     paths, abis, project = pm.checked_images(package, plan, pm.liq.MARKET if market else pm.liq.SHARE)
     assert project["history"]["sha256"] == plan.history.digest
     images = {k: pm.fingerprints(pm.code(d)) for k, d in zip(pm.PARTS, paths, strict=True)}
@@ -37,7 +44,7 @@ def measure(name, package):
         deploy = groups["deployMarket"] + groups["deployToken"]
         total = sum(h.gas)
         summary = [["image", "client", "token", *groups, "deploy", "calls", "total"],
-                   [name, client, "fixed/auto", *groups.values(), deploy, total-deploy, total]]
+                   [name, client, token, *groups.values(), deploy, total-deploy, total]]
         # Keep measurement independent of the choice to package receipts later.
         meta = dict(images={name: images}, hardfork="Cancun", versions=versions,
                     historySHA256=pm.digest(saved), profileSHA256=plan.history.digest,
@@ -49,7 +56,7 @@ def measure(name, package):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=("MarketAuto", "PoolAuto", "MarketMinimax", "PoolMinimax",
-                                         "MarketLeanOps", "PoolLeanOps"))
+                                         "MarketLeanOps", "PoolLeanOps", "MarketTopic"))
     parser.add_argument("package", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")

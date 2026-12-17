@@ -79,6 +79,28 @@ class MoveLayout(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compact indexed"):
             build(**opts, compact_indexed=1)
 
+    def test_early_topic(self):
+        build = fixed_update_image.compile_runtime
+        for base, pct in ((3, 20), (2**160, 0)):
+            opts = catalogue(base, unlimited=bool(pct))
+            args = dict(expected_calls=100, zero_transfer_percent=pct, compact_debits=True, fuse_widths=True,
+                        compact_pairs=bool(pct), compact_indexed=True)
+            old = build(**opts, **args)
+            new = build(**opts, **args, early_topic=True)
+            self.assertEqual(len(old.code), len(new.code))
+            self.assertIn(b"\x5b\x91\xa3", old.code)
+            self.assertIn(b"\x91\x5b\xa3", new.code)
+            grant, delegated, direct = paths(new)
+            self.assertIn(".logFrom 3 2", grant)
+            self.assertIn(".logFrom 3 2", delegated)
+            self.assertIn(".log 3", direct)
+            self.assertEqual(old, build(**opts, match_code=old.code))
+            self.assertEqual(new, build(**opts, match_code=new.code))
+            with self.assertRaisesRegex(ValueError, "early_topic"):
+                build(**opts, match_code=new.code, early_topic=True)
+            opts["updates"].rows["approve"]["ack"] = False
+            self.assertEqual(build(**opts, **args), build(**opts, **args, early_topic=True))
+
     def test_pair_read_anchor(self):
         # Keep this a purely local table, with a different declaration
         # order and balance base than the standalone Token example.
@@ -313,6 +335,11 @@ class MoveLayout(unittest.TestCase):
                                                            compact_pairs=True)
                 measured = exercise(joined.code)
                 self.assertEqual(exercise(pairs.code), measured)
+                early = fixed_update_image.compile_runtime(**opts, expected_calls=n, zero_transfer_percent=20,
+                                                           compact_debits=True, fuse_widths=True, compact_indexed=True,
+                                                           compact_pairs=True, early_topic=True)
+                topic_savings = [a - b for a, b in zip(measured, exercise(early.code), strict=True)]
+                self.assertEqual(topic_savings, [0, 0, 0, 3 if n == 100 else 0, 0, 0])
                 deltas = [a - b for a, b in zip(measured, baseline, strict=True)]
                 self.assertEqual(deltas, [1, 1, 1, 15, -1, -1] if n == 100 else [0, 0, -4, -6, -22, -22])
 
