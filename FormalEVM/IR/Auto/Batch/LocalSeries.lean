@@ -1,4 +1,6 @@
 import FormalEVM.IR.Auto.WorldTotal
+import FormalEVM.DSL.Fixed.Read
+import FormalEVM.DSL.Fixed.Send
 
 namespace FormalEVM.IR.Auto.Coverage
 open EVM World.Execution DSL.Fixed FrameProof
@@ -24,5 +26,15 @@ def NoPeers {σ : Type} (ds : List (Endpoint σ)) (gs : List (Group σ)) : Prop 
 theorem NoPeers.ofLocalRows {σ : Type} {ds : List (Endpoint σ)} {gs : List (Group σ)}
     (h : localRows gs = true) : NoPeers ds gs :=
   fun _ _ _ _ _ => SupportedSeries.ofLocalRows h
+
+/-- Sequence proofs also cover purely local actions with typed failures.
+An empty request policy discharges all peer obligations independently of
+the proof mode chosen for each handler. -/
+theorem NoPeers.ofDependencies {σ : Type} {ds : List (Endpoint σ)} {gs : List (Group σ)}
+    (closed : Dependencies (fun _ _ => False) ds) : NoPeers ds gs :=
+  fun _ _ _ _ _ => SupportedSeries.ofDependencies closed (by intros; contradiction)
+
+macro "verify_no_peers " table:ident : tactic =>
+  `(tactic| (apply NoPeers.ofDependencies; verify_requests $table:ident with [send, readWord]))
 
 end FormalEVM.IR.Auto.Coverage
