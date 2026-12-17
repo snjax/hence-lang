@@ -210,6 +210,12 @@ def automatic(indices, inputs, modes, names, prior, admission):
     return f"({prior[0]} ∧\n    {admission[0]} ∧\n    {claim})", proof
 
 
+def model(client, slots, *, typed_errors):
+    """Bind the error catalogue to the same scoped DSL as the endpoints."""
+    errors = f", errors := declared_errors {client.removeprefix('_root_.')}" if typed_errors else ""
+    return f"{{ctor := {client}.init, methods := {client}.methods, slots := {slots}{errors}}}"
+
+
 class Replay:
     # render() prepends a materialization check in input-only modes.
     materialized = False
@@ -275,19 +281,19 @@ class Replay:
         return f"def {tag} : List ProjectReplay.Transaction := [\n  {steps}]", ""
 
     def render(self, index, fields, indices, client, closed, *, targets="targets",
-               slots="Client.slots", tables=False, replay="Batch.ProjectReplay.firstDivergence"):
+               slots="Client.slots", tables=False, typed_errors=False, replay="Batch.ProjectReplay.firstDivergence"):
         tag = f"trace{index}"
         peers = ", ".join(f"({i}, {address})"
                           for i, address in self.roles(fields, indices))
-        images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices)))
+        images = ", ".join(f"(init{i}, image{i})" for i in range(1 + max(indices, default=0)))
         definition, valid = self.definition(tag, images)
         def statement(ids):
-            model = f"{{ctor := {client}.init, methods := {client}.methods, slots := {slots}}}"
+            client_model = model(client, slots, typed_errors=typed_errors)
             if tables:
-                model = (f"(Batch.ProjectReplay.withTables {model} Client.accountBase Client.pairBase "
-                         f"{ids} {tag})")
+                client_model = (f"(Batch.ProjectReplay.withTables {client_model} Client.accountBase "
+                                f"Client.pairBase {ids} {tag})")
             return (valid + f"Batch.ProjectReplay.binds {client}.init {targets} [{peers}] {tag} = true ∧\n    "
-                    f"{replay} [{images}] {model} {tag} = none")
+                    f"{replay} [{images}] {client_model} {tag} = none")
 
         # Required quantifies the table ids of the same PairCertificate. Only
         # the proof module has the compiled witnesses that instantiate them.

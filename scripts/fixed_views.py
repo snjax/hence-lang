@@ -38,6 +38,10 @@ def certificate_parts(program):
         if line != "import Expected\n":
             header.append(line)
         offset = end
+    # Local reverts use Mixed dispatch but have no peer assumptions. Restore
+    # its dependencies when a property supplies its own Expected module.
+    if "import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay\n" in header:
+        header.extend(f"import FormalEVM.{m}\n" for m in MIXED)
     return "".join(header), program[offset:]
 
 

@@ -58,7 +58,7 @@ def read(path, client, fields, indices, *, static_from=()):
         raise ValueError("static query must originate from a provider")
     roles[client] = 0
     dest, addresses, counts = {}, {}, Counter()
-    requests = [[] for _ in range(1 + max(indices))]
+    requests = [[] for _ in range(1 + max(indices, default=0))]
     targets = [[] for _ in requests]
     data = path.read_bytes()
     nested = rows = 0

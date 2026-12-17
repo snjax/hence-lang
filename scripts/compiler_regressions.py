@@ -318,6 +318,8 @@ def main():
         for test in ("test_fixed_account_transfers", "test_fixed_account_logs", "test_fixed_account_pairs", "test_fixed_accounts_link"):
             run(sys.executable, "-B", f"scripts/{test}.py", "--prebuilt",
                 *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))
+        run(sys.executable, "-B", "scripts/test_fixed_error_rules.py")
+        run(sys.executable, "-B", "scripts/test_fixed_error_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_address_upgrade.py")
         run(sys.executable, "-B", "scripts/test_fixed_pair_upgrade.py")
