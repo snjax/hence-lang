@@ -15,6 +15,16 @@ PAIR_SCOPE = ("IR.Auto.Batch.PairUpgradeScope",)
 VERSIONS = ("Earlier", "Later")
 
 
+def uses_errors(source):
+    return bool(re.search(r"\berror\b", source))
+
+
+def scoped_abi(source, name, version):
+    # Read declarations from the trusted DSL, never from a proposed ABI.
+    # Keep the original certificate text when no errors are declared.
+    return views.abi_expression(name, version + ".") if uses_errors(source) else version + ".abi.json"
+
+
 def scope(items, versions, modules):
     """Use the same sources as the per-image replay. Scope them independently
     so two versions can have identical contract, method and event names."""
@@ -22,7 +32,7 @@ def scope(items, versions, modules):
     parts, proofs, specs, names, abi = [], [], [], [], []
     for version, (source, name, files) in zip(versions, items, strict=True):
         remote = "assumptions.json" in files
-        if remote or re.search(r"\berror\b", source):
+        if remote or uses_errors(source):
             imports.update(dict.fromkeys("import FormalEVM." + m for m in views.MIXED))
         total = "TotalWithPeers" if remote else "Total"
         program = []

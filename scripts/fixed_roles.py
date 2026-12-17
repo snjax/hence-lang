@@ -12,7 +12,7 @@ import fixed_product
 import fixed_views as views
 from fixed_views import join
 from fixed_token_link import DEFAULT, interleaved, literal, token_effects
-from fixed_upgrade import scope
+from fixed_upgrade import scope, scoped_abi
 
 MODULES = ("IR.Auto.Remote.Scanned", "IR.Auto.Batch.RoleValues", "IR.Auto.Batch.RoleDialogue", "IR.Auto.InferRoles")
 BOOK_MODULES = ("IR.Auto.Batch.RoleAccounts", "IR.Auto.Batch.Extension")
@@ -402,9 +402,10 @@ theorem schedule : funded {base}.code {base}.router {base}.Safe := by{proof}
       (Views.ready {base}.slots ic) targets"""]
     witnesses += ["providers", f"{base}.certified.totalWithRoles fixed routed providers"]
     statement = " ∧\n    ".join(claims)
-    abis = ", ".join([v + ".abi.json" for v in versions] +
-                     [book + ".publicABI" for book in books.values()])
-    abi_expr = f"{base}.abi.json" if extension else f"(Lean.toJson [{abis}])"
+    interfaces = [scoped_abi(source, name, version)
+                  for (source, _, _), name, version in zip(items, names, versions, strict=True)]
+    abis = ", ".join(interfaces + [book + ".publicABI" for book in books.values()])
+    abi_expr = interfaces[0] if extension else f"(Lean.toJson [{abis}])"
     decls.append(f"""def {delivery} : Prop :=
   ∃ {" ".join(variables)},
     {statement}

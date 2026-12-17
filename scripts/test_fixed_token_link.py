@@ -6,9 +6,11 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import fixed_token_link as token
+import fixed_certify
 import fixed_funding as fuel
+import fixed_token_link as token
 import fixed_views as views
+from test_market import rejected
 
 
 def check_delivery(proof, delivery, scope):
@@ -22,6 +24,31 @@ def check_delivery(proof, delivery, scope):
     assert f"theorem delivered : {delivery} := TokenLink.verified" in proof
 
 
+def typed_link(folder, client, init, code):
+    # Exercise the in-place extension and an independently scoped link on
+    # exactly the same images. A local error coexists with real ERC20 calls.
+    source = folder / client.name
+    source.write_text(client.read_text().replace("  constructor", "  error Limit(uint256)\n  constructor")
+                      .replace("  external collect", """  external cap(n : uint256) => do
+    require (n ≤ 10) else Limit(n)
+    update s { last = n }
+  external collect"""))
+    joint = folder / "roles"
+    fixed_certify.certify(source, joint, None, trust="native", tokens=["token"])
+    files = {p.name: p.read_text() for p in (joint / "package").iterdir()}
+    abi = json.loads(files["abi.json"])
+    assert [e for e in abi if e["type"] == "error"] == [
+        {"type": "error", "name": "Limit", "inputs": [{"name": "", "type": "uint256"}]}]
+    assert "FixedRequest.abi.jsonWithErrors (declared_errors Collection)" in (joint / "RoleLink.lean").read_text()
+    item = source.read_text(), source.stem, files
+    proof, _ = token.replay(item, init, code, "native")
+    check_delivery(proof, "Delivery", "Client")
+    assert "Client.abi.jsonWithErrors (declared_errors ClientDSL.Collection)" in proof
+
+    files["abi.json"] = json.dumps([e for e in abi if e["type"] != "error"])
+    rejected(lambda: token.replay(item, init, code, "native"), "ABI differs from the independent specification")
+
+
 def run(folder):
     base = views.fixed.ROOT / "examples/fixed"
     client = base / "Collection.lean"
@@ -31,6 +58,7 @@ def run(folder):
     token.link(client, package, out, trust="native", funded=True)
     # Collection has both a balanceOf read and an ordered transferFrom.
     check_delivery(out.read_text(), "Delivery", "Client")
+    assert '#eval IO.println ("ABI " ++ Client.abi.json.compress)' in out.read_text()
     report = json.loads(out.with_suffix(".lean.trust.json").read_text())
     table = fuel.proposal(client.read_text(), client.stem, files)
     for names, costs in table:
@@ -44,6 +72,7 @@ def run(folder):
     item = client.read_text(), client.stem, files
     init = token.literal(token.DEFAULT / "token.creation.hex")
     code = token.literal(token.DEFAULT / "token.runtime.hex")
+    typed_link(folder, client, init, code)
 
     def reject(label, data, boot, image, reason, budget=None):
         try:
@@ -74,6 +103,7 @@ def run(folder):
                     "--trust", "native"], check=True, cwd=base.parents[1])
     inferred = (auto / "TokenLink.lean").read_text()
     check_delivery(inferred, "TokenDelivery", "FixedRequest")
+    assert '#eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)' in inferred
     assert "Timed.Calls.moveCosts" in inferred and "Timed.Calls.moveSchedule" in inferred
     if os.environ.get("FIXED_ANVIL") == "1":
         subprocess.run([sys.executable, "-B", base.parents[1] / "scripts/test_fixed_funding.py", auto],

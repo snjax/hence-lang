@@ -18,7 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
-from fixed_upgrade import scope
+from fixed_upgrade import scope, scoped_abi
 import fixed_views as views
 import verify_ledger
 
@@ -52,7 +52,7 @@ def Delivery : Prop :=
     Remote.Local.Serves requests Provider.runtime ∧
     Timed.TotalWithCatalog {boot} {code} p {client}.init Client.slots inv router
       {client}.methods groups (Views.ready Client.slots inv) targets [Provider.runtime]
-#eval IO.println ("ABI " ++ Client.abi.json.compress)
+#eval IO.println ("ABI " ++ {scoped_abi(item[0], client, "Client")}.compress)
 end FormalEVM.Request
 """
     closed = auto_trust.Tactics(trust).closed

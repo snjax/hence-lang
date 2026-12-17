@@ -1,6 +1,5 @@
 """Compose mixed-table packages. Prove each role against its own DSL and actual image."""
 import json
-import re
 from contextlib import ExitStack
 from dataclasses import dataclass
 from itertools import combinations
@@ -197,12 +196,9 @@ def local_branch(i, images, closed):
 
 
 def catalogues(items, versions, names):
-    # Regenerate declarations from local sources, never from ABI JSON supplied
-    # by a package. Preserve the certificate text for clients without errors.
-    typed = [bool(re.search(r"\berror\b", source)) for source, _, _ in items]
-    interfaces = [views.abi_expression(ns, v + ".") if errors else v + ".abi.json"
-                  for v, ns, errors in zip(versions, names, typed, strict=True)]
-    return typed[0], interfaces
+    interfaces = [fixed_upgrade.scoped_abi(source, ns, v)
+                  for (source, _, _), v, ns in zip(items, versions, names, strict=True)]
+    return fixed_upgrade.uses_errors(items[0][0]), interfaces
 
 
 def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_requests=None, rules=None, observed=None):
