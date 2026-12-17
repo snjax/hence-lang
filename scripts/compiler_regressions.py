@@ -148,7 +148,8 @@ def controls(linked):
     modules.extend(["IR.Auto.FlowBound", "IR.Auto.OffsetFlow"])
     probes.extend(["AutoWorld", "AutoWorldProperty", "MemoryBranch", "EmitInv"])
     if linked:
-        modules.extend(["CurveLP.Text", "CurveLP.Catalog", "IR.Auto.Batch.JournalCheck"])
+        modules.extend(["CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
+                        "IR.Auto.Batch.JournalCheck"])
         probes.extend(["JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
@@ -177,7 +178,7 @@ def controls(linked):
                         "IR.Auto.Batch.GuardedFunding"])
         probes.extend(["PairGate", "PairRelay", "PairRelayStep", "PairProxyReturns", "GuardedUpgrade",
                        "ProxyAdmin", "PairGatedSeries", "GuardedUniversal", "GuardedFunding"])
-        probes.extend(["LeafReplay", "StaticQueries", "StaticExhaustion", "StaticChildGas",
+        probes.extend(["LeafReplay", "StaticQueries", "StaticExhaustion", "StaticChildGas", "JournalPaymentGas",
                        "LedgerCatalog", "Allowance", "ProxyJournal", "PairProxy"])
         probes.extend(check.LINKED_PROBES)
     lake_build.build(*("FormalEVM." + mod for mod in modules))

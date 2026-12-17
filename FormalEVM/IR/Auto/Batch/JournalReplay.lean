@@ -125,6 +125,20 @@ def checkQueries {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
   ProjectReplay.checkStorage m s (j.ledger.state.current client)
   ProjectReplay.checkStorage m s (o.pending.ledger.state.current client)
 
+/-- An interrupted call has no source return value and commits no source
+    transition. Check every external request already made, even if the
+    machine ran out of gas before reaching the next one in the DSL. Only
+    actual journal samples carry the entry state needed for this path. -/
+def stepClient {σ : Type} (routes : List (Nat × DSL.Fixed.Endpoint σ))
+    (s : σ) (q : Sample) : Except String σ := do
+  let r := q.receipt
+  let t := q.tx
+  if r.result.exit != .exception then return ← ProjectReplay.stepModel routes s t
+  if !QueryBudget.rolledBack true q.entry q.frame r.result r.children r.writes then
+    throw "unverified client exhaustion"
+  discard <| ProjectReplay.consume t.target (ProjectReplay.dispatch routes s t) t.children
+  return s
+
 /-- Audit an arbitrary sequence of fresh or discarded frames. Check client
     views against both DSLs. A failed query to an address without code is
     checked against the actual code map and the caller's DSL. -/
@@ -151,7 +165,7 @@ def auditWith {σ α : Type} (m : ProjectReplay.Model σ) (client : Address)
     let next ← LeafReplay.visit 1025 books
       (.frame q.entry f o q.receipt.children q.receipt.writes)
     ProjectReplay.checkStorage m state (q.entry.ledger.state.current client)
-    let after ← if f.owner == client then ProjectReplay.stepModel routes state q.tx else do
+    let after ← if f.owner == client then stepClient routes state q else do
       checkQueries routes m client state q
       pure state
     ProjectReplay.checkStorage m after (o.pending.ledger.state.current client)

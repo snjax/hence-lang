@@ -32,18 +32,18 @@ def withTables (m : Model σ) (balance : σ → Nat → Nat) (pairs : σ → Nat
     (addrs.map fun a => ((m.slots s).length + a,balance s a)) ++
     digests.map fun (h,k) => (h,pairs s k.1 k.2)}
 
-private def resume (caller : Address) (flow : Flow (Result σ)) :
+/-- Consume exactly the observations that occurred. Only a caller with
+    independent evidence of exhaustion may stop at an unfinished request. -/
+def consume (caller : Address) (flow : Flow (Result σ)) :
     List Child → Except String (Flow (Result σ))
-  | [] => match flow with
-    | .call .. => .error "missing DSL child"
-    | _ => .ok flow
+  | [] => .ok flow
   | c :: cs => do
     let .call req k := flow | throw "extra child"
     if c.sender != caller || c.target.val != req.target || c.input != Remote.calldata req ||
         c.kind != (if req.method.view then .staticCall else .call 0) then
       throw "DSL child differs"
     let reply := if req.method.view then Remote.decode c.result else Remote.Token.decode c.result
-    resume caller (k reply) cs
+    consume caller (k reply) cs
 
 def context (t : Transaction) : Context := ⟨t.sender.val,t.target.val,t.now.val⟩
 
@@ -57,7 +57,7 @@ def dispatch (routes : List (Nat × Endpoint σ)) (s : σ) (t : Transaction) : F
 
 def stepModel (routes : List (Nat × Endpoint σ)) (s : σ) (t : Transaction) :
     Except String σ := do
-  let out ← resume t.target (dispatch routes s t) t.children
+  let out ← consume t.target (dispatch routes s t) t.children
   match out with
   | .fail | .reason _ =>
     let reason := match out with
@@ -70,7 +70,7 @@ def stepModel (routes : List (Nat × Endpoint σ)) (s : σ) (t : Transaction) :
     let own := t.logs.filter (·.address == t.target.val)
     if own != r.logs.map (Eventful.encodeLog t.target.val) then throw "DSL events differ"
     return r.state
-  | .call .. => throw "unfinished DSL call"
+  | .call .. => throw "missing DSL child"
 
 def checkStorage (m : Model σ) (s : σ) (read : Nat → Nat) : Except String Unit := do
   for (v, i) in (m.slots s).zipIdx do

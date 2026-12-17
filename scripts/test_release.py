@@ -547,6 +547,12 @@ class Bundle(unittest.TestCase):
             self.assertEqual([script for script, _ in seen], scripts)
             self.assertEqual(len({package for _, package in seen}), 1)
             self.assertFalse(seen[0][1].exists())
+            seen.clear()
+            for case in ("exhaustion", "child_gas", "payout_gas"):
+                scripts.append(f"scripts/test_three_pool_{case}.py")
+                self.write(scripts[-1], "")
+            release.verify_source(self.root, linked=True)
+            self.assertEqual([script for script, _ in seen], scripts)
             run.side_effect = subprocess.CalledProcessError(1, scripts[0])
             with self.assertRaises(subprocess.CalledProcessError):
                 release.verify_source(self.root, linked=True)

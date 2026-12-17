@@ -658,7 +658,7 @@ def verify_three_pool_journals(source, evidence):
         for name in ("curve_lp.runtime.hex", "token.runtime.hex"):
             shutil.copyfile(source / "backend" / name, package / name)
         cases = ["queries", "empty", "owner"]
-        cases.extend(name for name in ("exhaustion", "child_gas")
+        cases.extend(name for name in ("exhaustion", "child_gas", "payout_gas")
                      if (source / f"scripts/test_three_pool_{name}.py").is_file())
         for case in cases:
             script = f"scripts/test_three_pool_{case}.py"

@@ -57,7 +57,7 @@ class LeanBatch(unittest.TestCase):
             PairMixedResults PairNetwork ServiceUnlocked ProjectNetwork ProjectSymbolic ProjectUpgrade
             ProjectContinuation ProjectProviders ProjectExecution ProjectDirect ExtractGetter
             PairGate PairRelay PairRelayStep PairProxyReturns GuardedUpgrade ProxyAdmin PairGatedSeries
-            GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion StaticChildGas
+            GuardedUniversal GuardedFunding LeafReplay StaticQueries StaticExhaustion StaticChildGas JournalPaymentGas
             LedgerCatalog Allowance ProxyJournal PairProxy
         """.split())
         for bundle in (False, True):
