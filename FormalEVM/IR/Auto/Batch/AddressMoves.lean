@@ -43,27 +43,31 @@ private def propose (state ctx book : Expr) (events : Array Expr) (d : Expr) : M
   let nat := mkConst ``Nat
   withLocalDeclD `dst nat fun dst => withLocalDeclD `amount nat fun amount => do
     let call := mkAppN d.appArg! #[state,ctx,dst,amount]
-    let body := (← zetaReduce call.headBeta).headBeta.consumeMData
-    unless body.isAppOf ``Bind.bind do throwError "expected a checked move"
-    let step := body.appFn!.appArg!.consumeMData
     let sender := mkApp (mkConst ``Context.sender) ctx
-    let expected := mkApp4 (mkConst ``transferUnits) (mkApp book state) sender dst amount
-    unless step.isAppOf ``liftM && step.appArg!.consumeMData.isAppOfArity ``transferUnits 4 &&
-        (← isDefEq step.appArg! expected) do
-      throwError "expected transferUnits on the address book with msg.sender, destination and amount"
-    withLocalDeclD `moved (← mkArrow nat nat) fun moved => do
-      let result ← whnf (mkApp body.appArg! moved)
-      unless result.isAppOf ``Flow.done do throwError "expected a direct result after the move"
-      let r := result.appArg!
-      unless (← elements (← mkAppM ``Result.values #[r])).isEmpty do
-        throwError "unexpected return values after the move"
-      checkState state (← mkAppM ``Result.state #[r]) book moved
-      let logs ← Update.emissions ctx #[dst,amount] r
-      for log in (← elements logs) do
-        let event ← mkAppM ``Update.Emission.event #[log]
-        unless ← events.anyM (isDefEq event) do throwError "undeclared event in move"
-      mkAppM ``Update.Plan.mk #[← mkAppM ``Endpoint.header #[d],
-        toExpr ([] : List Update.Test), toExpr ([] : List (Nat × Update.Source)), logs]
+    let funds := mkApp book state
+    Update.withTemps ctx #[dst,amount] #[mkApp funds sender,mkApp funds dst] #[] call
+      (fun temps tests body => do
+        unless temps.isEmpty do throwError "unexpected intermediate calculation before a move"
+        unless body.isAppOf ``Bind.bind do throwError "expected a checked move"
+        let step := body.appFn!.appArg!.consumeMData
+        let expected := mkApp4 (mkConst ``transferUnits) (mkApp book state) sender dst amount
+        unless step.isAppOf ``liftM && step.appArg!.consumeMData.isAppOfArity ``transferUnits 4 &&
+            (← isDefEq step.appArg! expected) do
+          throwError "expected transferUnits on the address book with msg.sender, destination and amount"
+        withLocalDeclD `moved (← mkArrow nat nat) fun moved => do
+          let result ← whnf (mkApp body.appArg! moved)
+          unless result.isAppOf ``Flow.done do throwError "expected a direct result after the move"
+          let r := result.appArg!
+          unless (← elements (← mkAppM ``Result.values #[r])).isEmpty do
+            throwError "unexpected return values after the move"
+          checkState state (← mkAppM ``Result.state #[r]) book moved
+          let logs ← Update.emissions ctx #[dst,amount] r
+          for log in (← elements logs) do
+            let event ← mkAppM ``Update.Emission.event #[log]
+            unless ← events.anyM (isDefEq event) do throwError "undeclared event in move"
+          mkAppM ``Update.Plan.mk #[← mkAppM ``Endpoint.header #[d],
+            toExpr tests.toList, toExpr ([] : List (Nat × Update.Source)), logs])
+      (fun op => pure (op.consumeMData.isAppOfArity ``transferUnits 4))
 
 private def infer (ds table es : Term) (select : Bool) : Term.TermElabM Expr := do
   let book ← Term.elabTerm table none

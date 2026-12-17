@@ -339,7 +339,7 @@ def parse(output, files, trust, *, shared, requests=None):
         errors = data["errors"]
         expected = [e["name"] + "(" + ",".join(p["type"] for p in e["inputs"]) + ")"
                     for e in abi if e["type"] == "error"]
-        if not errors or [e["signature"] for e in errors] != expected:
+        if [e["signature"] for e in errors] != expected:
             raise ValueError("Fixed gas errors differ from ABI")
         for e in errors:
             e["selector"] = f"0x{e['selector']:08x}"

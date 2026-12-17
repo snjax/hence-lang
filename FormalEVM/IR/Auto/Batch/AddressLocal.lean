@@ -17,6 +17,11 @@ theorem overwrite (f : Nat → Nat) (x a b : Nat) : assign (assign f x a) x b = 
 theorem observe (f : Nat → Nat) (x y v : Nat) :
     assign f x v y = if y = x then v else f y := rfl
 
+/-- Split the word bound at a conditional read. Each branch can then use
+    the same admitted-address or checked-arithmetic bound as a plain read. -/
+theorem splitLimit (p : Prop) [Decidable p] (a b n : Nat) :
+    (if p then a else b) < n ↔ (p → a < n) ∧ (¬p → b < n) := by by_cases h : p <;> simp [h]
+
 /-- A skipped transfer cannot rely on modular arithmetic. The checked
     credit still needs a word bound, even when the amount is zero. -/
 theorem noDebit (n : Nat) : DSL.Checked.sub n 0 = some n := by simp [DSL.Checked.sub]
