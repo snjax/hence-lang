@@ -101,6 +101,10 @@ def check(report, folder, market, compare):
             check="LeafReplay.firstDivergence", model="DSL.CurveLP.program", methods=13,
             scope="supplied trace only, direct and nested, sampled and written slots",
             excluded=["set_name"])
+        assert replay["journals"]["theorem"] == "ProjectReplay.NetworkFromActivation"
+        assert replay["journals"]["selectors"] == "all" and replay["journals"]["model"] == "pool"
+        assert replay["journals"]["contracts"] == ["pool", "lp", "coin0", "coin1", "coin2"]
+        assert "FixedNetwork.Path" in replay["journals"]["result"]
         assert replay["activation"] == dict(theorem="ProjectReplay.FromActivation", transaction=5,
                                              address=replay["addresses"]["pool"],
                                              calls="arbitrary direct invocations",
@@ -132,7 +136,7 @@ def check(report, folder, market, compare):
                                                                "direct and nested LP inputs",
                                                          initialized=True),
                                                      sampledAfter=6, sampledVisits=13)))
-        for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.checkBooks",
+        for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.validated", "ProjectReplay.checkBooks",
                            "LeafReplay.firstDivergence", "ProjectReplay.installed", "lpCatalog.covers"):
             assert any(check_name in row["claim"] for row in trust["additional"])
         for i in range(2):

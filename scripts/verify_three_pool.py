@@ -88,7 +88,8 @@ def receipts(folder):
 
 
 def build_replay():
-    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog")
+    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
+                     "FormalEVM.IR.Auto.Batch.FixedActivation")
 
 
 LP_METHODS = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -143,7 +144,11 @@ def replay_report(history, trust):
     lp = dict(check="LeafReplay.firstDivergence", model="DSL.CurveLP.program", methods=13,
               scope="supplied trace only, direct and nested, sampled and written slots",
               excluded=["set_name"])
-    return dict(**history.report(), activation=activation, lpModel=lp,
+    journals = dict(theorem="ProjectReplay.NetworkFromActivation", calls="arbitrary", selectors="all",
+                    contracts=["pool", *ROLES], requires=["Request.payable", "directEntry", "Coverage.Ordinary"],
+                    result=["driveJournal", "order", "codePreserved", "FixedNetwork.Path", "Exact", "DSL.Fixed.History"],
+                    model="pool", includesDiscarded=True)
+    return dict(**history.report(), activation=activation, lpModel=lp, journals=journals,
                 certificateSHA256=trust["sourceProofSHA256"])
 
 
@@ -187,6 +192,8 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
   ProjectReplay.MixedFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     ThreePool.effects [(init1,image1),(init2,image2)] trace0 roots ∧
+  ProjectReplay.NetworkFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots ∧
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress CurveLP.External.core ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress lpCatalog ∧
@@ -211,10 +218,14 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
   obtain ⟨_,_,routes,_,_,_,_,bound,assets,_,_,_,total,_⟩ := linked
   have active := IR.Auto.Batch.ProjectReplay.fromActivation total assets
     (peers := [(init1,image1),(init2,image2)]) (txs := trace0) (by native_decide)
+  have access : IR.Auto.Batch.ProjectReplay.access ThreePool.init ThreePool.code
+    [(init1,image1),(init2,image2)] trace0 roots = true := by native_decide
+  have journals := IR.Auto.Batch.ProjectReplay.networkFromActivation
+    (IR.Auto.Batch.Timed.FixedNetwork.deployments ThreePool.certified) active (by native_decide) access
   have mixed := IR.Auto.Batch.ProjectReplay.mixedFromActivation
       (roots := roots) ThreePool.certified ThreePool.fixedPeers routes
       (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
-      bound active (by native_decide)
+      bound active access
   have present : IR.Auto.Batch.ProjectReplay.installed ThreePool.init ThreePool.code
     [(init1,image1),(init2,image2)] trace0 lpAddress lpCatalog = true := by native_decide
   have role := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
@@ -226,7 +237,7 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
         (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
-    proof += """  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+    proof += """  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, journals, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
@@ -246,7 +257,7 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
     refine ⟨rfl, writable, """ + ", ".join(["?_"] * len(bases)) + """⟩
 """
     proof += initialized("writable", "d.live", "    ")
-    return ("import FormalEVM.CurveLP.Replay\n"
+    return ("import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.FixedActivation\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
 
@@ -291,6 +302,7 @@ def request(files, *, peers=None, native_images=False, history=None):
 
     expected = f"""import {MODULE}
 import FormalEVM.ThreePool.Solvers
+import FormalEVM.IR.Auto.Batch.FixedNetwork
 import FormalEVM.DSL.Fixed.Json
 {imports}namespace FormalEVM.Request
 open ThreePool IR.Auto.Batch.Timed
@@ -302,6 +314,8 @@ set_option maxHeartbeats 80000000
 {claim}  Certified boot body creationPlan DSL.ThreePool.init storage Bounds
     plan DSL.ThreePool.Events.all DSL.ThreePool.methods groups Ready ∧
   Lifetime boot body creationPlan DSL.ThreePool.init storage Bounds plan DSL.ThreePool.methods groups Ready ∧
+  FixedNetwork.Deployments boot body creationPlan DSL.ThreePool.init storage Bounds
+    plan DSL.ThreePool.methods groups Ready ∧
   TotalWithRegistry boot body creationPlan DSL.ThreePool.init storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses ∧
   TotalWithChecks (IR.Auto.FrameProof.Remote.InterfacesOn ThreePool.peerMethods)
@@ -330,7 +344,7 @@ theorem delivered : Required := by
   have y := ThreePool.checkOut
   rw [← invEq] at d
   rw [← outEq] at y
-  exact ⟨ThreePool.certified, ThreePool.lifetime, ThreePool.totalWithPeers,
+  exact ⟨ThreePool.certified, ThreePool.lifetime, IR.Auto.Batch.Timed.FixedNetwork.deployments ThreePool.certified, ThreePool.totalWithPeers,
     ThreePool.totalWithInterfaces, DSL.ThreePool.valid, _, _, _, _,
     _, _, rfl, rfl, ThreePool.Math.Auto.certify d y⟩
 #print axioms delivered
@@ -410,7 +424,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
 
 def build(*, linked=False):
     verify.WORK.mkdir(exist_ok=True)
-    modules = [MODULE, "FormalEVM.DSL.Fixed.Json", "FormalEVM.ThreePool.Solvers"]
+    modules = [MODULE, "FormalEVM.DSL.Fixed.Json", "FormalEVM.ThreePool.Solvers", "FormalEVM.IR.Auto.Batch.FixedNetwork"]
     if linked:
         modules.append("FormalEVM.ThreePool.Linked")
     lake_build.build(*modules)

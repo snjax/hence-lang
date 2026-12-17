@@ -9,9 +9,9 @@ def request (t : Transaction) : Creation.Request := ⟨t.now,t.sender,t.target,0
 
 variable {images : Images} {j next : State} {t : Transaction} {index : Nat}
 
-private theorem effect (kind : t.deploy = some index)
+theorem createEffect (kind : t.deploy = some index)
     (ok : checkTx images j t = .ok next) :
-    ∃ boot image code post gas, images[index]? = some (boot,image) ∧
+    ∃ boot code post gas, images[index]? = some (boot,code) ∧
       Creation.run (boot ++ t.input) (request t) = .created code post gas ∧
       next = Creation.activate t.target code post j.ledger {} := by
   unfold checkTx checkUsing at ok
@@ -20,8 +20,10 @@ private theorem effect (kind : t.deploy = some index)
   rename_i result v path
   repeat' (split at path <;> try contradiction)
   cases path; cases ok
-  rename_i found _ _ code post gas ran _ _ _
-  exact ⟨_,_,_,_,_,found,ran,rfl⟩
+  rename_i found _ _ code post gas ran matched _ _
+  simp at matched
+  rw [← matched.1] at found
+  exact ⟨_,_,_,_,found,ran,rfl⟩
 
 def cleanStart (locked : Domain) (token : Address) (images : Images) :
     List Transaction → Bool
@@ -57,7 +59,7 @@ theorem clearStart (ok : cleanStart locked token images txs = true)
         simp only [kind,Bool.and_eq_true] at ok
         simp [kind] at found
         apply ih ok.2 found
-        obtain ⟨boot,image,code,post,gas,slot,ran,rfl⟩ := effect kind h
+        obtain ⟨boot,code,post,gas,slot,ran,rfl⟩ := createEffect kind h
         by_cases own : token = t.target
         · subst token
           have passed := ok.1

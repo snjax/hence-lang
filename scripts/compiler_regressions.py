@@ -136,7 +136,8 @@ def controls(linked):
     # Build their entry modules even when the example has no recorded history.
     modules.extend(["IR.Auto.Batch.ModelReplay", "IR.Auto.Batch.CompareReplay",
                     "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
-    modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens", "IR.Auto.ServiceEquiv"])
+    modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens", "IR.Auto.ServiceEquiv",
+                    "IR.Auto.Batch.FixedActivation"])
     modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport"])
     probes = ["ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]
@@ -149,7 +150,8 @@ def controls(linked):
         modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.Universal"])
         probes.extend(["ServiceNetwork", "ServiceRoots", "ServiceLeaves", "ServiceSlotPolicy", "ServiceVisits",
                        "ServiceRootAudits", "ServiceProjection", "FundedInputs", "TokenPeers", "JournalTree"])
-        modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity"])
+        modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct",
+                        "IR.Auto.Batch.PairLiquidity"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
         modules.extend(["IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults"])

@@ -1,4 +1,5 @@
 import FormalEVM.IR.Auto.Batch.MixedTokens
+import FormalEVM.IR.Auto.Batch.FixedActivation
 
 /-! Minimal deployment setup for testing activation without the production
     profiles. The same bytecode is deployed twice at distinct addresses. -/
@@ -19,6 +20,18 @@ private def active (txs : List Transaction) (peer := 303) (images := [code]) :=
 
 #guard active [other,deploy]
 #guard active [other,peerCall,deploy]
+
+-- Only the prefix through client creation matters to the network rule.
+-- Its image checks scan opcodes, skipping PUSH data.
+#guard validated [(init,code),(init,code)] [other,deploy,peerCall]
+#guard validated [(init,code),(init,[0x60,0xf0,0])] [other,other,other,other,deploy]
+#guard !validated [(init,code),(init,[0xf0])] [other,deploy]
+#guard !validated [(init,[0xf0]),(init,code)] [other,deploy]
+#guard !validated [(init,code),(init,code)] [other,peerCall,deploy]
+#guard !validated [(init,code),(init,code)] [other]
+#guard !validated [] []
+#print axioms Timed.FixedNetwork.deployments
+#print axioms ProjectReplay.networkFromActivation
 -- An arbitrary suffix cannot repair an incomplete initialization.
 #guard !active [deploy,other]
 #guard !active [other]

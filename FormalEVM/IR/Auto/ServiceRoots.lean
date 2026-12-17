@@ -18,6 +18,15 @@ def Admits (roots : List Bundle.Item) (allowed check : Domain) (j : State) : Lis
       allowed (i.credit j) i.frame ∧ check (i.credit j) i.frame ∧
       ∀ o, run (i.credit j) i.frame = some o → Admits roots allowed check (i.settle j o) rest
 
+theorem Admits.mapDomain {roots : List Bundle.Item} {before after check : Domain} {j : State}
+    {xs : List Request} (h : Admits roots before check j xs)
+    (le : ∀ v f, before v f → after v f) : Admits roots after check j xs := by
+  induction xs generalizing j with
+  | nil => exact trivial
+  | cons i xs ih =>
+    obtain ⟨pay,site,own,ok,cov,rest⟩ := h
+    exact ⟨pay,site,own,le _ _ ok,cov,fun o ran => ih (rest o ran)⟩
+
 def selected (owner : Address) (qs : List RecordedCall) :=
   qs.filter fun q => q.frame.owner == owner
 
