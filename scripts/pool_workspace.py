@@ -123,7 +123,7 @@ def stage(root):
     _seed(root)
 
 
-def specialize(engine, source, folder, create, *, gas=False, trace=None):
+def specialize(engine, source, folder, create, *, gas=False, trace=None, requests=None):
     """The selected bytes are read by the same Lean code as the stock rule.
 
     Regenerate local proof hints from the independent model even on verify.
@@ -170,6 +170,8 @@ def specialize(engine, source, folder, create, *, gas=False, trace=None):
             flags.append("--gas")
         if trace is not None:
             flags.extend(["--replay", trace.absolute()])
+        if requests is not None:
+            flags.extend(["--requests", requests.absolute()])
         output = run("scripts/fem.py", "build" if create else "verify", SOURCE,
                      folder.absolute(), "--engine", engine, *flags)
         report = json.loads(output.splitlines()[-1])

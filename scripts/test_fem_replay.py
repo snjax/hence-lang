@@ -28,6 +28,12 @@ def flags(work):
             reject="requires --trust native")
     fem(work, *args, "three-pool-linked", "--trust", "native", "--replay", POOL,
         "--compare", reject="--compare requires")
+    requests = work / "calls.json"
+    requests.write_text('[{"output":"0x"}]')
+    fem(work, *args, "three-pool-linked", "--requests", requests, reject="--requests requires")
+    fem(work, *args, "market-slices", "--requests", requests, "--replay", MARKET, reject="--requests requires")
+    fem(work, "build", THREE, out, "--engine", "three-pool-linked", "--trust", "native", "--replay", POOL,
+        "--requests", requests, reject="--requests expects only")
     # Freeze only inputs belonging to the selected policy. A directory without
     # V1 is sufficient for plain replay, but must fail if comparison is required.
     folder = snapshot_trace("market", MARKET, work / "detached", False)
@@ -61,8 +67,12 @@ def specialization(work):
         invoke.return_value.returncode = 0
         invoke.return_value.stdout = "{}"
         replay("three-pool-linked", SOURCE, work / "package", True, gas=True, trace=detached)
-    inner = invoke.call_args.args[0]
-    assert inner[-5:] == ["--trust", "native", "--gas", "--replay", detached.absolute()]
+        inner = invoke.call_args.args[0]
+        assert inner[-5:] == ["--trust", "native", "--gas", "--replay", detached.absolute()]
+        requests = work / "frozen.json"
+        replay("three-pool-linked", SOURCE, work / "package", True, trace=detached, requests=requests)
+        inner = invoke.call_args.args[0]
+        assert inner[-4:] == ["--replay", detached.absolute(), "--requests", requests.absolute()]
 
 
 def check(report, folder, market, compare):

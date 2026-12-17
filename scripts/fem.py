@@ -412,6 +412,9 @@ def main():
             cmd.add_argument("--replay", type=Path, default=argparse.SUPPRESS, metavar="DIR",
                              help="check Cancun receipts and exact gas on market, market-slices or three-pool-linked "
                                   "with --trust native")
+            cmd.add_argument("--requests", type=Path, default=argparse.SUPPRESS, metavar="JSON",
+                             help="three-pool-linked with --replay: execute additional frame inputs "
+                                  "from activation without expected results or child receipts")
             cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,
                              help="for market and market-slices with --replay, also check the historical V1 run and prefix costs")
             cmd.add_argument("--history", type=Path, default=argparse.SUPPRESS,
@@ -541,6 +544,9 @@ def main():
         args.rules = args.rules[0]
     if getattr(args, "replay", None) is not None and args.engine not in ("market", "market-slices", "three-pool-linked"):
         parser.error("--replay requires --engine market, market-slices or three-pool-linked")
+    if getattr(args, "requests", None) is not None and (
+            args.engine != "three-pool-linked" or not getattr(args, "replay", None)):
+        parser.error("--requests requires --engine three-pool-linked with --replay DIR")
     if getattr(args, "compare", False) and (args.engine not in ("market", "market-slices") or not getattr(args, "replay", None)):
         parser.error("--compare requires market or market-slices with --replay DIR")
     if getattr(args, "history", None) is not None and args.engine != "market-slices":

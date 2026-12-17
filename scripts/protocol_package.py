@@ -102,8 +102,9 @@ def snapshot_trace(engine, directory, target, compare):
     return target
 
 
-def linked_pool(source, folder, create, *, gas=False, trace=None):
+def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None):
     import verify_three_pool as pool
+    requests = pool.read_requests(requests) if requests is not None else None
     names = ("curve_lp.runtime.hex", "token.runtime.hex")
     files = pool.prepare(source, folder, export=create, linked=True, extra=names)
     if create:
@@ -113,13 +114,13 @@ def linked_pool(source, folder, create, *, gas=False, trace=None):
     history = pool.receipts(trace) if trace is not None else None
     if history is not None:
         pool.build_replay()
-    files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history)
+    files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history, requests=requests)
     lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
     report = dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
                   runtimeSHA256={"lp": lp, "coins": [coin] * 3},
                   sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
     if history is not None:
-        report["replay"] = pool.replay_report(history, trust)
+        report["replay"] = pool.replay_report(history, trust, requests)
     if gas:
         import three_pool_gas
         # Bind all three images to the exact replay snapshot. Never reopen
@@ -137,7 +138,10 @@ def linked_pool(source, folder, create, *, gas=False, trace=None):
     return report
 
 
-def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False, model=False):
+def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False, model=False,
+           requests=None):
+    if requests is not None and (trace is None or engine != "three-pool-linked"):
+        raise ValueError("--requests requires --engine three-pool-linked with --replay DIR")
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
@@ -147,12 +151,12 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         # The delivery still proves equality to the unmodified input AST.
         if (n, d) != pool.parse_rate(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
             from pool_workspace import specialize
-            return specialize(engine, source, folder, create, gas=gas, trace=trace)
+            return specialize(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
         if not (source / "Contract.lean").exists():
             for name, data in pool.approved(pool.APPROVED).items():
                 if name != pool.RATE:
                     (source / name).write_bytes(data)
-        report = replay_reference(engine, source, folder, create, gas=gas, trace=trace)
+        report = replay_reference(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
         report["lpRate"] = {"numerator": n, "denominator": d}
         return report
     return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare,
@@ -160,9 +164,9 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
 
 
 def replay_reference(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False,
-                     model=False):
+                     model=False, requests=None):
     if engine == "three-pool-linked":
-        return linked_pool(source, folder, create, gas=gas, trace=trace)
+        return linked_pool(source, folder, create, gas=gas, trace=trace, requests=requests)
     if engine == "market-slices":
         from verify_market_entry import run
         return run(source, folder, export=create, history=history, trace=trace, compare=compare)
@@ -198,6 +202,7 @@ def perform(args):
     gas = getattr(args, "gas", False)
     history = getattr(args, "history", None)
     trace = getattr(args, "replay", None)
+    requests = getattr(args, "requests", None)
     compare = getattr(args, "compare", False)
     if trace is not None and engine not in ("market", "market-slices", "three-pool-linked"):
         raise ValueError("--replay requires --engine market, market-slices or three-pool-linked")
@@ -208,7 +213,7 @@ def perform(args):
             raise ValueError("--history requires --engine market-slices")
         from verify_market import bounded
         history = bounded(history, 1000000)
-    supported = {"source", "command", "engine", "package", "trust", "gas", "history", "replay", "compare"}
+    supported = {"source", "command", "engine", "package", "trust", "gas", "history", "replay", "compare", "requests"}
     for name, value in vars(args).items():
         if name not in supported and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
@@ -234,7 +239,12 @@ def perform(args):
             (source / name).write_bytes(data)
         if trace is not None:
             trace = snapshot_trace(engine, trace, source / "receipts", compare)
-        options = dict(gas=gas, history=history, trace=trace, compare=compare, model=model)
+        if requests is not None:
+            from verify_market import bounded
+            raw = bounded(requests, 4 * 1024 * 1024)
+            requests = source / "requests.json"
+            requests.write_bytes(raw)
+        options = dict(gas=gas, history=history, trace=trace, compare=compare, model=model, requests=requests)
         if create:
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:

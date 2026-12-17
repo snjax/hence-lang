@@ -104,6 +104,10 @@ def inputs(work, package, rows):
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
     assert "JournalReplay.Linked boot body" in proof.read_text()
     assert "JournalReplay.Eligible deployment journalKeys journalInputs" in proof.read_text()
+    cli = fem(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
+              "--replay", work, "--requests", path)["replay"]
+    assert cli["journals"]["inputs"] == extra
+    assert cli["certificateSHA256"] == report["certificateSHA256"]
 
 
 def test(work, package):

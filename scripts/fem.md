@@ -106,12 +106,23 @@ python3 scripts/fem.py verify .work/Edited .work/Issued --engine market-slices -
 
 Отдельная проверка `JournalReplay.divergence` сопоставляет ответы, события и состояние с DSL пула и LP. В случае `set_name` проверяются запрос токена и ответ пула. Даже если вызов отменён, его внутреннее исполнение проверяется. Расхождение или неподдерживаемый вход, например неканоническая строка, оставляет список без сертификата. Это вычислительная проверка конкретной последовательности. Для другого списка её нужно повторить.
 
-Для проверки другой последовательности можно использовать `--requests` в отдельном скрипте. Следующая команда проверяет стандартную историю и от той же границы после первых пяти развёртываний исполняет один дополнительный сценарий. В нём прямой запрос `name()` идёт к LP до передачи полномочий пулу.
+Команды `fem build` и `fem verify` принимают `--requests` вместе с `--replay` для профиля `three-pool-linked`. Следующая команда проверяет стандартную историю и от той же границы после первых пяти развёртываний исполняет один дополнительный сценарий. В нём прямой запрос `name()` идёт к LP до передачи полномочий пулу.
 
 ```sh
 cat >.work/requests.json <<'JSON'
 [{"from":"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266","to":"0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9","input":"0x06fdde03","frameGas":400000,"timestamp":1700000060,"keep":true}]
 JSON
+python3 scripts/fem.py build FormalEVM/DSL/ThreePool .work/LinkedInputs \
+  --engine three-pool-linked --trust native \
+  --replay bench/results/three_pool --requests .work/requests.json
+python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/LinkedInputs \
+  --engine three-pool-linked --trust native \
+  --replay bench/results/three_pool --requests .work/requests.json
+```
+
+Для сохранения самого доказательства в отдельном файле используй тот же список входов.
+
+```sh
 python3 scripts/verify_three_pool.py FormalEVM/DSL/ThreePool .work/PoolInputs \
   --export --link-peers .work/Inputs.lean --native-images \
   --replay bench/results/three_pool --requests .work/requests.json
