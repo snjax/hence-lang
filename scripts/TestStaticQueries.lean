@@ -1,11 +1,17 @@
 import FormalEVM.CurveLP.Code
 import FormalEVM.CurveLP.Replay
 import FormalEVM.ThreePool.Code
+import FormalEVM.IR.Auto.Batch.QueryNetwork
 
 /-! Exercise the real LP and pool images. Only concrete frame replay opts
 into bounded writers. The local selector profile remains unchanged. -/
 namespace TestStaticQueries
 open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+
+-- Both computed jumps and skipped PUSH data use the interpreter's instruction scanner.
+#guard Query.only CurveLP.code && !World.Execution.Coverage.localOnly CurveLP.code
+#guard Query.only [0x61,0xf1,0xf4,0xfa]
+#guard !Query.only [0x60,0xfa,0xf1] && !Query.only [0xfa,0xf4] && !Query.only [0xff]
 
 private def localModel := CurveLP.Replay.model 2 []
   "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0

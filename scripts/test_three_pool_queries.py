@@ -74,6 +74,10 @@ def test(work, package):
     cmd = ("verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native", "--replay", work)
     replay = fem(work, *cmd)["replay"]
     lp = replay["lpModel"]
+    assert replay["journals"]["queries"] == dict(
+        theorem="ProjectReplay.QueriesFromActivation", provider="lp", selectors="all", scan="Query.only",
+        scope="every direct LP call after any admitted prefix",
+        result=["Gate.Intact", "readOnly subtree", "pool StrictStep"], includesReverts=True, model="pool")
     mixed = replay["activation"]["interleaved"]
     assert lp["methods"] == 14 and lp["queries"]["visits"] == 3 and lp["excluded"] == []
     assert mixed["lp"] == "ABI selectors except set_name"

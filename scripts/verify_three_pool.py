@@ -89,7 +89,7 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
-                     "FormalEVM.IR.Auto.Batch.FixedBooks")
+                     "FormalEVM.IR.Auto.Batch.FixedBooks", "FormalEVM.IR.Auto.Batch.QueryNetwork")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -173,6 +173,11 @@ def replay_report(history, trust):
                     contracts=["pool", *ROLES], requires=["Request.payable", "directEntry", "Coverage.Ordinary"],
                     result=["driveJournal", "order", "codePreserved", "FixedNetwork.Path", "Exact", "DSL.Fixed.History"],
                     model="pool", includesDiscarded=True,
+                    queries=dict(theorem="ProjectReplay.QueriesFromActivation",
+                                 provider="lp", selectors="all", scan="Query.only",
+                                 scope="every direct LP call after any admitted prefix",
+                                 result=["Gate.Intact", "readOnly subtree", "pool StrictStep"],
+                                 includesReverts=True, model="pool"),
                     books=dict(theorem="ProjectReplay.BooksFromActivation", tokens=list(ROLES[1:]),
                                keys="direct and nested frames of each journal", requires="Token.separated"))
     return dict(**history.report(), activation=activation, lpModel=lp, journals=journals,
@@ -242,6 +247,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     ThreePool.effects [(init1,image1),(init2,image2)] trace0 roots ∧
   ProjectReplay.NetworkFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots ∧
+  ProjectReplay.QueriesFromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress lpImage ∧
   ProjectReplay.BooksFromActivation boot body [(init1,image1),(init2,image2)] trace0 books ∧
   ProjectReplay.TokenAccounting boot body [(init1,image1),(init2,image2)] trace0 roots books ∧
   ProjectReplay.ProfileAccounting boot body [(init1,image1),(init2,image2)] trace0 roots lpAddress CurveLP.External.core ∧
@@ -286,11 +293,13 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
         (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
-    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
     native_decide
+  · exact IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals
+      (by native_decide) (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.booksFromActivation (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present
@@ -310,6 +319,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
 """
     proof += initialized("writable", "d.live", "    ")
     return ("import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.FixedBooks\n"
+            "import FormalEVM.IR.Auto.Batch.QueryNetwork\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
 
 

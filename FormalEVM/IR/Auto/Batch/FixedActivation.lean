@@ -19,7 +19,7 @@ def creationPrefix : List Transaction → Bool
 def validated (images : Images) (txs : List Transaction) :=
   creationPrefix txs && images.all (fun i => Coverage.accepts i.2)
 
-private theorem checkedCode (checked : validated images txs = true)
+theorem checkedCode (checked : validated images txs = true)
     (found : locateFrom images j txs = some d)
     (covered : ∀ a, Coverage.accepts (j.ledger.code a) = true) :
     ∀ a, Coverage.accepts (d.peers.code a) = true := by
