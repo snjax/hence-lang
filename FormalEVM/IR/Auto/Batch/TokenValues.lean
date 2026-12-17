@@ -195,7 +195,7 @@ private theorem checkedReplay {d : Endpoint σ} {a : σ} {mode : Mode σ}
       cases tr with
       | nil => exact ⟨[],r,path,output,change,by rw [observed]; exact .done⟩
       | cons => contradiction
-    | rejected => cases tr <;> simp [DSL.Fixed.Flow.replay] at path
+    | rejected | explained => cases tr <;> simp [DSL.Fixed.Flow.replay] at path
     | staticViolation _ _ ex =>
       cases Option.some.inj (actual.symm.trans ex)
       contradiction

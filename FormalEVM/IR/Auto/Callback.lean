@@ -84,7 +84,7 @@ theorem Classification.reentry (h : Classification p ds gs encode j a f guarded)
       | staticViolation _ _ failure =>
         cases Option.some.inj (actual.symm.trans failure)
         exact .inl rfl
-      | rejected bill | returned _ _ bill =>
+      | rejected bill | explained _ bill | returned _ _ bill =>
         obtain ⟨_,_,charge⟩ := bill
         exact quiet charge
 

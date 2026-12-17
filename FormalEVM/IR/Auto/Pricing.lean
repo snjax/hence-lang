@@ -53,6 +53,8 @@ inductive Metered (j : State) (f : World.Frame) (acts : Bool) :
   | returned (r : DSL.Fixed.Result σ) (t : State)
       (bill : Billed j f t (.returned (payload r.values))) : Metered j f acts (.done r)
   | rejected (bill : Billed j f j (.reverted [])) : Metered j f acts .fail
+  | explained (msg : DSL.Fixed.Reason) (bill : Billed j f j (.reverted msg.encode)) :
+      Metered j f acts (.reason msg)
   | staticViolation {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)} (write : acts = true) (ro : f.readOnly = true)
       (failure : run j f = some ⟨j,.exception,0,[]⟩) : Metered j f acts prog
 
