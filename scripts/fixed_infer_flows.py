@@ -58,11 +58,17 @@ def suggest(rows, slots, account, *, fields=None, distinct=()):
                              liquidity=tuple(liquidity), complete_flows=True)
 
 
-def from_source(path, *, fields=None, distinct=()):
+def prepare(path, *, fields=None, distinct=()):
     views.validate("explain", path, None, None)
     program = path.read_text()
     views.build_modules(*views.MIXED, *views.address_modules(program))
-    result, (slots, account) = views.propose(views._prelude(path.stem, program), path.stem, flow_names=True)
+    source = views._prelude(path.stem, program)
+    result, (slots, account) = views.propose(source, path.stem, flow_names=True)
     if len(slots) != result[0]["width"]:
         raise ValueError("inferred layout length differs from constructor")
-    return suggest(result[-1], slots, account, fields=fields, distinct=distinct)
+    rules = suggest(result[-1], slots, account, fields=fields, distinct=distinct)
+    return rules, views.Proposal(path.stem, source, result)
+
+
+def from_source(path, *, fields=None, distinct=()):
+    return prepare(path, fields=fields, distinct=distinct)[0]

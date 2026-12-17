@@ -524,6 +524,22 @@ python3 -B scripts/verify_pair_bundle.py examples/fixed/SharePool.lean .work/Sha
 
 Для проверки в Anvil запусти `python3 -B scripts/test_share_pool_funding.py .work/ShareFunded`, подставив каталог результата с `RoleLink.lean`. Тест передаёт каждому из семи методов ровно указанный бюджет и сверяет вложенные вызовы, события и остатки с ожидаемыми значениями.
 
+## Автоматический вывод правил для пула
+
+В [PoolInferred.json](PoolInferred.json) и [MarketInferred.json](MarketInferred.json) достаточно указать `"rules": {"infer": true}`. Первый пул ведёт таблицу долей, второй использует внешний LP-токен. Компилятор извлекает роли и параметры из объявлений состояния, аргументов и зависимостей между внешними вызовами. Имена методов и позиции полей могут меняться.
+
+```sh
+python3 -B scripts/fem.py explain examples/fixed/PoolInferred.json --engine project
+python3 -B scripts/fem.py build examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
+python3 -B scripts/fem.py verify examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
+```
+
+В `explain` можно проверить коэффициент обмена и поля для каждой операции. В `project.json` они записаны вместе с `flowCoverage`. В `Linked.lean` [CompleteFlows](../../FormalEVM/IR/Auto/Batch/FlowCoverage.lean) сопоставляет каждой точке входа группы `sequence` из сертификата байткода ровно одно правило. Для двух примеров это пять методов — первичный выпуск, внесение и снятие ликвидности, обмен в обе стороны. Локальные операции и запросы чтения проверяются отдельно. Если метод с платежами не распознан, сборка останавливается.
+
+Если заменить 997 на 996 в формуле, инструмент предложит новое значение. Чтобы зафиксировать независимое требование, добавь в манифест `"checks": {"policy": {"rules": "SharePool.rules"}}` для SharePool. Тогда Lean дополнительно проверит исходную ставку 997/1000 на тех же байтах. Для внешнего LP-токена используй [LiquidityMarket.peers.rules](LiquidityMarket.peers.rules).
+
+Примеры с выводом правил не задают область ключей разрешений. Для произвольной истории прямых вызовов без передачи ETH и расчёта комиссии сети доказано соответствие проекций состояния модели либо коллизия разных ключей хранения. Для исключения коллизий на конкретных парах можно задать области по образцу [Pool.json](Pool.json).
+
 ## Сборка пула и токенов одной командой
 
 В [Market.json](Market.json) поле `client` указывает на [пул](LiquidityMarket.lean), а `providers` на [Token](Token.lean). Имена ролей берутся из [правил](LiquidityMarket.peers.rules). Для `coinX`, `coinY` и `shares` компилятор один раз строит исполняемый код токена. При развёртывании понадобятся три экземпляра с разными адресами и собственными балансами.

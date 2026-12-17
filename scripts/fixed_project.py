@@ -1,6 +1,6 @@
 """Build and verify one Fixed client with one or more local token images."""
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -29,6 +29,7 @@ class Project:
     checks: dict
     history: fixed_project_history.Workload | fixed_project_replay.InputReplay | None = None
     guided: bool = False
+    proposal: views.Proposal | None = field(default=None, compare=False, repr=False)
 
     @property
     def roles(self):
@@ -161,11 +162,12 @@ def read(source):
     def scope(key, obj):
         return fixed_pair_scope.read_link(path(obj[key])) if key in obj else None
 
+    proposal = None
     if isinstance(spec["rules"], dict):
         if spec["rules"].keys() != {"infer"} or spec["rules"]["infer"] is not True:
             raise ValueError("rules must be a file or an object with infer=true")
-        from fixed_infer_flows import from_source
-        rules = from_source(path(spec["client"]))
+        from fixed_infer_flows import prepare
+        rules, proposal = prepare(path(spec["client"]))
     else:
         rules = link.read_rules(path(spec["rules"]))
     providers = spec["providers"]
@@ -254,7 +256,8 @@ def read(source):
         hints = automatic_profiles(guided, minimax=minimax, compact=compact, entry=entry, guard=guard,
                                    memory=memory, packed=packed, stack=stack, sized=sized, latest=latest,
                                    paired_client=latest and views.pair_layout(paths[0].read_text()))
-    return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided, **primary)
+    return Project(paths, indices, profiles=hints, checks=checks, history=history, guided=guided,
+                   proposal=proposal, **primary)
 
 
 def same_obligations(a, b):
@@ -331,6 +334,8 @@ def generate_many(sources, trust, *, extra_modules=()):
     def generate(plan, i, path, program):
         forecasts = {}
         options = generation_options(plan, i, forecasts)
+        if i == 0 and plan.proposal is not None:
+            options["proposal"] = plan.proposal
         files = views.generate_package("build", path, None, trust, program, mixed_built=True, **options)
         return (program, path.stem, files), forecasts.get(i)
 

@@ -256,6 +256,9 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_local_moves.py")
         run(sys.executable, "-B", "scripts/test_fixed_dialogue.py")
         run(sys.executable, "-B", "scripts/test_fixed_product_roles.py")
+        for topic in ("product", "liquidity", "flows"):
+            subprocess.run([sys.executable, "-B", f"scripts/test_fixed_infer_{topic}.py"],
+                           env={**os.environ, "FIXED_LEAN": "1"}, check=True)
         run(sys.executable, "-B", "scripts/test_fixed_pair_flows.py")
         run(sys.executable, "-B", "scripts/test_pair_replay.py")
         run(sys.executable, "-B", "scripts/test_fixed_link_scope.py")

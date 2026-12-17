@@ -21,7 +21,8 @@ MODULES = (*fixed_roles.MODULES, "IR.Auto.Batch.PairVisitScope", "IR.Auto.Batch.
 
 
 def dependencies(rules):
-    inferred = ("IR.Auto.Batch.FlowCoverage",) if rules and rules.complete_flows else ()
+    # Variant callers can request the common dependencies with a bool.
+    inferred = ("IR.Auto.Batch.FlowCoverage",) if getattr(rules, "complete_flows", False) else ()
     return MODULES + inferred + (("IR.Auto.Batch.PairFlow", "IR.Auto.Batch.PairScopedProvider",
                        "IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairSupply",
                        "IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults") if rules else ())

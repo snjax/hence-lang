@@ -2,6 +2,7 @@
 import argparse
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 import json
 import os
 import re
@@ -727,7 +728,20 @@ def indexed_finite(updates):
                for row in updates.rows.values())
 
 
-def generate_package(action, path, directory, trust, program, *, mixed_built=False,
+@dataclass(frozen=True)
+class Proposal:
+    """One local elaboration shared by inference and compilation within a build."""
+    namespace: str
+    source: str
+    result: tuple
+
+    def load(self, source, namespace):
+        if (namespace, source) != (self.namespace, self.source):
+            raise ValueError("client source changed after flow inference")
+        return deepcopy(self.result)
+
+
+def generate_package(action, path, directory, trust, program, *, mixed_built=False, proposal=None,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False, workload=None,
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                      fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False,
@@ -797,7 +811,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                     arithmetic="DSL.Fixed.Arithmetic" in shared,
                                     allow_constructor_suffix=allow_constructor_suffix,
                                     expected_calls=expected_calls, call_weights=call_weights)
-    plan, getters, updates, methods, abi, remotes, sends, calls = propose(source, path.stem)
+    get_plan = proposal.load if proposal is not None else propose
+    plan, getters, updates, methods, abi, remotes, sends, calls = get_plan(source, path.stem)
     if workload is not None:
         stats = workload(methods)
         expected_calls = stats["expected_calls"]
