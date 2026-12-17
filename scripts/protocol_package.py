@@ -222,9 +222,11 @@ def perform(args):
         if policy:
             raise ValueError(f"{engine} requires --trust native")
         raise ValueError(f"{engine} uses kernel replay only, omit --trust")
-    print(f"Profile  {engine} ({PROTOCOLS[engine]})", flush=True)
+    description = ("Market.ModelDelivery for equivalent DSL sources, recorded calls and separated storage"
+                   if model else PROTOCOLS[engine])
+    print(f"Profile  {engine} ({description})", flush=True)
     print(f"Trust    {policy or 'kernel'}", flush=True)
-    files = selected(engine, args.source, model=model or args.command == "explain")
+    files = selected(engine, args.source, model=model)
     if args.command == "explain":
         return explain(engine, files)
     target = args.package.absolute()

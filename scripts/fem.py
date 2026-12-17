@@ -411,7 +411,10 @@ def main():
                             ("verify", "check an existing package against the approved source")):
         cmd = actions.add_parser(name, help=help_text)
         cmd.add_argument("source", type=Path, help=".fem file, bundle manifest or explicit protocol directory")
-        if name != "explain":
+        if name == "explain":
+            cmd.add_argument("--trust", choices=("native",), default=argparse.SUPPRESS,
+                             help="market only: check equivalent DSL sources. Omit for byte-exact reference sources.")
+        else:
             cmd.add_argument("package", type=Path, help="package directory")
             cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="enable native Lean evaluation and optionally one SMT solver for auto. "
@@ -563,6 +566,8 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
+    if args.command == "explain" and getattr(args, "trust", None) and args.engine != "market":
+        parser.error("explain --trust native requires --engine market")
     if getattr(args, "rules", None) is not None:
         if len(args.rules) != 1:
             parser.error("specify --rules only once")

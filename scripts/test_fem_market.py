@@ -94,16 +94,34 @@ def main():
         for name, data in original.items():
             (source / name).write_bytes(data)
         strict = ("explain", source, "--engine", "market")
-        reference = fem(cwd, *strict).split("Methods  ")[1].strip()
+        original_profile = fem(cwd, *strict)
+        assert "Market.Delivery" in original_profile and "Trust    kernel" in original_profile
+        reference = original_profile.split("Methods  ")[1].strip()
         # Check each file independently, so one mismatch cannot mask a missing check.
         for name, data in changed.items():
             assert data != original[name], name
             (source / name).write_bytes(data)
-            fem(cwd, *strict, reject=True)
+            assert f"requires the reference {name}" in fem(cwd, *strict, reject=True)
             (source / name).write_bytes(original[name])
 
+        native = (*strict, "--trust", "native")
+        lp, exchange, actions = market.SOURCES
+        for name in (lp, exchange):
+            (source / name).write_bytes(changed[name])
+        # Neither a neighbouring Lean file nor DSL bytes are executable input.
+        marker = cwd / "ran"
+        script = f'#eval IO.FS.writeFile "{marker}" "unexpected"\n'.encode()
+        (source / "Certificate.lean").write_bytes(script)
+        explained = fem(cwd, *native)
+        assert "Market.ModelDelivery" in explained and "Trust    native" in explained
+        assert explained.split("Methods  ")[1].strip() == reference
+        (source / actions).write_bytes(original[actions] + b"\n" + script)
+        fem(cwd, *native, reject=True)
+        assert not marker.exists()
+        (source / "Certificate.lean").unlink()
         for name, data in changed.items():
             (source / name).write_bytes(data)
+        assert "Different Exchange model" in fem(cwd, *native, reject=True)
         flags = ("--engine", "market-slices")
         explanation = fem(cwd, "explain", source, *flags)
         assert "PARTIAL" in explanation and explanation.split("Methods  ")[1].strip() == reference
@@ -135,7 +153,7 @@ def main():
         mismatch = changed[exchange.name].replace(b"recipient != self && ", b"")
         assert mismatch != changed[exchange.name]
         reject_unlinked_sources({**changed, exchange.name: mismatch}, original_actions)
-        print("Checked reference sources, moved predicates, renamed prices, edited floor and seven source rejections", flush=True)
+        print("Checked kernel and native market profiles, inert input, moved predicates, renamed prices and edited floor", flush=True)
         if options.explain_only:
             return
 

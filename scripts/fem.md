@@ -76,7 +76,9 @@ python3 scripts/fem.py verify FormalEVM/DSL/ThreePool .work/PoolTrace --engine t
 
 Отдельная теорема `interleaved.slotPolicy` позволяет исключить из истории вызов через другой контракт, если доказано, что он сохраняет постоянные слоты. Это применимо к котировке или обмену при выполнении условий метода. Для `setup`, перевода долей и изменения ликвидности такой гарантии нет.
 
-У профиля `market` есть два режима. Проверка в ядре Lean требует исходные три файла без изменений. С `--trust native` можно переименовать локальные переменные и внутренние переходы или перенести переход в другой файл. В методах расширения и в `receive` разрешены перестановки и повторы соседних чистых проверок с одинаковым пустым отказом. Вызов, запись, отправка ETH или проверка с именованной ошибкой прерывают такой блок.
+У профиля `market` есть два режима. Команды `explain`, `build` и `verify` по умолчанию требуют побайтового совпадения всех трёх файлов с эталонами. С `--trust native` можно переименовать локальные переменные и внутренние переходы или перенести переход в другой файл. В методах расширения и в `receive` разрешены перестановки и повторы соседних чистых проверок с одинаковым пустым отказом. Вызов, запись, отправка ETH или проверка с именованной ошибкой прерывают такой блок.
+
+У команды `explain` флаг `--trust native` доступен только с `--engine market`. Она проверяет эквивалентность модели и показывает будущий профиль `Market.ModelDelivery`. Для проверки байткода и получения сертификата запусти `build` с теми же флагами. Lean получает три файла `.fem` как списки байтов и использует локальные модули проекта. Файлы Lean из каталога входных данных не исполняются.
 
 [Market.ModelDelivery](../FormalEVM/Market/Equivalent.lean) связывает три исходных файла с обоими образами и исходной теоремой о допустимых историях. [Проверка эквивалентности](../FormalEVM/IR/Auto/ServiceEquiv.lean) охватывает ABI, выбор метода, план исполнения при любых ответах внешних контрактов и множество допустимых конечных состояний. Сборка генерирует оба образа заново. Повторная проверка получает байты из пакета и проверяет их независимо от компилятора.
 
@@ -376,6 +378,7 @@ cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.fem .work/Edite
 sed -i 's/move(/reallocate(/g' .work/Edited/LiquidityToken.fem
 sed -i 's/numerator/dividend/g' .work/Edited/Exchange.fem
 sed -i 's/inputPrice(/quoteIn(/g' .work/Edited/{Exchange,ExchangeActions}.fem
+python3 scripts/fem.py explain .work/Edited --engine market --trust native
 python3 scripts/fem.py build .work/Edited .work/Renamed --engine market --trust native
 python3 scripts/fem.py verify .work/Edited .work/Renamed --engine market --trust native
 sed -i 's/addLiquidity/issueUnits/g' .work/Edited/ExchangeActions.fem

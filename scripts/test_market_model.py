@@ -48,7 +48,8 @@ def main():
         rejected(lambda: market.check(bad, model=True), "native_decide")
         for name in market.SOURCES:
             (source / name).write_bytes(bad[name])
-        fem(work, "explain", source, "--engine", "market", reject="Different Exchange model")
+        fem(work, "explain", source, "--engine", "market", reject=f"reference {base}")
+        fem(work, "explain", source, "--engine", "market", "--trust", "native", reject="Different Exchange model")
         rejected(lambda: market.check({**files, "runtime.hex": b"0x00\n"}, model=True),
                  "Type mismatch")
         print("Lean rejected a divergent linked formula and a different runtime")
