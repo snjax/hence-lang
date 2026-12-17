@@ -4,6 +4,8 @@ from hashlib import sha256
 import io
 import re
 
+from fixed_project_history import Workload, transaction_access
+
 
 def _hex(value, width=None):
     if (not isinstance(value, str) or not re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", value)
@@ -49,6 +51,7 @@ def _call(row):
 
 
 def _child(row, *, allow_exhaustion=False):
+    transaction_access(row, child=True)
     kind = ".staticCall" if row["type"] == "STATICCALL" else ".call 0"
     return f"⟨{kind}, {_call(row)}, {_exit(row, allow_exhaustion=allow_exhaustion)}⟩"
 
@@ -74,7 +77,8 @@ def _transaction(t, roles, used):
         deploy, result = "none", _exit(t, allow_exhaustion=exhausted)
     logs = ", ".join(map(_log, t["logs"]))
     children = ", ".join(_child(c, allow_exhaustion=client) for c in t["children"])
-    return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {now}, {result}, [{logs}], [{children}]⟩"
+    access = transaction_access(t)
+    return f"⟨{deploy}, {_call(t)}, {limit}, {used}, {now}, {result}, [{logs}], [{children}], {access}⟩"
 
 
 def gas_column(data, name, count):
@@ -298,7 +302,6 @@ class CreationReplay(Replay):
 
     def __init__(self, rows, client, fields, indices, digest):
         from collections import Counter
-        from fixed_project_history import Workload
         roles = {**dict(zip(fields, indices, strict=True)), client: 0}
         if not isinstance(rows, list) or len(rows) != len(roles):
             raise ValueError("expected one deployment per role, client last")

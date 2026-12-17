@@ -260,6 +260,49 @@ class TestProject(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replay._transaction(stopped | change, history.roles, 30000)
 
+    def test_receipt_access_lists(self):
+        from verify_three_pool import receipts
+        old = receipts(ROOT / "bench/results/three_pool")
+        rows = old.workload.trace
+        create = rows[0]
+        call = next(t for t in rows if t["children"])
+        self.assertEqual((create["type"], call["type"]), ("CREATE", "CALL"))
+        entry = dict(address=f"0x{27:040x}", storageKeys=[f"0x{k:064x}" for k in (8, 0, 8)])
+        access = [entry, dict(address=entry["address"], storageKeys=[])]
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            shutil.copyfile(ROOT / "bench/results/three_pool/gas.tsv", folder / "gas.tsv")
+
+            def parse():
+                (folder / "history.jsonl").write_text("\n".join(map(json.dumps, rows)))
+                return receipts(folder)
+
+            # Test the receipt encoder, not the EVM gas check on a changed transaction.
+            for tx in (create, call):
+                tx["accessList"] = []
+            self.assertEqual(parse().steps, old.steps)
+            for tx in (create, call):
+                tx["accessList"] = access
+            changed = parse()
+            self.assertEqual(changed.workload.requests, old.workload.requests)
+            self.assertNotEqual(changed.workload.digest, old.workload.digest)
+            for tx in (create, call):
+                i = tx["index"] - 1
+                self.assertTrue(old.steps[i].endswith(", []⟩"))
+                self.assertEqual(changed.steps[i], old.steps[i][:-3] + "[(27, [8, 0, 8]), (27, [])]⟩")
+                for bad in (None, {}, [dict(entry, storageKeys=[True])], [dict(entry, address="0xaa")],
+                            [dict(entry, storageKeys=["0x00"])], [dict(entry, extra=0)]):
+                    tx["accessList"] = bad
+                    with self.assertRaisesRegex(ValueError, "access"):
+                        parse()
+                tx["accessList"] = access
+            for bad in ([], access, None):
+                call["children"][0]["accessList"] = bad
+                with self.assertRaisesRegex(ValueError, "child"):
+                    parse()
+                with self.assertRaisesRegex(ValueError, "child"):
+                    project.fixed_project_replay._transaction(call, old.workload.roles, 30000)
+
     def test_history(self):
         plan = project.read(GUIDED)
         observed = plan.history

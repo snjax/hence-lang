@@ -6,6 +6,7 @@ import json
 import re
 
 import fixed_pair_scope
+import gas_meter
 from verify import unique
 
 
@@ -39,6 +40,15 @@ class Workload:
                                   for q in requests))
 
 
+def transaction_access(row, *, child=False):
+    """Only the transaction envelope pays for (and seeds) an access list."""
+    if "accessList" not in row:
+        return []
+    if child:
+        raise ValueError("accessList is forbidden on child frames")
+    return gas_meter.access_list(row["accessList"])
+
+
 def read(path, client, fields, indices, *, static_from=()):
     if not isinstance(client, str) or not client or client in fields:
         raise ValueError("history.clientRole must be distinct from provider roles")
@@ -55,6 +65,7 @@ def read(path, client, fields, indices, *, static_from=()):
     def frame(row, parent=None):
         if not isinstance(row, dict) or not {"type", "from", "to", "input", "value"} <= row.keys():
             raise ValueError("missing history frame fields")
+        transaction_access(row, child=parent is not None)
         target = row["to"]
         if not isinstance(target, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", target):
             raise ValueError("expected 20-byte history destination")

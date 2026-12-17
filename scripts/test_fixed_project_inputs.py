@@ -78,6 +78,7 @@ def fast(source, journal, oracle):
         raise AssertionError(data[:400])
 
     for idx, change in ((0, dict(output="runtime")), (1, dict(to=rows[0]["to"])),
+                        (0, dict(accessList=[])), (i, dict(accessList=[])),
                         (i, dict(gasUsed=0)), (i, dict(output="0x")), (i, dict(children=[])),
                         (i, {"from": rows[0]["to"]}), (i, dict(timestamp=True)), (i, dict(gasLimit=-1)),
                         (i, dict(role="unused")), (i, dict(input="0x0"))):
