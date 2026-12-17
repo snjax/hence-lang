@@ -1,5 +1,5 @@
 import FormalEVM.DSL.Required
-import FormalEVM.World.Footprint
+import FormalEVM.DSL.Footprint
 
 namespace FormalEVM.DSL.Contract
 
@@ -26,9 +26,9 @@ private theorem scalar_key {e : Expr} {c : Context} {field : String}
   exact h
 
 private theorem skips_sound {field : String} {r : Rule} (h : skips field r = true) :
-    World.Footprint.Skips (.scalar field) r := by
+    DSL.Footprint.Skips (.scalar field) r := by
   obtain ⟨_, clause⟩ := r
-  cases clause <;> simp [skips, World.Footprint.Skips] at h ⊢
+  cases clause <;> simp [skips, DSL.Footprint.Skips] at h ⊢
   intro c eq
   exact h (scalar_key eq)
 
@@ -59,7 +59,7 @@ theorem protected_eq {contract : Contract} {field name : String} {ctx : Context}
     simp only [found] at step ok
     obtain ⟨p, exec, _, realized⟩ := step
     rcases Bool.or_eq_true_iff.mp ok with free | guarded
-    · exact World.Footprint.unchanged
+    · exact DSL.Footprint.unchanged
         (fun r hr => skips_sound (List.all_eq_true.mp free r hr)) exec realized
     obtain ⟨yes, gate⟩ := Bool.and_eq_true_iff.mp guarded
     cases result : p.result with

@@ -1,8 +1,7 @@
 import FormalEVM.DSL.Semantics
 
-namespace FormalEVM.World.Footprint
+namespace FormalEVM.DSL.Footprint
 
-open DSL
 
 /-- A syntactic condition sufficient for a logical cell to be unchanged.
     Applied only to the local equations. This is not a proof of isolation
@@ -95,4 +94,4 @@ theorem unchanged {k c m replies p contract s}
     · cases replies <;> simp [args] at done
       subst p; simp
 
-end FormalEVM.World.Footprint
+end FormalEVM.DSL.Footprint
