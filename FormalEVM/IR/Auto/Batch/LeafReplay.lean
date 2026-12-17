@@ -1,5 +1,5 @@
 import FormalEVM.IR.Auto.Batch.ModelReplay
-import FormalEVM.IR.Auto.Batch.FrameReplay
+import FormalEVM.IR.Auto.Batch.LeafBudget
 import FormalEVM.IR.Auto.Batch.ServiceState
 import FormalEVM.IR.Auto.Spec
 import FormalEVM.DSL.Bounded
@@ -192,9 +192,11 @@ private def stringResult (field : DSL.Bounded.Field) (s : Book) : Except String 
     throw "invalid bounded string"
   return EVM.write 32 32 ++ EVM.write 32 n ++ data.take (32 * ((n + 31) / 32))
 
-def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Storage.Log)
-    (children : StaticQueries.Children := []) (writes : FrameReplay.Writes := {})
-    (observed : List Observation := []) : Except String Instance := do
+/-- An exhausted local invocation still needs an enabled route and
+well-formed calldata. Its proof comes from the machine, never a receipt. -/
+private def dispatch (exhausted : Bool) (i : Instance) (f : World.Frame) (result : Exit)
+    (logs : List EVM.Storage.Log) (children : StaticQueries.Children) (writes : FrameReplay.Writes)
+    (observed : List Observation) : Except String Instance := do
   let clean := result == .reverted [] && logs.isEmpty && children.isEmpty && observed.isEmpty &&
     writes.persistent.isEmpty && writes.transient.isEmpty
   let reject (reason : String) : Except String Instance := do
@@ -210,6 +212,7 @@ def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Sto
     if f.data.length < 4 + 32 * m.inputs.length then return ← reject "short leaf calldata"
     let args := decode m.inputs.length (f.data.drop 4)
     if !m.toSignature.accepts args then return ← reject "invalid leaf arguments"
+    if exhausted then return i
     let book ← applyPlan i.model.program.runtime f.owner i.book m
       {sender := f.sender.val,args,static := f.readOnly} result logs queries
     return {i with book}
@@ -217,14 +220,36 @@ def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Sto
     let some args ← StaticQueries.decode a (f.data.drop 4) | do
       if !clean then throw "malformed writer did not revert cleanly"
       return i
+    if exhausted then return i
     let book ← applyPlan i.model.program.runtime f.owner i.book a.method
       {sender := f.sender.val,args,static := f.readOnly} result logs queries
     return {i with book}
   | .reader field =>
     if !children.isEmpty then throw "unexpected reader child"
+    if exhausted then return i
     if result != .returned (← stringResult field i.book) || !logs.isEmpty then
       throw "leaf string differs"
     return i
+
+/-- Without an opening EVM state the caller cannot claim gas exhaustion. -/
+def invoke (i : Instance) (f : World.Frame) (result : Exit) (logs : List EVM.Storage.Log)
+    (children : StaticQueries.Children := []) (writes : FrameReplay.Writes := {})
+    (observed : List Observation := []) : Except String Instance :=
+  dispatch false i f result logs children writes observed
+
+/-- The executed frame is authoritative (LeafBudget.check_sound). Also
+reject mismatched annotations if a caller constructs a node by hand. -/
+private def budget (entry : State) (f : Frame) (o : Outcome) (children : StaticQueries.Children)
+    (w : FrameReplay.Writes) : Except String Bool := do
+  if o.exit != .exception || !children.isEmpty || !LeafBudget.check entry f w then return false
+  let pre := entry.ledger.state
+  let post := o.pending.ledger.state
+  if o.gasLeft != 0 || !o.observed.isEmpty || pre.logs != post.logs || pre.refund != post.refund ||
+      entry.ledger.balance f.owner != o.pending.ledger.balance f.owner ||
+      w.persistent.any (fun k => pre.current f.owner k != post.current f.owner k) ||
+      w.transient.any (fun k => pre.transient f.owner k != post.transient f.owner k) then
+    throw "leaf exhaustion receipt differs"
+  return true
 
 def visit : Nat → Books → FrameReplay.Node → Except String Books
   | 0,_,_ => .error "leaf frame depth"
@@ -240,7 +265,8 @@ def visit : Nat → Books → FrameReplay.Node → Except String Books
       let before := entry.ledger.state.logs
       let after := o.pending.ledger.state.logs
       if after.take before.length != before then throw "prior journal changed"
-      let updated ← invoke i f o.exit (after.drop before.length) children writes o.observed
+      let exhausted ← budget entry f o children writes
+      let updated ← dispatch exhausted i f o.exit (after.drop before.length) children writes o.observed
       next := (f.owner, updated) :: books.filter (·.1 != f.owner)
     else
       for (kind,child) in children do
