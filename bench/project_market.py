@@ -133,6 +133,10 @@ class History:
         trace = self.rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
         children = [frame(c) for c in trace.pop("calls", [])]
         row = frame(trace)
+        if tx.get("accessList", []) != []:
+            mined = self.rpc.call("eth_getTransactionByHash", receipt["transactionHash"])
+            row["accessList"] = mined["accessList"]
+            assert row["accessList"] == tx["accessList"]
         assert row["from"] == tx["from"] and row["input"] == tx["data"]
         if "to" not in tx:
             role = self.deployment_roles[len(self.roles)]

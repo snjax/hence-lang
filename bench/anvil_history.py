@@ -19,14 +19,15 @@ def balances(rpc, accounts, block):
     return {addr: int(rpc("eth_getBalance", addr, block), 16) for addr in accounts}
 
 
-def record(rpc, roles, codes, methods, *, accounts=(), clients=None):
+def record(rpc, roles, codes, methods, *, accounts=(), clients=None, access_lists=None):
     """Read a fresh chain. The last deployment is the default client.
 
     codes maps roles to (initcode, runtime). Constructors must succeed. All
     top-level calls target declared deployments. methods maps selectors to
     labels for the human-readable gas table only. Pass accounts to capture
     ETH settlement after every transaction and gas on all nested frames.
-    This requires one transaction per block.
+    This requires one transaction per block. Optional access_lists pins the
+    expected RPC lists by 1-based transaction index (unspecified means empty).
     """
     if clients is None:
         clients = (roles[-1],)
@@ -34,12 +35,17 @@ def record(rpc, roles, codes, methods, *, accounts=(), clients=None):
     for number in range(1, int(rpc("eth_blockNumber"), 16)+1):
         block = rpc("eth_getBlockByNumber", hex(number), True)
         for tx in block["transactions"]:
-            assert not tx.get("accessList")
+            access = tx.get("accessList", [])
+            if access_lists is not None and access != access_lists.get(len(rows) + 1, []):
+                raise ValueError(f"unexpected access list at transaction {len(rows) + 1}")
             h = tx["hash"]
             receipt = rpc("eth_getTransactionReceipt", h)
             assert receipt["blockHash"] == block["hash"]
             trace = rpc("debug_traceTransaction", h, {"tracer": "callTracer"})
             row = frame(trace, bool(accounts))
+            # Empty lists have always been implicit in the serialized histories.
+            if access != []:
+                row["accessList"] = access
             if accounts:
                 assert len(block["transactions"]) == 1 and block["miner"] not in accounts
                 assert int(trace["gasUsed"], 16) == int(receipt["gasUsed"], 16)
@@ -69,6 +75,9 @@ def record(rpc, roles, codes, methods, *, accounts=(), clients=None):
                        timestamp=int(block["timestamp"], 16), gasLimit=int(tx["gas"], 16))
             rows.append(row)
             gas.append(int(receipt["gasUsed"], 16))
+    if access_lists is not None and any(type(i) is not int or not 1 <= i <= len(rows)
+                                        for i in access_lists):
+        raise ValueError("invalid transaction index in access lists")
     assert tuple(deployed.values()) == roles
     return rows, gas
 
