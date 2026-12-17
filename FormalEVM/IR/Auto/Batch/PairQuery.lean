@@ -104,7 +104,7 @@ def limit (ops : Emit) := 25 * tests.length + ReadMemory.maxGas 0 ops
 
 /-- Both the ordinary receipt and the gas certificate use this execution of
 the checked read. The frame bound covers rejection of either dirty address. -/
-theorem checkedBody {ops : Emit} {tag : Nat}
+theorem checkedBody {ops : Emit} {tag : Nat} (scan : jumpdests c = labels)
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
     (wire : FixedEntry.tag d.header = tag)
     (checked : (Accounts.PairRead.checkAt guarded) c p labels tag d.header ops = true)
@@ -136,7 +136,7 @@ theorem checkedBody {ops : Emit} {tag : Nat}
   simp only [accepted] at q
   by_cases clean : WP.words i 4 < 2^160 ∧ WP.words i 36 < 2^160
   · rw [ite_eq_left clean] at q
-    exact ReadMemory.priced (ws := []) (Q := report pairs d a ctx i s) path q
+    exact ReadMemory.priced (ws := []) (Q := report pairs d a ctx i s) scan path q
       (body.2 (WP.words i) i e s (report pairs d a ctx i s) (answer.1 clean))
   · rw [ite_eq_right clean] at q
     exact ⟨_,_,_,answer.2 clean,q.abort deny (by decide)
@@ -144,11 +144,11 @@ theorem checkedBody {ops : Emit} {tag : Nat}
 
 theorem link {ops : Emit} {tag : Nat}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
-    (header : d.header ∈ ds.map Endpoint.header) (_ : jumpdests c = labels)
+    (header : d.header ∈ ds.map Endpoint.header) (scan : jumpdests c = labels)
     (wire : FixedEntry.tag d.header = tag)
     (checked : (Accounts.PairRead.checkAt guarded) c p labels tag d.header ops = true)
     (body : matchesSource pairs d ops) : Linked pairs c p d guarded := by
-  obtain ⟨m,mem,tagged,gate,priced⟩ := checkedBody ok wire checked body
+  obtain ⟨m,mem,tagged,gate,priced⟩ := checkedBody scan ok wire checked body
   refine ⟨body.1,Surface.certifyFor ok header mem tagged gate ?_⟩
   intro a s ctx e i _ reached
   exact ⟨_,priced a s ctx e i reached⟩

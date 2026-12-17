@@ -249,7 +249,7 @@ def arm_gate(image, names, methods, name, checks="", *, local=False, direct=Fals
 
 def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, inline_reads=False, compact=True,
           inline_calls=False, inline_mixed_reads=False, share_mixed=True, scale=True, simplify_div=True,
-          live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None,
+          live_targets=True, last_use=True, stage=False, batch=False, exit_owner=None, getter_layout=None, getter_owner=None,
           join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=True, read_helpers=None,
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
           retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False,
@@ -306,9 +306,9 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     load = {"share_load": True} if getter_layout == "shared_load" else {}
     anchor = getter_layout in ("pair_load", "pair_load_late_index")
     if anchor:
-        load["target"] = "pairReply"
+        load.update(target="pairReply", owner=getter_owner)
         getters.emit_pairs(arm, image.emit, arg="4 LOAD", reject="@reject JUMPI",
-                           fuse_widths=fuse_widths, target=load["target"])
+                           fuse_widths=fuse_widths, target=load["target"], jump=getter_owner is not None)
     initial = ordinary if defer_pairs or anchor else getters
     # Moving indexed reads to the end can keep hot update labels below 256.
     if getter_layout == "pair_load_late_index":
@@ -418,7 +418,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     expected_calls=None, match_code=None, creation_plan=None, call_weights=None,
                     zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
                     fuse_widths=False, compact_indexed=False, share_payments=False, compact_pairs=False, place_methods=False,
-                    share_reads=False, retire_formula=False):
+                    share_reads=False, retire_formula=False, place_getters=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -442,6 +442,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
     compact_pairs reuses LOG lengths and prices an SLOAD/RETURN
     at the end of a paired read, shared with ordinary getters.
+    place_getters also considers fallthrough after the hottest ordinary
+    getter when a pair lookup shares its load and reply.
     share_payments compares a common acknowledgement across argument sizes
     with one helper for each size, taking account of call frequencies.
     share_reads compares identical runs of strict external reads, with
@@ -451,6 +453,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     place_methods compares jump-delimited block placements and permits
     deeper indexed chains on skewed call mixes. Replay only needs match_code.
     """
+    if type(place_getters) is not bool:
+        raise ValueError("expected a boolean place getters option")
     if type(retire_formula) is not bool:
         raise ValueError("expected a boolean retire formula option")
     if type(share_reads) is not bool:
@@ -504,7 +508,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
         out = _layout(updates, getters, methods, reads, batch, expected_calls, match_code,
                       creation_plan, call_weights, batch != calls, zero_transfer_percent,
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
-                      reuse_window, place_methods, share_reads, retire_formula)
+                      reuse_window, place_methods, share_reads, retire_formula, place_getters)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -512,11 +516,12 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
 
 def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
-            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads, retire_formula):
+            compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
+            retire_formula, place_getters):
 
     def candidate(lock_local, *, costs=None, updates=updates, reuse=True, inline=False, compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
-                  live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None,
+                  live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None, getter_owner=None,
                   join_reads=False, reuse_args=True, prefixes=(), join_calls=None, mixed_slots=False, read_helpers=None,
                   reuse_checks=False, cache_books=False, pair_effects=False, cache_args=False,
                   retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=False,
@@ -526,7 +531,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
                              scale=scale, simplify_div=simplify_div,
                              live_targets=live_targets, last_use=last_use, stage=stage, batch=batch, exit_owner=exit_owner,
-                             getter_layout=getter_layout, join_reads=join_reads, reuse_args=reuse_args,
+                             getter_layout=getter_layout, getter_owner=getter_owner, join_reads=join_reads,
+                             reuse_args=reuse_args,
                              prefixes=prefixes, join_calls=join_calls, mixed_slots=mixed_slots,
                              read_helpers=read_helpers, reuse_checks=reuse_checks,
                              cache_books=cache_books, pair_effects=pair_effects, cache_args=cache_args,
@@ -654,6 +660,24 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         layouts.append((dict(getter_layout="pair_load"), gains))
         if len(ordinary.scalars) < len(ordinary.names):
             layouts.append((dict(getter_layout="pair_load_late_index"), gains))
+        # Move the fallthrough edge, charging the exact PUSH + JUMP (11)
+        # to the old owner and crediting the new owner. During replay we
+        # need no profile: re-enumerate ordinary entries and match the bytes.
+        owners = ()
+        if match_code is not None:
+            owners = ordinary.names
+        elif place_getters and call_weights is not None:
+            weights = fixed_dispatch.profile(methods, call_weights)
+
+            def count(name):
+                return weights[methods[name][0]]
+
+            hot = max(ordinary.names, key=count)
+            if count(hot) > count(getters.pairs[0]):
+                owners = (hot,)
+        for owner in owners:
+            costs = gains | {owner: gains[owner] + 11, getters.pairs[0]: -12}
+            layouts.append((dict(getter_layout="pair_load", getter_owner=owner), costs))
     if calls and fixed_dispatch.supported(len(methods)):
         if any(c.reads for c in calls):
             # Compare strict reads and payments independently.

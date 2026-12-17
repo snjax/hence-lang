@@ -34,7 +34,7 @@ def pairEstimates (pairs : σ → Nat → Nat → Nat)
     (fun h ops => some (pairPrice p h ops)) (by
       apply certifyRows Accounts.PairRead.check ok scan wire bytes proofs
       intro d tag ops h _ _ id checked source j f a img native hit allow free
-      obtain ⟨m,mem,tagged,gate,priced⟩ := PairQuery.checkedBody h id checked source
+      obtain ⟨m,mem,tagged,gate,priced⟩ := PairQuery.checkedBody scan h id checked source
       have path := enter h mem gate (hit.trans tagged.symm) allow (context j f) (project j f.owner)
       obtain ⟨rev,data,t,agree,done⟩ := priced a _ (message j f) _ _ path
       have unlocked : j.ledger.state.transient f.owner 0 = 0 := Classical.byContradiction free

@@ -307,7 +307,7 @@ class Getters:
         """First physical getter, including when all getters are indexed."""
         return next((r.name for r in self.rows if r.count is None), self.rows[0].name)
 
-    def emit(self, arm, emit, *, arg, reject, reply, share_load=False, target=None):
+    def emit(self, arm, emit, *, arg, reject, reply, share_load=False, target=None, owner=None):
         """The caller owns the ABI entry guard, rejection target and return path."""
         # Indexed range checks and slot arithmetic stay in each arm. Only
         # the final slot on the stack crosses the shared return edge.
@@ -315,6 +315,8 @@ class Getters:
 
         def read(name):
             if target is not None:
+                if name == owner:
+                    return f"{target}: DEST SLOAD 0 STORE 32 0 RETURN"
                 return f"@{target} JUMP"
             if not share_load:
                 return f"SLOAD {reply}"
@@ -381,14 +383,15 @@ class PairGetters(Getters):
         self.ordinary.emit(arm, emit, arg=arg, reject=reject, reply=reply, share_load=share_load)
         self.emit_pairs(arm, emit, arg=arg, reject=reject, fuse_widths=fuse_widths)
 
-    def emit_pairs(self, arm, emit, *, arg, reject, fuse_widths, target=None):
+    def emit_pairs(self, arm, emit, *, arg, reject, fuse_widths, target=None, jump=False):
         for name in self.pairs:
             arm(name, address_checks(["address", "address"], reject, fuse=fuse_widths))
             # MSIZE would return the second hash operand as a second ABI word.
-            # The read-only hash replay admits a fallthrough label but
-            # no JUMP. Other getters may enter with an already computed key.
+            # The common tail may follow either the pair hash or a hotter
+            # getter. A jump must carry the completed key and no other words.
             at = f"{target}: DEST " if target else ""
-            emit(f"{pair_key(arg, '36 LOAD')} {at}SLOAD 0 STORE 32 0 RETURN")
+            tail = f"@{target} JUMP" if target and jump else f"{at}SLOAD 0 STORE 32 0 RETURN"
+            emit(f"{pair_key(arg, '36 LOAD')} {tail}")
             target = None
 
 

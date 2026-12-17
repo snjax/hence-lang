@@ -114,6 +114,38 @@ class MoveLayout(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compact pairs"):
             build(**opts, compact_pairs=1)
 
+    def test_move_getter_anchor(self):
+        opts = catalogue(3)
+        opts.pop("sends")
+        opts["methods"].pop("mint")
+        build = fixed_update_image.compile_runtime
+        names = list(opts["methods"])
+        options = dict(expected_calls=50, compact_debits=True, fuse_widths=True,
+                       compact_indexed=True, mixed_jumps=True, compact_pairs=True, place_methods=True)
+        for name in ("balanceOf", "totalSupply", "allowance"):
+            args = dict(options, call_weights={name: 100})
+            old = build(**opts, **args)
+            new = build(**opts, **args, place_getters=True)
+            self.assertEqual(old == new, name == "allowance")
+            self.assertEqual(len(old.code), len(new.code))
+            self.assertEqual(new, build(**opts, match_code=new.code))
+            anchor = new.code.index(bytes.fromhex("5b545f5260205ff3"))
+            for ordinary in ("balanceOf", "totalSupply"):
+                path = lift.trace(new.code, new.body_pc[names.index(ordinary)])
+                self.assertEqual(f".go {anchor} " in path, ordinary != name)
+            _, start = lift.width_tests(new.code, new.body_pc[names.index("allowance")])
+            read = lift.read_memory(new.code, start)
+            self.assertEqual(f".go {anchor}," in read, name != "allowance")
+            self.assertIn(".hashPair", read)
+            if name != "allowance":
+                edited = bytearray(new.code)
+                jump = edited.index(generate.push(anchor) + bytes([0x56]), start)
+                edited[jump + 1] += 1  # No JUMPDEST at the SLOAD instruction
+                with self.assertRaisesRegex(ValueError, "invalid jump"):
+                    lift.read_memory(edited, start)
+        with self.assertRaisesRegex(ValueError, "place getters"):
+            build(**opts, place_getters=1)
+
     def test_hot_pair_key(self):
         opts = catalogue()
         build = fixed_update_image.compile_runtime

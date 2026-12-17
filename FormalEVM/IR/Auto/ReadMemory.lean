@@ -7,7 +7,7 @@ open EVM WP
 set_option maxHeartbeats 1200000
 
 def safe : EmitOp → Bool
-  | .next _ | .mstore | .bor | .shl | .hashPair => true
+  | .next _ | .go _ | .mstore | .bor | .shl | .hashPair => true
   | _ => false
 
 def check (c : Bytes) (labels : List Nat) : Emit → Nat → Bool
@@ -39,7 +39,7 @@ theorem return_le (n : Nat) (ops : Emit) : 10 ≤ maxGas n ops := by
 variable {c : Bytes} {i : Input} {e : Storage.Env} {o : Frame} {s t : Storage.State}
     {labels xs ws : List Nat} {Q : WP.Post} {pc cap : Nat} {ops : Emit}
 
-theorem priced (ok : check c labels ops pc = true)
+theorem priced (scan : jumpdests c = labels) (ok : check c labels ops pc = true)
     (p : ReachedFrom o c i e s cap ⟨pc,xs,payload ws⟩ t)
     (proof : eval (words i) i e Q ops xs t ws) :
     ∃ r d u, Q r d u ∧ FinishedFrom o c i e s (cap + maxGas ws.length ops) r d u := by
@@ -67,6 +67,16 @@ theorem priced (ok : check c labels ops pc = true)
           exact ih rest (p.trans (Storage.one step ⟨pos,lim⟩) price) proof
     all_goals
       simp only [EmitOp.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at seen
+    case go d =>
+      rcases xs with _|⟨k,xs⟩ <;> try contradiction
+      rw [EmitOp.eval] at proof
+      split at proof <;> try contradiction
+      next h =>
+        obtain ⟨rfl,lim⟩ := h
+        refine ih (xs := xs) (t := t) (ws := ws) rest (p.fixed (Storage.one
+          (g := 8) (Storage.step_next ?_) ⟨by decide,lim⟩)) proof
+        rw [← scan] at seen
+        simp only [EVM.step,seen.1,ite_eq_left seen.2,EmitOp.after]
     case bor | shl =>
       rcases xs with _|⟨x,_|⟨y,xs⟩⟩ <;> try contradiction
       rw [EmitOp.eval] at proof
@@ -99,10 +109,10 @@ theorem priced (ok : check c labels ops pc = true)
           ⟨by omega,lim⟩) (by simp [expand,charge])) proof
         simp only [EVM.step,seen,payload_store,EmitOp.after]
 
-theorem sound (ok : check c labels ops pc = true)
+theorem sound (scan : jumpdests c = labels) (ok : check c labels ops pc = true)
     (p : ReachedFrom o c i e s cap ⟨pc,xs,payload ws⟩ t)
     (proof : eval (words i) i e Q ops xs t ws) :
     ∃ b r d u, Q r d u ∧ FinishedFrom o c i e s b r d u := by
-  exact ⟨_, priced ok p proof⟩
+  exact ⟨_, priced scan ok p proof⟩
 
 end FormalEVM.IR.Auto.FrameProof.ReadMemory

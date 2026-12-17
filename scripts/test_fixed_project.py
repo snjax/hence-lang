@@ -28,6 +28,7 @@ class TestProject(unittest.TestCase):
             self.assertEqual(plan.profiles, project.automatic_profiles(True))
             self.assertTrue(plan.profiles["client"]["share_reads"])
             self.assertTrue(plan.profiles["client"]["retire_formula"])
+            self.assertTrue(plan.profiles["providers"]["place_getters"])
             self.assertNotIn("share_reads", plan.profiles["providers"])
             self.assertNotIn("guarded", plan.profiles["client"])
             self.assertFalse(plan.profiles["providers"]["guarded"])
@@ -190,6 +191,7 @@ class TestProject(unittest.TestCase):
         pairs = project.profiles({"providers": {"compactPairs": True}})
         self.assertTrue(pairs["providers"]["compact_pairs"])
         for bad in ({"client": {"directEntry": True}}, {"client": {"expectedCalls": False}},
+                    {"providers": {"placeGetters": 1}}, {"client": {"placeGetters": True}},
                     {"providers": {"compactPairs": 1}}, {"client": {"compactPairs": True}},
                     {"providers": {"callWeights": {"ignored": -1}}},
                     {"providers": {"zeroTransferPercent": 5}},

@@ -46,12 +46,12 @@ def profiles(spec, *, base=Path()):
             fields.update(("sharePayments", "shareReads", "retireFormula"))
         if key == "providers":
             fields.update(("directEntry", "zeroTransferPercent", "compactDebits", "fuseWidths", "compactIndexed",
-                           "compactPairs"))
+                           "compactPairs", "placeGetters"))
         if not isinstance(hints, dict) or hints.keys() - fields:
             raise ValueError(f"unsupported {key} optimization")
         options = {}
         for flag, arg in (("placeMethods", "place_methods"), ("mixedJumps", "mixed_jumps"),
-                          ("compactDebits", "compact_debits"),
+                          ("compactDebits", "compact_debits"), ("placeGetters", "place_getters"),
                           ("compactIndexed", "compact_indexed"), ("fuseWidths", "fuse_widths"),
                           ("shareReads", "share_reads"), ("retireFormula", "retire_formula"),
                           ("sharePayments", "share_payments"), ("compactPairs", "compact_pairs"), ("directEntry", "guarded")):
@@ -98,7 +98,7 @@ def automatic_profiles(guided):
         common["expected_calls"] = 0
     return dict(client=dict(**common, share_payments=True, share_reads=True, retire_formula=True),
                 providers=dict(**common, guarded=False, compact_debits=True, fuse_widths=True,
-                               compact_indexed=True, compact_pairs=True))
+                               compact_indexed=True, compact_pairs=True, place_getters=True))
 
 
 def read(source):
