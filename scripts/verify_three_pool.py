@@ -93,7 +93,7 @@ def build_replay():
 
 
 LP_METHODS = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
-LP_WRITABLE = LP_METHODS + ["approve"]
+LP_WRITABLE = LP_METHODS + ["approve", "transferFrom"]
 
 
 def lp_suffix(history):

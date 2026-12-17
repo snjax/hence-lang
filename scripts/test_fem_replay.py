@@ -134,7 +134,7 @@ def check(report, folder, market, compare):
                                                                "direct and nested LP inputs"),
                                                      writable=dict(
                                                          methods=["totalSupply", "mint", "burnFrom", "balanceOf",
-                                                                  "allowance", "transfer", "approve"],
+                                                                  "allowance", "transfer", "approve", "transferFrom"],
                                                          scope="any checked LP key set, covered "
                                                                "direct and nested LP inputs",
                                                          initialized=True),
