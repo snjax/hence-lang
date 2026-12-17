@@ -309,6 +309,17 @@ theorem scaledQuotientWord {x d k : Nat} (hx : x < 2^256) (hk : 2 ≤ k) :
     (x/(d*k) + 1) % 2^256 = x/(d*k) + 1 :=
   Nat.mod_eq_of_lt (scaledQuotientSucc hx hk)
 
+/-- `Nat.add_comm` may normalize a checked increment with the literal first.
+    Keep the bound and the raw EVM word rule available in either order. -/
+theorem scaledQuotientSuccLeft {x d k : Nat} (hx : x < 2^256) (hk : 2 ≤ k) :
+    1 + x/(d*k) < 2^256 := by
+  rw [Nat.add_comm 1]
+  exact scaledQuotientSucc hx hk
+
+theorem scaledQuotientWordLeft {x d k : Nat} (hx : x < 2^256) (hk : 2 ≤ k) :
+    (1 + x/(d*k)) % 2^256 = 1 + x/(d*k) :=
+  Nat.mod_eq_of_lt (scaledQuotientSuccLeft hx hk)
+
 /-- Replay a strict read with guarded arithmetic. First discharge the path
     conditions, then project the output record under the resulting bounds. -/
 macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
@@ -327,11 +338,11 @@ macro "replay_checked_reads" "[" rules:ident,* "]" : tactic => `(tactic|
         nonzeroLeft, nonzeroRight, Nat.mul_ne_zero, Nat.add_comm,
         arithmeticMul, arithmeticAdd, arithmeticDiv, arithmeticSub,
         DSL.Checked.add, DSL.Checked.mul, DSL.Checked.div, quotientBound,
-        scaledQuotientSucc, scaledQuotientWord,
+        scaledQuotientSucc, scaledQuotientWord, scaledQuotientSuccLeft, scaledQuotientWordLeft,
         Option.bind_eq_bind, checkedBind, refusedBind, $[$rules:ident],*]
       repeat' first | apply And.intro | intro
       all_goals try simp [*, $[$rules:ident],*, DSL.Fixed.accepts, Atom.accepts,
-        Field.layout, cover, -Nat.reducePow, quotientBound, scaledQuotientSucc]
+        Field.layout, cover, -Nat.reducePow, quotientBound, scaledQuotientSucc, scaledQuotientSuccLeft]
       all_goals finish_remote)))
 
 end FormalEVM.IR.Auto.FrameProof.Remote
