@@ -138,6 +138,7 @@ def controls(linked):
                     "IR.Auto.Batch.PairObserved", "IR.Auto.Batch.PairUpgradeBooks"])
     modules.extend(["IR.Auto.Batch.ServiceTrace", "IR.Auto.Batch.MixedTokens", "IR.Auto.ServiceEquiv",
                     "IR.Auto.Batch.FixedBooks", "IR.Auto.Batch.QueryNetwork", "IR.Auto.Batch.JournalReplay",
+                    "IR.Auto.Batch.JournalWriter",
                     "IR.Auto.Batch.ProjectInputs", "IR.Auto.Batch.JournalReport", "IR.Auto.Batch.JournalDialogue"])
     modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport"])
     probes = ["ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
@@ -146,6 +147,8 @@ def controls(linked):
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
     probes.extend(["AutoWorld", "AutoWorldProperty"])
     if linked:
+        modules.extend(["CurveLP.Text", "CurveLP.Catalog"])
+        probes.append("JournalWriter")
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
         modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.RootInputs"])
@@ -154,7 +157,7 @@ def controls(linked):
         modules.extend(["IR.Auto.Batch.PairScope", "IR.Auto.Batch.PairProduct", "IR.Auto.Batch.PairLiquidity",
                         "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.ProjectReceipts", "IR.Auto.Batch.ProjectExecution",
                         "IR.Auto.Batch.ProjectTemplate", "IR.Auto.Batch.ProjectAfter",
-                        "IR.Auto.Batch.ProjectProviders"])
+                        "IR.Auto.Batch.ProjectProviders", "IR.Auto.Batch.ProjectProxy"])
         modules.extend(["IR.Auto.Batch.PairTriple", "IR.Auto.Batch.PairScopedProvider",
                         "IR.Auto.Batch.PairSupply", "DSL.Fixed.Balances"])
         modules.extend(["IR.Auto.Batch.PairStock", "IR.Auto.Batch.PairMixedResults"])

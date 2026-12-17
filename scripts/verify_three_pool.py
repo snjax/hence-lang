@@ -89,6 +89,7 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
+                     "FormalEVM.IR.Auto.Batch.JournalWriter", "FormalEVM.CurveLP.Text",
                      "FormalEVM.IR.Auto.Batch.QueryNetwork", "FormalEVM.IR.Auto.Batch.JournalDialogue",
                      "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport")
 
@@ -246,6 +247,12 @@ def replay_report(history, trust, requests=None):
                         requires="every LP frame covered by the local catalog",
                         selected="JournalReplay.Classified", covered=count == 0,
                         setName=count, keys="actual root and nested frames")
+    inputs["lp"]["combined"] = dict(
+        theorem="JournalReplay.Writable", selected="JournalReplay.SelectedWriter",
+        methods=LP_WRITABLE + ["set_name"], covered=True,
+        requires=["JournalReplay.Eligible", "JournalReplay.coversWriter"],
+        writer="direct set_name without reentry into LP",
+        result=["DSL write on success", "rollback on failure or discard", "final LP representation"])
     if requests is not None and getattr(history, "execution", None) is not None:
         inputs["execution"] = history.execution
     # Only display executed views as dialogues. The delivery theorem classifies
@@ -360,6 +367,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
   JournalReplay.Classified deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
     (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
+  JournalReplay.Writable deployment lpAddress books CurveLP.External.withKeys journalInitial
+    CurveLP.textSource (CurveLP.Accepts .set_name) ∧
+  JournalReplay.SelectedWriter deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
+    CurveLP.textSource (CurveLP.Accepts .set_name) ∧
   JournalReplay.divergence journalClient journalModels deployment journalInputs = none ∧
   JournalReplay.Dialogues journalClient journalModels deployment journalInputs lpAddress
     (EVM.methodID "set_name(string,string)") (EVM.methodID "owner()") {journal_queries(history, requests)} ∧
@@ -412,17 +423,29 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
 """
     proof += """  have admissible : IR.Auto.Batch.JournalReplay.Eligible deployment journalKeys journalInputs :=
     IR.Auto.Batch.JournalReplay.admits.sound (by native_decide)
-  have catalog : IR.Auto.Batch.JournalReplay.Catalogued deployment lpAddress books
-      CurveLP.External.withKeys journalInitial := by
-    unfold deployment init0 image0
-    rw [bootBytes,bodyBytes]
-    apply IR.Auto.Batch.JournalReplay.catalogued
+  have startLP : ∀ d, IR.Auto.Batch.ProjectReplay.installed ThreePool.init ThreePool.code
+      [(init1,image1),(init2,image2)] trace0 lpAddress (CurveLP.External.withKeys d) = true ∧
+      IR.Auto.Batch.ProjectReplay.Initialized ThreePool.init ThreePool.code
+        [(init1,image1),(init2,image2)] trace0 roots lpAddress (CurveLP.External.withKeys d) [] () journalInitial := by
     intro d
     have writable := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
       (token := lpAddress) (c := CurveLP.External.withKeys d) present
     exact ⟨present, IR.Auto.Batch.ProjectReplay.initialized writable
       (CurveLP.Bootstrap.repr issuer0 lpName lpSymbol 18 d.live) clean0⟩
-  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, admissible, catalog, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+  have catalog : IR.Auto.Batch.JournalReplay.Catalogued deployment lpAddress books
+      CurveLP.External.withKeys journalInitial := by
+    unfold deployment init0 image0
+    rw [bootBytes,bodyBytes]
+    exact IR.Auto.Batch.JournalReplay.catalogued startLP
+  have combined : IR.Auto.Batch.JournalReplay.Writable deployment lpAddress books
+      CurveLP.External.withKeys journalInitial CurveLP.textSource (CurveLP.Accepts .set_name) := by
+    unfold deployment init0 image0
+    rw [bootBytes,bodyBytes]
+    have cert := CurveLP.installedText
+    unfold CurveLP.InstalledText at cert
+    exact IR.Auto.Batch.JournalReplay.writable IR.Auto.Batch.Leaf.Ledger.Domain.live
+      (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert.success) startLP
+  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, admissible, catalog, ?_, combined, ?_, ?_, ?_, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
   · refine ⟨by native_decide, ?_⟩
@@ -431,6 +454,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
       (by native_decide) (by native_decide) ThreePool.authorizedByPool
   · exact IR.Auto.Batch.JournalReplay.linked journals origins
   · exact catalog.classified admissible (by native_decide)
+  · exact combined.selected admissible (by native_decide)
   · native_decide
   · exact IR.Auto.Batch.JournalReplay.dialogues (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
@@ -453,7 +477,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     from fixed_project_replay import CreationReplay
     materialize = "import FormalEVM.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
     report = "import FormalEVM.IR.Auto.Batch.JournalReport\n" if requests is not None else ""
-    return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.IR.Auto.Batch.JournalReplay\n"
+    return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
+            "import FormalEVM.IR.Auto.Batch.JournalWriter\n"
             "import FormalEVM.IR.Auto.Batch.QueryNetwork\n"
             "import FormalEVM.IR.Auto.Batch.JournalDialogue\n"
             "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)

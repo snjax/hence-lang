@@ -132,6 +132,9 @@ def inputs(work, package, rows):
     assert report["certificateSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert extra["universal"]["theorem"] == "JournalReplay.Linked"
     assert not extra["lp"]["covered"] and extra["lp"]["setName"] == 5
+    combined = extra["lp"]["combined"]
+    assert combined["covered"] and combined["selected"] == "JournalReplay.SelectedWriter"
+    assert combined["methods"] == extra["lp"]["methods"] + ["set_name"]
     dialogue = extra["lp"]["dialogues"]
     assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
     assert dialogue["rejectedBeforeQuery"] == 2
@@ -143,6 +146,8 @@ def inputs(work, package, rows):
     assert dialogue["method"] == "set_name(string,string)" and dialogue["view"] == "owner()"
     assert "JournalReplay.Dialogues journalClient journalModels deployment journalInputs lpAddress" in proof.read_text()
     assert "JournalReplay.Catalogued deployment" in proof.read_text()
+    assert "JournalReplay.Writable deployment lpAddress books" in proof.read_text()
+    assert "JournalReplay.SelectedWriter deployment journalInputs lpAddress" in proof.read_text()
     assert "ThreePool.authorized ∧" in proof.read_text()
     assert "ThreePool.authorizedByPool" in proof.read_text()
     assert "JournalReplay.Classified deployment" in proof.read_text()
@@ -177,6 +182,8 @@ def test(work, package):
     assert selected["source"] == "trace inputs" and selected["count"] == 16 + len(invalid())
     assert selected["keys"] == ["Leaf.Ledger.separated", "TokenPeers.separate"]
     assert not selected["lp"]["covered"] and selected["lp"]["setName"] == 5 + len(invalid())
+    assert selected["lp"]["combined"]["theorem"] == "JournalReplay.Writable"
+    assert selected["lp"]["combined"]["covered"]
     assert selected["lp"]["dialogues"]["count"] == 5
     assert selected["lp"]["dialogues"]["rejectedBeforeQuery"] == len(invalid())
     inputs(work, package, rows)
