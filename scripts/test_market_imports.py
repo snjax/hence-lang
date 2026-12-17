@@ -19,6 +19,7 @@ UNRELATED = (
 )
 LEDGERS = (
     "IR.Auto.ServiceRouteGuard",
+    "IR.Auto.ServiceBudget", "IR.Auto.ServiceReadBudget", "IR.Auto.ServiceRouteBudget",
     "IR.Auto.ServiceJournal", "IR.Auto.ServiceTopology", "IR.Auto.ServiceRoots",
     "IR.Auto.TokenPeers", "IR.Auto.TokenOrigins", "IR.Auto.ServiceUniversal",
     "IR.Auto.Batch.JournalWhole", "IR.Auto.Batch.ForecastSeries",

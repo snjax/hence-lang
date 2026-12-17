@@ -5,7 +5,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from test_market_imports import FEE, PROGRAM, imports, market_fee, ws
-from test_route_guard import PRELUDE, ROOT, fixture, lake_build, literal, market
+from test_market_route_guard import PRELUDE, ROOT, fixture, lake_build, literal, market
 
 
 PREFIX = "IR.Auto.ServiceRouteBudget"

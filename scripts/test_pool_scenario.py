@@ -3,6 +3,7 @@ import argparse
 from copy import deepcopy
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -188,4 +189,9 @@ if __name__ == "__main__":
             if args.package is None:
                 check(fem(work, "build", THREE, package, *FLAGS, EXAMPLE))
             verify(work, package)
+            if args.linked and os.environ.get("FIXED_ANVIL") == "1":
+                import subprocess
+                import sys
+                subprocess.run([sys.executable, "-B", str(ROOT / "scripts/test_pool_paid_anvil.py"),
+                                "--package", str(package)], check=True)
     print("Scenario checks passed")
