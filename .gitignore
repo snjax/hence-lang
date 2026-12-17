@@ -5,3 +5,4 @@
 *.ir
 *.trace
 __pycache__/
+/dist/

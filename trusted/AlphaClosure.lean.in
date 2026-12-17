@@ -1,0 +1,53 @@
+import Lean
+import FormalEVM.IR.Auto.Batch.Layout
+import FormalEVM.DSL.Fixed.Declarations
+import FormalEVM.DSL.Fixed.Contract
+import FormalEVM.DSL.Source.Json
+import FormalEVM.DSL.Fixed.Json
+import FormalEVM.DSL.Fixed.Post
+import FormalEVM.IR.Auto.Deploy
+import FormalEVM.IR.Auto.World
+import FormalEVM.IR.Auto.Batch.FixedNetwork
+import FormalEVM.IR.Auto.Batch.Post
+
+-- COUNT_SOURCE
+
+namespace FormalEVM.AlphaCount
+open DSL.Fixed
+def slots := flat_slots _root_.Count.State
+def condition : _root_.Count.State → Prop := declared_invariant Count
+def events : List Event := declared_events Count
+def abi : Interface := ⟨Count.init.inputs, Count.methods.map Endpoint.header, events⟩
+end FormalEVM.AlphaCount
+
+/- These are the statement and ABI roots of the two alpha samples.
+   Follow definitions, including the fields of structures, without following
+   theorem proofs. The Python driver adds the approved Count source. -/
+open Lean FormalEVM
+
+run_meta do
+  let env ← getEnv
+  let mut pending := [``DSL.Source.parse, ``DSL.Source.Program.abiJson,
+    ``IR.Auto.Verified, ``IR.Auto.WorldReady, ``IR.Auto.WorldSpec, ``IR.Auto.WorldPost,
+    ``IR.Auto.Explains, ``World.Execution.run, ``DSL.Fixed.Interface.json,
+    ``IR.Auto.Batch.Timed.Certified, ``IR.Auto.Batch.Timed.Total,
+    ``IR.Auto.Batch.Timed.FixedNetwork.Deployments, ``IR.Auto.Batch.Timed.Postcondition,
+    ``DSL.Fixed.Post.Claim, ``AlphaCount.slots, ``AlphaCount.condition, ``AlphaCount.abi]
+  let mut seen : NameSet := {}
+
+  while let name :: rest := pending do
+    pending := rest
+    if seen.contains name then continue
+    seen := seen.insert name
+    let some ci := env.find? name | throwError "unknown declaration {name}"
+    if ci.isTheorem then continue
+    if let some idx := env.getModuleIdxFor? name then
+      let mod := env.header.moduleNames[idx.toNat]!
+      unless mod.getRoot == `FormalEVM do continue
+      if let some ranges ← findDeclarationRanges? name then
+        IO.println s!"DEF {mod} {ranges.selectionRange.pos.line} {name}"
+      else
+        IO.println s!"DEF {mod} 0 {name}"
+    pending := ci.getUsedConstantsAsSet.toList ++ pending
+    if let .inductInfo info := ci then
+      pending := info.ctors ++ pending
