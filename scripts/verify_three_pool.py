@@ -92,8 +92,16 @@ def build_replay():
                      "FormalEVM.IR.Auto.Batch.FixedBooks")
 
 
-LP_METHODS = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
-LP_WRITABLE = LP_METHODS + ["approve", "transferFrom"]
+LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
+LP_METADATA = ["minter", "decimals", "set_minter", "name", "symbol"]
+LP_METHODS = LP_CORE + LP_METADATA
+LP_WRITABLE = LP_CORE + ["approve", "transferFrom"] + LP_METADATA
+
+
+def lp_frames(history, cut):
+    token = history.workload.addresses["lp"]
+    return sum(frame["to"].lower() == token and frame["type"] != "CREATE"
+               for row in history.workload.trace[cut:] for frame in (row, *row["children"]))
 
 
 def lp_suffix(history):
@@ -102,8 +110,7 @@ def lp_suffix(history):
     rows = history.workload.trace
     cut = max(row["index"] for row in rows if row["role"] == "lp" or
               (row["type"] == "CREATE" and row["role"] == "pool"))
-    token = history.workload.addresses["lp"]
-    return cut, sum(c["to"].lower() == token for row in rows[cut:] for c in row["children"])
+    return cut, lp_frames(history, cut)
 
 
 def initializations(history):
@@ -130,7 +137,10 @@ def replay_report(history, trust):
                                        scope="all balances and allowances, covered direct and nested LP inputs"),
                       writable=dict(methods=LP_WRITABLE,
                                     scope="any checked LP key set, covered direct and nested LP inputs",
-                                    initialized=True),
+                                    initialized=True, sampledAfter=start["index"],
+                                    sampledVisits=lp_frames(history, start["index"]),
+                                    keys="Leaf.Ledger.collect", separation="Leaf.Ledger.separated",
+                                    selectors="exactly LeafReplay.tags"),
                       sampledAfter=skip, sampledVisits=visits)
     activation = dict(theorem="ProjectReplay.FromActivation", transaction=start["index"],
                       address=start["to"].lower(), calls="arbitrary direct invocations",
@@ -185,9 +195,18 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
     for i, base in enumerate(bases):
         defs += f"def issuer{i} : World.Address := {base['issuer']}\n"
         defs += f"def setup{i} := ((trace0.drop {handoff}).take {i}).map ProjectReplay.setup\n"
+    defs += f"""def lpFrames := ProjectReplay.sampledVisits trace0 {handoff} lpAddress
+def lpKeys := Leaf.Ledger.collect lpAddress lpFrames
+def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h.canonical
+"""
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ lpTags.length = 13 ∧ {claim}) ∧
   (lpVisits.length = {visits} ∧ lpCatalog.covers lpAddress lpVisits = true ∧
     lpCatalog.entries.map (·.name) = {json.dumps(LP_METHODS)}) ∧
+  (∃ h : Leaf.Ledger.separated lpKeys = true,
+    lpFrames.length = {lp_frames(history, handoff)} ∧
+    (CurveLP.External.withKeys ⟨lpKeys, h⟩).covers lpAddress lpFrames = true ∧
+    lpTags.eraseDups.length = 13 ∧
+    (lpSelectors (CurveLP.External.withKeys ⟨lpKeys, h⟩)).mergeSort = lpTags.mergeSort) ∧
   ProjectReplay.FromActivation boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready ThreePool.peerAddresses [lpImage,coinImage,coinImage,coinImage]
     (Timed.Calls.AssetsAccounted CurveLP.External.profile) [(init1,image1),(init2,image2)] trace0 ∧
@@ -240,9 +259,11 @@ def lpVisits := ProjectReplay.sampledVisits trace0 {skip} lpAddress
         (CurveLP.Bootstrap.metadata issuer{i} lpName lpSymbol 18) ThreePool.init ThreePool.code
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
-    proof += """  refine ⟨ThreePool.link network, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
+    proof += """  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, ?_, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
   · native_decide
   · native_decide
+  · refine ⟨by native_decide, ?_⟩
+    native_decide
   · exact IR.Auto.Batch.ProjectReplay.booksFromActivation (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
   · exact IR.Auto.Batch.ProjectReplay.profileAccounting mixed present

@@ -122,7 +122,8 @@ def check(report, folder, market, compare):
                                                  lpAccounting=dict(
                                                      theorem="ProjectReplay.ProfileAccounting",
                                                      methods=["totalSupply", "mint", "burnFrom",
-                                                              "balanceOf", "allowance", "transfer"],
+                                                              "balanceOf", "allowance", "transfer", "minter",
+                                                              "decimals", "set_minter", "name", "symbol"],
                                                      scope="any represented boundary followed by covered "
                                                            "direct and nested LP inputs",
                                                      initialized=dict(
@@ -134,13 +135,17 @@ def check(report, folder, market, compare):
                                                                "direct and nested LP inputs"),
                                                      writable=dict(
                                                          methods=["totalSupply", "mint", "burnFrom", "balanceOf",
-                                                                  "allowance", "transfer", "approve", "transferFrom"],
+                                                                  "allowance", "transfer", "approve", "transferFrom",
+                                                                  "minter", "decimals", "set_minter", "name", "symbol"],
                                                          scope="any checked LP key set, covered "
                                                                "direct and nested LP inputs",
-                                                         initialized=True),
+                                                         initialized=True, sampledAfter=5, sampledVisits=14,
+                                                         keys="Leaf.Ledger.collect", separation="Leaf.Ledger.separated",
+                                                         selectors="exactly LeafReplay.tags"),
                                                      sampledAfter=6, sampledVisits=13)))
         for check_name in ("ProjectReplay.activation", "ProjectReplay.access", "ProjectReplay.validated", "ProjectReplay.checkBooks",
-                           "ProjectReplay.seeds", "LeafReplay.firstDivergence", "ProjectReplay.installed", "lpCatalog.covers"):
+                           "ProjectReplay.seeds", "LeafReplay.firstDivergence", "ProjectReplay.installed", "lpCatalog.covers",
+                           "Ledger.separated", "lpSelectors", "lpFrames"):
             assert any(check_name in row["claim"] for row in trust["additional"])
         for i in range(2):
             assert sum("ProjectReplay.Shield.check" in row["claim"] and
@@ -152,6 +157,24 @@ def check(report, folder, market, compare):
                                             regressions=[42, 43], differences=[173])
     else:
         assert "comparison" not in replay
+
+
+def reject_unscoped_writes(folder):
+    """The verified read-only allowance catalog cannot certify arbitrary allowance writes."""
+    from unittest.mock import patch
+    import verify_three_pool as pool
+
+    names = ("curve_lp.runtime.hex", "token.runtime.hex")
+    files = pool.load(THREE, folder, extra=names)
+    peers = tuple(pool.decode_peer(files[name], name) for name in names)
+    with patch.object(pool, "LP_METHODS", pool.LP_WRITABLE):
+        try:
+            pool.replay(files, peers=peers, native_images=True, history=pool.receipts(POOL))
+        except SystemExit as exc:
+            message = str(exc)
+            assert "native_decide" in message and "lpCatalog" in message, message
+        else:
+            raise AssertionError("Unscoped catalog accepted allowance writes")
 
 
 def run(work, engine):
@@ -182,6 +205,8 @@ def run(work, engine):
         plain = fem(work, "verify", *args)
         check(plain, folder, True, False)
         assert plain["replay"]["certificateSHA256"] != built["replay"]["certificateSHA256"]
+    else:
+        reject_unscoped_writes(folder)
     # Alter the selected image while keeping an intact ABI, source and history.
     (folder / ("runtime.hex" if market else "curve_lp.runtime.hex")).write_bytes(b"0x00\n")
     refusal = {"market-slices": "images differ from recompilation",
