@@ -49,7 +49,7 @@ theorem fits.services (fit : fits image hs roles codes = true)
 def checkedFrame (token : Address) (hs : List Header) (f : Frame) :=
   f.owner = token → allows hs f
 
-private theorem delivered {front last : List Observation}
+theorem delivered {front last : List Observation}
     (d : Remote.Delivered (localABI image hs) images caller front last)
     (loaded : images token = image)
     (start : ∀ x ∈ front, checkedFrame token hs x.frame) :
