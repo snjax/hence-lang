@@ -111,7 +111,8 @@ THEOREM = "FormalEVM.FixedGas.verifiedForecast"
 def forecast_source(ns):
     return f"""
 def forecastRows := Calls.Forecast.certify _root_.{ns}.init forecast
-  (Calls.Forecast.readTable tokenEffects tokenReads) (Calls.Forecast.moveTable tokenMoves)
+  (Calls.Forecast.table (reads := true) tokenReads (fun h e => Calls.Forecast.ofRead tokenEffects h e))
+  (Calls.Forecast.table (reads := false) tokenMoves (fun h e => Calls.Forecast.ofMove h e))
 
 def answers := (forecastRows.map Subtype.val).getD []
 

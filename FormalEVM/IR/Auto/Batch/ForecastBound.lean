@@ -66,17 +66,13 @@ def rowsOf (cert : ∀ {d t hs n}, meaning d t → price hs t = some n →
   | _::ds, _::more, none::bs, h => rowsOf cert ds more bs h.2
   | _, _, _, _ => []
 
-def readTable {ds : List (Endpoint σ)} {groups : List (List Header)}
-    (effects : TokenPeer.Effects catalog Token.code)
-    (rows : Option {bs : List (Option TokenEstimate) //
-      TokenRows (fun d (t : Remote.Hint) => ReadFunded c p pre encode d t.2)
-        (fun methods t => readEstimate methods t.2) p ds groups bs}) : Option (List (Row c pre)) :=
-  rows.map fun r => rowsOf (reads := true) (fun h e => ofRead effects h e) ds groups r.val r.property
-
-def moveTable {ds : List (Endpoint σ)} {groups : List (List Header)}
-    (rows : Option {bs : List (Option TokenEstimate) //
-      TokenRows (fun d t => MoveFunded c p pre encode d t) moveEstimate p ds groups bs}) :
-    Option (List (Row c pre)) :=
-  rows.map fun r => rowsOf (reads := false) (fun h e => ofMove h e) ds groups r.val r.property
+/-- Only the proof mentions the storage encoder. Passing an encoder as a
+    value to the native evaluator would force an address-indexed DSL book
+    to materialize 2^160 slots even when a query only reads a single key. -/
+def table {ds : List (Endpoint σ)} {groups : List (List Header)}
+    (rows : Option {bs : List (Option TokenEstimate) // TokenRows meaning price p ds groups bs})
+    (cert : ∀ {d t hs n}, meaning d t → price hs t = some n →
+      Bound c pre reads d hs (frameEstimate p d.header n)) : Option (List (Row c pre)) :=
+  rows.map fun r => rowsOf (meaning := meaning) (price := price) cert ds groups r.val r.property
 
 end FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast
