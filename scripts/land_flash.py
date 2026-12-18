@@ -328,7 +328,8 @@ def certificate(images, scenario, source=None):
     imports = "import LandedFlash.Flash.Tail\nimport LandedFlash.Flash.Policy\n"
     window = ""
     spec = "TailIndependent Flash.code ∧\n    PolicySpec Flash.code DSL.Examples.Flash.windows ∧\n    "
-    proof = "tails,policy,"
+    spec += "World.Execution.WriteSet.Confined Flash.code [0] ∧\n    "
+    proof = "tails,policy,confined,"
     if source is not None:
         imports += "import FormalEVM.DSL.FlashSource\nimport LandedFlash.Flash.Isolation\n"
         window = (ROOT / "scripts/FlashWindow.lean.in").read_text().replace(

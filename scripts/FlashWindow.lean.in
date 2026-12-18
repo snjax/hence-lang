@@ -22,11 +22,7 @@ structure WindowSpec (runtime client : EVM.Bytes) : Prop where
     f.owner = @POOL@ → Allowed (phaseWord j f) f .repay →
     (Repay.route f).Enabled k s (Repay.prepare j f) → run j f = some r →
     r.pending.ledger.state.current @POOL@ = j.ledger.state.current @POOL@
-  loanFrame : ∀ {k : Token.Scope} {s : DSL.State} {j : State} {f : Frame} {r : Outcome},
-    f.owner = @POOL@ → f.codeAt = @POOL@ → j.ledger.code f.codeAt = runtime →
-    j.ledger.code @CLIENT@ = client → Client.Layout k → Allowed (phaseWord j f) f .loan →
-    Loan.Asset k s j → arg (Pure.input f) 4 = @CLIENT@ → run j f = some r →
-    ∀ slot, slot ≠ 0 → r.pending.ledger.state.current @POOL@ slot = j.ledger.state.current @POOL@ slot
+  loanFrame : WriteSet.Confined runtime [0]
   site : World.Examples.Flash.sites.filter (fun i => i.policy != .closed) =
     [World.Examples.Flash.onFlash]
   peer : ∀ {a : Address} {n due : Nat} {p : Process}, a.val ≠ 0 →
@@ -45,7 +41,7 @@ structure WindowSpec (runtime client : EVM.Bytes) : Prop where
     WatchedSeries (GuardedAt @CLIENT@) calls j rs last
 
 theorem guarded : WindowSpec Flash.code Client.code := by
-  refine ⟨policy,tails,?_,?_,?_,World.Examples.Flash.declared.2.1,?_,?_,?_,fun pool client ran => guardedSeries pool client ran⟩
+  refine ⟨policy,tails,?_,?_,confined,World.Examples.Flash.declared.2.1,?_,?_,?_,fun pool client ran => guardedSeries pool client ran⟩
   · intro j f r native installed ok ran
     obtain ⟨actual,keep⟩ := View.runExact (z := fun _ => j.ledger.state.current f.owner 0)
       native installed rfl ok
@@ -57,45 +53,6 @@ theorem guarded : WindowSpec Flash.code Client.code := by
     obtain ⟨_,_,_,_,actual,receipt⟩ := done
     rw [Option.some.inj (ran.symm.trans actual)]
     exact (receipt.unchanged _ (by decide)).1
-  · intro k s j f r owner target installed client layout ok asset addr ran slot nz
-    have profile : Client.Profile k j f := ⟨owner,target,client,layout⟩
-    obtain ⟨_,actual,fail|⟨w,done⟩⟩ := Client.certified profile installed ok asset addr rfl
-    · rw [Option.some.inj (ran.symm.trans actual),fail.1]
-    obtain ⟨u,q,receipt,_⟩ := done.model
-    obtain ⟨p,h,y,sent,returned,read,post⟩ := receipt.callsVerified.loan
-    obtain ⟨_,executed,accept⟩ := Client.executes profile sent
-    rw [Option.some.inj (executed.symm.trans returned.call)] at accept
-    obtain ⟨_,_,_,trace⟩ := accept returned.accepted.1
-    obtain ⟨x,b,c,_,peek,_,one,two,last⟩ := trace.children
-    obtain ⟨_,_,_,_,a,paid⟩ := one.paid
-    obtain ⟨_,_,_,_,d,charged⟩ := two.paid
-    have keep := (a.unchanged @POOL@ (by decide)).1
-    have keep' := (d.unchanged @POOL@ (by decide)).1
-    rw [Client.Route.entry] at keep keep'
-    have current : h.pending.ledger.state.current @POOL@ = j.ledger.state.current @POOL@ := by
-      rw [last]
-      change c.journal.ledger.state.current @POOL@ = _
-      rw [charged.1]
-      refine keep'.trans ?_
-      change b.journal.ledger.state.current @POOL@ = _
-      rw [paid.1]
-      refine keep.trans ?_
-      change x.journal.ledger.state.current @POOL@ = _
-      rw [peek.journal]
-      change (Loan.callback s borrowerSite (arg (Pure.input f) 36) p).entry.ledger.state.current @POOL@ = _
-      rw [Loan.callback,Outbound.entry]
-      change p.journal.ledger.state.current @POOL@ = _
-      simpa only [owner] using sent.current
-    have success := receipt.funded.mp (by rw [done.reply]; rfl)
-    have endOwner := receipt.callsVerified.owner.trans owner
-    rw [Option.some.inj (ran.symm.trans actual),receipt.exactResult,Loan.outcome,ite_eq_left success]
-    simp only [Loan.final,Loan.updated,writeTransient,patch,Loan.report,Execution.project,
-      EVM.Storage.State.store,EVM.Storage.State.touch,endOwner,ite_true,ite_eq_right nz]
-    rw [post,read.current]
-    unfold Loan.recheck Loan.shut
-    simp only [Loan.move,writeTransient]
-    rw [Outbound.journal _ _ _ returned.accepted]
-    exact congrFun current slot
   · intro a n due p nz fit rw
     obtain ⟨lock,caller,owner,_,_,wire⟩ := Loan.exposed a n due p fit rw
     exact ⟨by simp [scope,lock,nz,show a.val < 2^160 from a.isLt,owner],caller,wire⟩

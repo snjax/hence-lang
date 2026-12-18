@@ -72,11 +72,14 @@ def main():
         raise ValueError("Full declaration changed the bytecode or the forecast")
     if "PolicySpec Flash.code DSL.Examples.Flash.windows" not in legacy["LandedFlash.lean"]:
         raise ValueError("JSON profile omitted callback policy")
+    if "WriteSet.Confined Flash.code [0]" not in legacy["LandedFlash.lean"]:
+        raise ValueError("JSON profile omitted the lender storage frame")
     theorem = files["LandedFlash.lean"]
     if (f"DSL.FlashSource.Translation {list(raw)}" not in theorem or
             'DSL.Examples.Flash.windows = [⟨"repay","flash"⟩] ∧' not in theorem or
             "entry : PolicySpec runtime DSL.Examples.Flash.windows" not in theorem or
             "suffix : TailIndependent runtime" not in theorem or
+            "loanFrame : WriteSet.Confined runtime [0]" not in theorem or
             any(f"{name}Frame :" not in theorem for name in ("loan", "fees", "repay")) or
             "WindowSpec Flash.code Client.code ∧" not in theorem):
         raise ValueError("Missing proof obligations in delivery")

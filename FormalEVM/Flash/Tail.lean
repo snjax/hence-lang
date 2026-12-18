@@ -1,3 +1,4 @@
+import FormalEVM.World.WriteSet
 import FormalEVM.Flash.Guard
 import FormalEVM.World.Gate
 import FormalEVM.IR.Region.Suffix
@@ -14,6 +15,11 @@ def TailIndependent (runtime : EVM.Bytes) : Prop :=
 
 def width (m : Method) := 4 + 32 * (signature m).inputs.length
 def cut (m : Method) := if m = .loan then 177 else (body m).pc
+
+/-- All lender writes are confined to the fee word, including callbacks
+    from arbitrary foreign programs. The loop cut follows relocation. -/
+theorem confined : WriteSet.Confined code [0] :=
+  WriteSet.sound (plan := ⟨[0],[cut .loan],450⟩) (by decide +kernel)
 
 theorem checkedBodies (m : Method) :
     EVM.TailCheck.cyclic code (width m) (cut m) 450 (body m).pc [] = true ∧
