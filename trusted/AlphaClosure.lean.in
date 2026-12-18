@@ -1,4 +1,7 @@
 import Lean
+import FormalEVM.IR.Interaction
+import FormalEVM.IR.Auto.Footprint
+import FormalEVM.IR.Auto.Batch.StorageFrame
 import FormalEVM.IR.Auto.Batch.Layout
 import FormalEVM.DSL.Fixed.Declarations
 import FormalEVM.DSL.Fixed.Contract
@@ -28,6 +31,8 @@ open Lean FormalEVM
 run_meta do
   let env ← getEnv
   let mut pending := [``DSL.Source.parse, ``DSL.Source.Program.abiJson,
+    ``IR.Auto.StorageMap, ``IR.Auto.Footprint, ``IR.FixedEntry.TailIndependent,
+    ``IR.FixedEntry.Interactions, ``IR.Auto.Batch.Timed.Framed,
     ``IR.Auto.Verified, ``IR.Auto.WorldReady, ``IR.Auto.WorldSpec, ``IR.Auto.WorldPost,
     ``IR.Auto.Explains, ``World.Execution.run, ``DSL.Fixed.Interface.json,
     ``IR.Auto.Batch.Timed.Certified, ``IR.Auto.Batch.Timed.Total,

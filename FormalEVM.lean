@@ -1,3 +1,8 @@
+import FormalEVM.IR.Interaction
+import FormalEVM.IR.FixedTail
+import FormalEVM.IR.Auto.Batch.PairStorageFrame
+import FormalEVM.IR.Auto.Footprint
+import FormalEVM.Flash.Policy
 import FormalEVM.Automation.Checked
 import FormalEVM.CurveLP.Bootstrap
 import FormalEVM.CurveLP.Catalog

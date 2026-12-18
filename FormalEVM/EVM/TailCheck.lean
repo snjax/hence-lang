@@ -39,7 +39,7 @@ private def known (xs : Stack) (cont : Nat → Bool) : Bool :=
    abstract stack. A word consumed by a jump or calldata load must be known.
    Literal PUSH data and SWAP/DUP preserve constants, arithmetic forgets them.
    No assumption of a valid stack is needed for any certificate. -/
-private def branch (code : Bytes) (size pc op : Nat) (xs : Stack)
+def branch (code : Bytes) (size pc op : Nat) (xs : Stack)
     (cont : Nat → Stack → Bool) : Bool :=
   let go := cont (pc+1)
   if 0 < width op then

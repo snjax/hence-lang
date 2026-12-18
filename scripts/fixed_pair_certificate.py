@@ -134,9 +134,12 @@ def entry_proof(code, local):
     return " false", "localTotal (by rfl)"
 
 
+def local_policy(mode):
+    return "(fun _ => by rfl)" if mode else "(by intro h; contradiction)"
+
+
 def network_proof(certificate, mode):
-    policy = "(fun _ => by rfl)" if mode else "(by intro h; contradiction)"
-    return f"IR.Auto.Batch.PairNetwork.deployments {certificate} {policy}"
+    return f"IR.Auto.Batch.PairNetwork.deployments {certificate} {local_policy(mode)}"
 
 
 def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local=False, callbacks=True,
@@ -150,6 +153,7 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
     mode, total = entry_proof(code, local)
     dsl = "_root_." + ns
     declarations, images = image_literals(boot, code, inline_images)
+    runtime = str(list(code)) if inline_images else "pinnedRuntime"
     inputs = f"""{images} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""
     imports, claim, witness = local_claim(dsl, local, source)
@@ -165,6 +169,9 @@ set_option maxRecDepth 64000
     Batch.PairCertificate {inputs} ∧
     Batch.PairHistory.Total {inputs} ∧
     {isolation}Batch.PairNetwork.Deployments {inputs} ∧
+    FixedEntry.Interactions {runtime} ({dsl}.methods.map Endpoint.header) ∧
+    FixedEntry.TailIndependent {runtime} ({dsl}.methods.map Endpoint.header) ∧
+    Batch.PairFramed {runtime} slots pairBase condition {dsl}.methods reads writes{mode} ∧
     {claim}p.allowSuffix = {str(allow_constructor_suffix).lower()}
 #eval IO.println ("ABI " ++ {abi_json}.compress)
 end FormalEVM.Request
@@ -179,7 +186,9 @@ theorem delivered : Delivery := by
     FixedRequest.pairReadIds, FixedRequest.pairWriteIds, ?_⟩
   rw [← FixedRequest.safe_eq]
   exact ⟨FixedRequest.certified, FixedRequest.certified.{total},
-    {evidence}{network_proof("FixedRequest.certified", mode)}, {witness}rfl⟩
+    {evidence}{network_proof("FixedRequest.certified", mode)}, FixedRequest.interactions, FixedRequest.tails,
+    FixedRequest.certified.frame {local_policy(mode)}
+      (by intros; simp [FixedRequest.slots, FixedRequest.scalarSlots]), {witness}rfl⟩
 #print axioms delivered
 end FormalEVM.Request
 """

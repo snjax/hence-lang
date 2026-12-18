@@ -40,13 +40,13 @@ theorem effects (width : ∀ x y, (slots x).length = (slots y).length)
   · exact .inl abort
   · cases normal.2 with
     | abort fail back => exact .inl ⟨fail,back⟩
-    | commit tr res path out change _ =>
-      exact .inr ⟨d,mem,hit,allow,free,tr,res,path,out,
+    | commit tr res path out change release =>
+      exact .inr ⟨d,mem,hit,allow,free,tr,res,path,out,release,
         fun k ne => .inl (applied (width _ _) pre.1 change k ne)⟩
   cases table.2 with
   | abort fail back => exact .inl ⟨fail,back⟩
-  | commit valid res path out _ _ change _ =>
-    exact .inr ⟨d,mem,hit,allow,free,[],res,by rw [path]; rfl,out,
+  | commit valid res path out _ _ change release =>
+    exact .inr ⟨d,mem,hit,allow,free,[],res,by rw [path]; rfl,out,release,
       write (width _ _) pre (table.1 valid) change⟩
 
 end StorageFrame
@@ -58,6 +58,7 @@ def PairFramed (code : Bytes) (slots : σ → List Nat) (pairs : σ → Nat → 
     (guarded = false → ¬ Gate.locked j f.owner) →
     PairHistory.Ready live slots pairs safe a (project j f.owner) →
     PairHistory.Covers ds r w live f → World.Execution.run j f = some o →
+    Isolated (ds.map Endpoint.header) j f o ∧
     StorageFrame.Matches (StorageFrame.paired live slots pairs) ds j a f o
 
 theorem PairCertificate.frame {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
@@ -71,7 +72,7 @@ theorem PairCertificate.frame {boot code : Bytes} {plan : Timed.Plan} {ctor : Co
     cases h : World.Calls.precompile f.codeAt
     · rfl
     · simp [World.Execution.run,h] at actual
-  have effect := (PairHistory.dispatch v policy free image native direct pre scope).2 _ actual
-  exact StorageFrame.effects width pre.1 effect
+  have facts := PairHistory.dispatch v policy free image native direct pre scope
+  exact ⟨isolated (facts.1.reentry actual), StorageFrame.effects width pre.1 (facts.2 _ actual)⟩
 
 end FormalEVM.IR.Auto.Batch

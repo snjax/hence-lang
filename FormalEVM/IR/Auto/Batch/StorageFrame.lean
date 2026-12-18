@@ -1,4 +1,4 @@
-import FormalEVM.IR.Auto.Batch.History
+import FormalEVM.IR.Auto.Batch.Isolation
 
 /-! A frame condition on the actual persistent words owned by the called
 contract. Each changed key must have *both* its entry and exit word in
@@ -40,6 +40,7 @@ def Matches (layout : Layout σ) (ds : List (Endpoint σ))
   ∃ d ∈ ds, Hit f d ∧ Allows f d ∧ ¬ Gate.locked j f.owner ∧
     ∃ tr res, (Remote.program d a j f).replay tr = some (.success res) ∧
       o.exit = .returned (FrameProof.payload res.values) ∧
+      o.pending.ledger.state.transient f.owner 0 = 0 ∧
       Preserved layout a res.state (project j f.owner) (project o.pending f.owner)
 
 /-- Reduce a physical frame proof to a sparse update of the fallback table.
@@ -73,8 +74,8 @@ theorem step (width : ∀ x y, (slots x).length = (slots y).length)
     Matches (field slots) ds j a f o := by
   cases h with
   | abort fail back => exact .inl ⟨fail,back⟩
-  | commit mem hit free allow tr res path out change _ =>
-    exact .inr ⟨_,mem,hit,allow,free,tr,res,path,out,applied (width _ _) pre change⟩
+  | commit mem hit free allow tr res path out change release =>
+    exact .inr ⟨_,mem,hit,allow,free,tr,res,path,out,release,applied (width _ _) pre change⟩
 
 end StorageFrame
 
@@ -85,6 +86,7 @@ def Framed (code : Bytes) (slots : σ → List Nat) (ready : σ → Storage.Stat
   ∀ {j : State} {a : σ} {f : World.Frame} {o : Outcome},
     j.ledger.code f.codeAt = code → f.codeAt = f.owner →
     ready a (project j f.owner) → World.Execution.run j f = some o →
+    Isolated (ds.map Endpoint.header) j f o ∧
     StorageFrame.Matches (StorageFrame.field slots) ds j a f o
 
 theorem Certified.frame {boot code : Bytes} {plan : Plan} {ctor : Constructor σ}
@@ -94,8 +96,8 @@ theorem Certified.frame {boot code : Bytes} {plan : Plan} {ctor : Constructor σ
     Framed code slots ready ds := by
   intro j a f o image direct pre actual
   have fits := v.closed.fits pre
-  obtain ⟨_,h⟩ := v.runtime.step v.supplied image direct pre fits actual
-  exact StorageFrame.step v.width fits h
+  obtain ⟨_,h⟩ := v.runtime.strictStep v.supplied image direct pre fits actual
+  exact ⟨isolated h.reentry, StorageFrame.step v.width fits h.step⟩
 
 end Timed
 end FormalEVM.IR.Auto.Batch

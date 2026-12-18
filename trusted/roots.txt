@@ -30,6 +30,7 @@ EVM/InstructionSet
 EVM/Keccak
 EVM/Machine
 EVM/Storage
+EVM/TailCheck
 IR/Auto/Access
 IR/Auto/ActionTable
 IR/Auto/Adjudication
@@ -47,6 +48,7 @@ IR/Auto/Batch/Meaning
 IR/Auto/Batch/Nonzero
 IR/Auto/Batch/Post
 IR/Auto/Batch/Source
+IR/Auto/Batch/StorageFrame
 IR/Auto/Batch/Store
 IR/Auto/Batch/Timed
 IR/Auto/Batch/Total
@@ -60,6 +62,7 @@ IR/Auto/ErrorABI
 IR/Auto/Eventful
 IR/Auto/EventfulHeader
 IR/Auto/FieldRead
+IR/Auto/Footprint
 IR/Auto/FrameLink
 IR/Auto/Genesis/Creator
 IR/Auto/Genesis/Deploy
@@ -99,6 +102,7 @@ IR/Auto/StrictHistory
 IR/Auto/Suffix
 IR/Auto/Surface
 IR/Auto/Trace
+IR/Auto/Transactions
 IR/Auto/WP
 IR/Auto/WidthGuard
 IR/Auto/World
@@ -109,11 +113,13 @@ IR/BucketGate
 IR/BucketHead
 IR/Dispatch
 IR/FixedEntry
+IR/FixedTail
 IR/GatedBucket
 IR/GatedHead
 IR/GatedLinear
 IR/Guard
 IR/IndexedGuard
+IR/Interaction
 IR/PackedHead
 IR/PackedRouter
 IR/Region

@@ -17,7 +17,8 @@ from backend import constructor, fixed, fixed_dispatch, fixed_remote, fixed_upda
 
 MODULES = ("Automation.Solver", "IR.Auto.Batch.Local", "IR.Auto.Batch.Invariant",
            "IR.Auto.InferUpdates", "IR.Auto.Batch.Layout", "DSL.Fixed.Json",
-           "DSL.Fixed.Contract", "IR.Auto.Batch.Infer", "IR.Auto.Batch.FixedNetwork")
+           "DSL.Fixed.Contract", "IR.Auto.Batch.Infer", "IR.Auto.Batch.FixedNetwork",
+           "IR.Interaction", "IR.Auto.Batch.StorageFrame")
 
 
 MIXED = ("IR.Auto.Batch.Mixed", "IR.Auto.Remote.Replay", "IR.Auto.Remote.Sequence.Replay",
@@ -58,7 +59,7 @@ def address_modules(program):
     # resulting theorems refer to the original endpoints and invariant.
     if re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*\]", program):
         extra = ("IR.Auto.Batch.PairLayout", "IR.Auto.Batch.PairMoves",
-                 "IR.Auto.Batch.PairNetwork") if pair_layout(program) else ()
+                 "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.PairStorageFrame") if pair_layout(program) else ()
         return ("IR.Auto.Batch.AddressLayout", "IR.Auto.Batch.AddressInit",
                 "IR.Auto.Batch.AddressReplay", "IR.Auto.Batch.AddressInvariant",
                 "IR.Auto.Batch.AddressProjection", *extra)
@@ -563,6 +564,12 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
   refine ⟨by verify_gated_router destinations, rfl, by decide +kernel, ?_, by decide +kernel⟩
   exact Batch.Views.wireSizes wired (by decide +kernel)
 
+theorem tails : FixedEntry.TailIndependent code ({dsl}.methods.map Endpoint.header) :=
+  entries.tails (fuel := {max(64, len(code)*2)}) (by decide +kernel)
+
+theorem interactions : FixedEntry.Interactions code ({dsl}.methods.map Endpoint.header) :=
+  entries.interactions (fuel := {max(64, len(code)*2)}) (by decide +kernel)
+
 def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 {deployment}
 {remote_proof}{group_modifier}def groups := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
@@ -644,6 +651,7 @@ def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffi
     imports = ("".join(f"import FormalEVM.{m}\n" for m in MIXED)
                if remote or re.search(r"\berror\b", source) else "")
     declarations, images = image_literals(boot, code, inline_images)
+    runtime = str(list(code)) if inline_images else "pinnedRuntime"
     abi_json = abi_expression(ns) if re.search(r"\berror\b", source) else "abi.json"
     expected = imports + source + f"""
 namespace FormalEVM.Request
@@ -657,6 +665,9 @@ set_option maxRecDepth 64000
       {dsl}.methods gs ready ∧
     Timed.FixedNetwork.Deployments {images} p {dsl}.init slots inv router
       {dsl}.methods gs ready ∧
+    FixedEntry.Interactions {runtime} ({dsl}.methods.map Endpoint.header) ∧
+    FixedEntry.TailIndependent {runtime} ({dsl}.methods.map Endpoint.header) ∧
+    Timed.Framed {runtime} slots ready {dsl}.methods ∧
 {mode}    (∀ s, inv s → condition s) ∧
     (∀ a s, ready a s → condition a)
 #eval IO.println ("ABI " ++ {abi_json}.compress)
@@ -669,7 +680,8 @@ set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem delivered : Delivery :=
   ⟨_, _, _, _, _, FixedRequest.certified, FixedRequest.total,
-    IR.Auto.Batch.Timed.FixedNetwork.deployments FixedRequest.certified,{witness}
+    IR.Auto.Batch.Timed.FixedNetwork.deployments FixedRequest.certified,
+    FixedRequest.interactions, FixedRequest.tails, FixedRequest.certified.frame,{witness}
     fun _ h => h.2, fun _ _ h => h.2.2.2⟩
 #print axioms delivered
 end FormalEVM.Request
