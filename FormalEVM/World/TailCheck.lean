@@ -8,20 +8,20 @@ open Calls EVM.TailCheck
 set_option maxRecDepth 12000
 set_option maxHeartbeats 1600000
 
-private def Ready (p : Process) (size fuel : Nat) (q : Process) : Prop :=
+def Ready (p : Process) (k : Nat → Stack → Bool) (q : Process) : Prop :=
   q.env.data = p.env.data ∧
-  ∃ ys, check (image p) size fuel q.cpu.pc ys = true ∧ Fits ys q.cpu.stack
+  ∃ ys, k q.cpu.pc ys = true ∧ Fits ys q.cpu.stack
 
-private def After (p : Process) (size fuel : Nat) : Action → Prop
-  | .next q => Ready p size fuel q
-  | .enter t => ∀ a, Ready p size fuel (resume t a)
+def After (p : Process) (k : Nat → Stack → Bool) : Action → Prop
+  | .next q => Ready p k q
+  | .enter t => ∀ a, Ready p k (resume t a)
   | .halt .. | .unsupported => True
 
-variable {p : Process} {size fuel : Nat} {xs : Stack}
+variable {k : Nat → Stack → Bool} {p : Process} {size fuel : Nat} {xs : Stack}
 
 private theorem advanced {cost guard : Nat} {b : EVM.Frame} {j : State}
-    (ok : check (image p) size fuel b.pc xs = true) (fits : Fits xs b.stack) :
-    After p size fuel (advance p cost guard b j) := by
+    (ok : k b.pc xs = true) (fits : Fits xs b.stack) :
+    After p k (advance p cost guard b j) := by
   unfold advance
   split
   · trivial
@@ -34,9 +34,9 @@ private def callAction : Begin Accounts Observation → Action
   | .unsupported => .unsupported
 
 private theorem invoked (m : Message)
-    (ok : check (image p) size fuel (p.cpu.pc+1) (none::xs) = true)
+    (ok : k (p.cpu.pc+1) (none::xs) = true)
     (fit : Fits xs m.rest) :
-    After p size fuel (callAction (invoke p m)) := by
+    After p k (callAction (invoke p m)) := by
   simp only [invoke]
   split
   · trivial
@@ -46,9 +46,9 @@ private theorem invoked (m : Message)
   · exact ⟨rfl,_,ok,fit.unknown _⟩
   · exact fun a => ⟨rfl,_,ok,fit.unknown _⟩
 
-private theorem calls (ok : check (image p) size (fuel+1) p.cpu.pc xs = true)
+private theorem calls (ok : accepts (image p) size p.cpu.pc xs k = true)
     (fit : Fits xs p.cpu.stack) :
-    After p size fuel (callAction (beginCall p)) := by
+    After p k (callAction (beginCall p)) := by
   unfold beginCall
   dsimp only
   split
@@ -60,20 +60,20 @@ private theorem calls (ok : check (image p) size (fuel+1) p.cpu.pc xs = true)
     split at parsed <;> try contradiction
     all_goals
       rename_i op st
-      have h := other (f := p.cpu) ok (by rw [op]; decide)
+      have h := otherBranch (f := p.cpu) ok (by rw [op]; decide)
       rw [op] at h
       rw [st] at fit
       cases parsed
       first | contradiction | exact invoked _ h (fit.drop 7) | exact invoked _ h (fit.drop 6)
 
-private theorem world (ok : check (image p) size (fuel+1) p.cpu.pc xs = true)
-    (fit : Fits xs p.cpu.stack) : After p size fuel (Execution.extra p) := by
-  have noCopy := (safe (f := p.cpu) ok fit).2.1
+private theorem world (ok : accepts (image p) size p.cpu.pc xs k = true)
+    (fit : Fits xs p.cpu.stack) : After p k (Execution.extra p) := by
+  have noCopy := (safeBranch (f := p.cpu) ok fit).2.1
   unfold Execution.extra
   dsimp only
   split <;> first | contradiction | exact True.intro | exact calls ok fit | skip
   all_goals
-    have h := other (f := p.cpu) ok (by
+    have h := otherBranch (f := p.cpu) ok (by
       first | (rename_i op st; rw [op]; decide) | (rename_i op; rw [op]; decide))
     first | (rename_i op st; rw [op] at h; rw [st] at fit) | (rename_i op; rw [op] at h)
     try contradiction
@@ -87,12 +87,12 @@ private theorem world (ok : check (image p) size (fuel+1) p.cpu.pc xs = true)
       | exact advanced (xs := xs.drop 3) h (fit.drop 3)
       | split
 
-private theorem progress (ok : check (image p) size (fuel+1) p.cpu.pc xs = true)
-    (fit : Fits xs p.cpu.stack) : After p size fuel (step p) := by
+theorem progress (ok : accepts (image p) size p.cpu.pc xs k = true)
+    (fit : Fits xs p.cpu.stack) : After p k (step p) := by
   unfold step
   split
   · rename_i _ _ _ _ localStep
-    obtain ⟨ys,accepted,fits⟩ := EVM.TailCheck.next ok fit localStep
+    obtain ⟨ys,accepted,fits⟩ := EVM.TailCheck.nextBranch ok fit localStep
     exact advanced accepted fits
   · split <;> trivial
   · trivial
@@ -106,8 +106,9 @@ theorem checked (j : State) (bs : Bytes)
   | zero => simp [check] at ok
   | succ fuel ih =>
     obtain ⟨len,copy,bound⟩ := safe (f := p.cpu) ok fit
+    rw [check] at ok
     have result := progress ok fit
-    have cont (q : Process) (same : image q = image p) (ready : Ready p size fuel q) :
+    have cont (q : Process) (same : image q = image p) (ready : Ready p (check (image p) size fuel) q) :
         eval j q = eval j (append q bs) := by
       obtain ⟨input,ys,pass,fits⟩ := ready
       rw [← same] at pass

@@ -87,10 +87,15 @@ private theorem known_ok {x : Nat} {ys : List Nat} {cont : Nat → Bool}
   simp only [List.getElem?_cons_zero, Option.some.injEq] at eq
   exact eq.symm ▸ ok
 
-theorem safe (ok : check code size (fuel+1) f.pc xs = true) (fit : Fits xs f.stack) :
+abbrev accepts (code : Bytes) (size : Nat) (pc : Nat) (xs : Stack)
+    (k : Nat → Stack → Bool) := branch code size pc (code[pc]?.getD 0).toNat xs k
+
+variable {k : Nat → Stack → Bool}
+
+theorem safeBranch (ok : accepts code size f.pc xs k = true) (fit : Fits xs f.stack) :
     (code[f.pc]?.getD 0).toNat ≠ 0x36 ∧ (code[f.pc]?.getD 0).toNat ≠ 0x37 ∧
     (∀ x ys, (code[f.pc]?.getD 0).toNat = 0x35 → f.stack = x::ys → x + 32 ≤ size) := by
-  rw [check] at ok
+  unfold accepts at ok
   refine ⟨fun h => ?_,fun h => ?_,?_⟩
   · rw [h] at ok; exact Bool.noConfusion (show false = true from ok)
   · rw [h] at ok; exact Bool.noConfusion (show false = true from ok)
@@ -98,13 +103,13 @@ theorem safe (ok : check code size (fuel+1) f.pc xs = true) (fit : Fits xs f.sta
   rw [h] at ok
   rw [stk] at fit
   change known xs (fun n => decide (n+32 ≤ size) &&
-    check code size fuel (f.pc+1) (none :: xs.drop 1)) = true at ok
+    k (f.pc+1) (none :: xs.drop 1)) = true at ok
   exact of_decide_eq_true (Bool.and_eq_true_iff.mp (known_ok fit ok)).1
 
-theorem other (ok : check code size (fuel+1) f.pc xs = true)
+theorem otherBranch (ok : accepts code size f.pc xs k = true)
     (ops : (code[f.pc]?.getD 0).toNat ∈ [0x30,0x3d,0x42,0x47,0x5a,0x31,0x3b,0x3e,0x5c,0x5d,0xf1,0xfa,0xf4]) :
-    extra (code[f.pc]?.getD 0).toNat xs (check code size fuel (f.pc+1)) = true := by
-  rw [check] at ok
+    extra (code[f.pc]?.getD 0).toNat xs (k (f.pc+1)) = true := by
+  unfold accepts at ok
   generalize (code[f.pc]?.getD 0).toNat = op at *
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ops
   rcases ops with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> exact ok
@@ -241,10 +246,10 @@ private theorem extraStep {op : Nat} (ok : branch code size f.pc op xs cont = tr
     exact True.intro
   exact True.intro
 
-theorem next (ok : check code size (fuel+1) f.pc xs = true) (fit : Fits xs f.stack)
+theorem nextBranch (ok : accepts code size f.pc xs k = true) (fit : Fits xs f.stack)
     (move : Storage.step code i e f s = .next cost guard b t) :
-    ∃ ys, check code size fuel b.pc ys = true ∧ Fits ys b.stack := by
-  rw [check] at ok
+    ∃ ys, k b.pc ys = true ∧ Fits ys b.stack := by
+  unfold accepts at ok
   unfold Storage.step at move
   cases act : EVM.step code i f <;> rw [act] at move <;> try contradiction
   · cases move
@@ -255,5 +260,17 @@ theorem next (ok : check code size (fuel+1) f.pc xs = true) (fit : Fits xs f.sta
   dsimp only at move
   rw [move] at h
   exact h
+
+theorem safe (ok : check code size (fuel+1) f.pc xs = true) (fit : Fits xs f.stack) :
+    (code[f.pc]?.getD 0).toNat ≠ 0x36 ∧ (code[f.pc]?.getD 0).toNat ≠ 0x37 ∧
+    (∀ x ys, (code[f.pc]?.getD 0).toNat = 0x35 → f.stack = x::ys → x + 32 ≤ size) := by
+  rw [check] at ok
+  exact safeBranch ok fit
+
+theorem next (ok : check code size (fuel+1) f.pc xs = true) (fit : Fits xs f.stack)
+    (move : Storage.step code i e f s = .next cost guard b t) :
+    ∃ ys, check code size fuel b.pc ys = true ∧ Fits ys b.stack := by
+  rw [check] at ok
+  exact nextBranch ok fit move
 
 end FormalEVM.EVM.TailCheck
