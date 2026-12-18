@@ -99,6 +99,24 @@ def stage(base, tag, raw, pins=None):
     return path, data, image, init
 
 
+def bad_owner(path):
+    # The existing method proofs still concern the same bytecode and ABI.
+    # Try to reinterpret an unchanged bit of the high lane as writable.
+    proof = (path / "AutoProof.lean").read_text()
+    target = '.packed "low" "high" 8 0'
+    assert proof.count(target) == 1
+    changed = proof.replace(target, '.packed "low" "high" 9 0')
+    probe = path.parent / "WrongOwner.lean"
+    probe.write_text(changed[:changed.index("theorem storageMap")] +
+                     changed[changed.index("theorem storageMap"):].split("\n\n", 1)[0] +
+                     "\nend FormalEVM.Generated\n")
+    proc = lake_build.run(check.ROOT, "env", "lean", "--trust=0", str(probe),
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if proc.returncode != 1 or "rfl" not in proc.stdout or "expected" not in proc.stdout:
+        raise AssertionError("expected rejection of shifted ownership boundary\n" + proc.stdout)
+    print("Rejected modified packed ownership in Lean", flush=True)
+
+
 def bad_shift(path, data, image, init):
     # Keep both images consistent and regenerate all evidence. No stale
     # checksum, selector or cached proof can be the reason for rejection.
@@ -153,6 +171,7 @@ def main(linked, gas):
             measure(data, image, init)
         if linked:
             auto_upgrade.upgrade(first / "source.fem", first, second / "source.fem", second)
+            bad_owner(first)
             bad_shift(first, data, image, init)
             derived_view(base)
 

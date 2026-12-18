@@ -17,7 +17,7 @@ from verify_inventory import WORK, literal, obj
 
 FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
 
-SUPPORT = ("FormalEVM.DSL.Conservation", "FormalEVM.IR.Auto.World", "FormalEVM.IR.Auto.Word", "FormalEVM.IR.Auto.Power", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
+SUPPORT = ("FormalEVM.DSL.Conservation", "FormalEVM.IR.Auto.Footprint", "FormalEVM.IR.Auto.Word", "FormalEVM.IR.Auto.Power", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
            "FormalEVM.IR.Auto.Grouped", "FormalEVM.IR.Auto.Indexed",
            "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.IR.Auto.Leaf",
            "FormalEVM.IR.Auto.Instruction")
@@ -144,17 +144,18 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
         price_evidence = "Generated.metered.gas h, "
     expected = f"""import FormalEVM.IR.Auto.{dependency}
 import FormalEVM.DSL.Source.Json
-import FormalEVM.IR.Auto.World
+import FormalEVM.IR.Auto.Footprint
 {price_import}namespace FormalEVM.Request
 set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def code : EVM.Bytes := {list(runtime)}
 def Delivery : Prop :=
   {claim} {list(init)} code ∧
+    IR.Auto.StorageMap d l ∧
     {deploy_claim}∀ j f, IR.Auto.WorldReady d l code j f →
       {price_claim}IR.Auto.WorldSpec d l j f ∧
       ∃ o, World.Execution.run j f = some o ∧ IR.Auto.WorldPost d l code j f o ∧
-        IR.Auto.Explains d l j f o
+        IR.Auto.Explains d l j f o ∧ IR.Auto.Footprint d l j f o
 #eval match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
@@ -166,11 +167,12 @@ namespace FormalEVM.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
-  ⟨Generated.spec, {fields}, Generated.verified, {deploy_evidence}by
+  ⟨Generated.spec, {fields}, Generated.verified, Generated.storageMap, {deploy_evidence}by
     intro j f h
     have cert := Generated.verified.runtime
     obtain ⟨o, exec, post⟩ := cert.receipt h
-    exact ⟨{price_evidence}cert.world h, o, exec, post, cert.explains h exec⟩⟩
+    exact ⟨{price_evidence}cert.world h, o, exec, post, cert.explains h exec,
+      cert.footprint Generated.storageMap h exec post⟩⟩
 #print axioms delivered
 end FormalEVM.Request
 """
