@@ -77,6 +77,7 @@ def main():
             'DSL.Examples.Flash.windows = [⟨"repay","flash"⟩] ∧' not in theorem or
             "entry : PolicySpec runtime DSL.Examples.Flash.windows" not in theorem or
             "suffix : TailIndependent runtime" not in theorem or
+            any(f"{name}Frame :" not in theorem for name in ("loan", "fees", "repay")) or
             "WindowSpec Flash.code Client.code ∧" not in theorem):
         raise ValueError("Missing proof obligations in delivery")
     with TemporaryDirectory() as tmp:
