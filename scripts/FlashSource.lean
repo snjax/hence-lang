@@ -11,7 +11,7 @@ private def check (sender pool token client : Nat) (raw : ByteArray) : Except St
   let dest : Examples.FlashClient.Links := ⟨pool⟩
   unless p.plan.creator == sender && p.plan.nonce == 0 do
     throw "this Flash release supports the configured CREATE sender and nonce 0"
-  unless p.windows == [⟨"repay","flash",true⟩] do
+  unless p.windows == Examples.Flash.windows do
     throw "expected one repay callback during flash with reads blocked"
   if hp : cfg.valid = true then
     unless p.lender == Examples.Flash.bind cfg hp do throw "lender differs from verified Flash"

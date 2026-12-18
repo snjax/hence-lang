@@ -18,7 +18,7 @@ set_option maxHeartbeats 8000000
 
 def target : FlashSource.Project :=
   ⟨⟨{flash.SENDER},0,5005,4000,7,[0,4001,3000,1999,1998,1,2]⟩,
-    Examples.Flash,Examples.FlashClient,[⟨"repay","flash",true⟩]⟩
+    Examples.Flash,Examples.FlashClient,[⟨"repay","flash"⟩]⟩
 
 example : FlashSource.Translation {list(raw)} [256,30,20] target.plan
     Examples.Flash Examples.FlashClient := ⟨by decide +kernel⟩
@@ -36,10 +36,15 @@ example : FlashSource.Translation {list(raw)} [256,30,20] target.plan
 def main():
     raw = SOURCE.read_bytes()
     changes = [
-        raw.replace(b"views blocked", b"views frozen"),
-        raw.replace(b"[repay]", b"[loan]"),
+        raw.replace(b"lender, amount)", b"lender, fees)"),
+        raw.replace(b"callback flash.repay", b"external repay"),
         raw.replace(b"1000", b"1001"),
         raw.replace(b"repay(premium)", b"repay(amount)"),
+        raw.replace(b"during flash", b"during flash views allowed"),
+        raw.replace(b"flash.repay", b"other.repay"),
+        raw.replace(b"lender, amount)", b"msg.sender, amount)"),
+        raw.replace(b"require received >= cash + fee else Underpaid(received, cash + fee)", b""),
+        raw.replace(b"flash.repay", b"other.repay").replace(b"during flash", b"during other"),
         raw.replace(b"msg.sender == lender", b"msg.sender != lender"),
         raw.replace(b"nonce = 0", b"nonce = 2"),
         raw.replace(b"asset.transfer(borrower", b"asset.transfer(lender"),
@@ -48,6 +53,8 @@ def main():
         raw.replace(b"borrower = 7", b"borrower = 7 borrower = 8"),
         raw + bytes([128]),
     ]
+    if raw in changes:
+        raise ValueError("Flash source mutation had no effect")
     edited = raw.replace(b"5005", b"5004").replace(b"\n", b"\r\n")
     good, changed, *bad = flash.source_plans([raw, edited, *changes])
     if (good != "ok 5005 4000 7 0 4001 3000 1999 1998 1 2" or
@@ -63,8 +70,12 @@ def main():
     if (set(files) != set(legacy) | {"project.fem"} or files["project.fem"].encode() != raw or
             any(files[k] != v for k, v in legacy.items() if k != "LandedFlash.lean")):
         raise ValueError("Full declaration changed the bytecode or the forecast")
+    if "PolicySpec Flash.code DSL.Examples.Flash.windows" not in legacy["LandedFlash.lean"]:
+        raise ValueError("JSON profile omitted callback policy")
     theorem = files["LandedFlash.lean"]
     if (f"DSL.FlashSource.Translation {list(raw)}" not in theorem or
+            'DSL.Examples.Flash.windows = [⟨"repay","flash"⟩] ∧' not in theorem or
+            "entry : PolicySpec runtime DSL.Examples.Flash.windows" not in theorem or
             "WindowSpec Flash.code Client.code ∧" not in theorem):
         raise ValueError("Missing proof obligations in delivery")
     with TemporaryDirectory() as tmp:

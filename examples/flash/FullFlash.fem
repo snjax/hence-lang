@@ -22,7 +22,7 @@ contract Flash {
 
   external view feesPaid() = fees
 
-  external repay(amount: Nat) {
+  callback flash.repay(amount: Nat) {
     require call asset.transferFrom(msg.sender, lender, amount)
     return true
   }
@@ -33,8 +33,7 @@ contract Flash {
     let cash: Nat = call asset.balanceOf(lender)
     require amount <= cash
     require call asset.transfer(borrower, amount)
-    require call borrower.onFlash(amount, fee)
-      callback [repay] during flash views blocked
+    require call borrower.onFlash(amount, fee) during flash
     let received: Nat = call asset.balanceOf(lender)
     require received >= cash + fee else Underpaid(received, cash + fee)
     fees += fee

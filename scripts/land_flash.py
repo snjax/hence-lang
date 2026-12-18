@@ -324,17 +324,21 @@ def certificate(images, scenario, source=None):
 
     def literal(filename):
         return str(list(images[filename]))
-    imports = window = spec = proof = ""
+    imports = "import LandedFlash.Flash.Policy\n"
+    window = ""
+    spec = "PolicySpec Flash.code DSL.Examples.Flash.windows ∧\n    "
+    proof = "policy,"
     if source is not None:
-        imports = "import FormalEVM.DSL.FlashSource\nimport LandedFlash.Flash.Isolation\n"
+        imports += "import FormalEVM.DSL.FlashSource\nimport LandedFlash.Flash.Isolation\n"
         window = (ROOT / "scripts/FlashWindow.lean.in").read_text().replace(
             "@POOL@", pool["address"]).replace("@CLIENT@", borrower["address"]) + "\n"
         spec = f"""DSL.FlashSource.Translation {list(source)}
       [{pool["address"]},{token["address"]},{borrower["address"]}]
       ⟨{scenario["sender"]},0,{n},{x},{y},{requests}⟩ DSL.Examples.Flash DSL.Examples.FlashClient ∧
+    DSL.Examples.Flash.windows = [⟨"repay","flash"⟩] ∧
     WindowSpec Flash.code Client.code ∧
     """
-        proof = "⟨by decide +kernel⟩,guarded,"
+        proof = "⟨by decide +kernel⟩,rfl,guarded,"
     return f"""{imports}import LandedFlash.Located
 
 namespace FormalEVM.Flash.Allowance
