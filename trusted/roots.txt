@@ -61,6 +61,7 @@ IR/Auto/EmitMemory
 IR/Auto/ErrorABI
 IR/Auto/Eventful
 IR/Auto/EventfulHeader
+IR/Auto/Extension
 IR/Auto/FieldRead
 IR/Auto/Footprint
 IR/Auto/FrameLink

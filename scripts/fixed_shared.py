@@ -76,7 +76,7 @@ end FormalEVM.FixedRequest
     return group, plan, abi, order, getters if reads else None, updates, methods
 
 
-def history(ns, plan, boot, trust, *, has_reads, arithmetic=False):
+def history(ns, plan, boot, trust, *, code, has_reads, arithmetic=False):
     """Close the generic deployment and arbitrary finite direct-history obligations."""
     tactics = auto_trust.Tactics(trust)
     ds = f"_root_.{ns}.methods"
@@ -98,6 +98,7 @@ set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 open Image
 
+{views.runtime_checks(ds.removesuffix(".methods"), code, "Image.entry", tactics.closed, "DSL.Fixed.Endpoint.header")}
 {constructor.plan_decl(**parts)}
 def boot : Bytes := {list(boot)}
 def Safe (s : _root_.{ns}.State) := {invariant} s ∧ condition s
@@ -182,7 +183,7 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
     proof = "import Expected\n"
     proof += image.certificate(out, group, None if arithmetic else image.ramp, namespace="FormalEVM.FixedRequest.Image",
                                methods=f"_root_.{ns}.methods", storage="slots", events="events")
-    proof += history(ns, plan, boot, trust, has_reads=getters is not None, arithmetic=arithmetic)
+    proof += history(ns, plan, boot, trust, code=out.code, has_reads=getters is not None, arithmetic=arithmetic)
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": out.code.hex()+"\n",
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
              "Expected.lean": expected, "Request.lean": binding}

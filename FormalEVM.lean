@@ -1,3 +1,5 @@
+import FormalEVM.Flash.Tail
+import FormalEVM.IR.Auto.Extension
 import FormalEVM.IR.Interaction
 import FormalEVM.IR.FixedTail
 import FormalEVM.IR.Auto.Batch.PairStorageFrame

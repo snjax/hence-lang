@@ -63,6 +63,7 @@
   ],
   "statements": [
     "EVM/TailCheck",
+    "IR/Auto/Extension",
     "IR/Auto/Footprint",
     "IR/Auto/Batch/StorageFrame",
     "IR/FixedTail",

@@ -1068,6 +1068,7 @@ AUTO_TESTS = (
     ("auto", "--full"),
     ("auto_routing",),
     ("auto_entry",),
+    ("auto_extension",),
     ("atomic_tail",),
     ("auto_gas",),
     ("auto_leaf",),
@@ -1137,7 +1138,7 @@ def auto_suite(cases=AUTO_TESTS):
 # Only independent, read-only controls. CLI and rebuild tests keep their own
 # normal Lake builds and exercise changes to the dependency graph.
 FIXED_TESTS = (
-    "series", "payouts", "calls", "kernel", "queries", "mixed_queries",
+    "conformance", "series", "payouts", "calls", "kernel", "queries", "mixed_queries",
     "choice_queries", "indexed_pair", "indexed_payout", "product_plan",
     "liquidity", "payout", "exchange", "imbalance", "deposit",
 )

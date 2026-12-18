@@ -564,12 +564,7 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
   refine ⟨by verify_gated_router destinations, rfl, by decide +kernel, ?_, by decide +kernel⟩
   exact Batch.Views.wireSizes wired (by decide +kernel)
 
-theorem tails : FixedEntry.TailIndependent code ({dsl}.methods.map Endpoint.header) :=
-  entries.tails (fuel := {max(64, len(code)*2)}) (by decide +kernel)
-
-theorem interactions : FixedEntry.Interactions code ({dsl}.methods.map Endpoint.header) :=
-  entries.interactions (fuel := {max(64, len(code)*2)}) (by decide +kernel)
-
+{runtime_checks(dsl, code)}
 def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 {deployment}
 {remote_proof}{group_modifier}def groups := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
@@ -798,6 +793,16 @@ def call_counts(path):
     return selector_counts(call_rows(path))
 
 
+def runtime_checks(dsl, code, entries="entries", closed="decide +kernel", endpoint="Endpoint.header"):
+    """Replay every checked ABI body, including code shared by multiple endpoints."""
+    return f"""theorem tails : FixedEntry.TailIndependent code ({dsl}.methods.map {endpoint}) :=
+  {entries}.tails (fuel := {max(64, len(code)*2)}) (by {closed})
+
+theorem interactions : FixedEntry.Interactions code ({dsl}.methods.map {endpoint}) :=
+  {entries}.interactions (fuel := {max(64, len(code)*2)}) (by {closed})
+"""
+
+
 def guarded_layout(opts):
     # Both searches assume the dispatcher starts at byte zero.
     return {k: v for k, v in opts.items() if k not in ("packed_entry", "stack_windows")} | {"guarded": True}
@@ -944,6 +949,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             if "result" in r:
                 explain_checks(r.get("after", []), depth)
                 print("    return", render_operand(r["result"]))
+            print("    callback policy", "read-only entry snapshot" if methods[r["name"]][2]
+                  else "transient guard through commit")
         for call in calls:
             depth = 0
             if call.get("before"):
@@ -961,6 +968,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             if effect := call.get("effect"):
                 explain_checks(effect["tests"], depth)
                 print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
+            print("    callback policy transient guard through commit")
         return
     groups = None
     if paired:
