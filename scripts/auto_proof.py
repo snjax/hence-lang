@@ -6,6 +6,7 @@ import auto_instruction
 from auto_instruction import step
 import auto_parameter
 import auto_pack
+import auto_extension
 import auto_probe
 from copy import deepcopy
 from dataclasses import replace
@@ -83,6 +84,7 @@ def header(raw, data, image, closed, *, leaves=True):
         yield auto_instruction.IMPORT
     yield """import FormalEVM.IR.Auto.Deploy
 import FormalEVM.IR.Auto.Footprint
+import FormalEVM.IR.Auto.Extension
 import FormalEVM.IR.Auto.Compact
 import FormalEVM.IR.Auto.Arguments
 
@@ -1379,6 +1381,7 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
         yield "import FormalEVM.DSL.Conservation"
     yield from header(raw, data, image, closed, leaves=leaves)
     yield from storage_map(image)
+    yield from auto_extension.certificate(data, image, closed)
     if image.fees:
         entries = seq(f"({quote(m['name'])}, {limit})" for m, limit in
                       zip(data["ast"]["contract"]["methods"], image.fees))
