@@ -13,6 +13,7 @@ structure CallbackFrame (j : State) (f : Frame) (r : Outcome) : Prop where
     client, each successful onFlash must also have the lender's authority. -/
 structure WindowSpec (runtime client : EVM.Bytes) : Prop where
   entry : PolicySpec runtime DSL.Examples.Flash.windows
+  suffix : TailIndependent runtime
   site : World.Examples.Flash.sites.filter (fun i => i.policy != .closed) =
     [World.Examples.Flash.onFlash]
   peer : ∀ {a : Address} {n due : Nat} {p : Process}, a.val ≠ 0 →
@@ -31,7 +32,7 @@ structure WindowSpec (runtime client : EVM.Bytes) : Prop where
     WatchedSeries (GuardedAt @CLIENT@) calls j rs last
 
 theorem guarded : WindowSpec Flash.code Client.code := by
-  refine ⟨policy,World.Examples.Flash.declared.2.1,?_,?_,?_,fun pool client ran => guardedSeries pool client ran⟩
+  refine ⟨policy,tails,World.Examples.Flash.declared.2.1,?_,?_,?_,fun pool client ran => guardedSeries pool client ran⟩
   · intro a n due p nz fit rw
     obtain ⟨lock,caller,owner,_,_,wire⟩ := Loan.exposed a n due p fit rw
     exact ⟨by simp [scope,lock,nz,show a.val < 2^160 from a.isLt,owner],caller,wire⟩

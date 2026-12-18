@@ -28,14 +28,14 @@ theorem matchActive (lock : Nat) (i : Input) (e : Env) (s : State) :
     Nat.or_eq_zero_iff,Proof.xor_zero,Proof.flag_zero,Nat.not_lt] at p
   exact p
 
-private theorem matchIdle (i : Input) (e : Env) (s : State) :
+theorem matchIdle (i : Input) (e : Env) (s : State) :
     Plain code i e ⟨6,[0],[]⟩ s 28
       ⟨if (i.value = 0 ∧ 4 ≤ i.data.length) then 16 else 72,[],[]⟩ s := by
   have p := Entry.idle i e s
   simp only [Nat.or_eq_zero_iff,Proof.flag_zero,Nat.not_lt] at p
   exact p
 
-private theorem matchRoute (i : Input) (e : Env) (s : State) :
+theorem matchRoute (i : Input) (e : Env) (s : State) :
     Plain code i e ⟨16,[],[]⟩ s 33
       ⟨if id .fees = read 4 i.data then 62 else 31,[read 4 i.data],[]⟩ s := by
   have p := Entry.route i e s
@@ -43,7 +43,7 @@ private theorem matchRoute (i : Input) (e : Env) (s : State) :
     List.drop_zero,selector] at p
   exact p
 
-private theorem matchLoan (i : Input) (e : Env) (s : State) :
+theorem matchLoan (i : Input) (e : Env) (s : State) :
     Plain code i e ⟨31,[read 4 i.data],[]⟩ s 45
       ⟨if (arg i 4 >>> 160 = 0 ∧ 68 ≤ i.data.length ∧ id .loan = read 4 i.data)
         then 52 else 72,[],[]⟩ s := by

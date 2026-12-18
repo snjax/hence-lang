@@ -1,3 +1,4 @@
+import FormalEVM.Flash.Tail
 import FormalEVM.DSL.FlashSource
 import FormalEVM.Flash.ClientSpec
 
@@ -102,3 +103,9 @@ phased contract Repeated {
 }
 
 end FormalEVM.DSL.FlashSource.SyntaxTest
+
+namespace FormalEVM.Flash
+example : TailIndependent code := tails
+#guard !EVM.TailCheck.cyclic code 67 (cut .loan) 450 (body .loan).pc []
+#guard !EVM.TailCheck.cyclic code 35 (cut .repay) 450 (body .repay).pc []
+end FormalEVM.Flash

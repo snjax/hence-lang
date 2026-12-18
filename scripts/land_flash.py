@@ -27,6 +27,7 @@ PATHS = {"EntryPaths": "entry", "CallPaths": "calls", "LoanPaths": "loan",
 # Only PC references in handwritten lemmas. Generated paths get their PCs from
 # the labelled fragment specs. Distinguish PCs from gas prices and operands.
 PC = {
+    "Tail": [177],
     "ClientBranch": [52, 81, 110, 118, 121], "ClientCall": [48, 76, 105],
     "ClientProbe": [52], "ClientSteps": [18, 27, 28, 52, 53, 81, 82, 110, 117, 118, 121],
     "Inactive": [49, 118], "Borrower": [211, 351], "Collect": [142],
@@ -324,10 +325,10 @@ def certificate(images, scenario, source=None):
 
     def literal(filename):
         return str(list(images[filename]))
-    imports = "import LandedFlash.Flash.Policy\n"
+    imports = "import LandedFlash.Flash.Tail\nimport LandedFlash.Flash.Policy\n"
     window = ""
-    spec = "PolicySpec Flash.code DSL.Examples.Flash.windows ∧\n    "
-    proof = "policy,"
+    spec = "TailIndependent Flash.code ∧\n    PolicySpec Flash.code DSL.Examples.Flash.windows ∧\n    "
+    proof = "tails,policy,"
     if source is not None:
         imports += "import FormalEVM.DSL.FlashSource\nimport LandedFlash.Flash.Isolation\n"
         window = (ROOT / "scripts/FlashWindow.lean.in").read_text().replace(
