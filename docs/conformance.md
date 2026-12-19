@@ -11,6 +11,8 @@ Fixed его можно прочитать в `Expected.lean` как `Delivery`.
 | Auto | `Extension.SameReceipt` | `StorageMap` и `Footprint` | В этом профиле локальные методы |
 | Fixed, включая общую арифметику | `FixedEntry.TailIndependent` | `Timed.Framed` или `Batch.PairFramed` | `Interactions` и `Isolated` |
 | Fixed с автоматической публикацией | `FixedEntry.TailIndependent` | `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Sequence.Agrees` | `Publication.Linked` и `Coherent` либо `¬ Reenters` для установленной сети |
+| Fixed с выборочным замком | `FixedEntry.TailIndependent` | `WriteSet.PrefixConfined`, `Surface.StableReads` | `Window.Policy`, `Window.CheckedCalls` и `Gate.Screened` |
+| Замкнутая группа | `TailIndependent` для клиента | `NetworkFrame.Guarantee` и `NetworkFrame.History` для всей группы | Изоляция активных владельцев и совместный откат |
 | FullFlash, кредитор | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` и `WindowSpec` |
 
 Для [локальных таблиц пар с прямым входом](reentrancy.md#локальный-токен)
@@ -100,7 +102,7 @@ fallback этим утверждением не покрываются.
 | --- | --- |
 | Локальный | Управление не передаётся вовне. Возможна запись нуля в transient-слот для проверки статического контекста |
 | Читающий метод с внешним запросом | Только статическое чтение исходного состояния. Внешнее дерево работает в режиме чтения |
-| Изменяющий метод с внешним запросом | Transient-замок до первого внешнего вызова, включая чтение. Закрыты все входы владельца, в том числе `view` и вызовы самого себя. При успехе замок освобождается, при отказе действует откат |
+| Изменяющий метод с внешним запросом | При доказанной публикации замка нет. В остальных случаях замок берётся до передачи управления. Повторный вход разрешён только для проверенных независимых чтений из `openWhileLocked`. При успехе замок освобождается, при отказе действует откат |
 
 Это консервативная реализация принципа [CEI](https://docs.soliditylang.org/en/latest/security-considerations.html#use-the-checks-effects-interactions-pattern).
 Если обновление зависит от ответа внешнего контракта, проверка ответа и

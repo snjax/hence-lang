@@ -370,11 +370,18 @@ external sync() => do
 
 ```sh
 python3 scripts/fem.py build examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
-python3 scripts/fem.py prove examples/fixed/OracleCache.lean --engine fixed --constant token --package .work/OracleCache
+python3 scripts/fem.py verify examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
+python3 scripts/fem.py prove examples/fixed/OracleCache.lean --engine fixed --constant token
 python3 scripts/test_oracle_cache.py .work/OracleCache
 ```
 
-Компилятор выводит сигнатуру `balanceOf(address)` из запроса. Вызов выполняется через `STATICCALL`. Принимается ровно одно слово в 32 байта. Любое его значение допустимо. Ошибка вызова или другая длина ответа приводят к откату. Пока идёт `sync()`, блокировка запрещает вложенный вход во все методы, включая `stored()`. Во время `live()` вложенное чтение разрешено. Значение снимка может устареть сразу после завершения вызова.
+Компилятор выводит сигнатуру `balanceOf(address)` из запроса. Вызов выполняется через `STATICCALL`. Принимается ровно одно слово в 32 байта. Любое его значение допустимо. Ошибка вызова или другая длина ответа приводят к откату. Во время `sync()` разрешён только `asset()`. Он возвращает адрес токена, неизменный на каждом префиксе исполнения. Вызовы `stored()`, `sync()` и `live()` отклоняются. Во время `live()` вложенное чтение разрешено. Значение снимка может устареть сразу после завершения вызова.
+
+Команда `prove` выше проверяет свойство самой модели. Для переноса свойства
+на историю вызовов через `prove --package` соберите отдельный пакет с
+`build --guarded`. Он блокирует также `asset()`. Пример с двумя внешними
+вызовами есть в [SelectivePay](SelectivePay.lean). Подробнее о
+[выборе защиты](../../docs/reentrancy.md#замок-и-исключения).
 
 В `view` можно выполнить несколько запросов подряд. Адрес каждого контракта берётся из поля состояния. Для него достаточно `state token : address`. Если поле имеет тип `Nat`, его ширину должен гарантировать инвариант. В запрос можно передать `msg.self`, `msg.sender`, параметры клиента (до семи входов типа `address` или `uint256`), результат предыдущего чтения или вычисления `checked`. Для промежуточных чисел тип аргумента во внешнем ABI должен быть `uint256`. Для записи снимка через `sync` поддержан один запрос с сохранением ответа в одно поле.
 

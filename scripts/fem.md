@@ -50,8 +50,11 @@ python3 scripts/fem.py verify examples/fixed/Settlement.lean .work/Settlement --
 Для локального `Token` автопрувер проверяет отсутствие внешних вызовов
 и чтений временного хранилища. Поле `stableLocalReads` в `assumptions.json`
 показывает неизменные геттеры там, где проверен `PrefixDelivery`.
-Флаг `guardedEntry` показывает, действует ли общий замок. См.
-[условия, команды и точные гарантии](../docs/reentrancy.md).
+При `guardedEntry = true` замок действует на всех входах, кроме перечисленных
+в `openWhileLocked`. Для `profile = selective` проверяется отдельный вызов
+с помощью `Remote.Window.CheckedCalls`. При закрытом каталоге добавляется
+проверка [истории всей группы](../docs/network.md). Подробнее о
+[выборе защиты и гарантиях каждого режима](../docs/reentrancy.md).
 
 ## Протоколы из нескольких файлов
 
