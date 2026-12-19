@@ -1,32 +1,25 @@
-# Адресное хранилище на Cancun
+# Address storage on Cancun
 
-Четыре контракта из [examples/accounts](../examples/accounts) предоставляют одинаковые
-`read(address)` и `update(uint256)`. Обновление читает и меняет ячейку непосредственного
-вызывающего. В начале все ячейки равны нулю.
+The four contracts from [examples/accounts](../examples/accounts) provide the same `read(address)` and `update(uint256)`. The update reads and changes the cell of the immediate caller. At the beginning, all the cells are zero.
 
-| Контракт | Новое значение для прежнего x | Когда явная проверка отклоняет обновление |
+| Contract | A new value for the former x | When an Explicit Verification Rejects an Update |
 | --- | --- | --- |
-| SampleAccount | ⌊(x + y)/2⌋ | Проверка не нужна |
-| CheckedAccount | x + y | При переполнении до записи |
-| SumAccount | x + y | Проверку представимости при выдаче результата добавляет компилятор |
-| MixedAccount | y + ⌊x/y⌋ | До чтения при y = 0, при выдаче результата в случае переполнения |
+| SampleAccount | ⌊(x + y)/2⌋ | No need to check. |
+| CheckedAccount | x + y | When overflowing before recording |
+| SumAccount | x + y | Verification of conceivability in the output of the result adds the compiler |
+| MixedAccount | y + ⌊x/y⌋ | Before reading at y = 0, when giving the result in case of overflow |
 
-При переполнении результат обычного вызова у CheckedAccount и SumAccount совпадает,
-состояние сохраняется. В статическом контексте у CheckedAccount успевает выполниться
-отказ с пустыми данными. У SumAccount попытка записи вызывает исключение и расходует
-весь бюджет дочернего вызова.
+When overflowing, the result of the usual call at CheckedAccount and SumAccount is the same, the state is maintained. In a static context, the CheckedAccount has time to fail with empty data. In SumAccount, the write attempt causes an exception and consumes the entire budget of the child call.
 
-## Как повторить измерения
+## How to Repeat Measurements
 
-Из корня собранного архива можно сверить артефакты и таблицу без установки компиляторов.
+From the root of the collected archive, you can compare artifacts and a table without installing compilers.
 
 ```sh
 python3 bench/accounts.py --offline --artifacts artifacts --require-win
 ```
 
-Для проверки из исходников используются Anvil и компиляторы с хешами из
-[toolchain.py](toolchain.py). Для одного прогона достаточно собрать пакеты в `.work`.
-Если там уже находятся проверенные образы текущей версии, цикл сборки можно пропустить.
+Anvil and compilers with hashes from [toolchain.py](toolchain.py) are used to check from the source. For one run, it is enough to collect packages in `.work`. If there are already verified images of the current version, you can skip the build cycle.
 
 ```sh
 python3 bench/toolchain.py
@@ -37,66 +30,28 @@ done
 python3 bench/accounts.py --check --require-win
 ```
 
-Флаг `--candidate-only` оставляет только проверки наших контрактов на Anvil.
-Флаг `--write` заменяет снимок и сводную таблицу результатами полного прогона.
-Проверку сертификатов Lean выполняет `scripts/verify_cell.py`. При проверке
-`--offline` скрипт сверяет литералы байткода с пакетами и при наличии сверяет
-манифест архива. Затем он пересчитывает расходы наших контрактов по формулам,
-сверяет хеши исходников сравнения и пересобирает таблицу из снимка.
-Для повторного измерения конкурентов нужен прогон с `--check`.
+The `--candidate-only` flag leaves only checks on our Anvil contracts. The `--write` flag replaces the image and summary table with the results of a full run. Lean certificates are verified by `scripts/verify_cell.py`. When checking `--offline`, the script compares bytecode literatures with packages and, if available, compares the archive manifest. He then recalculates the costs of our contracts using formulas, reconciles the hashes of the source comparisons, and reassembles the table from the image. To re-measure competitors, you need a run from `--check`.
 
-## Методика
+## Methods
 
-* Каждый контракт и каждая отличающаяся пара образов создания и исполнения проходят
-  одинаковую последовательность из 110 транзакций от четырёх отправителей. Проверяются
-  статусы, точные данные возврата, отсутствие событий и дочерних вызовов, показания
-  геттеров и для прямой раскладки значения ячеек после каждой транзакции. Среди входов
-  есть лишние байты, все длины короче 36, ненулевой платеж и адреса с ненулевыми
-  старшими битами.
-* Ещё 12 вызовов идут через посредника. Устанавливается только код посредника,
-  состояние целевого контракта всегда достигается реальными вызовами. Для каждой
-  пары сначала выполняется STATICCALL, затем CALL. Дочерний вызов получает 100 000
-  единиц газа. Сценарий проверяет, что ключ хранилища равен адресу посредника.
-* Отдельный пятый отправитель проверяет для наших образов 44 пары бюджетов с холодным
-  и прогретым ключом. Проверяются минимальный бюджет, отказ при уменьшении на единицу,
-  стоимость SSTORE, ограничение остатка газа перед записью и возврат при очистке ячейки.
-  Эти вызовы и вызовы посредника не входят в сумму газа для обычных транзакций.
-* На каждый контракт приходится 33 конфигурации сравнения. Для solc и Solar один
-  шаблон Solidity порождает и прямой массив `uint256[1<<160]`, и
-  `mapping(address => uint256)`. Массив размещает значение прямо по номеру
-  адреса, как в наших образах. Для Lithe используется `map`. Целевая версия Lithe
-  — Prague, исполнение всех образов проходит на Cancun. В обеих реализациях сравнения
-  среднее считается без переполнения битовой формулой. Делитель проверяется до
-  чтения состояния.
-* В [accounts.tsv](results/accounts.tsv) стоимость обычного вызова берётся из
-  квитанции транзакции с учётом входных данных и возврата газа. Столбец компилятора
-  показывает минимальную сумму группы при одной конфигурации, а столбец wins считает
-  строгие выигрыши против минимальной цены каждой конкретной транзакции. Все
-  конфигурации и отдельные стоимости сохранены в [accounts.json](results/accounts.json).
-  Для одинаковых пар образов используется одна строка с несколькими настройками.
-* `--require-win` проверяет только успешное развёртывание, чтения и записи.
-  В этом наборе дешевле все четыре развёртывания, 72 чтения и 49 записей.
-  Из 319 отклонённых транзакций дешевле 19. Самый большой проигрыш
-  равен 68 единицам газа при ненулевом платеже на чтении.
+* Each contract and each different pair of creation and execution images follow the same sequence of 110 transactions from the four senders. Statuses, exact return data, absence of events and child calls, getter reads and for direct calculation of the values of the cells after each transaction are checked. Among the inputs are extra bytes, all lengths shorter than 36, non-zero payment, and addresses with non-zero senior bits.
+* 12 calls are made through an intermediary. Only the intermediary code is set, the status of the target contract is always achieved by real calls. For each pair, STATICCALL is executed first, then CALL. The child call receives 100 000 units of gas. The scenario checks that the storage key is equal to the address of the intermediary.
+* A separate fifth sender checks for our 44 images the budget pairs with cold and hot key. Check the minimum budget, failure when reduced by one, the cost of SSTORE, limiting the remaining gas before recording and return when cleaning the cell. These calls and calls from the intermediary are not included in the amount of gas for normal transactions.
+* Each contract has an 33 comparison configuration. For solc and Solar, one Solidity pattern generates both a straight array of `uint256[1<<160]` and `mapping(address => uint256)`. The array places the value directly on the address number, as in our images. For Lithe, `map` is used. The target version of Lithe is Prague, all images are executed on Cancun. In both implementations of the comparison, the average is considered without overflowing with the bit formula. The divider is checked before reading the state.
+* In [accounts.tsv](results/accounts.tsv), the cost of an ordinary call is taken from the transaction receipt, taking into account the input data and the return of gas. The column of the compiler shows the minimum amount of the group under one configuration, and the column of wins counts the strict wins against the minimum price of each particular transaction. All configurations and individual costs are saved in [accounts.json](results/accounts.json). For the same pairs of images, one line with several settings is used.
+* The `--require-win` only checks for successful deployment, reading, and writing. In this set, all four deployments, 72 reads and 49 entries are cheaper. Of the 319 rejected transactions, 19 is cheaper. The biggest loss is 68 units of gas at non-zero pay on reading.
 
-## Ранний отказ в MixedAccount
+## Early denial at MixedAccount
 
-[Общая теорема](../Hence/Proof/Account/Early/Backend.lean) позволяет исключить чтение
-хранилища при нулевом аргументе. Для этого оптимизатор доказывает, что именно этот аргумент
-полностью определяет область допустимости арифметического выражения над `Nat`. Проверка
-представимости результата в `uint256` по-прежнему выполняется в конце.
+[General theorem](../Hence/Proof/Account/Early/Backend.lean) allows you to exclude reading storage with zero argument. To do this, the optimizer proves that it is this argument that fully defines the scope of arithmetic over `Nat`. Verification of the feasibility of the result in `uint256` is still performed at the end.
 
-| Показатель | С общей проверкой ABI | С отдельной проверкой (`--standard`) |
+| Indicator | With an overall ABI inspection | With separate check (`--standard`) |
 | --- | ---: | ---: |
-| Runtime, байт | 82 | 86 |
-| Развёртывание | 71 041 | 71 905 |
-| Выигрыш при чтении | 19 | 19 |
-| Выигрыш при успешном обновлении | 16 | 8 |
-| Отказ при нулевом делителе, газ кадра | 77 | 81 |
-| Отказ при коротком аргументе `update`, газ кадра | 77 | 68 |
+| Runtime, byte | 82 | 86 |
+| Deployment | 71 041 | 71 905 |
+| Winning reading. | 19 | 19 |
+| Winnings with a successful upgrade | 16 | 8 |
+| Failure at zero divisor, frame gas | 77 | 81 |
+| Failure on short argument `update`, frame gas | 77 | 68 |
 
-Выигрыш измеряется в газе относительно лучшей конфигурации сравнения на том же вызове.
-Оба варианта проверены на Anvil. Таблицы результатов содержат вариант по умолчанию.
-Чтобы отдельно повторить замеры второго варианта, замените пакет `MixedAccount` в `.work`
-командой `python3 scripts/cell.py examples/accounts/MixedAccount.hence --standard --controls`
-и запустите `python3 bench/accounts.py --require-win` без `--check`.
+The win is measured in gas relative to the best comparison configuration on the same call. Both options are tested on the Anvil. The results tables contain the default option. To repeat the measurements of the second option separately, replace the `MixedAccount` package in `.work` with the `python3 scripts/cell.py examples/accounts/MixedAccount.hence --standard --controls` command and run `python3 bench/accounts.py --require-win` without `--check`.

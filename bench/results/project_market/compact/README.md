@@ -1,44 +1,18 @@
-# Короткие проверки перед вычитанием
+# Short checks before subtraction
 
-[MarketLeanOps](../../../../examples/fixed/MarketLeanOps.json) и
-[PoolLeanOps](../../../../examples/fixed/PoolLeanOps.json) задают
-`"optimization": "auto-compact"`. Состояния и методы DSL совпадают с
-[auto](../auto/README.md). В клиенте после ответов внешних контрактов
-компилятор сравнивает операнды перед вычитанием. Короткий путь экономит
-9 газа при успехе и 12 при отказе. Проверка равенства нулю сразу
-переходит к отказу по ненулевому значению. Если ранее проверено
-`n ≤ amount`, где `n` — аргумент ABI, а `amount` — сохранённое в стеке
-значение, повторная проверка тех же операндов перед `amount - n`
-не нужна. При повторном чтении из storage оптимизация запрещена.
-В том же образе локальные переводы используют уже доступную проверку
-перед вычитанием.
-При ручной настройке эти замены включает `compactSequences` у клиента.
-Образы токена и частоты методов сохранены.
+[MarketLeanOps](../../../../examples/fixed/MarketLeanOps.json) and [PoolLeanOps](../../../../examples/fixed/PoolLeanOps.json) define `"optimization": "auto-compact"`. The states and methods of DSL are the same as [auto](../auto/README.md). In the client, after the responses of external contracts, the compiler compares the operands before subtracting. The short path saves 9 gases on success and 12 on failure. Verification of the equality of zero immediately goes to the failure of the non-zero value. If `n ≤ amount` has been previously tested, where `n` is the ABI argument and `amount` is the value stored in the stack, re-checking the same operands before `amount - n` is not necessary. When re-reading from storage, optimization is prohibited. In the same image, local translations use an already available pre-subtraction check. When manually configured, these replacements include `compactSequences` from the client. Token images and method frequencies are saved.
 
-| История | Транзакции | Вложенные вызовы | Развёртывание | Вызовы | Всего | Изменение суммы к auto |
+| History. | Transactions | Embedded calls | Deployment | Calls | Totally. | Change in amount to auto |
 |---|---:|---:|---:|---:|---:|---:|
 | [Market](gas.tsv) | 63 | 112 | 899 189 | 2 832 719 | 3 731 908 | −3 247 |
-| [Market, другая последовательность](../holdout/compact/gas.tsv) | 117 | 313 | 899 189 | 5 387 459 | 6 286 648 | −3 440 |
+| [Market, other sequence](../holdout/compact/gas.tsv) | 117 | 313 | 899 189 | 5 387 459 | 6 286 648 | −3 440 |
 | [Pool](../../project_pool/compact/gas.tsv) | 66 | 67 | 768 754 | 2 693 007 | 3 461 761 | −5 798 |
 
-Исполняемый код Market сократился с 930 до 916 байт, Pool с 1 337
-до 1 312 байт. Развёртывание подешевело на 3 030 и 5 408 газа.
-Вызовы сэкономили 217 и 410 газа в двух сериях Market и 390 газа у Pool.
-Ни одна квитанция относительно auto не подорожала. Веса выбраны по первой
-истории каждого проекта. Обе последовательности Market уже были известны
-при разработке оптимизации.
+Executable code Market decreased from 930 to 916 bytes, Pool from 1 337 to 1 312 bytes. Deployment has become cheaper on 3 030 and 5 408 gas. The calls saved the 217 and 410 gas in the two Market and 390 series of gas from the Pool. Not a single receipt for auto has gone up. Weights are selected according to the first history of each project. Both Market sequences were already known in the development of optimization.
 
-В [первой серии](../settings.tsv) самые дешёвые вызовы Solar стоили
-2 843 333, Lithe 2 867 241. Во [второй](../holdout/settings.tsv)
-у Solar минимум по вызовам составил 5 395 088 (m08-t13), по сумме
-6 340 487 (m14-t07). У Lithe m01-t01 соответственно 5 486 162 и 6 630 507.
-В [построчном сравнении](../holdout/gas.tsv) с m08-t13 остаются 73 более
-дорогих транзакции из 117, включая 30 котировок каждого направления.
-`quoteX` дороже на 72 газа, `quoteY` на 61. С m14-t07 и m01-t01
-проигрывают только восемь прямых `approve`. Для дешёвых котировок на
-длинной серии есть отдельный профиль [minimax](../minimax/README.md).
+In the [first-line](../settings.tsv), the cheapest Solar calls cost the 2 843 333, the Lithe 2 867 241. In [second](../holdout/settings.tsv), Solar had a minimum call of 5 395 088 (m08-t13), the sum of 6 340 487 (m14-t07). The Lithe m01-t01 has 5 486 162 and 6 630 507, respectively. In [linearly](../holdout/gas.tsv) with m08-t13 remain 73 more expensive transactions from 117, including 30 quotes of each direction. `quoteX` is more expensive by 72 gas, `quoteY` by 61. With the m14-t07 and m01-t01, only eight straight `approve`s are lost. For cheap quotes on the long series, there is a separate [minimax](../minimax/README.md) profile.
 
-## Воспроизведение
+## Reproduction
 
 ```sh
 for name in MarketLeanOps PoolLeanOps; do
@@ -48,20 +22,9 @@ for name in MarketLeanOps PoolLeanOps; do
 done
 ```
 
-`project_router.py` повторяет компиляцию, проверяет восстановление по
-байтам и для тех же тел сравнивает две начальные ширины линейных
-переходов и все 34 режима индекса. При сохранённых частотах меняется
-только ожидаемое число вызовов. Критерий учитывает переменную часть
-развёртывания и среднюю стоимость выбора метода, умноженную на число
-вызовов. В каждой проверенной точке компилятор выбрал минимум среди этих
-вариантов. Этот эксперимент не доказывает глобальную оптимальность.
+`project_router.py` repeats the compilation, checks byte recovery, and compares the two initial linear transition widths and all 34 index modes for the same bodies. When the frequencies are saved, only the expected number of calls changes. The criterion takes into account the variable part of the deployment and the average cost of selecting a method multiplied by the number of calls. At each verified point, the compiler selected the minimum of these options. This experiment does not prove global optimality.
 
-Сертификаты проектов связывают байткод с DSL. Для произвольных серий
-действуют предпосылки из `Linked.lean`, включая разделение ключей парных
-таблиц и покрытие обращений к ним. Точные значения газа проверяются для
-приведённых транзакций с доверием к нативным вычислениям Lean. Эталоны
-solc, Solar и Lithe для обеих серий Market можно пересобрать и проверить
-по каждой квитанции скриптом из коммита `188aa104`.
+Project certificates link bytecode to DSL. For arbitrary series, prerequisites from `Linked.lean` apply, including splitting the keys of paired tables and covering accesses to them. The exact values of the gas are verified for the given transactions with confidence in the native Lean computation. The solc, Solar, and Lithe benchmarks for both Market series can be reassembled and verified on each receipt with a script from commit `188aa104`.
 
 ```sh
 python3 -B bench/project_market_replay.py --output .work/compact-proof \

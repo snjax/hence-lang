@@ -1,154 +1,68 @@
-# Передаваемые доли SharePool
+# Transferred shares of SharePool
 
-[SharePool](../../../examples/fixed/SharePool.lean) добавляет к [PoolShares](../pool_shares_compilers/README.md)
-четыре метода. Владелец может передать доли сам или разрешить их списание
-другому адресу. Получатель может забрать соответствующую часть обоих резервов.
-У пула 13 методов, два события и два внешних токена.
+[SharePool](../../../examples/fixed/SharePool.lean) adds four methods to [PoolShares](../pool_shares_compilers/README.md). The owner can transfer the shares himself or allow them to be written off to another address. The recipient may withdraw the corresponding portion of both reserves. The 13 pool has two events and two external tokens.
 
-На развёртывании и 57 вызовах **Fixed экономит 15 660 газа относительно Solar**,
-166 894 относительно solc и 194 888 относительно Lithe. На самих вызовах
-преимущество относительно лучшей сборки Solar по этому показателю составляет
-5 756 газа (0,24%). Fixed дешевле в 51 вызове и дороже в шести.
-[Отдельная серия](profiles/README.md) показывает влияние прогноза числа
-вызовов и весов методов.
+On deployment and 57 calls **Fixed saves 15 660 gas relative to Solar**, 166 894 relative to solc and 194 888 relative to Lithe. On the calls themselves, the advantage relative to the best assembly of Solar on this indicator is 5 756 gas (0,24%). The Fixed is cheaper in 51 and more expensive in six. [Separate series](profiles/README.md) shows the effect of predicting the number of calls and weights of methods.
 
-## Основное сравнение
+## Basic comparison
 
-| Газ по квитанциям Anvil Cancun | Fixed | solc | Solar | Lithe |
+| Gas on receipts Anvil Cancun | Fixed | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
-| Развёртывание | 397 225 | 546 310 | 404 011 | 571 647 |
-| 26 попыток внести или снять ликвидность | 1 362 003 | 1 370 577 | 1 366 841 | 1 372 157 |
-| 4 попытки обмена | 229 692 | 230 882 | 230 128 | 232 028 |
-| 10 чтений | 267 035 | 269 620 | 267 230 | 269 835 |
-| 17 переводов долей и изменений разрешений | 550 620 | 554 083 | 550 907 | 553 782 |
-| 31 успешный вызов | 1 603 339 | 1 612 352 | 1 606 724 | 1 615 391 |
-| 26 отказов | 806 011 | 813 047 | 808 382 | 812 387 |
-| Все 57 вызовов | 2 409 350 | 2 425 399 | 2 415 106 | 2 427 898 |
-| Развёртывание и 57 вызовов | 2 806 575 | 2 973 469 | 2 822 235 | 3 001 463 |
+| Deployment | 397 225 | 546 310 | 404 011 | 571 647 |
+| 26 Attempts to Introduce or Withdraw Liquidity | 1 362 003 | 1 370 577 | 1 366 841 | 1 372 157 |
+| 4 Attempts to Exchange | 229 692 | 230 882 | 230 128 | 232 028 |
+| 10 reads | 267 035 | 269 620 | 267 230 | 269 835 |
+| 17 Share Transfers and Permission Changes | 550 620 | 554 083 | 550 907 | 553 782 |
+| 31 Successful Call | 1 603 339 | 1 612 352 | 1 606 724 | 1 615 391 |
+| 26 failures | 806 011 | 813 047 | 808 382 | 812 387 |
+| All 57 calls | 2 409 350 | 2 425 399 | 2 415 106 | 2 427 898 |
+| Deployment and 57 Calls | 2 806 575 | 2 973 469 | 2 822 235 | 3 001 463 |
 
-В каждой строке выбран [минимум](strict/minima.tsv) по одному исполняемому
-коду на всю группу. Складывать минимумы разных строк нельзя.
+In each line, [minimum](strict/minima.tsv) is selected for one executable code for the entire group. You can't add the minimums of different rows.
 
-- Solar `v86` даёт минимальную общую стоимость среди эталонов. Код создания
-  и исполнения занимает 1 498 и 1 408 байт против 1 452 и 1 378 у Fixed.
-  Fixed экономит 6 786 газа на развёртывании и 8 874 на вызовах.
-  Из 57 вызовов Fixed дешевле в 50 и дороже в семи.
-- Solar `v91` даёт минимум среди эталонов за все вызовы. Относительно неё
-  Fixed экономит 4 838 газа на ликвидности, 436 на обменах, 195 на чтениях
-  и 287 на переводах долей и изменениях разрешений. Из шести проигрышей
-  пять приходятся на `transferFrom`, один на `quoteX`. Самый большой
-  проигрыш составляет 91 газ при неограниченном разрешении.
-- Если для каждого вызова отдельно выбирать лучший результат среди всех
-  конкурентов, Fixed выигрывает 46 раз и уступает 11 раз. Такая комбинация
-  требует разных развёртываний.
+- The Solar `v86` gives the minimum total value among the benchmarks. The creation and execution code takes 1 498 and 1 408 bytes versus 1 452 and 1 378 on Fixed. The Fixed saves 6 786 gas on deployment and 8 874 on calls. Of the 57 calls, Fixed is cheaper in 50 and more expensive in seven.
+- The Solar `v91` gives a minimum of the standards for all calls. Fixed saves 4 838 gas on liquidity, 436 on exchanges, 195 on reads and 287 on transfers of shares and changes in permissions. Of the six losses, five are on `transferFrom` and one on `quoteX`. The biggest loss is 91 gas at unlimited allowance.
+- If you choose the best result among all the competitors for each call, Fixed wins 46 times and loses 11 times.
 
-[Настройки](strict/settings.tsv) содержат цену развёртывания и суммы по каждой
-сборке. [Квитанции](strict/gas.tsv) включают транзакции чтения, вызовы
-обоих ERC‑20 и возвраты газа. В [разбивке](strict/phases.tsv) приведены
-успешные вызовы. К `marketExecution` нужно добавить `erc20Execution`,
-базовую стоимость транзакции и calldata, затем вычесть `refund`.
-[Манифест](strict/inputs.json) фиксирует версии, ABI и хеши.
+The [Settings](strict/settings.tsv) contains the deployment price and the sums for each build. [Receipts](strict/gas.tsv) includes read transactions, calls to both ERC-20s, and gas returns. The [splitting](strict/phases.tsv) has been a successful call. To `marketExecution`, add `erc20Execution`, the base transaction cost, and calldata, then subtract `refund`. [manifesto](strict/inputs.json) captures versions, ABI and hashes.
 
-В `addLiquidity` после последнего внешнего вызова общий блок записи
-состояния теперь идёт сразу за кодом подготовки стека. Компилятор убрал
-`PUSH2` и `JUMP`, сократив исполняемый код на четыре байта. По сравнению
-с прежней сборкой в 1 382 байта развёртывание подешевело на 864 единицы
-газа. В обоих успешных вызовах `addLiquidity` последняя фаза подешевела
-на 11 единиц газа. Расход в остальных 55 вызовах остался прежним.
+In `addLiquidity`, after the last external call, the common state recording unit now goes just behind the stack preparation code. The compiler removed `PUSH2` and `JUMP`, reducing the executable code by four bytes. Compared to the previous assembly in 1 382 bytes, the deployment fell in price by 864 units of gas. In both successful `addLiquidity` calls, the last phase fell by 11 units. The cost of the remaining 55 calls remained the same.
 
-## Цена одинакового поведения в статическом вызове
+## The Price of Equal Behavior in a Static Call
 
-После проверки ABI и блокировки Fixed исполняет `TSTORE(0, 0)` перед
-проверкой баланса или лимита в `transfer` и `transferFrom`.
-В основной серии то же делают все эталоны. Вне замера стенд вызывает
-`transfer(0, 1)` от контракта без долей через `STATICCALL` с 50 000 газа.
-Все сборки завершаются исключением и расходуют все 50 000.
-В `approve` все сборки переходят к `SSTORE` без дополнительной записи.
-Статический вызов с корректными аргументами исчерпывает весь бюджет
-даже при нулевой сумме. Неполные данные и ненулевые старшие биты адреса
-приводят к пустому откату на этапе проверки ABI.
+After checking ABI and locking, Fixed executes `TSTORE(0, 0)` before checking the balance or limit in `transfer` and `transferFrom`. In the main series, all standards do the same. Outside the meter, the stand calls `transfer(0, 1)` from the contract without shares through `STATICCALL` with 50 000 gas. All builds end with an exception and consume all 50 000. In `approve`, all builds move to `SSTORE` without additional writing. A static call with the right arguments exhausts the entire budget even at zero sum. Incomplete data and non-zero senior address bits result in an empty revert in the ABI verification step.
 
-Во [второй серии](call/settings.tsv) Fixed тот же. У эталонов сохранена
-проверка блокировки, а ранняя запись убрана. При недостатке долей
-статический вызов тогда доходит до `REVERT` и возвращает неизрасходованный
-газ. В обычных транзакциях результаты совпали, включая неуспешные вызовы.
-У Solar `v86` удаление ранней записи экономит 1 296 газа при создании и
-1 248 на 12 вызовах переводов. Fixed экономит 13 116 газа за весь сценарий
-относительно Solar `v86` и 4 508 газа за вызовы относительно Solar `v91`.
+The [second](call/settings.tsv) Fixed is the same. The standards have a lock check saved, and the early record is removed. With a lack of shares, the static call then reaches `REVERT` and returns the unused gas. In normal transactions, the results matched, including unsuccessful calls. In the Solar `v86`, deleting early writing saves 1 296 gas on creation and 1 248 on 12 translation calls. The Fixed saves 13 116 gas over the entire scenario relative to the Solar `v86` and 4 508 gas for calls relative to the Solar `v91`.
 
-- [Минимумы второй серии](call/minima.tsv)
-- [Квитанции](call/gas.tsv), [разбивка](call/phases.tsv) и [манифест](call/inputs.json)
+- [Minimums of the second series](call/minima.tsv)
+- [Receipts](call/gas.tsv), [breakdown](call/phases.tsv) and [manifesto](call/inputs.json)
 
-## Условия измерения
+## Conditions of measurement
 
-[Стенд](../../liquidity_compilers.py) в каждой серии проверяет 147 настроек
-и запускает 93 разные пары кода создания и исполнения. Для Fixed задан
-прогноз 100 вызовов с равными весами методов. Для solc и Solar проверяются
-три варианта хранения, три способа загрузки адресов, четыре значения
-`runs` и два режима компиляции. Lithe использует вложенную таблицу
-и два способа загрузки с целью компиляции Prague. Все сборки запускаются
-на Cancun. Эталоны используют исходники PoolShares и дополнения для
-[Solidity](../../fixed_profile/SharePool.sol.part),
-[прямого доступа к разрешениям](../../fixed_profile/SharePool.pair.sol.part)
-и [Lithe](../../fixed_profile/SharePool.lithe.part).
+[Stand.](../../liquidity_compilers.py) in each series checks 147 settings and runs 93 different pairs of creation and execution code. For Fixed, 100 calls with equal weights of methods are predicted. For solc and Solar, three storage options, three address loading methods, four `runs` values, and two compilation modes are checked. Lithe uses a nested table and two loading methods to compile Prague. All builds run on the Cancun. The benchmarks use PoolShares source codes and add-ons for [Solidity](../../fixed_profile/SharePool.sol.part), [Direct access to permits](../../fixed_profile/SharePool.pair.sol.part), and [Lithe](../../fixed_profile/SharePool.lithe.part).
 
-При обновлении профиля `--optimize` в обеих сериях пересобраны все
-эталоны. Хеши кода создания и исполнения совпали с предыдущим замером.
-На Anvil повторно проверены Fixed и по две сборки каждого конкурента
-с минимумом за вызовы и с минимумом за весь сценарий. Повторно измеренный
-расход газа у эталонов совпал с сохранённым по каждому запросу и фазе.
-Для остальных сборок сохранены исходные квитанции.
+When updating the `--optimize` profile in both series, all benchmarks were reassembled. The hashes of the creation and execution code coincided with the previous measurement. The Anvil retested the Fixed and two builds of each competitor with a minimum for calls and a minimum for the entire scenario. The remeasured gas cost at the benchmarks coincided with the stored gas cost for each request and phase. For the rest of the builds, the original receipts are retained.
 
-[Первые 34 вызова](../../../scripts/test_pool_shares_evm.py) проверяют
-два вклада, округление, обмены, отказы и повторное открытие пула.
-[Следующие 23](../../share_pool.py) включают перевод себе, нехватку
-баланса при достаточном разрешении, изменение и исчерпание разрешения,
-неограниченный лимит, отказ бывшему владельцу, полный выход получателя
-и новый взнос. Проверяются значения возврата, события, остатки,
-разрешения и дочерние вызовы с их стоимостью. Объём переданного
-дочернему вызову газа может отличаться. Развёртывание и подготовка
-токенов исключены из итогов.
+[First 34 calls](../../../scripts/test_pool_shares_evm.py) checks two deposits, rounding, exchanges, bounces and reopening the pool. [The next 23](../../share_pool.py) includes a transfer to itself, lack of balance with sufficient allowance, change and exhaustion of permission, unlimited limit, revert to the former owner, full withdrawal of the recipient and a new contribution. Return values, events, balances, permissions and child calls with their cost are checked. The volume of gas transferred to the child call may differ. Deployment and preparation of tokens are excluded from the results.
 
-Вне замера проверяются повторный вход в методы чтения и записи, переполнение
-при расчёте взноса, некорректные аргументы и вызовы с ненулевым ETH.
-Опция `--allow-constructor-suffix` разрешает дополнительные данные после
-двух адресов. Все сборки принимают лишний нулевой байт и отклоняют
-укороченный ввод, совпадающие адреса и ненулевые старшие биты.
-При замере передаются ровно 64 байта аргументов.
+Outside the measurement, reentrancy into reading and writing methods, overflows in the calculation of the contribution, incorrect arguments and calls with non-zero ETH are checked. The `--allow-constructor-suffix` option allows additional data after two addresses. All builds accept an extra zero byte and reject shortened input, matching addresses, and non-zero senior bits. When measured, exactly 64 bytes of arguments are transmitted.
 
-## Проверка и границы результата
+## Verification and limits of the result
 
-Базовый пакет содержит сертификат методов и [PairHistory.Total](../../../Hence/IR/Auto/Batch/PairHistory.lean).
-После успешного создания он связывает исполнение байткода с моделью
-для конечных последовательностей прямых вызовов. Семь дополнительных
-фактов проверяются через Lean Native. Условие `LP.Separate` требует
-разных ключей хранилища для разных пар адресов в выбранной области.
-`PairHistory.Covers` требует, чтобы в неё попадали все обращения
-к разрешениям. Внешние токены описаны через ABI с подтверждением
-ровно одним словом `true` для переводов. Остаётся условие
-`Coverage.SupportedSeries` на исполнение дочерних вызовов.
+The basic package contains the Method Certificate and [PairHistory.Total](../../../Hence/IR/Auto/Batch/PairHistory.lean). Once successfully created, it links the execution of bytecode to a model for finite sequences of direct calls. Seven additional facts are verified via Lean Native. `LP.Separate` requires different storage keys for different pairs of addresses in the selected area. `PairHistory.Covers` requires all permission requests to be included. External tokens are described via ABI with confirmation of exactly one word `true` for transfers. The `Coverage.SupportedSeries` condition for child calls remains.
 
-Для [57 измеренных запросов](strict/requests.json) отдельный сертификат
-`PairScope.lean` проверил разделение ключей и охват области в любом порядке
-и числе повторений. Он проверяет восемь фактов через Lean Native, включая
-семь из базового пакета. Базовый пакет при этом побайтно совпал с пакетом
-из измерений. Список исключает создание, подготовку токенов и вспомогательные
-чтения состояния. Он не даёт глобальной гарантии отсутствия коллизий.
-Здесь нет доказательства экономических свойств токенов, эквивалентности
-эталонов на произвольных входах или минимальности расхода газа.
+For the [57 measured queries](strict/requests.json), a separate `PairScope.lean` certificate checked for key sharing and area coverage in any order and number of repetitions. It verifies eight facts through the Lean Native, including seven from the base pack. The basic package coincided with the measurement package. The list excludes the creation, preparation of tokens and auxiliary reads of the state. It does not provide a global guarantee of the absence of conflicts. There is no proof of the economic properties of tokens, the equivalence of standards at arbitrary inputs, or the minimum gas cost.
 
-## Воспроизведение
+## Reproduction
 
-Из корня проекта с [установленными инструментами](../../README.md) можно
-собрать и проверить каждую серию независимо.
+From the root of the [tool-bound](../../README.md) project, it is possible to assemble and test each series independently.
 
 ```sh
 python3 -B bench/liquidity_compilers.py --share-pool --check
 python3 -B bench/liquidity_compilers.py --share-pool --call-only --check
 ```
 
-Для проверки области ключей и повторного использования базового пакета
-в обеих сериях выполните следующие команды со свободным каталогом вывода.
+To check the key area and reuse the base package in both series, run the following commands with a free output directory.
 
 ```sh
 python3 -B scripts/hence.py certify examples/fixed/SharePool.lean .work/Scope57 \

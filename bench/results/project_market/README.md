@@ -1,27 +1,16 @@
-# Рынок и три токена на Cancun
+# The Market and Three Tokens on Cancun
 
-В каждой сборке [один сценарий](../../../scripts/test_liquidity_market_evm.py)
-проходит с нуля на отдельной цепочке Anvil. Развёртываются три экземпляра
-Token, участники пополняют балансы, переводят запас LP-токенов и разрешают
-списания будущему рынку. Затем развёртывается LiquidityMarket.
-Между операциями с ликвидностью, котировками и обменами идут прямые
-переводы токенов, отзыв разрешения и списания третьим лицом.
+In each build, [one-shot](../../../scripts/test_liquidity_market_evm.py) runs from scratch on a separate Anvil chain. Three instances of Token are deployed, participants replenish balance sheets, transfer stock of LP tokens and allow debits to the future market. Then the LiquidityMarket is deployed. Between operations with liquidity, quotations and exchanges there are direct transfers of tokens, withdrawal of permission and debit by a third party.
 
-[Общая проверка в Lean](replay.md) сопоставляет байткод, квитанции и суммы газа
-для двух историй, включая сборки solc, Solar и Lithe.
+[General inspection of Lean](replay.md) maps bytecode, receipts and gas amounts for two histories, including builds of solc, Solar and Lithe.
 
-## Результат
+## The result
 
-В [дополнительном замере](shared/README.md) проверен вариант с общим участком CALL для платежей разной длины на той же истории.
+[extrameasure](shared/README.md) tested the variant with a common CALL portion for payments of different lengths on the same history.
 
-При этой нагрузке **MarketCompact расходует 3 758 083 газа**.
-Это на 92 323 газа меньше базовой сборки и на 11 301 (0,30%) меньше
-лучшей из выбранных пар Solar. Выигрыш у Solar складывается из 4 143 газа
-на развёртывании и 7 158 газа при вызовах. Отдельно по сумме вызовов
-MarketProfiled дешевле MarketCompact на 303 газа. Лучший по вызовам вариант
-Solar в полной таблице расходует на них 2 843 333 газа.
+At this **MarketCompact consumes 3 758 083 gas** load. This is 92 323 less than the base assembly and 11 301 (0.30%) less than the best of the selected Solar pairs. The Solar gains from 4 143 gas on deployment and 7 158 gas on call. Separately, the sum of calls MarketProfiled is cheaper than MarketCompact on 303 gas. The best call variant Solar in the full table consumes 2 843 333 gas on them.
 
-| Сборка | Четыре развёртывания | 59 вызовов | Всего |
+| Assembly | Four deployments | 59 calls | Totally. |
 |---|---:|---:|---:|
 | Market | 1 002 603 | 2 847 803 | 3 850 406 |
 | MarketProfiled | 945 651 | 2 838 265 | 3 783 916 |
@@ -30,55 +19,23 @@ Solar в полной таблице расходует на них 2 843 33
 | solar-deploy | 923 658 | 2 845 726 | 3 769 384 |
 | lithe-deploy | 1 144 345 | 2 867 241 | 4 011 586 |
 
-[Настройки и все суммы](settings.tsv) относятся к целым сборкам.
-Имена профилей внешних компиляторов отражают критерий **выбора** в предыдущих
-замерах. Для каждого компилятора отдельно выбраны минимумы по развёртыванию,
-вызовам и полной стоимости в [истории рынка](../liquidity_compilers/settings.tsv)
-и [истории токена](../token_compilers/strict/settings.tsv). Две настройки
-одного критерия применяются вместе на протяжении всей новой истории.
-Совпадающие пары объединены. Получилось восемь пар, остальные комбинации
-не оценивались. В таблице выше для каждого внешнего компилятора приведена
-одна пара с минимальной полной стоимостью в новой истории.
+[Settings and all sums](settings.tsv) refers to entire builds. External compiler profile names reflect the **choice** criterion in previous measurements. For each compiler, the minimums for deployment, calls and full cost in [history](../liquidity_compilers/settings.tsv) and [token history](../token_compilers/strict/settings.tsv) are selected separately. The two settings of the same criterion have been applied together throughout history. Matching pairs are combined. Eight pairs were obtained, the rest of the combinations were not evaluated. In the table above, for each external compiler, there is one pair with the minimum full value in the new history.
 
-* [Market](../../../examples/fixed/Market.json) использует обычные настройки.
-* [MarketProfiled](../../../examples/fixed/MarketProfiled.json) меняет только
-  Token. Веса шести методов получены из отдельной истории токена, горизонт
-  составляет 100 вызовов, ожидаемая доля нулевых переводов равна 20%.
-* [MarketCompact](../../../examples/fixed/MarketCompact.json) использует
-  горизонт 50 вызовов для каждого образа и долю нулевых переводов 0%.
-  Этот вариант подобран после первого замера с учётом текущей нагрузки.
-  Нулевые переводы в истории отсутствуют, отзыв через `approve(0)` есть.
+* The [Market](../../../examples/fixed/Market.json) uses the usual settings.
+* [MarketProfiled](../../../examples/fixed/MarketProfiled.json) changes only Token. The weights of the six methods are derived from a separate token history, the horizon is 100 calls, the expected share of zero transfers is 20%.
+* [MarketCompact](../../../examples/fixed/MarketCompact.json) uses an 50 call horizon for each image and zero translations of 0%. This option is selected after the first measurement with the current load in mind. There are no zero translations in history, feedback through `approve(0)` is.
 
-## Что учитывается
+## What counts
 
-Газ взят из [63 квитанций](gas.tsv) верхнего уровня, включая стоимость
-данных транзакции и возвраты газа. Это четыре развёртывания, 41 обращение
-к рынку и 18 прямых обращений к токенам. Из 59 вызовов 23 откатились.
-Вызовы view, отправленные как транзакции, оплачиваются. В 41 транзакцию
-рынка уже входят 71 вложенный STATICCALL и 41 CALL. Отдельно они не начисляются.
-Вспомогательные запросы состояния через eth_call в расчёт не входят.
+Gas is taken from the [63 receipts](gas.tsv) top tier, including transaction data cost and gas returns. These are four deployments, 41 call to the market, and 18 direct token calls. Of the 59 calls, the 23 has rolled back. View calls sent as transactions are paid. The 41 market transaction already includes 71 nested STATICCALL and 41 CALL. They are not separately accrued. Auxiliary state requests via eth_call are not included in the calculation.
 
-Сравнение требует одинаковых типов ABI конструкторов, функций и событий,
-модификаторов состояния и признаков индексирования. Для всех вариантов
-проверяются [последовательность вызовов и результаты](history.jsonl),
-включая адреса, аргументы, возвраты, отказы, 44 опубликованных события,
-вложенные вызовы и ответы. При создании сравниваются аргументы конструктора
-и адрес. Каждый возвращённый исполняемый код проверяется против своего
-скомпилированного образа. [Входы](inputs.json) содержат размеры и хеши байтов,
-версии инструментов и хеш 1 018 дополнительных запросов состояния с ожидаемыми
-ответами, проверенными на каждом прогоне. Ключи разрешений сопоставляются с
-[областью запросов](../../../examples/fixed/LiquidityInterleave.scope.json).
+Comparison requires the same ABI constructors, functions and events, state modifiers, and indexing features. For all options, [call sequence and results](history.jsonl) is checked, including addresses, arguments, returns, bounces, 44 published events, nested calls and responses. When creating, the arguments of the constructor and the address are compared. Each returned executable code is checked against its compiled image. The [Entry points](inputs.json) contains byte sizes and hashes, tool versions, and 1 018 hashes of additional state requests with expected responses verified on each run. The permission keys are compared to [field of inquiry](../../../examples/fixed/LiquidityInterleave.scope.json).
 
-Режим `history_only=True, interleave=True` проверяет одну конечную историю.
-Посторонние данные после аргументов конструктора, произвольные некорректные
-запросы и подмена внешних контрактов в неё не входят. Эталонные токены
-используют [строгий вариант поведения при STATICCALL](../token_compilers/README.md#статические-вызовы).
-Lithe компилирует для Prague, все образы исполняются на Cancun.
+The `history_only=True, interleave=True` mode checks one final history. Extraneous data after the arguments of the constructor, arbitrary incorrect requests and substitution of external contracts are not included in it. Reference tokens use [strict variant of behavior in STATICCALL](../token_compilers/README.md#static-calls). Lithe compiles for Prague, all images are executed on Cancun.
 
-## Воспроизведение
+## Reproduction
 
-На Linux x86-64 из корня репозитория с установленным окружением проекта
-можно собрать пакеты и проверить результаты следующими командами.
+On Linux x86-64, packages can be assembled from the root of the repository with the project environment installed and the results can be verified by the following commands.
 
 ```sh
 python3 -B bench/toolchain.py
@@ -89,9 +46,4 @@ done
 python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/MarketCompact --check
 ```
 
-При наличии пакетов достаточно последней команды и установленных инструментов.
-`--check` сверяет метаданные, хеш исходника сертификата и образы пакетов,
-перекомпилирует эталоны и сравнивает результаты с записанными файлами.
-Для отдельной проверки доказательств Lean нужно выполнить `hence.py verify`
-вместо `build` в том же цикле. Замер газа не воспроизводит доказательства
-и не устанавливает эквивалентность для всех входов.
+If there are packages, the last command and installed tools are sufficient. `--check` compares metadata, certificate source hash, and package images, recompiles benchmarks, and compares results with recorded files. For a separate proof check, Lean must run `hence.py verify` instead of `build` in the same cycle. Gas measurement does not reproduce proof and does not establish equivalence for all inputs.

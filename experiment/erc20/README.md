@@ -1,52 +1,52 @@
-# ERC‑20 с фиксированной эмиссией
+# Fixed-supply ERC-20 experiment
 
-Эталон [OpenZeppelin Contracts 5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.4.0/contracts/token/ERC20/ERC20.sol) взят вместе с зависимостями и лицензией MIT. Копии в `vendor/` проверяются по `vendor.sha256`. В `Reference.sol` конструктор выпускает 10²⁴ минимальных единиц создателю. Имя Formal Token, символ FMT, точность 18. Публичный интерфейс включает девять методов, два события и шесть ошибок [ERC‑6093](https://eips.ethereum.org/EIPS/eip-6093). В части возврата `bool`, бесконечного лимита и событий при `transferFrom` сравнение идёт с конкретным релизом OpenZeppelin, который уточняет поведение [ERC‑20](https://eips.ethereum.org/EIPS/eip-20).
+The [OpenZeppelin Contracts 5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.4.0/contracts/token/ERC20/ERC20.sol) reference is taken together with the MIT dependencies and license. Copies in `vendor/` are verified by `vendor.sha256`. In `Reference.sol`, the constructor produces 10²⁴ minimum units to the creator. Formal Token, FMT symbol, 18 accuracy. The public interface includes nine methods, two events, and six [ERC‑6093](https://eips.ethereum.org/EIPS/eip-6093) errors. In terms of `bool` return, infinite limit, and events at `transferFrom`, the comparison is made to a specific OpenZeppelin release that refines the behavior of [ERC‑20](https://eips.ethereum.org/EIPS/eip-20).
 
-## Запуск
+## Launch
 
-Из каталога `experiment/erc20` с Python 3.10+, solc 0.8.34 и Anvil 1.8.1 запустите
+From the `experiment/erc20` catalog with Python 3.10+, solc 0.8.34 and Anvil 1.8.1 run
 
 ```sh
 python3 -B run.py
 ```
 
-По умолчанию используется `~/.svm/0.8.34/solc-0.8.34`. Переменная `SOLC` задаёт другой путь к той же версии. Сценарий запускает собственный Anvil на свободном локальном порту и завершает его. Внешний RPC и пакеты Python не требуются.
+`~/.svm/0.8.34/solc-0.8.34` is the default. `SOLC` is the variable that sets the other path to the same version. The script runs its own Anvil on a free local port and ends it. External RPC and Python packages are not required.
 
-Параметры поступают из `../generated/erc20.json` либо из `DEFAULT` в `build.py`, когда файла нет. Сценарии рассчитаны на указанную выше эмиссию. Для эксперимента с ошибкой достаточно сменить `typedBalance` на `false` в конфигурации или выполнить `python3 -B run.py --balance-error empty`. Обычный запуск вернёт выбор из конфигурации.
+Settings come from `../generated/erc20.json` or `DEFAULT` to `build.py` when the file is not available. Scenarios are designed for the above emissions. To experiment with an error, it is enough to change `typedBalance` to `false` in a configuration or execute `python3 -B run.py --balance-error empty`. A normal launch will return the choice from the configuration.
 
-## Измерения
+## Measurements
 
-Суммы в таблице соответствуют транзакциям из `results.json`. Для каждой сборки восстановлен один и тот же исходный снимок сети. Газ взят из `receipt.gasUsed` с базовой стоимостью транзакций и учётом возвратов. Чтение в этой таблице тоже выполнялось транзакциями.
+The amounts in the table correspond to transactions from `results.json`. For each build, the same original network image has been restored. Gas is taken from `receipt.gasUsed` with base transaction value and returns. Reading in this table was also performed by transactions.
 
-| Случай | OpenZeppelin | Yul | Yul с пустым отказом при нехватке баланса |
+| Chance. | OpenZeppelin | Yul | Yul with an empty failure with a lack of balance |
 |---|---:|---:|---:|
-| 32 успешных вызова | 1 017 602 | 973 952 | 973 760 |
-| Пять обычных операций | 224 551 | 223 757 | 223 709 |
-| Перевод на новый адрес | 51 141 | 50 932 | 50 920 |
-| Перевод на непустой счёт | 34 041 | 33 832 | 33 820 |
-| Перевод себе | 26 441 | 25 839 | 25 827 |
-| Перевод нуля | 28 417 | 23 577 | 23 565 |
-| `transferFrom` с частичным расходом | 56 859 | 56 584 | 56 572 |
-| Отказ при нехватке баланса | 24 291 | 24 117 | 24 076 |
-| Отказ при пустых входных данных | 21 050 | 21 226 | 21 226 |
-| Развёртывание | 670 782 | 268 403 | 263 859 |
-| Размер кода после развёртывания в байтах | 2 377 | 879 | 858 |
+| 32 Successful Call | 1 017 602 | 973 952 | 973 760 |
+| Five routine operations | 224 551 | 223 757 | 223 709 |
+| Translation to a new address | 51 141 | 50 932 | 50 920 |
+| Transfer to empty account | 34 041 | 33 832 | 33 820 |
+| Translation to yourself | 26 441 | 25 839 | 25 827 |
+| Zero translation | 28 417 | 23 577 | 23 565 |
+| `transferFrom` partial flow rate | 56 859 | 56 584 | 56 572 |
+| Failure to balance a shortage | 24 291 | 24 117 | 24 076 |
+| Revert for empty input data | 21 050 | 21 226 | 21 226 |
+| Deployment | 670 782 | 268 403 | 263 859 |
+| Code size after deployment in bytes | 2 377 | 879 | 858 |
 
-Обычные операции включают два перевода на разные счета, `approve` и два `transferFrom` с конечным и бесконечным разрешением. Здесь экономия составляет 0,35%. Из разницы 43 650 газа по всем успешным вызовам на пять переводов нуля приходится 31 267. Состав вызовов существенно влияет на результат.
+Normal transactions include two transfers to different accounts, `approve` and two `transferFrom` with finite and infinite allowance. Here, the savings are 0.35%. Of the difference of 43 650 gas on all successful calls, five zero transfers account for 31 267. The composition of the calls significantly affects the result.
 
-Anvil сообщает о режиме Cancun. Контрольные переводы на обычный адрес с данными `0x`, `0x00`, `0xff` дали 21 000, 21 010 и 21 040 газа. Эти значения совпадают с нижней границей из [EIP‑7623](https://eips.ethereum.org/EIPS/eip-7623). Для коротких отказов возможна зависимость от версии Anvil. Исходные показания сохранены в `controlGasEOA`.
+Anvil reports Cancun mode. Control transfers to the usual address with data `0x`, `0x00`, `0xff` gave 21 000, 21 010 and 21 040 gas. These values match with the lower limit of [EIP‑7623](https://eips.ethereum.org/EIPS/eip-7623). For short failures, there may be a dependency on Anvil. The initial reading is stored in `controlGasEOA`.
 
-## Поиск и проверка
+## Search and verification
 
-- Ранжирование минимизирует сумму газа 32 успешных вызовов, затем стоимость развёртывания. Отказы учитываются отдельно. В сетке OpenZeppelin проверены обычная компиляция и viaIR с 200, 10 000 и 1 000 000 runs. Выбран viaIR при 1 000 000. Самый дешёвый при развёртывании вариант viaIR при 200 runs стоил 481 142 газа и занимал 1 489 байт.
-- Первый кандидат `Candidate.sol` использует inline assembly. Победил отдельный `Candidate.yul` с 10 000 runs. Генератор подставляет в `Candidate.yul.in` параметры из Lean, селекторы и хеши из ABI эталона. В выигравшем варианте при расчёте второго ключа баланса повторно используется нулевое слово памяти. Прямые ветвления и смена runs на 200 не улучшили результат. Поиск завершён после двух таких раундов. Глобальная оптимальность не доказана.
-- Адресация балансов соответствует `keccak256(abi.encode(account, uint256(0)))`. Для разрешений используется `keccak256(abi.encode(spender, keccak256(abi.encode(owner, uint256(1)))))`. Метаданные и эмиссия зафиксированы в коде. Для ненулевого перевода самому себе проверяется баланс. Перед вычитанием проверяется достаточность средств и конечного разрешения. Верхняя граница суммы балансов следует из сохранения фиксированной эмиссии.
-- Модель `scenario.py` вычисляет ожидаемый эффект на целых числах. В трёх финальных сборках после каждого шага сравниваются эмиссия, четыре баланса и 16 разрешений через публичные методы и соответствующие слоты отображений. Статус и события берутся из квитанций, возвращённые байты проверяются через `eth_call` перед транзакцией. Конструктор проверяется по событию, состоянию и фактически установленному коду.
-- 56 основных случаев включают 32 успеха, 20 отказов и четыре отдельных вызова от нулевого адреса через `eth_call`. Ещё 35 проверок в `validation.json` выполнены с нового снимка после выбора кандидата. Они охватывают всю эмиссию, лимит 2²⁵⁶−2 и границы декодирования ABI. Проверки на конечном наборе входов не устанавливают эквивалентность для всех состояний.
-- В шести основных случаях и одном дополнительном изменение `typedBalance` заменило 100 байт `ERC20InsufficientBalance` на `0x`. Все семь вызовов всё так же завершились отказом, без событий и изменения состояния. В остальных сценариях ответы совпали полностью.
+- Ranking minimizes the amount of gas 32 successful calls, then the cost of deployment. Reverts are accounted for separately. In the OpenZeppelin grid, regular compilation and viaIR with 200, 10 000 and 1 000 000 runs are tested. Selected viaIR at 1 000 000. The cheapest viaIR deployment option at 200 runs cost 481 142 gas and took 1 489 bytes.
+- The first `Candidate.sol` candidate uses an inline assembly. The winner was a separate `Candidate.yul` with 10 000 runs. The generator substitutes `Candidate.yul.in` parameters from Lean, selectors and hashes from ABI standard. In the winning version, the zero memory word is reused when calculating the second balance key. Direct branching and changing runs to 200 did not improve the result. The search was completed after two such rounds. Global optimality has not been proven.
+- The balance address is `keccak256(abi.encode(account, uint256(0)))`. `keccak256(abi.encode(spender, keccak256(abi.encode(owner, uint256(1)))))` is used for permissions. Metadata and emissions are recorded in the code. For a non-zero transfer, the balance is checked for itself. Before subtraction, the adequacy of funds and the final allowance shall be checked. The upper limit of the balance sum follows from the preservation of fixed emissions.
+- The `scenario.py` model calculates the expected effect on integers. In the three final builds, after each step, emission, four balances and 16 allowances are compared through public methods and corresponding slots displays. Status and events are taken from receipts, and returned bytes are verified through `eth_call` before the transaction. The constructor is checked by event, condition and actually established code.
+- 56 major cases include 32 success, 20 failures, and four separate zero address calls via `eth_call`. Another 35 checks in `validation.json` were made from a new image after the candidate was selected. They cover all emissions, the limit 2²⁵⁶-2 and the decoding boundaries of ABI. Tests on a finite set of inputs do not establish equivalence for all states.
+- In six major cases and one additional change, `typedBalance` replaced 100 bytes of `ERC20InsufficientBalance` with `0x`. All seven calls still ended in failure, with no events and no change of state. In the other scenarios, the answers coincided completely.
 
-## Артефакты
+## Artifacts
 
-`runtime.hex`, `creation.hex`, `Candidate.yul` и `fixture.json` соответствуют выбранной конфигурации. Файлы с префиксами `reference.`, `typed.` и `empty.` содержат байткод трёх сборок. В `abi.json` сохранён ABI эталона. В `fixture.json` и `fixture-empty.json` приведены три вызова для исполнения на полном runtime с явными слотами входа и ожидаемого выхода.
+`runtime.hex`, `creation.hex`, `Candidate.yul`, and `fixture.json` correspond to the selected configuration. Files with `reference.`, `typed.`, and `empty.` prefixes contain the bytecode of three builds. In `abi.json`, ABI is stored. The `fixture.json` and `fixture-empty.json` have three calls to run on full runtime with explicit slots of input and expected output.
 
-В `results.json` сохранены версии, параметры компиляции, SHA‑256 исходников, SHA‑256 и Keccak‑256 байткода, результаты поиска и измерения. Хеши байткода рассчитаны по байтам. Массивы `steps` содержат точные входные данные, ответы обеих политик ошибок и события. `before` и `after` указывают на элементы массива `states` в том же файле. Отсутствующие разрешения равны нулю.
+`results.json` stores versions, compilation parameters, SHA-256 source, SHA-256 and Keccak-256 bytecode, search results and measurements. Bytecode hashes are calculated by bytes. `steps` arrays contain accurate inputs, responses to both error policies, and events. `before` and `after` indicate elements of the `states` array in the same file. The missing permits are zero.

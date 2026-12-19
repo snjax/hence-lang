@@ -1,39 +1,39 @@
-# Пулы после CREATE
+# Pools after CREATE
 
-[Стенд](../../linked_compare.py) начинает каждую историю на чистой локальной сети Anvil 1.4.4 Cancun. Первый счёт Anvil развёртывает все токены и пул подряд с nonce от нуля. Токены для всех участников сравнения одни и те же. Скрипт сверяет фактический адрес, nonce, код, стоимость выпуска и события. Изменений кода и хранилища через RPC нет.
+[Stand.](../../linked_compare.py) starts every history on a clean Anvil 1.4.4 Cancun local area network. The first Anvil account deploys all tokens and pools in a row with nonce from zero. The tokens for all comparison participants are the same. The script compares the actual address, nonce, code, issue cost and event. There are no changes to code and storage via RPC.
 
-В исходниках из `bench/` перед компиляцией меняются только константы адресов токенов. Настройки совпадают с [основными замерами](../../README.md). У solc 0.9.0 используются legacy и viaIR, у Solar 0.3.1 режимы gas и size, для обоих runs 1, 200, 10000 и 1000000. Lithe 0.7.0 получает цель Prague. Его исполнимость на Cancun проверена на путях сценария. Всего 17 настроек. При совпадении байтов создания и исполнения история выполняется один раз для всей группы.
+In `bench/` sources, only the token address constants change before compilation. Settings match the [basic measurement](../../README.md). Solc 0.9.0 uses legacy and viaIR, Solar 0.3.1 gas and size modes, for both runs 1, 200, 10000 and 1000000. Lithe 0.7.0 receives the Prague target. Its execution on the Cancun is tested in the script paths. Total 17 settings. When the bytes of creation and execution match, the history is executed once for the entire group.
 
-TSV показывает минимумы отдельно для каждой строки у каждого компилятора. Отрицательная разница означает выигрыш по сравнению с лучшей альтернативой. В JSON сохранены все настройки и SHA-256 сгенерированных исходников и байткода. Газ взят из `gasUsed`, с базовой стоимостью транзакции, данными и возвратами. Чтения тоже отправляются транзакциями. Проверки состояния, одобрения токенов и пробы через `eth_call` в таблицу не входят.
+TSV shows the minima separately for each row of each compiler. A negative difference means a win over the best alternative. JSON saves all settings and SHA-256 generated source and bytecode. Gas is taken from `gasUsed`, with base transaction value, data and returns. Reads are also sent in transactions. Checks of status, token approvals and sample through `eth_call` are not included in the table.
 
-Для каждого шага сверяются ответ, порядок и аргументы вложенных вызовов, события и состояние. У всех методов проверяются усечения calldata, лишние байты, однобитовые изменения селектора и ненулевой ETH. Газ измерен на конкретных историях. Формальную проверку пакета выполняют команды сборки. Сравнение не доказывает эквивалентность других реализаций на всех входах.
+For each step, the answer, order and arguments of the nested calls, events and state are compared. All methods check for calldata truncations, extra bytes, single-bit selector changes and non-zero ETH. Gas is measured on specific histories. Formal check of the package is performed by assembly commands. The comparison does not prove the equivalence of other implementations at all inputs.
 
 ## Stable
 
-[По вызовам](stable.tsv) · [По настройкам](stable.json) · [Сценарий](../../linked_stable.py)
+[On call.](stable.tsv) · [By settings.](stable.json) · [Script](../../linked_stable.py)
 
-Токены A, B, C имеют 18, 6 и 6 десятичных знаков и по 10²⁴ минимальных единиц. Пул создаётся за 457 779 газа против 459 603 у ближайшего варианта Solar. Проверенная версия дешевле во всех 17 успешных транзакциях и 13 отказах. Наименьшая разница равна 8 газа при чтении резервов и комиссий.
+Tokens A, B, C have 18, 6 and 6 decimal places and 10²⁴ minimum units. The pool is created for 457 779 gas against 459 603 in the nearest Solar variant. The proven version is cheaper in all 17 successful transactions and 13 failures. The smallest difference is 8 gases when reading reserves and fees.
 
-В первом пополнении на 10⁹ лотов третий перевод отклоняется, а два предыдущих списания балансов и конечных разрешений откатываются. После успешного пополнения проверяются шесть направлений обмена с минимальной выдачей на единицу выше расчётной и точно по расчёту. [Целочисленная модель](../../stable.py) вычисляет обе границы бинарным поиском. После чтения состояния проходят ещё три обмена с входами 10²⁴ − 10¹² единиц B, 10²² единиц A и 10⁹ единиц C. Для всех трёх проверяется успешное исполнение.
+In the first replenishment of 10⁹ lots, the third transfer is rejected, and the two previous debits of balances and final allowances are rolled back. After successful replenishment, six directions of exchange are checked with a minimum output per unit above the calculated and precisely according to the calculation. [Integer model](../../stable.py) computes both boundaries with binary search. After reading the state, three more exchanges with inputs 10²⁴ - 10¹² units B, 10²² units A and 10⁹ units C take place. Successful execution is checked for all three.
 
-## V1 и Liquidity
+## V1 and Liquidity
 
-[V1 по вызовам](v1.tsv) · [V1 по настройкам](v1.json) · [Liquidity по вызовам](liquidity.tsv) · [Liquidity по настройкам](liquidity.json) · [Сценарий](../../linked_pair.py)
+[V1 on call](v1.tsv) · [V1 for settings](v1.json) · [Liquidity on call](liquidity.tsv) · [Liquidity on settings](liquidity.json) · [Script](../../linked_pair.py)
 
-Оба пула используют два токена с 18 знаками. Первый депозит вносит 20 и 37 токенов. До него проверяется откат при отказе второго перевода. Прямое перечисление ещё 17 минимальных единиц A меняет баланс пула и сохраняет резерв. Для обменов с фиксированным входом и выходом сценарий проверяет обе стороны точной границы цены.
+Both pools use two tokens with 18 characters. The first deposit is 20 and 37 tokens. Before it, the revert is checked if the second translation is refused. Directly enumerating another 17 of the minimum A units changes the pool balance and retains the reserve. For exchanges with fixed input and output, the scenario checks both sides of the exact price boundary.
 
-В Liquidity владелец пополняет пул, передаёт доли второму участнику, и тот выводит свою часть. При выпуске ещё одной минимальной доли требуется 2 минимальные единицы B, при погашении возвращается 1. После выхода последнего участника и повторного открытия пула 17 единиц A остаются сверх резерва.
+In Liquidity, the owner replenishes the pool, transfers the shares to the second participant, and he withdraws his share. When another minimum share is issued, 2 minimum units of B are required, and 1 is returned upon repayment. After the last participant exits and the reopening of the 17 pool, A units remain above reserve.
 
-| Профиль | Runtime, байт | Минимум Solar | Создание, газ | Минимум Solar | Выигрыш на успешных вызовах | Выигрыш на отказах |
+| Profile | Runtime, byte | Minimum Solar | Creation, gas | Minimum Solar | Winning on successful calls | Winning on rejection |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| V1 | 852 | 885 | 237 510 | 244 682 | 10 из 10 | 11 из 11 |
-| Liquidity | 1 512 | 1 525 | 380 119 | 383 061 | 18 из 18 | 18 из 18 |
+| V1 | 852 | 885 | 237 510 | 244 682 | 10 from 10 | 11 from 11 |
+| Liquidity | 1 512 | 1 525 | 380 119 | 383 061 | 18 from 18 | 18 from 18 |
 
-Создание V1 дешевле лучшей настройки Solar на 7 172 газа, Liquidity на 2 942. При чтении `reservesB()` и `totalShares()` у Liquidity запас перед Solar составляет всего 1 газ.
+Creating a V1 is cheaper than better tuning Solar to 7 172 gas, Liquidity to 2 942. When reading `reservesB()` and `totalShares()`, Liquidity has only 1 gas in front of Solar.
 
-По сравнению с [начальными измерениями](#как-повторить-начальный-замер) генератор экономит на создании 18 586 газа у V1 и 21 397 у Liquidity. Теперь методы обмена используют общий код загрузки адресов. Каждый `swap` стал дороже на 15 газа, каждый `buy` на 4. При `seed` у V1 добавляется 27 газа, у Liquidity 54. В V1 для второго токена сохранена прямая загрузка адреса. При отказе второго перевода это даёт 66 293 газа против 66 310 у Lithe. При общей загрузке обоих адресов получалось 66 320.
+Compared to the [measurements](#how-to-repeat-the-initial-measurement), the generator saves on generating 18 586 gas from V1 and 21 397 from Liquidity. Now exchange methods use a common address loading code. Each `swap` became more expensive by 15 gas, each `buy` by 4. At `seed`, 27 gas is added to V1, and Liquidity 54. In V1, a direct loading of the address is saved for the second token. If the second transfer fails, this gives 66 293 gas against 66 310 at Lithe. When both addresses were loaded together, 66 320 was obtained.
 
-## Воспроизведение из корня проекта
+## Reproduction from the root of the project
 
 ```sh
 python3 bench/toolchain.py
@@ -46,13 +46,13 @@ python3 scripts/link.py --sender "$sender" --profile Liquidity --output .work/Po
 python3 bench/linked_compare.py .work/PoolLink --check bench/results/linked
 ```
 
-Если инструменты уже установлены, первый шаг можно пропустить. Для сохранения нового замера в отдельный каталог замените `--check bench/results/linked` на `--write .work/linked-gas`.
+If the tools are already installed, you can skip the first step. To save the new measurement to a separate directory, replace `--check bench/results/linked` with `--write .work/linked-gas`.
 
-### Как повторить начальный замер
+### How to Repeat the Initial Measurement
 
-[Начальный V1](initial/v1.tsv) · [Начальный Liquidity](initial/liquidity.tsv)
+[Initial V1](initial/v1.tsv) · [Initial Liquidity](initial/liquidity.tsv)
 
-В ревизии `7682ce0cce9d7d05c428398c704c0a36e5cc96fc` генератор повторял 20-байтовые адреса токенов в разных методах. V1 занимал 938 байт, Liquidity 1 611 байт. Создание стоило 256 096 и 401 516 газа соответственно, на 11 414 и 18 455 больше минимума Solar. Для повторения замера откройте эту ревизию в отдельном рабочем дереве и выполните команды из раздела выше в нём. В этой ревизии сохранены и исходные JSON с данными всех компиляторов.
+In the `7682ce0cce9d7d05c428398c704c0a36e5cc96fc` revision, the generator repeated the 20-byte addresses of the tokens in different methods. V1 occupied 938 bytes, Liquidity 1 611 bytes. The creation cost 256 096 and 401 516 gas, respectively, the 11 414 and 18 455 more than the Solar minimum. To repeat the measurement, open this revision in a separate work tree and execute commands from the section above in it. In this revision, the original JSON with data from all compilers is also stored.
 
 ```sh
 git worktree add --detach ../hence-initial-linked 7682ce0cce9d7d05c428398c704c0a36e5cc96fc

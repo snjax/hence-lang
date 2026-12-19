@@ -1,6 +1,6 @@
-# Повторный вход при мгновенном займе
+# Flash loans and controlled reentrancy
 
-В [FullFlash.hence](../examples/flash/FullFlash.hence) заёмщик возвращает сумму и комиссию двумя платежами внутри одного `onFlash`. Кредитор явно указывает, кто и когда может вызвать `repay`.
+In [FullFlash.hence](../examples/flash/FullFlash.hence), the borrower pays back principal and fees in two installments within one `onFlash` call. The lender declares who may enter `repay` and when.
 
 ```text
 callback flash.repay(amount: Nat) {
@@ -23,55 +23,37 @@ external loan(borrower: Borrower, amount: Nat) {
 }
 ```
 
-`flash` — имя фазы. В ABI остаётся `repay(uint256)`. Открывает фазу только вызов с `during flash`. Разрешение получает его непосредственный адресат. В [варианте на Lean](../Hence/DSL/Contracts/Flash.lean) такой контракт объявляется через `phased contract`.
+`flash` names a phase. The public ABI remains `repay(uint256)`. Only the call marked `during flash` opens the phase, and only its direct callee receives permission. The [Lean version](../Hence/DSL/Contracts/Flash.lean) uses `phased contract`.
 
-| Фаза кредитора | Разрешённые входы |
+| Lender phase | Allowed entry points |
 | --- | --- |
-| Между займами | `feesPaid`, нестатический `loan` |
-| Подготовка займа, обращения к токену и расчёт | Нет |
-| Пока выполняется `borrower.onFlash` | Только нестатический `repay` от этого заёмщика |
+| Between loans | `feesPaid`, non-static `loan` |
+| Loan preparation, token calls and settlement | None |
+| Inside `borrower.onFlash` | Only a non-static `repay` from this borrower |
 
-Кредитор хранит фазу в своём transient-слоте 0. Ноль означает покой, ненулевой адрес указывает заёмщика, всё от `2^160` закрывает вход. Перед передачей управления токену внутри `repay` замок снова закрывается. Успешный платёж восстанавливает фазу заёмщика. Проверка итогового баланса обязательна даже при ответе `true` от заёмщика. Доступ к `feesPaid` во время займа закрыт и по `CALL`, и по `STATICCALL`.
+Transient slot 0 of the lender encodes the phase. Zero means idle. A nonzero address identifies the authorized borrower. Values at or above `2^160` block all entry. Before `repay` calls the token it blocks entry again. A successful payment restores the borrower's permission. The lender checks the closing balance even when the borrower returns `true`. Both `CALL` and `STATICCALL` to `feesPaid` are blocked throughout the loan.
 
-## Что проверяется
+## What the verifier checks
 
-[Проверка декларации](../Hence/DSL/Callback.lean) требует ровно одно место открытия на каждую фазу и один обработчик. Обработчик может подтвердить один закрытый вызов сертифицированной зависимости. Запрещены изменения состояния кредитора, чтение его полей даже через аргументы платежа, условные проверки, события и повторное открытие фазы. В текущем профиле получателем вызова должен быть токен, а аргументы платежа фиксирует приведённая декларация.
+The [declaration checker](../Hence/DSL/Callback.lean) requires exactly one opening call site and one handler per phase. A handler can require one successful call to a certified dependency with the phase closed. It cannot write lender state, read lender fields even in payment arguments, branch on conditions, emit events or reopen a phase. This profile fixes the token target and payment arguments as shown above.
 
-[PolicySpec](../Hence/Flash/Policy.lean) связывает таблицу разрешений с проверкой входа в байткод для произвольных данных запроса, отправителя, статического флага, газа и слова замка. Запрещённый вход завершается отказом без данных, изменений журнала и дочерних вызовов. [WindowSpec](../scripts/FlashWindow.lean.in) переносит запрет на вложенные вызовы в завершённых историях модели, включая ветви с последующим откатом.
+[PolicySpec](../Hence/Flash/Policy.lean) checks the table against bytecode for arbitrary calldata, sender, static flag, gas and lock word. A forbidden entry reverts with empty data, leaves the journal unchanged and makes no child calls. [WindowSpec](../scripts/FlashWindow.lean.in) extends the restriction to nested calls in completed model histories, including branches that later revert.
 
-Это свойство на каждом входе зависит от текущего слова замка. Для него достаточно ABI заёмщика. Доказательство полного сценария с платежами использует поставляемые реализации токена и `FlashClient`. Для произвольного заёмщика [теорема externalLoan](../Hence/Flash/Implements.lean) требует дополнительных условий поведения. Доступ к данным других контрактов, например к публичному балансу самого токена, замок кредитора не ограничивает.
+The entry guarantee depends on the current lock word and needs only the borrower's ABI. The end-to-end repayment proof uses the supplied token and `FlashClient`. For a different borrower, the [external loan theorem](../Hence/Flash/Implements.lean) requires additional behavioral assumptions. The lender's lock cannot hide other contracts' data, including balances exposed by the token.
 
-Проверку входа дополняет проверка тела метода. Одного `Contract.admits` для вывода о полномочиях недостаточно. Сертификат полного исходника сопоставляет байты `.hence` с обоими контрактами, фазой и точными байтами создания и исполнения. Профиль поддерживает показанную схему займа. Изменение протокола требует новой проверки совместимости с байткодом.
+The verifier checks method bodies as well as entry. `Contract.admits` alone cannot establish authorization. The full source certificate links the `.hence` file bytes to both contracts, the phase and the exact creation and runtime bytes. Changes to this loan protocol require a new conformance check.
 
 ```sh
 python3 scripts/test_flash_source.py
 python3 scripts/land_flash.py examples/flash/FullFlash.hence --out .work/FlashChecked
 ```
 
-Дополнительные проверки и сценарии Anvil приведены в [инструкции по запуску](../examples/flash/create.md).
+See the [flash example](../examples/flash/create.md) for additional checks and Anvil scenarios.
 
-## Хвост calldata
+## Trailing bytes in calldata
 
-Для каждого корректно декодированного запроса к кредитору теорема
-`Hence.Flash.tails` доказывает равенство результатов `World.Execution.run`
-при дописывании любых байтов с тем же газом на входе в вызов. Равенство
-охватывает состояние, вложенные вызовы в журнале наблюдений, ответ и остаток
-газа, включая отказ из-за фазы и статический вызов. Стоимость самих байтов
-транзакции до входа в EVM здесь не учитывается. Для `loan` проверяется
-также возврат по циклу. Ограничение на глубину поиска проверяющего алгоритма
-не ограничивает число итераций исполнения. Обязательство входит в
-`WindowSpec.suffix` и в сертификат профиля JSON.
+For any decoded lender request, `Hence.Flash.tails` proves that appending arbitrary bytes leaves `World.Execution.run` unchanged at the same entry gas. Equality covers state, nested observations, return data and remaining gas, including phase rejection and static calls. It excludes intrinsic transaction costs. For `loan`, the checker also verifies the loop back edge. Its search depth places no bound on runtime iterations. The obligation appears in `WindowSpec.suffix` and the JSON certificate.
 
-## Сохранение физических слотов кредитора
+## Lender storage
 
-Сертификат FullFlash включает три свойства `WindowSpec`. Для допущенных
-вызовов `feesFrame` сохраняет весь реестр `ledger`, а `repayFrame` сохраняет
-все постоянные слоты кредитора при выполнении условий сертификата токена.
-Для любого поддержанного исполнения `loanFrame` сохраняет каждый постоянный
-слот кредитора кроме слота 0 с накопленной комиссией. Эта гарантия действует
-при любом газе, включая откат и повторные входы, без предположений о коде
-заёмщика. [WriteSet](../Hence/World/WriteSet.lean) проверяет все достижимые
-адреса записи и распространяет ограничение на дерево вызовов. В корневом
-кадре, исполняемом от имени кредитора, должен выполняться его собственный код.
-Для полной проверки расчётов с внешним заёмщиком остаются условия
-[`Loan.Supported`](../Hence/Flash/Borrower.lean).
+FullFlash includes three `WindowSpec` properties. For accepted calls, `feesFrame` preserves the entire `ledger` and `repayFrame` preserves all persistent lender slots under the token certificate's assumptions. For any supported execution, `loanFrame` preserves every persistent lender slot except slot 0, which holds accrued fees. This last guarantee covers arbitrary gas, reverts and reentry without assumptions about borrower code. [WriteSet](../Hence/World/WriteSet.lean) checks reachable write addresses throughout the call tree. The root frame must execute the lender's own code. Verifying settlement with an external borrower still requires [`Loan.Supported`](../Hence/Flash/Borrower.lean).

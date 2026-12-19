@@ -1,28 +1,28 @@
-# Две котировки с внешним чтением баланса
+# Two quotes with an external balance reading
 
-[RemoteQuotes](../../../examples/fixed/RemoteQuotes.lean) получает один резерв из своего хранилища, второй через `balanceOf(address)`. Контракт только рассчитывает цены. Обмен активов и выдача долей в этот эксперимент не входят.
+[RemoteQuotes](../../../examples/fixed/RemoteQuotes.lean) gets one reserve from its vault, the other through `balanceOf(address)`. The contract only calculates prices. Exchange of assets and the issuance of shares are not included in this experiment.
 
-## Расход газа на Cancun
+## gas cost on Cancun
 
-| Профиль с минимальной суммой для каждого компилятора | Байты создания / runtime | Развёртывание | Шесть вызовов | Всего |
+| Profile with minimum amount for each compiler | Bytes of creation / runtime | Deployment | Six calls. | Totally. |
 | --- | ---: | ---: | ---: | ---: |
 | Fixed | 331 / 279 | 158 984 | 184 758 | 343 742 |
 | Solar gas/1 | 363 / 286 | 160 956 | 184 689 | 345 645 |
 | Lithe Prague | 406 / 335 | 171 400 | 185 691 | 357 091 |
 | solc viaIR/1 | 557 / 413 | 189 378 | 185 490 | 374 868 |
 
-Fixed экономит 1 972 газа при создании относительно лучшего результата Solar. По сумме шести отдельных вызовов лидирует Solar gas/200 с 184 521 газа. Fixed расходует на 20 больше за каждый `quoteIn` и на 59 больше за каждый `quoteOut`. Минимум solc за шесть вызовов составляет 185 220 газа. Профиль с самой низкой стоимостью создания может отличаться от самого дешёвого по вызовам.
+The Fixed saves 1 972 gas while producing a relatively better Solar result. The sum of six individual calls is dominated by Solar gas/200 with 184 521 gas. Fixed spends more on 20 for each `quoteIn` and 59 more for each `quoteOut`. A minimum of solc for six calls is 185 220 gas. The profile with the lowest cost of creation may differ from the cheapest on calls.
 
-[Все результаты](gas.json) включают цены отдельных транзакций по квитанциям Anvil с учётом calldata, версии инструментов, хеши образов и цену дочернего вызова. В каждой серии оба метода вызываются с аргументами 1, 10 001 и 1 000 002. Локальный резерв равен 997, баланс токена равен 1 000 003. Создание и пополнение общего токена исключены. Каждый вызов идёт в своей транзакции. Во всех трассах один и тот же токен тратит 2 273 газа на чтение баланса.
+[All results.](gas.json) includes the prices of individual transactions on Anvil receipts, including calldata, tool versions, image hashes, and the price of a child call. In each series, both methods are invoked with arguments 1, 10 001 and 1 000 002. The local reserve is equal to 997, the token balance is equal to 1 000 003. Creation and replenishment of a common token are excluded. Every call comes in its own transaction. On all routes, the same token spends 2 273 gas reading the balance.
 
-## Условия сравнения
+## Comparison conditions
 
-* [Скрипт](../../remote_quotes.py) сравнивает восемь настроек solc, восемь Solar и одну Lithe. Совпадающие пары байткода создания и runtime измерены один раз. solc и Solar компилируют [общий исходник Solidity с оптимизированной вручную арифметикой на Yul](../../fixed_profile/RemoteQuotes.sol). У solc выключены метаданные CBOR. [Lithe](../../fixed_profile/RemoteQuotes.lithe) нацелен на Prague. Исполнение всех измеренных путей проверено на Cancun.
-* В трассе каждой успешной операции проверяются адреса, аргументы, результат, чтение блокировки через `TLOAD`, один `STATICCALL` и отсутствие записи. Ключ блокировки в Lithe равен 2, в остальных вариантах равен 0. Дополнительные проверки некорректных ответов токена и отказов выполняются отдельно от измерений.
-* В замере используются аргументы конструктора точной длины. Fixed отклоняет лишний байт в конце, остальные реализации его принимают. Эквивалентность реализаций конкурентов на всех входах не доказана.
-* Lean проверяет байткод Fixed относительно DSL с профилем доверия `native`. В сертификате семь вычислений `native_decide`. Для внешнего контракта проверяется ABI, а завершение зависит от `Coverage.SupportedSeries`. Токен может вернуть произвольное слово. Истинность сообщённого баланса из этого сертификата не следует.
+* [Script](../../remote_quotes.py) compares eight solc settings, eight Solar and one Lithe. The matching pairs of bytecode creation and runtime are measured once. Solc and Solar compile [Solidity common source with manually optimized arithmetic on Yul](../../fixed_profile/RemoteQuotes.sol). Solc has CBOR metadata turned off. [Lithe](../../fixed_profile/RemoteQuotes.lithe) is targeting Prague. The execution of all measured paths is checked on Cancun.
+* In the track of each successful operation, addresses, arguments, results, reading the lock through `TLOAD`, one `STATICCALL` and no record are checked. The lock key in Lithe is equal to 2, in other versions is equal to 0. Additional checks for incorrect token responses and failures are performed separately from measurements.
+* Measurement uses exact length constructor arguments. Fixed rejects the extra byte at the end, the rest of the implementations accept it. Equivalence of competitor implementations at all inputs is not proven.
+* Lean verifies bytecode Fixed against DSL with an `native` trust profile. The certificate contains seven `native_decide` computations. For an external contract, ABI is verified and completion depends on `Coverage.SupportedSeries`. A token can return an arbitrary word. The truth of the reported balance does not follow from this certificate.
 
-## Воспроизведение из корня проекта
+## Reproduction from the root of the project
 
 ```sh
 python3 bench/toolchain.py

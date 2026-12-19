@@ -1,26 +1,26 @@
-# Сглаживание с весом ¼
+# A weighted pool with a 25% weight
 
-[Smoother.hence](Smoother.hence) хранит целое значение `level`. Каждый успешный `observe(sample)` присваивает и возвращает `⌊(3·level + sample) / 4⌋`. В исходнике записаны два целочисленных средних. [Теорема fused](../../Hence/DSL/Examples/Smoother.lean) доказывает равенство формул для всех натуральных чисел. Обе операции среднего в байткоде допускают входы вплоть до максимального `uint256`.
+[Smoother.hence](Smoother.hence) stores an integer value of `level`. Every successful `observe(sample)` assigns and returns `⌊(3·level + sample) / 4⌋`. In the source, two integer averages are recorded. [The fused theorem](../../Hence/DSL/Examples/Smoother.lean) proves the equality of formulas for all natural numbers. Both middle operations in bytecode allow inputs up to a maximum of `uint256`.
 
-## Погрешность за всю историю
+## History's margin of error
 
-Отсчёт начинается с нуля. Для той же последовательности наблюдений определим точное среднее рекуррентно как `q₀ = 0`, `qᵢ₊₁ = (3·qᵢ + sampleᵢ) / 4` без округления. В Lean для этого достаточно натурального числителя и знаменателя `4^k`. После любых `k` успешных обновлений
+The countdown starts from zero. For the same sequence of observations, we determine the exact mean recurrently as `q₀ = 0`, `qᵢ₊₁ = (3·qᵢ + sampleᵢ) / 4` without rounding. In Lean, a natural numerator and denominator `4^k` are sufficient for this. After any `k` successful updates
 
 ```text
 0 ≤ qₖ − level ≤ 3·(1 − (3/4)^k) < 3
 ```
 
-Эта граница достигается для каждого `k`. Сколько бы раз ни вызвать `observe(3)`, значение останется нулём. При этом точное среднее приближается к трём. В общем случае повышение на 1–3 единицы теряется, а понижение на одну единицу сразу меняет результат. При выборе единицы измерения важно учитывать этот эффект.
+This limit is reached for each `k`. No matter how many times you call `observe(3)`, the value will remain zero. The exact average is approaching three. In general, an increase of 1-3 units is lost, and a decrease of one unit immediately changes the result. When choosing a unit of measurement, it is important to consider this effect.
 
-[Доказательство для байткода](../../Hence/Proof/Cell/Smoother.lean) восстанавливает входы из фактических вызовов и ответов после успешного развёртывания. Чтения и вызовы с откатом, включая нехватку газа, не добавляют наблюдений. Для истории на максимальной границе доказано, что все обновления действительно завершаются успешно с указанным бюджетом.
+[Proof for bytecode](../../Hence/Proof/Cell/Smoother.lean) recovers inputs from actual calls and responses after successful deployment. Reads and revert calls, including gas shortages, do not add to observations. For the history at the maximum boundary, it is proven that all updates do indeed complete successfully with the specified budget.
 
-## Воспроизведение
+## Reproduction
 
-Из корня проекта выполните
+From the root of the project, execute
 
 ```sh
 lake build Hence.Proof.Cell.Smoother
 python3 scripts/cell.py examples/smoothing/Smoother.hence --controls
 ```
 
-В компактном варианте из [шаблона проверки](Smoother.lean.in) развёртывание с пустым списком доступа стоит 70 825 газа. Для успешной записи при правильном входе и разрешённом изменении состояния достаточно 22 249 газа кадра без накладных расходов транзакции. Границы применимости модели описаны в [профиле контрактов с одним полем](../cells/README.md).
+In the compact version of [test-pattern](Smoother.lean.in), a deployment with an empty access list costs 70 825 gas. For successful recording with the correct input and allowed state change, 22 249 frame gas is enough without the transaction overhead. The limits of applicability of the model are described in [single-field contract profile](../cells/README.md).

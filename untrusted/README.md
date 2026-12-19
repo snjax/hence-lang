@@ -1,5 +1,5 @@
-# Недоверенная часть альфы
+# Untrusted components of the alpha
 
-В [поставке](../docs/alpha.md) здесь находятся компилятор, оптимизатор, генераторы доказательств, вспомогательные леммы, тесты и измерения. В Git их рабочие пути начинаются с [backend](../backend), [Hence](../Hence), [scripts](../scripts), [tests](../tests) и [bench](../bench). Состав выделенных для аудита модулей задаётся [отдельно](../trusted/README.md).
+The [release](../docs/alpha.md) includes the compiler, optimizer, proof generators, helper lemmas, tests and benchmarks. In Git, see [backend](../backend), [Hence](../Hence), [scripts](../scripts), [tests](../tests) and [bench](../bench). The [trusted module list](../trusted/README.md) identifies the files that require audit.
 
-[Упаковщик](alpha.py) сохраняет исходники из коммита и добавляет два проверяемых пакета. [Контрольный прогон](replay_alpha.py) повторяет сборку и проверку этих пакетов. Успех упаковки сам по себе не подтверждает корректность байткода. Проверяйте итоговое утверждение по [протоколу разработки](../docs/development.md).
+The [packer](alpha.py) collects sources from the commit and includes two verifiable packages. The [replay script](replay_alpha.py) rebuilds and verifies both. Packaging alone cannot establish bytecode correctness. Check the final statement using the [development workflow](../docs/development.md).

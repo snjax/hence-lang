@@ -1,74 +1,39 @@
-# Как профиль меняет газ Token
+# How the profile changes the Token gas
 
-На [47 запросах](../strict/requests.json) лучшая из 64 настроек Fixed
-дала **1 630 901 газа за развёртывание и вызовы**. Сборка p03 с прогнозом
-20% нулевых переводов и частотами методов из той же истории экономит 2 420
-относительно p02 с равными весами. Она всё ещё уступает Solar на 11 634
-и Lithe на 1 167 газа. Веса выбирали на той же выборке, на которой измеряли
-результат. Выигрыш на другой нагрузке неизвестен.
+On the [47 requests](../strict/requests.json), the best of the 64 settings Fixed gave **1 630 901 Gas for Deployment and Calls**. Building p03 with 20% prediction of zero translations and methods frequencies from the same history saves 2 420 relative to p02 with equal weights. It is still inferior to Solar on 11 634 and Lithe on 1 167 gas. Weights were selected on the same sample on which the result was measured. Winning on another load is unknown.
 
-| По квитанциям Anvil Cancun | Fixed p03 | Solar v50 | Lithe v37 | solc v48 |
+| On receipts Anvil Cancun | Fixed p03 | Solar v50 | Lithe v37 | solc v48 |
 | --- | ---: | ---: | ---: | ---: |
-| Развёртывание | 206 046 | 200 221 | 208 818 | 274 314 |
-| 9 чтений | 215 715 | 214 788 | 215 274 | 216 131 |
+| Deployment | 206 046 | 200 221 | 208 818 | 274 314 |
+| 9 reads | 215 715 | 214 788 | 215 274 | 216 131 |
 | 13 transfer | 374 897 | 374 005 | 374 066 | 377 603 |
 | 7 approve | 281 741 | 280 663 | 281 048 | 281 524 |
 | 18 transferFrom | 552 502 | 549 590 | 550 528 | 555 251 |
-| 47 вызовов | 1 424 855 | 1 419 046 | 1 420 916 | 1 430 509 |
-| Всего | 1 630 901 | 1 619 267 | 1 629 734 | 1 704 823 |
+| 47 calls | 1 424 855 | 1 419 046 | 1 420 916 | 1 430 509 |
+| Totally. | 1 630 901 | 1 619 267 | 1 629 734 | 1 704 823 |
 
-Каждый столбец показывает одну сборку с минимальной суммой. Эталонные
-цены взяты из [строгой серии](../strict/gas.tsv) с проверкой STATICCALL.
-Если выбирать только по цене вызовов, первым у Fixed становится p08
-с результатом 1 424 497. Он экономит ещё 358 за 47 вызовов при дополнительных
-30 274 за развёртывание. Минимумы за вызовы у Solar v56, Lithe v37 и solc v57
-составили 1 418 290, 1 420 916 и 1 427 344 соответственно.
+Each column shows one assembly with a minimum sum. Reference prices are taken from [stringent](../strict/gas.tsv) with STATICCALL verification. If you choose only on the call price, the first Fixed becomes p08 with the result 1 424 497. It saves an additional 358 for 47 calls with an additional 30 274 for deployment. The minimum calls for Solar v56, Lithe v37 and solc v57 were 1 418 290, 1 420 916 and 1 427 344, respectively.
 
-## Как выбирали
+## How you chose
 
-[Все настройки](settings.tsv) сочетают восемь значений `--expected-calls`,
-два прогноза нулевых переводов и четыре набора весов методов. Для p03
-подходят 47, 100, 500 или 1 000 вызовов и любой из трёх взвешенных профилей.
-Код исполнения у p02 и p03 занимает 499 байт. Перестановка проверок
-селекторов вынесла вперёд `transferFrom` и `transfer`. Это экономит
-1 958 и 572 газа за соответствующие группы вызовов, ещё 308 за `approve`.
-Чтения подорожали на 418 газа.
+The [All settings](settings.tsv) combines eight `--expected-calls` values, two zero translation predictions, and four sets of method weights. For p03, 47, 100, 500 or 1 000 calls and any of the three weighted profiles are suitable. The execution code for p02 and p03 is 499 bytes. The reshuffle of selector checks brought the `transferFrom` and `transfer` forward. This saves 1 958 and 572 gas for the corresponding call groups, and 308 for `approve`. Reads went up on 418 gas.
 
-При равных весах используется `uniform`. Профиль `self1` даёт каждому методу
-его фактическую частоту. Из 31 перевода семь вызовов переводят средства
-себе, четыре успешных и три неуспешных. Профили `self0` и `self8` учитывают
-эти семь запросов с множителем 0 и 8 при подсчёте частот методов. Для
-`transfer` получаются веса 11 и 27, для `transferFrom` 13 и 53. Компилятор
-получает суммарные веса методов. Все сборки выполняют одни и те же 47
-запросов в том же порядке.
+At equal weights, `uniform` is used. The `self1` profile gives each method its actual frequency. Of the 31 transfers, seven transfer calls are self-funded, four are successful, and three are unsuccessful. The `self0` and `self8` profiles take these seven multiplier queries 0 and 8 into account when calculating method frequencies. For `transfer`, the weights 11 and 27 are obtained, for `transferFrom` 13 and 53. The compiler receives the total weights of the methods. All builds perform the same 47 queries in the same order.
 
-В [отдельном расчёте](sensitivity.tsv) те же множители применены к уже
-измеренным квитанциям. Только строки с множителем 1 отражают реальное
-исполнение всей истории. При обоих других множителях p03 сохраняет
-минимум по общей цене среди Fixed, а при 8 минимум по цене вызовов
-переходит к p09. Пересчёт игнорирует изменения состояния при перестановке,
-удалении или добавлении транзакций.
+In [separate-calculation](sensitivity.tsv), the same multipliers are applied to the receipts already measured. Only the lines with a factor of 1 reflect the real execution of the whole history. With both other multipliers, p03 retains the minimum at the total price among Fixed, and at 8, the minimum at the call price moves to p09. Recalculation ignores changes in state when reshuffling, deleting, or adding transactions.
 
-## Повторение
+## Repetition
 
-[Скрипт](../../../token_profiles.py) находит десять различных пар байткода
-создания и исполнения. Для каждой он независимо запускает `hence.py certify`
-с одним из эквивалентных прогнозов, сверяет все байты и проверяет совпадение
-хеша истории ответов, событий и состояний. Применяются
-[ограничения основной серии](../README.md), включая область пар адресов
-PairScope только из 47 запросов и доверие к Lean Native. Газ измерен
-экспериментально. [Параметры и хеши](inputs.json) и
-[затраты по транзакциям](gas.tsv) приведены для каждой сборки.
+[Script](../../../token_profiles.py) finds ten different bytecode creation and execution pairs. For each, it independently runs `hence.py certify` with one of the equivalent predictions, checks all bytes, and checks for a matching hash of the history of responses, events, and states. [mainline](../README.md) applies, including the PairScope address pair area from 47 requests only and the Lean Native trust. The gas was measured experimentally. [Parameters and hashes](inputs.json) and [transaction costs](gas.tsv) are shown for each assembly.
 
-Из корня этой версии репозитория с установленными Lean и Python выполните
+From the root of this version of the repository with Lean and Python installed
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/token_profiles.py --check --jobs 3
 ```
 
-Опция `--write` обновляет только файлы этой серии. Для сборки p03
-достаточно следующей команды со свободным каталогом назначения.
+The `--write` option only updates the files in this series. To build p03, the next command with a free destination directory is enough.
 
 ```sh
 python3 -B scripts/hence.py certify examples/fixed/Token.lean .work/TokenP03 \

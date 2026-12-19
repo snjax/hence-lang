@@ -1,16 +1,16 @@
-# Округление и будущие пользователи StableSwap
+# Rounding and future StableSwap users
 
-В [Pool.lean](Pool.lean) описан вариант трёхмонетного пула с точными активными резервами, фиксированными параметрами, котировкой и обменом с заданным входом. Доступны все шесть направлений. Комиссия остаётся в активных резервах. Остатки округления и незапрошенные переводы учитываются отдельно. Это новая экономическая модель. [Прежняя спецификация](../full/Spec.lean) допускает симметричную ошибку и изменяет резервы на целые суммы.
+[Pool.lean](Pool.lean) describes a variant of a three-coin pool with precise active reserves, fixed parameters, quotation and exchange with a given input. All six directions are available. The Fee remains in active reserves. Rounding residues and unsolicited transfers are accounted for separately. This is a new economic model. [Former specification](../full/Spec.lean) makes a symmetrical error and changes reserves by whole amounts.
 
-[Liquidity.lean](Liquidity.lean) расширяет модель депозитами, пропорциональным погашением и учётом долей. Для основной теоремы см. `mixedHistory`.
+[Liquidity.lean](Liquidity.lean) extends the model with deposits proportional to redemption and equity. For the basic theorem, see `mixedHistory`.
 
-Запуск из каталога `experiment` через `./rounding/verify.sh`. Скрипт собирает зависимости в `.work/rounding-build`, проверяет примеры и передаёт каждую теорему из этого каталога в `#print axioms`. Допустимы стандартные `propext`, `Quot.sound`, `Classical.choice`. Полный отчёт находится в `.work/rounding-audit.log`.
+Running from the `experiment` catalog through `./rounding/verify.sh`. The script collects dependencies in `.work/rounding-build`, checks examples, and passes every theorem from that catalog to `#print axioms`. Standard `propext`, `Quot.sound`, `Classical.choice` are allowed. The full report is in `.work/rounding-audit.log`.
 
-## Что получает следующий пользователь
+## What does the next user get?
 
-Сравним два исполнения одного и того же списка запросов. В обоих исполнениях **собственная** выплата следующему пользователю округляется по одной политике. Меняется только учёт предыдущего остатка. В наблюдения входят целая котировка, факт исполнения или отказа по `minOut`, сумма и движения монет. Равенство всех будущих наблюдений сильнее одностороннего требования «никому не стало хуже».
+Compare two executions of the same list of requests. In both versions of **own**, the next user’s payout is rounded off by a single policy. Only the previous balance is changed. Observations include the whole quote, the fact of execution or revert on `minOut`, the amount and movement of coins. The equality of all future observations is stronger than the one-sided demand that “no one gets worse.”
 
-Для пользователя положительный поток означает получение, отрицательный — платёж. Единица каждого потока равна атому соответствующего токена. Для идеального потока `p` и реального платежа `n` задаём
+For the user, positive flow means receipt, negative flow means payment. The unit of each stream is equal to the atom of the corresponding token. For the ideal `p` stream and the real payment, `n` is given.
 
 ```text
 n ∈ ℤ
@@ -20,46 +20,46 @@ cash'   = cash − n
 surplus = cash − active ≥ 0
 ```
 
-Так вход округляется вверх по модулю, выход вниз. Для точного целого входа сумма списания совпадает с запросом. Чистая выплата включает точную комиссию ещё до округления. Вычитание отдельно округлённой вниз комиссии может изменить знак ошибки. Проверка целого порога `m ≤ floor(p)` эквивалентна `m ≤ p`. Даже если `p` меньше атома, при `minOut = 0` запрос в этой политике может успешно дать ноль. Защита от такого результата потребует отдельного правила обеих моделей.
+So the entry is rounded up the module, the exit is down. For the exact whole input, the debit amount matches the request. The net payment includes the exact fee before rounding. Subtracting the separately rounded down fee can change the error sign. Checking the entire `m ≤ floor(p)` threshold is equivalent to `m ≤ p`. Even if `p` is smaller than an atom, with `minOut = 0`, a query in this policy can successfully yield zero. Protecting against such an outcome would require a separate rule for both models.
 
-Из уравнений следует `surplus' − surplus = p − n ∈ [0, 1)`. В [Traces.lean](Traces.lean) доказаны покомпонентное неравенство для суммы потоков, монотонность избытка и покрытие активных резервов. `anyCredits` допускает произвольные неотрицательные внешние зачисления перед каждым шагом. Они меняют только фактическую кассу. В [Pool.lean](Pool.lean) теоремы `historyExact`, `noInfluence` и `covered` применяют этот подход к пулу. Сама цена вычисляется по `Book.atoms`. Избыток отсутствует в аргументах ценообразования и не даёт права на получение долей.
+From the equations follows `surplus' − surplus = p − n ∈ [0, 1)`. In [Traces.lean](Traces.lean), the component inequality for the sum of flows, the monotony of the excess and the coverage of active reserves are proved. `anyCredits` allows arbitrary non-negative external credits before each step. They only change the actual cash register. In [Pool.lean](Pool.lean), theorems `historyExact`, `noInfluence`, and `covered` apply this approach to the pool. The price itself is calculated by `Book.atoms`. The excess is absent from the pricing arguments and does not entitle you to share.
 
-## Доли и произвольные чередования операций
+## Shares and arbitrary alternations of transactions
 
-Начальное состояние содержит положительные резервы и положительное количество навсегда заблокированных долей. Величина `S` обозначает точное общее число долей, а `T` — целое количество долей в обращении. Всегда `T < S`. В этой модели депозит любого состава имеет нулевую комиссию за ввод. При переходе от `D` к `D'` идеальный выпуск равен `m = S·D'/D − S`. Вкладчику зачисляется `floor(m)`. Если он получит ноль или меньше запрошенного минимума, переход отклоняется.
+The initial state contains positive reserves and a positive number of permanently blocked shares. The value of `S` indicates the exact total number of shares, and `T` is the integer number of shares in circulation. Always `T < S`. In this model, the deposit of any composition has a zero fee for input. When switching from `D` to `D'`, the ideal output is `m = S·D'/D − S`. The depositor is credited with `floor(m)`. If it receives zero or less than the minimum requested, the transition is rejected.
 
-* `S` увеличивается на `m`, а `T` на `floor(m)`. Дробь увеличивает заблокированную часть `S−T`. В `depthPerShare` доказано сохранение `D/S` при принятом депозите.
-* При погашении `0 < n ≤ T` пользователь имеет право на `n/S` каждого активного резерва. Оба счётчика уменьшаются на `n`, все три реальные выплаты округляются вниз. В `assetsPerShare` доказано сохранение величины каждого резерва на долю. `lockedHistory` доказывает, что заблокированная часть никогда не убывает.
-* `mixedHistory` сравнивает произвольную конечную историю с зачислениями с эталонной историей тех же запросов без них. Совпадают целые котировки, статусы, выпуски долей и все расчёты по токенам. `mixedCovered` доказывает, что физическое покрытие активных резервов сохраняется при любом таком чередовании.
+* `S` increases by `m`, and `T` by `floor(m)`. The fraction increases the blocked portion of `S−T`. `depthPerShare` proves that `D/S` is saved on accepted deposit.
+* On redemption of `0 < n ≤ T`, the user is entitled to `n/S` of each active reserve. Both counters are reduced to `n`, all three real payouts are rounded down. In `assetsPerShare`, it is proved that the value of each reserve per share is preserved. `lockedHistory` proves that the blocked part never decreases.
+* `mixedHistory` compares an arbitrary final history with enrollments to a reference history of the same queries without them. Entire quotes, statuses, share issues and all token settlements match. `mixedCovered` proves that the physical coverage of active reserves is maintained in any such alternation.
 
-Правило целых обращающихся прав и ограничения по ним входят в обе сравниваемые модели. При сравнении с миром, где можно потратить дробную долю, набор осуществимых запросов изменится. Число `T` служит общей границей погашения. Проверка принадлежности долей конкретному адресу предполагается внешней.
+The rule of whole circulating rights and restrictions on them are included in both models. Compared to a world where you can spend a fractional share, the set of feasible requests will change. The number `T` serves as the general boundary of redemption. Verification of ownership of shares to a specific address is assumed to be external.
 
-## Почему положительного допуска недостаточно
+## Why a positive admission is not enough
 
-[Surplus.lean](Surplus.lean) даёт семейство для любого `Ann ≥ 1`. Пусть активные резервы равны `(x, x+h, z)`, где все параметры положительны. Ввод `h` первой монеты даёт ровно `h` второй до комиссии. Конечная точка получается перестановкой двух координат, сохраняющей [инвариант StableSwap](https://docs.curve.finance/assets/pdf/whitepaper_stableswap.pdf#page=4).
+The [Surplus.lean](Surplus.lean) is a family for any `Ann ≥ 1`. Let active reserves equal `(x, x+h, z)`, where all parameters are positive. The input of the `h` of the first coin gives exactly the `h` of the second to the fee. The endpoint is obtained by permutation of two coordinates, preserving [invariant StableSwap](https://docs.curve.finance/assets/pdf/whitepaper_stableswap.pdf#page=4).
 
-Если в первый активный резерв попало `δ > 0`, рассмотрим для нового пула его собственный точный `D`. При той же предполагаемой выплате `h` сумма резервов сохраняется, а произведение первых двух уменьшается на `hδ`. Из уравнения кривой следует, что допустимая выплата строго меньше `h`. Доказаны существование и единственность результата. Для множителя `k`, учитывающего комиссию и перевод в атомы, при целом `k·h = m` новая выплата после округления строго меньше `m`. Порог `minOut = m` различает эти состояния.
+If `δ > 0` is in the first active reserve, consider its own exact `D` for the new pool. With the same expected payment `h`, the amount of reserves is retained and the product of the first two is reduced by `hδ`. From the curve equation, it follows that the allowable payout is strictly less than `h`. The existence and uniqueness of the result are proved. For the `k` multiplier, which takes into account the fee and translation into atoms, for a total of `k·h = m`, the new payment after rounding is strictly less than `m`. The `minOut = m` threshold distinguishes between these states.
 
-Источник такого остатка в абстрактной модели с пропорциональным погашением половины долей — исходный запас `2n+1` атомов. После округления остаётся `n+1` вместо `n+1/2`. Относительная разница равна `1/(2n+1)`. Теорема `anyTolerance` объединяет этот расчёт и сравнение обменов для каждого `ε > 0` при неограниченных резервах. Здесь можно выбрать первый атом в нормализованных единицах равным `10^12`, ввод кратным этому числу, а второй атом равным единице. Остальные резервы при погашении делятся точно. Теорема относится к математической политике включения остатка в цену. Она не устанавливает достижимость конкретной истории в развёрнутом контракте.
+The source of such a remainder in the abstract model with a proportional redemption of half of the shares is the initial supply of `2n+1` atoms. After rounding, `n+1` remains instead of `n+1/2`. The relative difference is `1/(2n+1)`. Theorem `anyTolerance` combines this calculation and the comparison of exchanges for each `ε > 0` with unlimited reserves. Here you can select the first atom in normalized units equal to `10^12`, the input is a multiple of this number, and the second atom is equal to one. The remaining reserves are divided exactly when repaid. The theorem refers to the mathematical policy of including the remainder in the price. It does not establish the achievability of a particular history in a detailed contract.
 
-Для самой выплаты тоже есть предел. Если `0 < p < 1`, единственная целая неотрицательная выплата в пользу протокола равна нулю. Её относительная ошибка составляет 100% (`subAtom`). Допуск на внутреннее состояние и квант расчёта с пользователем имеют разную семантику.
+There is a limit to the payment itself. If `0 < p < 1`, the single integer nonnegative payout in favor of the protocol is zero. Its relative error is 100% (`subAtom`). Permission to the internal state and quantum calculation with the user have different semantics.
 
-## Общее доказательство для реализации
+## General proof for implementation
 
-Используется [прямая симуляция](https://publications.csail.mit.edu/lcs/pubs/pdf/MIT-LCS-TM-486.b.pdf). Задаём точный шаг модели `M`, дискретный шаг `C`, проекцию наблюдений `π` и отношение представления `R`. В `π` явно указано, что видит пользователь, включая ошибки. Для любого связанного состояния и любого запроса требуется
+[direct-simulation](https://publications.csail.mit.edu/lcs/pubs/pdf/MIT-LCS-TM-486.b.pdf) is being used. Specify the exact step of the `M` model, the discrete step of `C`, the projection of `π` observations, and the ratio of `R` representation. `π` clearly states what the user sees, including errors. For any related condition and any request required
 
 ```text
 R(c, s) ∧ M(s, a) = (t, o) ∧ C(c, a) = (d, p)
     ⇒ R(d, t) ∧ p = π(o)
 ```
 
-В `Refines` обе функции тотальны, отказ входит в тип результата. Если спецификация допускает несколько переходов реализации, обязательство распространяется на каждый вариант. Теорема `history` поднимает локальное доказательство на все конечные истории. Любой расходящийся конечный префикс тем самым исключён. Для недетерминированной модели требуется формализовать выбор перехода отдельно.
+In `Refines`, both functions are total, failure is a type of result. If the specification allows for several implementation transitions, the obligation applies to each option. The `history` theorem elevates local proof to all finite histories. Any divergent finite prefix is thus excluded. For the non-deterministic model, it is necessary to formalize the transition choice separately.
 
-Следствие `compression` даёт критерий пригодности хранилища. Если одно машинное состояние представляет две идеальные точки, эти точки обязаны давать одинаковые видимые результаты при **любом продолжении**. `mergeStep` раскладывает это условие на равенство текущего ответа и такое же условие для преемников. Если интервал пересекает значимую границу, нужно сохранить информацию для уточнения. Добавить точность после необратимой потери данных невозможно.
+The `compression` corollary provides a criterion for the suitability of the storage. If one machine state represents two ideal points, these points must give the same visible results at **sequel**. `mergeStep` extends this condition to the equality of the current response and the same condition for successors. If the interval crosses a significant boundary, you need to save information for clarification. It is impossible to add accuracy after irreversible data loss.
 
-## Адаптивная точность
+## Adaptive accuracy
 
-Для трёх монет с суммой `S`, произведением `P` и `a = Ann` запишем исходный многочлен как
+For three coins with the sum `S`, the product `P` and `a = Ann` write the original polynomial as
 
 ```text
 F(D) = U − V·D − D⁴
@@ -67,26 +67,26 @@ U = 27·a·P·S
 V = 27·(a−1)·P
 ```
 
-[Geometry.lean](Geometry.lean) связывает выражение с `Curve.residual` из предыдущего эксперимента. Для проверки выплаты не меньше `t` подставляем пробные координаты `x+h, y−t/k, z`. Отрицательный остаток сразу исключает выплату. Вычитаем исходное уравнение из пробного. Члены четвёртой степени сокращаются. Остаётся проверить `B−C·D ≥ 0`, где `B = ΔU`, `C = ΔV`.
+[Geometry.lean](Geometry.lean) associates the expression with `Curve.residual` from the previous experiment. To verify the payment of at least `t` substitute the test coordinates `x+h, y−t/k, z`. A negative balance immediately excludes payment. Subtract the initial equation from the trial. Fourth-degree members are downsizing. It remains to check `B−C·D ≥ 0`, where `B = ΔU`, `C = ΔV`.
 
-1. Берём подтверждённый интервал `[lo, hi]` для `D`. При одинаковом ответе на концах принимаем его для всего интервала.
-2. При расхождении используем строгую монотонность `F` на положительной полуоси. Если `B/C > 0`, знак `F(B/C)` определяет сторону от корня. Достаточно вычислить `U·C⁴ − V·B·C³ − B⁴`. Знак `C`, нулевые коэффициенты и равенство учтены явно.
-3. Кандидат `n` верен тогда и только тогда, когда граница `n` пройдена, а `n+1` нет. Генератор кандидатов может использовать любой приближённый алгоритм.
+1. We take the confirmed interval `[lo, hi]` for `D`, and if you have the same answer at the ends, we take it for the entire interval.
+2. When we diverge, we use the strict monotony of `F` on the positive semi-axis. If `B/C > 0`, the sign `F(B/C)` determines the side from the root. It is enough to calculate `U·C⁴ − V·B·C³ − B⁴`. Sign `C`, zero coefficients and equality are taken into account explicitly.
+3. The candidate `n` is valid if and only if the `n` boundary is crossed and `n+1` is not. The candidate generator can use any approximate algorithm.
 
-[Boundary.lean](Boundary.lean) доказывает критерий над вещественными числами. В [Integer.lean](Integer.lean) есть исполняемая функция `certify` и доказательство `certifyIff` для целых параметров в общем масштабе. В нём стоимость атома выплаты до комиссии `w = 1/k` целая. Например, при множителе `2499/2500` координаты и ввод можно умножить на `2499`, а `w` взять равным `2500·u`, где `u` — исходная нормализованная стоимость одного атома выходной монеты. Неверный интервал для `D` приводит к точной ветке. Арифметика использует целые произвольной длины. Гарантии редкого обращения к дорогой ветке на произвольных входах нет. Общий приём с фильтром и точным предикатом описан в [работах Шевчука](https://people.eecs.berkeley.edu/~jrs/jrspapers.html).
+[Boundary.lean](Boundary.lean) proves the criterion over real numbers. [Integer.lean](Integer.lean) has an executable function `certify` and an `certifyIff` proof for whole parameters on a general scale. The price of the atom payable to the `w = 1/k` fee is a whole. For example, with a multiplier `2499/2500`, coordinates and input can be multiplied by `2499`, and `w` can be taken equal to `2500·u`, where `u` is the initial normalized value of one atom of the output coin. An incorrect interval for `D` leads to an exact branch. Arithmetic uses integers of arbitrary length. There is no guarantee of rare access to an expensive branch at arbitrary entry points. General reception with a filter and an exact predicate is described in [Shevchuk](https://people.eecs.berkeley.edu/~jrs/jrspapers.html).
 
-[Packing.lean](Packing.lean) проверяет предложенное компактное представление одной координаты.
+[Packing.lean](Packing.lean) verifies the proposed compact representation of a single coordinate.
 
-| Биты | Значение при старшем бите 0 |
+| Bits | Value at the highest bit 0 |
 |---|---|
-| 0…235 | Нижняя граница L в масштабе 2¹²⁸, 108 целых бит |
-| 236…254 | Ширина W в том же масштабе |
-| 255 | При единице остальные 255 бит задают ссылку на расширенное представление |
+| 0…235 | Lower boundary L at scale 2¹²⁸, 108 whole bits |
+| 236…254 | Width W on the same scale |
+| 255 | At one, the remaining 255 bits refer to the extended view. |
 
-Интервал равен `[L, L+W] / 2^128`. Правило `W ≤ ε·L` гарантирует относительную ошибку нижней оценки относительно точного значения, включая точный ноль. `ambiguous` показывает, что даже сколь угодно малая ширина относительно значения может скрывать границу выплаты. Для быстрой ветки дополнительно нужен доказанный ответ на всём интервале. Проверены разбор слова, диапазоны и граница ошибки. Управление дополнительным хранилищем, получение новых интервалов после каждого действия и цена доступа к памяти здесь не моделируются.
+The interval is `[L, L+W] / 2^128`. The `W ≤ ε·L` rule guarantees a relative error of the lower estimate relative to the exact value, including the exact zero. `ambiguous` shows that even an arbitrarily small width relative to the value can hide the payout limit. For a fast branch, a proven answer is additionally required at the entire interval. Verification of the word, ranges and error boundary. Management of additional storage, receiving new intervals after each action and the price of access to memory are not modeled here.
 
-## Граница доказанного
+## The boundary of the proven
 
-* В `Pool` хранится математический `Book` над ℝ. Один обмен из рациональных координат может породить иррациональный активный резерв. Целочисленный сертификат одного обмена сам по себе не кодирует всю историю. Для уточнения можно сохранять точное выражение или воспроизводимую историю с проверяемой привязкой к состоянию. Их размер и цена могут расти. Конечное представление всех достижимых состояний с доказанным `Refines` остаётся открытым.
-* Доказательство относится к фиксированным финансируемым запросам, наблюдениям пула и результатам расчётов. Внешние кошельки, стоимость газа и сторонние протоколы в переход не входят. Пользователь, планирующий потратить неполученную дробь в будущем, имеет другую область доступных действий, чем в мире с бесконечно делимыми деньгами.
-* Вне модели остаются первичный выпуск из пустого состояния, полное закрытие пула, погашение в одну монету, комиссии за дисбаланс при депозите, административные выводы и поведение внешних токенов. Любая операция, переносящая избыток в активный резерв или меняющая права на него, требует повторного доказательства. Общая защищённость исторического Curve от всех экономических стратегий этим результатом не установлена.
+* `Pool` stores the mathematical `Book` above R. A single exchange of rational coordinates can generate an irrational active reserve. An integer certificate of a single exchange does not encode the entire history. For clarification, you can save an exact expression or a reproducible history with a checked reference to the state. Their size and price can go up. The final representation of all achievable states with a proven `Refines` remains open.
+* The proof relates to fixed funded requests, pool observations, and settlement results. External wallets, gas costs and third-party protocols are not included in the transition. A user planning to spend an uncollected fraction in the future has a different area of action available than in a world with infinitely divisible money.
+* Outside of the model are the initial release from the empty state, the complete closure of the pool, the repayment in one coin, the fee for imbalance on the deposit, administrative conclusions and the behavior of external tokens. Any transaction that transfers the excess to an active reserve or changes the rights to it requires repeated proof. The overall protection of the historical Curve from all economic strategies is not established by this result.

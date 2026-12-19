@@ -1,6 +1,6 @@
-# Когда именно происходит отказ
+# When does the call revert?
 
-Сравните [Sum](Sum.hence) с [CheckedSum](../cells/CheckedSum.hence). В первом вся операция записывается так.
+Compare [Sum](Sum.hence) to [CheckedSum](../cells/CheckedSum.hence). In the first, the whole operation is written like this.
 
 ```text
 external update(y: Nat) {
@@ -10,19 +10,19 @@ external update(y: Nat) {
 }
 ```
 
-В обоих контрактах `total` изначально равен нулю. Его текущее значение и вход представимы в `uint256`. Сумма вычисляется над `Nat`. Если она не помещается в ответ ABI, ни один вариант не изменит итогового состояния. Различается момент отказа.
+In both contracts, `total` is initially zero. Its current value and input are represented in `uint256`. The sum is calculated above `Nat`. If it doesn’t fit in the ABI response, no variant will change the final state. There's a different moment of rejection.
 
-* `CheckedSum` содержит `require n <= 2^256 - 1`. При переполнении метод завершится пустым `REVERT` ещё до попытки записи.
-* В `Sum` при запрете записи кадр останавливается с исключением. В обычном вызове код временно записывает младшее слово, затем при переполнении откатывается. Между записью и откатом нет вызова внешнего кода. Ни результат переполнения, ни изменение журнала не сохраняются.
-* В [Mixed](Mixed.hence) выражение `let n = y + total / y` может быть не определено. При `y = 0` отказ произойдёт в `let`. Для переполнения суммы при `y ≠ 0` действует порядок `Sum`.
+* `CheckedSum` contains `require n <= 2^256 - 1`. When overflowing, the method will end with an empty `REVERT` before you even try to write.
+* In `Sum`, when recording is prohibited, the frame stops with an exception. In a normal call, the code temporarily records the younger word, then reverts when overflowing. There is no external code call between recording and revert. Neither the result of the overflow nor the change in the log are saved.
+* In [Mixed](Mixed.hence), the expression `let n = y + total / y` may not be defined. In `y = 0`, the failure will occur in `let`. In `y ≠ 0`, the order `Sum` is used to overflow the sum.
 
-## Что проверяет Lean
+## What's testing the Lean
 
-[Обязательство](../../scripts/verify_cell.py) включает `Strict`. Для декодированного входа и достаточного бюджета тип остановки и выходные байты совпадают с математической моделью. [Равенство квитанций](../../Hence/Proof/Cell/Deferred/Certified.lean) дополнительно определяет ход исполнения для любых calldata и бюджета, включая нехватку газа. [Правило свёртки](../../Hence/DSL/Cell/Fold.lean) вычисляет итоговое состояние из аргументов успешных записей. В обоих сумматорах это обычная сумма.
+[Obligation](../../scripts/verify_cell.py) includes `Strict`. For a decoded input and sufficient budget, the stop type and output bytes match the mathematical model. [Equality of receipt](../../Hence/Proof/Cell/Deferred/Certified.lean) further determines the progress of execution for any calldata and budget, including gas shortages. [Convolution rule](../../Hence/DSL/Cell/Fold.lean) calculates the final state from the arguments of successful records. In both cases, this is the usual amount.
 
-В профиле с проверкой после записи положим `P = SLOAD + inlineGas + C`. Для компактных `Sum` и `Mixed` константа `C` равна 82 и 95 соответственно, для общих версий 73 и 86. После успешного `let` до входа в `SSTORE` включительно с подготовкой стека расходуется `P` без стоимости самой записи. В обычном кадре для завершения требуется `P + max(2301, SSTORE + tail)`. При успехе `tail = 26`, при переполнении `tail = 18`. Порог 2301 определяет допуск к записи. Фактически до возвратов списывается `P + SSTORE + tail`.
+In the profile with verification after recording, put `P = SLOAD + inlineGas + C`. For compact `Sum` and `Mixed`, the constant `C` is equal to 82 and 95, respectively, for the general versions 73 and 86. After a successful `let`, `P` is spent before entering `SSTORE`, including stack preparation, without the cost of the recording itself. In a normal frame, `P + max(2301, SSTORE + tail)` is required to complete. If `tail = 26` is successful, `tail = 18` is overflowing. The 2301 threshold determines the admission to the record. In fact, `P + SSTORE + tail` is written off before returns.
 
-## Проверка на Anvil
+## Testing for Anvil
 
 ```sh
 lake build
@@ -31,13 +31,13 @@ python3 bench/toolchain.py
 python3 bench/deferred.py
 ```
 
-[Таблица 20 вызовов](../../bench/results/deferred.tsv) показывает стоимость дочернего кадра без стоимости транзакции и вызывающего контракта. Начальное значение перед каждым отказом равно `M = 2^256 - 1`. Слот холодный. Бюджет кадра 100 000.
+[Table 20 of calls](../../bench/results/deferred.tsv) shows the cost of a child frame with no transaction cost and no caller contract. The initial value before each failure is `M = 2^256 - 1`. Slot cold. 100 000 frame budget.
 
-| Вызов | CALL | STATICCALL |
+| A call | CALL | STATICCALL |
 |---|---:|---:|
-| Sum.update(1) | revert 5 115 | исключение 100 000 |
+| Sum.update(1) | revert 5 115 | 100 000 exception |
 | CheckedSum.update(1) | revert 2 210 | revert 2 210 |
-| Mixed.update(M) | revert 5 148 | исключение 100 000 |
+| Mixed.update(M) | revert 5 148 | 100 000 exception |
 | Mixed.update(0) | revert 2 230 | revert 2 230 |
 
-После этих вызовов все три `read()` возвращают `M`. При первой записи `M` в нулевой слот `Sum` и `CheckedSum` расходуют по 22 223 газа. Размер обоих runtime равен 69 байтам. Развёртывание каждого стоит 68 231 газа. Для `Mixed` соответствующие числа составляют 22 256, 78 и 70 175.
+After these calls, all three `read()`s return the `M`. At the first recording of `M` in zero slot `Sum` and `CheckedSum` consume 22 223 gas. Both runtimes are 69 bytes in size. Deploying each one costs 68 231 gas. For `Mixed`, the corresponding numbers are 22 256, 78, and 70 175.

@@ -1,46 +1,18 @@
-# Сравнение газа в Lean
+# Comparison of gas in Lean
 
-[Скрипт](../../project_market_replay.py) компилирует пары LiquidityMarket и
-Token из [исходных текстов](../../fixed_profile/) для solc, Solar и Lithe.
-Он сверяет версии инструментов, хеши исходных вариантов, размеры и SHA-256
-байткода создания и исполнения с опубликованными измерениями. Для Fixed
-он читает только байткод двух образов проекта и также проверяет размеры
-и хеши. Проверку сертификатов самих пакетов выполняет `hence verify`.
+[Script](../../project_market_replay.py) compiles LiquidityMarket and Token pairs from [source-book](../../fixed_profile/) for solc, Solar and Lithe. It compares tool versions, hashes, sizes and SHA-256 bytecode creation and execution with published measurements. For Fixed, it reads only bytecode of two project images and also checks sizes and hashes. The certificates of the packages themselves are verified by `hence verify`.
 
-Для каждой истории скрипт строит одну теорему `Hence.Request.delivered`.
-Внутри теоремы у всех сборок один список транзакций, включая лимиты газа,
-результаты вызовов, события и вложенные обращения. Параметрами служат
-два возвращаемых конструкторами образа и список значений `gasUsed`.
-Первый образ относится к рынку, второй используется для трёх токенов.
+For each history, the script constructs one `Hence.Request.delivered` theorem. Within the theorem, all builds have a single list of transactions, including gas limits, call results, events, and nested calls. The parameters are the two images returned by the constructors and the list of `gasUsed` values. The first image relates to the market, the second is used for three tokens.
 
-* [ProjectReplay](../../../Hence/IR/Auto/Batch/ProjectReplay.lean)
-  проверяет адреса токенов в конструкторе и исполняет историю с пустого
-  состояния. Он сверяет каждый возврат или откат, логи, дочерние обращения
-  и стоимость каждой транзакции с учётом возврата газа. Цена вложенных
-  вызовов уже входит в родительскую квитанцию.
-* [ModelReplay](../../../Hence/IR/Auto/Batch/ModelReplay.lean)
-  дополнительно исполняет [DSL рынка](../../../examples/fixed/LiquidityMarket.lean).
-  Проверяются в том числе четыре поля состояния рынка после каждой транзакции
-  с момента его создания.
-* Lean суммирует развёртывания, вызовы и общий расход, затем сверяет
-  эти суммы и разности с ожидаемой таблицей. Столбцы `baseMinus…`
-  содержат **первую строку минус текущую** в пределах одной истории.
-  Отрицательное значение означает преимущество первой сборки.
+* [ProjectReplay](../../../Hence/IR/Auto/Batch/ProjectReplay.lean) checks the token addresses in the constructor and executes the history from an empty state. It checks each return or revert, logs, subsidiaries and the cost of each transaction, taking into account the return of gas. The price of the enclosed calls is already included in the parent receipt.
+* [ModelReplay](../../../Hence/IR/Auto/Batch/ModelReplay.lean) additionally executes [DSL market](../../../examples/fixed/LiquidityMarket.lean), including four market state fields after each transaction since its inception.
+* Lean sums up deployments, calls, and total expense, then reconciles those amounts and differences with the expected table. `baseMinus…` columns contain **first line minus current line** within a single history. Negative value means the advantage of the first assembly.
 
-Сравнение ограничено [63 транзакциями](history.jsonl) с 112 дочерними
-вызовами и [117 транзакциями](holdout/history.jsonl) с 313 дочерними
-вызовами. В первой истории взяты [восемь внешних пар](settings.tsv),
-во второй [семь](holdout/settings.tsv). Обе истории начинаются заново.
-Отдельные контрольные чтения `eth_call` остались в стенде Anvil.
-Проверка охватывает байткод токенов на этих историях. Эквивалентность
-токенов их DSL на произвольных данных требует отдельного доказательства.
-Приняты корректные оболочки транзакций, заданные адреса, пустые списки
-доступа и получатель комиссии вне проекта. Передача ETH, проверка
-подписи и расчёт адресов по nonce здесь отсутствуют.
+The comparison is limited to [63 transactions](history.jsonl) with 112 child calls and [117 transactions](holdout/history.jsonl) with 313 child calls. In the first history we take [eight-two](settings.tsv), in the second [seven](holdout/settings.tsv). Both histories start anew. Separate `eth_call` test reads remained in booth Anvil. Verification covers bytecode tokens on these histories. The equivalence of their DSL tokens on arbitrary data requires separate proof. Accepted correct transaction shells, specified addresses, empty access lists and the recipient of the fee outside the project. ETH transmission, signature verification and nonce address calculation are not available here.
 
-## Повтор
+## Repeat
 
-Из корня репозитория после установки зависимостей выполни
+From the root of the repository after installing dependencies
 
 ```sh
 python3 -B bench/toolchain.py
@@ -54,15 +26,9 @@ python3 -B bench/project_market_replay.py --output .work/market-comparison --job
   --guided .work/MarketGuided
 ```
 
-Для сравнения только внешних сборок можно убрать `--candidate` и
-`--guided`. Опции `--tool solar` и `--history market` сокращают
-набор проверок. Для каждого запуска нужен свободный путь вывода.
-Скрипт сохраняет файлы `market.lean` и `holdout.lean` с полными
-байтами и квитанциями. Рядом с каждым появляется отчёт `.lean.trust.json`
-с хешем текста и списком использованных аксиом. Проверка использует
-`native_decide` и доверяет нативным вычислениям Lean.
+For comparison, only external builds can be removed `--candidate` and `--guided`. The `--tool solar` and `--history market` options reduce the set of checks. For each launch, you need a free exit path. The script saves `market.lean` and `holdout.lean` files with full bytes and receipts. Next to each, an `.lean.trust.json` report appears with a hash of text and a list of axioms used. Verification uses `native_decide` and trusts native Lean computations.
 
-Для повторной проверки полученного текста можно выполнить
+To re-check the received text can be performed
 
 ```sh
 lake env lean --trust=0 .work/market-comparison/market.lean

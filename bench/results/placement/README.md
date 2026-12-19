@@ -1,84 +1,45 @@
-# Размещение блоков и частота вызовов Fixed
+# Placement of blocks and frequency of Fixed calls
 
-На истории пула с тремя токенами перестановка блоков уменьшила клиент
-на 15 байт и сэкономила **3 246 газа за развёртывание**. Упорядочение
-селекторов по частоте сэкономило ещё **5 162 газа за 59 транзакций**.
-Для отдельного Token тот же подбор порядка дал 2 420 газа за 47 транзакций
-без изменения цены развёртывания.
+On the history of the three-token pool, the block reshuffle reduced the client by 15 bytes and saved **3 246 gas for deployment**. Ordering the selectors by frequency saved the **5 162 gas for 59 transactions**. For an individual Token, the same order selection gave 2 420 gas per 47 transactions without changing the deployment price.
 
-Частоты взяты из измеряемых историй. Результат показывает эффект удачного
-прогноза на этих входах. При другом распределении вызовов порядок может
-оказаться хуже. [Измерения и SHA-256 байткода](gas.tsv) получены на Anvil Cancun.
+The frequencies are taken from the measured histories. The result shows the effect of a good prediction at these inputs. With a different call distribution, the order may turn out to be worse. [Measurements and SHA-256 bytecode](gas.tsv) is obtained on Anvil Cancun.
 
-## Пул и три токена
+## Pool and three tokens
 
-Базовая сборка использует настройки [MarketCompact](../../../examples/fixed/MarketCompact.json)
-с `compactPairs` у поставщиков. Все сборки предполагают по 50 вызовов
-на образ. Вариант `placed` добавляет `placeMethods` обоим образам,
-`history` также задаёт `callHistory` отдельно для клиента и поставщиков.
+Basic build uses [MarketCompact](../../../examples/fixed/MarketCompact.json) settings with `compactPairs` from vendors. All builds assume 50 calls per image. `placed` adds `placeMethods` to both images, `history` also sets `callHistory` separately for client and vendors.
 
-| Вариант | Пул, байт | Каждый Token, байт | 4 развёртывания | 59 транзакций | Всего |
+| Option | Pool, byte. | Every Token, byte | 4 deployments | 59 transactions | Totally. |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | uniform | 995 | 438 | 916 275 | 2 838 663 | 3 754 938 |
 | placed | 980 | 438 | 913 029 | 2 838 663 | 3 751 692 |
 | history | 980 | 438 | 913 029 | 2 833 501 | 3 746 530 |
 
-Стенд чередует сделки и управление ликвидностью с прямыми вызовами
-токенов, включая отзыв разрешений, откаты и полный выход из пула.
-В трассах 41 вход в пул и 130 входов в токены, из них 18 прямых и 112
-вложенных. В частоты входят и неуспешные вызовы. Газ взят из квитанций
-внешних транзакций, поэтому вложенные вызовы оплачены один раз.
-Контрольные чтения через `eth_call` исключены из цены и частот.
+The booth alternates trades and liquidity management with direct token calls, including permission revocations, reverts, and full exit from the pool. In 41, the pool entry and 130 token inputs, of which 18 are direct and 112 are nested. Frequencies also include unsuccessful calls. Gas is taken from receipts of external transactions, so enclosed calls are paid once. `eth_call` test reads are excluded from price and frequency.
 
-Для всех трёх сборок совпали запросы, адреса развёртывания, результаты,
-события и последовательности вызовов, включая вложенные ответы и ошибки.
-Проект собирается со строгой длиной конструктора и совместной проверкой
-`Linked.lean`. Допущения включают корректное развёртывание и активацию,
-локальные прямые вызовы токенов и покрытие используемых пар ключей.
-[Восемь запросов](../../../examples/fixed/LiquidityInterleave.scope.json)
-покрывают пять ключей разрешений в этой истории.
+All three builds matched requests, deployment addresses, results, events, and call sequences, including nested answers and errors. The project is assembled with a strict design length and a joint `Linked.lean` test. Assumptions include correct deployment and activation, local direct token calls, and coverage of used key pairs. [Eight requests.](../../../examples/fixed/LiquidityInterleave.scope.json) covers five permission keys in this history.
 
-## Token отдельно
+## Token separately
 
-[Первая серия](../token_compilers/strict/requests.json) включает семь
-нулевых переводов. Во [второй](../token_compilers/mixed/positive.json)
-их суммы равны единице. Прогноз доли таких переводов задан суффиксом
-0 или 20 в процентах. Таблица показывает самый дешёвый прогноз для каждой
-серии, выбранный после измерения. Оба прогноза сохранены в [gas.tsv](gas.tsv).
+[First series](../token_compilers/strict/requests.json) includes seven zero translations. In [second](../token_compilers/mixed/positive.json), their sums are equal to one. The forecast of the share of such transfers is given by the suffix 0 or 20 in percent. The table shows the cheapest forecast for each series selected after the measurement. Both predictions are saved in [gas.tsv](gas.tsv).
 
-| Серия | Развёртывание | Вызовы с равными весами | Вызовы с историей | Всего с историей |
+| Series | Deployment | Equal-weighted calls | Calls with history | Just a history. |
 | --- | ---: | ---: | ---: | ---: |
 | strict20 | 196 150 | 1 421 347 | 1 418 927 | 1 615 077 |
 | positive0 | 192 904 | 1 478 930 | 1 476 510 | 1 669 414 |
 
-В обеих сериях один и тот же порядок вызовов. Профиль содержит
-18 `transferFrom`, 13 `transfer`, 7 `approve`, 5 `allowance`,
-3 `balanceOf` и 1 `totalSupply`. На 47 запросов приходится на 110
-сравнений селектора меньше, по 22 газа каждое. Тот же эффект дают явно
-заданные `--call-weight` с этими частотами.
+Both series have the same order of calls. The profile contains 18 `transferFrom`, 13 `transfer`, 7 `approve`, 5 `allowance`, 3 `balanceOf` and 1 `totalSupply`. 47 requests account for 110 selector comparisons of less, 22 gas each. The same effect is given by clearly defined `--call-weight` with these frequencies.
 
-Для сопоставления с [предыдущими замерами](../token_compilers/mixed/totals.tsv)
-минимальная сумма у Solar была 1 619 267 и 1 670 892. Fixed с подобранным
-профилем дешевле на 4 190 и 1 478 газа соответственно. По одним вызовам
-Fixed дороже лучшего Solar v56 на 637 и 702 газа. В этом опыте другие
-компиляторы заново не запускались.
+For comparison with [pre-measurement](../token_compilers/mixed/totals.tsv), the minimum amount Solar had was 1 619 267 and 1 670 892. The Fixed with the selected profile is cheaper on the 4 190 and 1 478 gas, respectively. On one call, the Fixed is more expensive than the best Solar v56 on the 637 and 702 gas. In this experience, other compilers were not re-started.
 
-Все четыре пакета Token проходят `certify` и независимую проверку
-`verify` без профиля. Допустим суффикс аргументов конструктора, как
-в [исходной серии](../token_compilers/README.md). Проверяются статические
-вызовы, статусы, возвращаемые данные, события, остатки и разрешения.
-Для PairScope используются 47 исходных запросов и семь изменённых.
-Профиль частот не заменяет проверку разделения ключей. Все сборки используют
-`--trust native`. Цена газа измерена, формальной гарантии расхода нет.
+All four Token packages pass `certify` and `verify` independent validation without a profile. Let's say the suffix of the constructor's arguments, as in [feed-in](../token_compilers/README.md). Static calls, statuses, data returns, events, residues and permissions are checked. PairScope uses 47 original queries and seven modified queries. A frequency profile is not a substitute for a key split check. All builds use the `--trust native`. The price of gas is measured, there is no formal guarantee of consumption.
 
-## Повторение
+## Repetition
 
-Из корня репозитория с установленными Lean и Python выполните
+From the root of the repository with Lean and Python installed
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/fixed_placement.py --check
 ```
 
-[Стенд](../../fixed_placement.py) пересобирает все пакеты во временной
-папке и сверяет таблицу целиком. Опция `--write` обновляет только `gas.tsv`.
+[Stand.](../../fixed_placement.py) reassembles all packages in the time folder and compares the entire table. Option `--write` updates only `gas.tsv`.

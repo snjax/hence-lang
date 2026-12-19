@@ -1,36 +1,21 @@
-# Повторный вход и видимость состояния
+# Reentrancy and state visibility
 
-Повторный вход описывает форму исполнения. Опасность возникает, когда вложенный
-вызов получает доступ к промежуточному состоянию, нарушает разрешения фазы
-или его эффекты теряются при продолжении родителя. Отсутствие повторного
-входа и безопасность при повторном входе требуют разных утверждений.
+Reentrancy occurs when a nested call enters an active storage owner again. It becomes dangerous when the nested call observes a partial update, exceeds its permissions or loses its effects when the parent resumes. Ruling out reentry and proving that a callback is safe require different guarantees.
 
-В обычной сборке Fixed компилятор выбирает защиту автоматически. Если
-проходит проверка публикации, законченный локальный переход виден уже
-до подтверждения адресата. Это меняет доступность методов во время вызова.
-Если интеграция требует полного отказа во вложенном вызове, передайте
-`--guarded` при сборке и при проверке. Для доверенных локальных файлов Lean
-используйте `--engine fixed`. Его прежний синоним `--engine cei` оставлен
-для совместимости. [Справка CLI](../scripts/hence.md#публикация-перед-внешним-вызовом)
-описывает автоматическое распознавание примеров, старые пакеты и параметры
-со специальным форматом сертификата.
+Fixed selects protection automatically. When the compiler proves that it can publish the new local state before the external call, a callback may observe that state before the callee confirms the operation. If your integration needs every nested entry to fail, pass `--guarded` at build and verification time. For trusted local Lean files use `--engine fixed`. The alias `--engine cei` remains for compatibility. The [CLI reference](../scripts/hence.md#publishing-state-before-an-external-call) covers profile selection, older packages and specialized certificates.
 
-| Что устанавливает проверка | Видимость при передаче управления | Пример |
+| What the verifier establishes | Visibility during a call | Example |
 | --- | --- | --- |
-| Внешних вызовов нет | Нет точки обратного входа на этом пути | [Count](../examples/fixed/Count.lean) |
-| Все локальные эффекты завершены, осталась проверка единственного ответа | Доступны все методы над новым согласованным состоянием | [PublishPair](../examples/fixed/PublishPair.lean) |
-| Обратный путь исключён по коду сети | Во время серии вызовов вернуться к владельцу невозможно | [PublishBatch](../examples/fixed/PublishBatch.lean) с каталогом |
-| Нужен замок, часть геттеров независима | Доступны только доказанно неизменные локальные поля | [OracleCache](../examples/fixed/OracleCache.lean), [SelectivePay](../examples/fixed/SelectivePay.lean) |
-| Нужен замок и нет доказанного исключения | Закрыты все входы владельца, включая чтения | [BatchPay](../examples/fixed/BatchPay.lean) |
-| Разрешено поименованное окно | Только указанный обработчик с проверкой фазы и отправителя | [FullFlash](flash-policy.md) |
+| No external calls | No opportunity for a callback | [Count](../examples/fixed/Count.lean) |
+| All local updates complete before a single confirmation | All methods see a consistent new state | [PublishPair](../examples/fixed/PublishPair.lean) |
+| Installed code rules out a return path | No reentry to the owner during a series of calls | [PublishBatch](../examples/fixed/PublishBatch.lean) with a manifest |
+| Lock required, some getters independent | Only verified stable local reads | [OracleCache](../examples/fixed/OracleCache.lean), [SelectivePay](../examples/fixed/SelectivePay.lean) |
+| Lock required, no proved exceptions | All entries blocked, including views | [BatchPay](../examples/fixed/BatchPay.lean) |
+| Explicit callback phase | Only the named handler, subject to phase and sender checks | [FullFlash](flash-policy.md) |
 
-## Определение на исполнении EVM
+## Definition over EVM executions
 
-Пусть кадр начинается с журнала `j` и окружения `f`. Обозначим через
-`owner(f)` адрес, чьё постоянное и временное хранилище использует кадр,
-через `codeAt(f)` адрес кода. Они могут различаться. В модели Cancun
-событие повторного входа в активный домен задано в
-[Reentry.lean](../Hence/World/Reentry.lean) предикатом
+A frame starts with journal `j` and environment `f`. Let `owner(f)` be the address whose persistent and transient storage the frame uses, and `codeAt(f)` the code address. These can differ. [Reentry.lean](../Hence/World/Reentry.lean) defines reentry in the Cancun model as follows.
 
 ```text
 Reenters(j,f,k,g) ≡
@@ -40,96 +25,38 @@ Reenters(j,f,k,g) ≡
        ∧ owner(g) = owner(f)
 ```
 
-`Reached` допускает префикс с уже вернувшимися дочерними вызовами.
-`Descendant` включает корень своего поддерева. Обязательный шаг `enter`
-делает `g` строгим потомком `f`. Для конкретной истории берём кадры одной
-ветви стека и их префиксы, для свойства кода квантифицируем по всем таким
-исполнениям. Два последовательных обращения из одной транзакции после
-возврата первого не образуют эту пару. Вызов самого себя, возврат через
-посредника и `STATICCALL` входят в определение. Для `DELEGATECALL` граница
-консервативна, делегированное исполнение уже использует тот же домен.
-Отказ на входе тоже считается попыткой. Последующий откат предка
-не стирает факт, что управление передавалось.
+`Reached` includes prefixes in which some children have already returned. `Descendant` includes the subtree root. The required `enter` step makes `g` a strict descendant of `f`. For one history, consider a single stack branch and its prefixes. For a property of code, quantify over all such executions. Two successive calls within a transaction do not qualify once the first has returned. Self-calls, indirect callbacks and `STATICCALL` count. The definition treats `DELEGATECALL` conservatively because it already uses the same storage owner. An entry that immediately reverts counts as an attempt. A later revert by an ancestor cannot erase an observation.
 
-Для [замкнутой группы](network.md) это свойство проверяется для каждого
-активного владельца. Дополнительно доказана общая граница изменений хранилища
-на каждом префиксе. В открытой сети запрет входа по адресу пула сам по себе
-не скрывает баланс, который можно прочитать у токена.
+For a [closed group](network.md), the verifier checks every active owner and bounds storage changes across the group at every prefix. In an open network, blocking entry to a pool still leaves balances visible through the token contract.
 
-## Что должен видеть наблюдатель
+## What should the observer see?
 
-Пусть `I(s)` задаёт инвариант, `R(s,J)` связь модели с журналом,
-`V` множество доступных чтений, `T(s,u,b)` допустимый переход по запросу
-`u`. Для обычной публикации требуем существования **одного** состояния
-`b` в точке передачи управления. Схематически
+Let `I(s)` be the invariant, `R(s,J)` relate state to journal, `V` be the available views and `T(s,u,b)` allow a transition from `s` to `b` on request `u`. At the point of publication, **one state** `b` must explain every successful read.
 
 ```text
 ∃ b, T(s,u,b) ∧ I(b) ∧ R(b,Jcut)
    ∧ ∀ v ∈ V, ∀ x, successfulRead(Jcut,v,x) ⇒ result(v,x) = v(b,x)
 ```
 
-Здесь результат перехода условен на успешное подтверждение. Отказ восстанавливает
-журнал входа, включая изменения дочерних вызовов. Значения, видимые в попытке,
-уже должны быть согласованы. Например, при смене пары с `(2,3)` на `(5,7)`
-наблюдение `(2,7)` недопустимо. Отдельный выбор старого или нового снимка
-для каждого поля пропустил бы ошибку. Два чтения, разделённые **успешной
-вложенной записью**, могут принадлежать разным допустимым снимкам.
+The transition commits only on confirmation. Failure restores the entry state, rolling back child effects too. Observations must be consistent even during an attempt. For a change from `(2,3)` to `(5,7)`, a callback must never see `(2,7)`. Choosing a snapshot independently per field would miss the bug. Two reads separated by a nested update can legitimately see different snapshots.
 
-Согласованный снимок покрывает только первую половину требования. Если
-дочерний вызов произвёл журнал `Jchild`, родитель после подтверждения обязан
-сохранить его. Копирование ранее вычисленного баланса поверх `Jchild` может
-затереть вложенную операцию при полностью согласованных чтениях.
-В [Publication.lean](../Hence/IR/Auto/Remote/Publication.lean)
-`Published` связывает состояние в точке `CALL` с результатом DSL и точным
-запросом. `Coherent` выводит единый снимок из этого перехода, сохранения
-инварианта, границ машинных слов и проекции полей. `Surface.Views` связывает
-с ним каждую точку входа чтения. `interaction` и `respond` задают продолжение
-для любого запаса газа, включая отказ по глубине, ошибку дочернего вызова и
-исчерпание газа при проверке ответа. На успешной ветви возвращается журнал
-после дочернего исполнения. Родителю остаётся проверить ответ и завершиться.
+The parent must also preserve the child's journal `Jchild` on success. Writing a cached balance over `Jchild` could erase a nested update even if every read was consistent. In [Publication.lean](../Hence/IR/Auto/Remote/Publication.lean), `Published` links the state at `CALL` to the DSL result and exact request. `Coherent` derives a common snapshot using the invariant, word bounds and field projection. `Surface.Views` links each view to that snapshot. `interaction` and `respond` specify the continuation for any gas budget, including depth failure, child failure and out-of-gas during response validation. On success the parent returns the child's resulting journal.
 
-Это локальная точка линеаризации. Здесь нет теоремы о глобальном порядке
-всех операций сети, эквивалентности произвольному исполнению без callback
-или о ценовой безопасности протокола. Для сравнения см. определение
-[effectively callback-free execution](https://u.cs.biu.ac.il/~zoharyo1/popl18.pdf).
-Если требуется доказать согласованность резервов пула, предложения LP и
-балансов токенов, нужны совместный инвариант и связь со всеми этими кодами.
-[Разбор Balancer](https://forum.balancer.fi/t/reentrancy-vulnerability-scope-expanded/4345)
-показывает, как доступная цена может объединить данные разных фаз в пуле и Vault.
+Publication establishes a local linearization point. It leaves global ordering, [effective callback freedom](https://u.cs.biu.ac.il/~zoharyo1/popl18.pdf) and price safety open. To relate pool reserves, LP supply and token balances, prove a joint invariant tied to all participating code. [Balancer's reentrancy analysis](https://forum.balancer.fi/t/reentrancy-vulnerability-scope-expanded/4345) illustrates a price derived from the pool and Vault at different stages of one operation.
 
-## Как компилятор выбирает код
+## How the compiler selects the code
 
-[Генератор](../backend/fixed_cei.py) предлагает реализацию.
-[Проверяющий](../scripts/publication.py) фиксирует исходник, код создания,
-runtime и зависимости в `Expected.lean`. Lean проверяет доказательство
-`Request.delivered`. Для выбранной реализации проверяются ABI и разбиение
-методов, хвост calldata, инварианты, представление, границы физических
-записей и исполнение. Отдельное сканирование по границам инструкций
-подтверждает отсутствие `TLOAD` и `TSTORE` во всём опубликованном runtime.
-Операнды `PUSHn` пропускаются.
+The [generator](../backend/fixed_cei.py) proposes an implementation. The [checker](../scripts/publication.py) fixes the source, creation code, runtime and dependencies in `Expected.lean`. Lean checks `Request.delivered` for that implementation. It covers ABI dispatch, trailing calldata, invariants, representation, physical write boundaries and execution. A separate scan checks that the entire publication runtime is free of `TLOAD` and `TSTORE`, skipping `PUSHn` operands.
 
-### Локальный токен
+### Local token
 
-Если в контракте с таблицей пар адресов нет внешних вызовов и обновления
-поддерживают прямой вход, обычная сборка выбирает его автоматически.
-У [Token](../examples/fixed/Token.lean) это касается всех шести методов.
-`totalSupply()` не читает замок. В байткоде остаются две инструкции
-`TSTORE` с нулём в изменяющих методах. Они заставляют статический вызов
-завершиться ошибкой до обработки перевода, даже если сумма равна нулю.
+Fixed automatically selects direct entry for contracts with address-pair tables when all updates support it and there are no external calls. All six [Token](../examples/fixed/Token.lean) methods qualify. `totalSupply()` never reads a lock. The state-changing methods contain two zero-valued `TSTORE` instructions. A static call fails before processing a transfer, even when its value is zero.
 
-Верификатор проверяет `Delivery ∧ LocalDelivery`. Предикат `localOnly`
-исключает передачу управления, сканирование исключает `TLOAD`,
-`Direct.clearOnly` разрешает записывать во временное хранилище только ноль.
-Из `Direct.graph` с пустым набором адресатов получается `¬ Reenters`
-для любого входного кадра с этим кодом. Для корректности таблицы разрешений
-по-прежнему нужны `LP.Separate` и `PairHistory.Covers`. Первая предпосылка
-требует различных ключей для разных пар в рассматриваемой области.
-Вторая требует, чтобы область покрывала все обращения истории.
+The verifier checks `Delivery ∧ LocalDelivery`. The `localOnly` predicate excludes transfers of control. The scan excludes `TLOAD`, and `Direct.clearOnly` allows only zero writes to transient storage. With no callees, `Direct.graph` implies `¬ Reenters` for any frame entering this code. The allowance table still requires `LP.Separate` for distinct keys and `PairHistory.Covers` for coverage of all calls in the history.
 
-### Один открытый вызов
+### One open call
 
-В [Settlement](../examples/fixed/Settlement.lean) конец метода задаёт два
-условия успешного результата.
+In [Settlement](../examples/fixed/Settlement.lean), a successful call must satisfy two requirements.
 
 ```lean
 external record(n : uint256) => do
@@ -137,144 +64,49 @@ external record(n : uint256) => do
   update s { last = n }
 ```
 
-В режиме публикации запись `last` исполняется до `CALL`. Положительный ответ
-должен состоять ровно из одного 32-байтового слова со значением 1.
-Пустой ответ, другое значение, неверная длина или отказ не подтверждают
-операцию. Контракт адресата может вызвать любой метод, включая тот же
-селектор. Нет предположения, что `true` означает реальную оплату.
+With publication, the write to `last` occurs before `CALL`. Confirmation requires exactly one 32-byte word containing 1. Empty data, another value, the wrong length or call failure causes rollback. The callee may invoke any method, including the same selector. A `true` response alone cannot prove that payment took place.
 
-Одного подсчёта вызовов недостаточно. Текущий генератор поддерживает
-скалярные локальные чтения, независимые записи из аргументов `uint256`
-или отправителя и строгие вызовы без перевода ETH. Он отказывается от
-перестановки, если изменяется адрес назначения, результат определяет запись,
-требуются дополнительные внешние чтения, индексируемое состояние или
-другой неподдержанный эффект. Решение принимается для всего набора входов.
-Это исключает обход замка соседнего метода. При отсутствии кандидата
-используется обычный Fixed, если он поддерживает контракт. Ошибка проверки
-кандидата прерывает сборку.
+Call count alone is insufficient. The generator supports local scalar reads, independent writes from `uint256` arguments or the sender, and calls with strict confirmation and zero ETH value. It declines to reorder when the target changes, the response determines a write, or the method needs additional external reads, indexed state or other unsupported effects. It considers all entry points together to prevent bypass through another method. If no candidate applies, it uses ordinary Fixed when supported. Failure to verify a proposed candidate stops the build.
 
-### Несколько вызовов
+### Multiple calls
 
-Для [PublishBatch](../examples/fixed/PublishBatch.lean) инвариант фиксирует
-`service = 1024`. В [каталоге](../examples/fixed/PublishBatch.peers.json)
-`targets` задаёт отображение слота в адрес, `code` задаёт полные runtime
-по десятичным адресам. Перевод загрузки адреса в литерал также обязан
-пройти проверку перехода DSL. Вызовы `record(a)`, затем `record(b)`
-сохраняют порядок. Запрет обратного пути не даёт права их переставлять.
-При отказе второго вызова откат идёт к началу родительской операции.
+In [PublishBatch](../examples/fixed/PublishBatch.lean), the invariant fixes `service = 1024`. In the [manifest](../examples/fixed/PublishBatch.peers.json), `targets` maps slots to addresses and `code` maps decimal addresses to full runtimes. Replacing an address load with a literal must still satisfy the DSL transition. The calls `record(a)` and `record(b)` keep their order. Ruling out reentry does not establish that they commute. If the second fails, the entire parent operation rolls back.
 
-[CodeDirect](../Hence/World/CodeDirect.lean) проверяет конечное множество
-установленных образов. На каждой границе вызова цель должна быть выведена
-из литерала и принадлежать множеству. При переходе управления анализ
-теряет знание о стеке. Неизвестный адрес, произвольный вызов в глубине,
-пропущенный адресат или делегирование из корня исключают сертификат.
-Сам по себе `Direct.graph` допускает внутренние циклы и делегирование.
-Для пакета с каталогом обязательно также [совместное доказательство](network.md).
-`NetworkFrame.Guarantee` охватывает вход в клиент и независимый вход
-в каждый контракт каталога. Компилятор требует доказать отсутствие циклов
-и делегирования во всей группе, проверяет области записи каждого участника
-и отклоняет каталог, если доказательство получить не удалось.
-Хранилище каждого приостановленного предка неизменно вплоть до возврата.
-Внешние наблюдатели не получают управление до конца операции. Ошибка
-родителя откатывает журнал всей группы, включая вложенные успешные записи.
+[CodeDirect](../Hence/World/CodeDirect.lean) checks a finite set of code images. Every call target must resolve from a literal and belong to the set. The analysis discards stack knowledge at control transfers. An unknown address, arbitrary nested target, missing callee or delegation from the root prevents certification. `Direct.graph` alone permits internal cycles and delegation. A package with a manifest also requires a [network proof](network.md). `NetworkFrame.Guarantee` covers client entry and direct entry to each peer. The verifier excludes cycles and delegation throughout the group and checks each participant's write set. Suspended ancestors retain their storage until return. Outside observers cannot gain control during the operation. Parent failure rolls back even successful nested writes.
 
-`Direct.graph.sound` даёт `¬ Reenters` для всех потомков при установленных
-образах и отсутствии владельца клиента в каталоге. `Direct.intact` даёт
-сохранность приостановленного аккаунта. `Boundary.next` проверяет каждый
-ранний вызов и продолжение на фактическом журнале. Последний вызов
-проверяется правилом публикации. [WriteSet.Confined](../Hence/World/WriteSet.lean)
-ограничивает записи в постоянное хранилище владельца по всему дереву.
-Для вычисляемого `JUMP` проверяются все легальные `JUMPDEST` с забытым стеком.
+`Direct.graph.sound` gives `¬ Reenters` for every descendant when all listed images are installed and the client owner is outside the manifest. `Direct.intact` protects a suspended account. `Boundary.next` checks each earlier call and its continuation against the actual journal. The publication rule checks the last call. [WriteSet.Confined](../Hence/World/WriteSet.lean) bounds persistent writes to the owner throughout the tree. For a computed `JUMP`, the checker considers every valid `JUMPDEST` with unknown stack contents.
 
-Каталог является **условием развёртывания**. В рантайме нет сверки кода
-с каталогом. Перед применением сертификата следует сверить код по каждому
-адресу, владельца, версию сети и неизменность этих связей. При замене
-зависимости требуется новая проверка. Фиксация только кода прокси с
-динамическим `DELEGATECALL` недостаточна. Явный `--closed-peers` требует
-сертификат и исключает молчаливое переключение на другой профиль.
+The manifest is a **deployment assumption**. The runtime skips code comparisons. Check the installed code, owner, network revision and stability of these bindings before relying on a certificate. Replacing a dependency requires rechecking. Pinning only a proxy with dynamic `DELEGATECALL` is insufficient. An explicit `--closed-peers` requires a certificate and prevents silent fallback to another profile.
 
-### Замок и исключения
+### Locks and exceptions
 
-В Fixed с полным замком [Gate](../Hence/World/Gate.lean) проверяет слово
-0 временного хранилища перед диспетчеризацией. [GateTree](../Hence/World/GateTree.lean)
-переносит отказ на дерево вызовов. Проверка ответа и зависимые изменения
-происходят под замком. `STATICCALL` запрещает запись, но допускает чтение
-несогласованного состояния. Применимость замка к статическим вызовам
-обеспечивает `TLOAD`. Правила владельца, отката и очистки временного
-хранилища описаны в [EIP-1153](https://eips.ethereum.org/EIPS/eip-1153).
+With a full lock, [Gate](../Hence/World/Gate.lean) checks transient slot 0 before dispatch. [GateTree](../Hence/World/GateTree.lean) propagates rejection through the call tree. Response checks and dependent updates occur under the lock. `STATICCALL` prevents writes but still permits inconsistent reads. A `TLOAD` check enforces the lock for static calls too. [EIP-1153](https://eips.ethereum.org/EIPS/eip-1153) specifies ownership, rollback and clearing of transient storage.
 
-Безопасное частичное открытие чтения требует показать, что при замке
-полный наблюдаемый результат чтения одинаков для всех допустимых состояний
-этой фазы. Достаточный частный случай — чистая константа или локальный
-геттер с неизменной областью чтения и доказанной независимостью от
-изменяемых полей. При упаковке важны пересечения битовых масок.
+A getter exposed during a locked phase must give the same observable result across all allowed intermediate states for that operation. A constant qualifies, as does a local getter whose read set remains unchanged and independent of mutable fields. For packed fields, consider overlap between bit masks.
 
-При выборе защиты компилятор отдельно вычисляет список неизменных
-локальных чтений. Для публикации и простых защищённых вызовов со скалярными
-записями он добавляет к `Delivery` обязательство `PrefixDelivery`. Список
-`writableSlots` и имена `stableLocalReads` в `assumptions.json` можно
-сопоставить с утверждением в `Expected.lean`. Верификатор строит
-оба заново. У сложных профилей, которые целиком перешли на Fixed,
-этого дополнительного сертификата может не быть.
+The compiler identifies stable local reads separately. Publication and simple guarded scalar builds check `Delivery` together with `PrefixDelivery`. Compare `writableSlots` and `stableLocalReads` in `assumptions.json` with the statement in `Expected.lean`. The verifier reconstructs both lists. More complex Fixed profiles may omit this additional certificate.
 
-Пусть `W` — проверенное надмножество слотов записи и `J₀` — журнал входа.
-При установленном runtime и корректном адресе кода корня
-[`PrefixConfined`](../Hence/World/WriteSet.lean) утверждает для любого
-достижимого префикса `p` любого потомка, включая корень,
+Let `W` be a verified superset of writable slots and `J₀` the entry journal. With the runtime installed and the correct root code address, [`PrefixConfined`](../Hence/World/WriteSet.lean) establishes the following for every reachable prefix `p`.
 
 ```text
 ∀ k ∉ W, storage(p, owner, k) = storage(J₀, owner, k)
 ```
 
-Поэтому даже запись, которую позже откатит `REVERT`, мешает доказать
-независимость. [`StableReads`](../Hence/IR/Auto/Remote/Publication.lean)
-переносит представление выбранных полей из `J₀` в каждый такой префикс.
-Lean проверяет непересечение всего диапазона поля с `W`, проекцию на
-слоты, имена и равенство соответствующих методов DSL. Сертификат касается
-значения поля, доступность метода проверяется отдельно.
+Even a write that a later `REVERT` undoes can prevent a proof of independence. [`StableReads`](../Hence/IR/Auto/Remote/Publication.lean) carries the selected field representations from `J₀` to every prefix. Lean checks that each entire field range is disjoint from `W`, along with slot projections, names and equality of the corresponding DSL methods. Method availability needs a separate check.
 
-В режиме публикации все локальные чтения уже свободны от замка.
-Для смешанного контракта со скалярными полями компилятор может поставить
-проверку замка после диспетчера, только на защищённых ветках. Например,
-в [OracleCache](../examples/fixed/OracleCache.lean) метод `sync()` берёт замок
-до запроса к токену и записывает ответ в слот 1. При обратном вызове
-`asset()` читает слот 0 без `TLOAD`. Методы `stored()`, `live()` и `sync()`
-отклоняются. В [SelectivePay](../examples/fixed/SelectivePay.lean) та же
-политика действует на протяжении двух последовательных вызовов.
+Publication leaves all local reads unlocked. In mixed scalar contracts, the compiler can check the lock after dispatch on protected branches only. For example, [OracleCache](../examples/fixed/OracleCache.lean) acquires the lock in `sync()` before querying the token and stores the response in slot 1. A callback can read slot 0 through `asset()` without `TLOAD`. The same callback cannot enter `stored()`, `live()` or `sync()`. [SelectivePay](../examples/fixed/SelectivePay.lean) applies the same policy across two consecutive calls.
 
-[Window.Policy](../Hence/IR/Auto/Remote/Window.lean) проверяет конечный
-байткод при занятом замке для любых calldata и газа. Допустимы отказ либо
-чтение точного слота разрешённого геттера по ABI. Проверяется весь путь
-от диспетчера, включая неизвестные селекторы, длину, value и отказ при
-недостатке газа. Успешное чтение не меняет состояние контракта, не создаёт
-событий и не передаёт управление дальше. Прогрев слотов учитывается EVM.
+[Window.Policy](../Hence/IR/Auto/Remote/Window.lean) checks the final bytecode with the lock held for arbitrary calldata and gas. Only rejection or an ABI-correct read of the permitted getter's exact slot is allowed. The check covers dispatch, unknown selectors, length, value and gas exhaustion. Successful reads preserve contract state, emit no events and make no calls. The EVM model accounts for slot warming.
 
-Для `profile = selective` поле `openWhileLocked` перечисляет доступные
-геттеры. Сертификат `Remote.Window.CheckedCalls` связывает вызов с исполнением
-при поддержанных дочерних кадрах. У изменяющего метода он охватывает каждое
-наблюдение, включая косвенные вызовы и откатившиеся ветви.
-[Проверка дерева](../Hence/World/Window.lean) использует журнал в точке
-каждого повторного входа. Сертификат этого профиля относится к отдельному
-вызову. Для прежнего сертификата истории с полным запретом входа есть
-`--guarded`.
+For `profile = selective`, `openWhileLocked` lists the exposed getters. `Remote.Window.CheckedCalls` links the root call to execution with supported children. It covers all observations of the state-changing method, including indirect calls and reverted branches. The [tree checker](../Hence/World/Window.lean) uses the journal at each reentry point. This profile certifies an individual call. Use `--guarded` for the full-lock history certificate.
 
-Выборочное открытие реализовано для прямых скалярных чтений вместе с
-сохранением ответа внешнего запроса или последовательностью отправок.
-Для массивов, отдельных локальных обновлений и сложных эффектов эта
-оптимизация не применяется. Если предложенный байткод не проходит Lean,
-сборка останавливается. Список из JSON сам по себе прав доступа не даёт.
+Selective access supports direct scalar getters alongside methods that store an external response or send a sequence of payments. Arrays, separate local updates and complex effects do not receive this optimization. If Lean rejects the proposed bytecode, the build stops. Editing the JSON list cannot grant access.
 
-[FullFlash](flash-policy.md) явно связывает `during flash` с
-`callback flash.repay`. Фаза открыта только непосредственному заёмщику,
-только для этого метода и только во время `onFlash`. Внутри платежа
-перед вызовом токена окно закрывается. Новый заём и `feesPaid` запрещены,
-остаток долга проверяется по балансу. Этот профиль реализует собственный
-сценарий расчёта. Для сравнения [ERC-3156](https://eips.ethereum.org/EIPS/eip-3156)
-задаёт другой ABI и порядок подтверждения займа.
+[FullFlash](flash-policy.md) links `during flash` to `callback flash.repay`. Only the direct borrower can enter that handler during `onFlash`. Repayment closes the window before calling the token. A second loan and `feesPaid` remain blocked. The lender checks repayment against its balance. [ERC-3156](https://eips.ethereum.org/EIPS/eip-3156) uses a different ABI and confirmation sequence.
 
-## Воспроизведение
+## Reproduction
 
-Из корня репозитория с установленным Lean выбранной версии
+From the repository root, with the pinned version of Lean installed, run the following commands.
 
 ```sh
 python3 scripts/hence.py explain examples/fixed/Settlement.lean
@@ -288,134 +120,42 @@ python3 scripts/hence.py verify examples/fixed/PublishBatch.lean .work/batch --t
 python3 scripts/test_publication.py --anvil
 ```
 
-Последняя команда использует локальные Anvil и solc. Без `--anvil` выполняются
-только сборка, проверка и отрицательные тесты. Для повторного запуска
-`build` нужен пустой выходной каталог. Смотрите `assumptions.json`,
-`Expected.lean`, `Request.lean` и `trust.json`. Режим `native` доверяет
-нативным вычислениям Lean. Ограничения [модели EVM](trust.md) сохраняются.
-Для `Linked` требуются корректное исходное представление, установленный
-код, обычный адрес кода и нулевое слово 0 временного хранилища владельца
-на входе. Неизвестное модели исполнение может дать `none`.
-Отождествлять его с безопасным отказом нельзя. Профиль публикации
-доказывает локальный переход и его продолжение, у Fixed с полным замком
-есть отдельная теорема `Timed.TotalWithPeers` об историях.
+The last command uses local Anvil and solc. Omit `--anvil` to run only builds, verification and negative tests. Use an empty output directory for each `build`. Inspect `assumptions.json`, `Expected.lean`, `Request.lean` and `trust.json`. The `native` mode trusts native Lean computation. The [EVM model limits](trust.md) still apply. `Linked` assumes a valid initial representation, installed code, the owner's own code address and zero in the owner's transient slot 0 on entry. Unsupported execution can return `none`, which gives no evidence of safe rejection. Publication covers a local transition and its continuation. Fully guarded Fixed has a separate `Timed.TotalWithPeers` theorem for histories.
 
-Измерение [локального теста](../scripts/test_publication_anvil.py) на Cancun
-для двух сборок одного Settlement с одинаковым адресатом, отвечающим `true`.
-В таблице указаны байты и `gasUsed` отдельных транзакций.
+The [Cancun test](../scripts/test_publication_anvil.py) compares two builds of Settlement with the same callee returning `true`. The table shows byte lengths and `gasUsed` for individual transactions.
 
-| Сборка | Создание, байт | Runtime, байт | Развёртывание | Первый record(8) | settled() |
+| Build | Creation bytes | Runtime bytes | Deployment | First record(8) | settled() |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Fixed | 157 | 112 | 100429 | 48527 | 23345 |
 | CEI | 148 | 103 | 98473 | 48206 | 23230 |
 
-Для `OracleCache` измерен тот же запрос `asset()` в отдельной транзакции.
-Проверки на остальных ветках увеличивают runtime на 6 байт.
-В этом сценарии экономия покрывает стоимость развёртывания после 11 чтений.
-Частота вызовов остальных методов также влияет на итог.
+For `OracleCache`, the same `asset()` request is measured in a separate transaction. Checks on other branches increase runtime by 6 bytes. In this scenario, the savings cover the cost of deploying after 11 reads. The frequency of calls to other methods also affects the outcome.
 
-| Защита OracleCache | Создание, байт | Runtime, байт | Развёртывание | asset() |
+| OracleCache protection | Creation bytes | Runtime bytes | Deployment | asset() |
 | --- | ---: | ---: | ---: | ---: |
-| Полная | 278 | 233 | 126549 | 23381 |
-| Выборочная | 284 | 239 | 127845 | 23253 |
+| Full lock | 278 | 233 | 126549 | 23381 |
+| Selective | 284 | 239 | 127845 | 23253 |
 
-Сценарий измерения исключает обратные вызовы. Для проверки семантики
-отдельный наблюдатель читает оба поля `PublishPair`, делает вложенную запись,
-затем подтверждает или отвергает операцию. Отдельный тест проверяет порядок
-двух вызовов на одном адресате и оба варианта отказа.
+The gas benchmark excludes callbacks. A separate observer tests both `PublishPair` fields, makes a nested update, then confirms or rejects the operation. Another test checks call order and failure at either of two calls to the same callee.
 
-В [тесте на Anvil](../scripts/test_publication_anvil.py) один и тот же
-наблюдатель повторно входит в каждую из двух версий `Settlement`.
-Под замком отклонены и чтение, и запись. При публикации наблюдатель
-читает 8, записывает 9, и после возврата у контракта остаётся 9.
-Для `PublishPair` проверяются все четыре упорядоченные пары методов
-`publish` и `reverse` и оба геттера в каждом режиме. Здесь устранение замка
-не даёт выигрыша в размере. Runtime занимает 272 байта против 271 у Fixed.
-При одинаковом адресате, возвращающем `true`, развёртывание стоит
-135017 газа против 134813. Для первого `publish(17,19)` затраты снижаются
-с 70795 до 70461. В этом сценарии экономия на одном вызове покрывает
-дополнительные 204 единицы газа за развёртывание.
+In the [Anvil test](../scripts/test_publication_anvil.py), the same observer reenters both versions of `Settlement`. The lock rejects both reads and writes. With publication the observer reads 8 and writes 9. The value remains 9 after return. For `PublishPair`, the test covers all four ordered combinations of `publish` and `reverse` and both getters in each mode. Publication takes 272 runtime bytes versus 271 for Fixed. With the same target returning `true`, deployment costs 135017 versus 134813 gas. The first `publish(17,19)` drops from 70795 to 70461 gas, saving more than the extra 204 gas at deployment.
 
-Для `Token` тест проверяет, что `STATICCALL` к `totalSupply()` возвращает
-исходное предложение. Перевод нулевой суммы самому себе с теми же
-аргументами и отправителем проходит через `CALL` и отклоняется через
-`STATICCALL`.
+For `Token`, `STATICCALL` to `totalSupply()` returns the initial supply. A zero-value self-transfer with identical sender and arguments succeeds via `CALL` and fails via `STATICCALL`.
 
-## Как это проверяет Certora
+## How Certora checks reentrancy
 
-Изучены документация и исходники Certora Prover в ревизии
-`86fda496a86b2a1fcf48daaf8bfb828d162d0eee`. Здесь важны три разных механизма.
+Three mechanisms matter for this comparison with Certora Prover at revision `86fda496a86b2a1fcf48daaf8bfb828d162d0eee`.
 
-1. [Встроенное правило viewReentrancy](https://docs.certora.com/en/latest/docs/cvl/builtin.html)
-   применяется к наблюдениям. [Генератор CVL](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/spec/genericrulegenerators/ViewReentrancyGenerator.kt#L27-L53)
-   берёт меняющий состояние метод текущего контракта как внешний сценарий.
-   [ViewReentrancyChecker](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyChecker.kt#L39-L106)
-   выбирает публичные методы чтения и места неразрешённых вызовов.
-   [CallAttributes](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/vc/data/taccmdutils/CallAttributes.kt#L35-L53)
-   считает вызов неразрешённым при неизвестной сигнатуре, символическом
-   или неизвестном адресате. Даже точная сигнатура не исключает обратный вызов.
-   [Инструментирование](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L541-L608)
-   сравнивает весь вектор с началом либо концом. Опция exhaustive разбивает
-   условие на пары. [При вставке чтений](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L717-L761)
-   эта версия предполагает успешность вставленного вызова.
-   Кроме того, [сам неразрешённый вызов](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L766-L778)
-   получает ограничение на успешный код возврата. По [умолчанию](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/config/Config.kt#L3819-L3835)
-   вставка идёт после него. Флаг `vr_checkBeforeUnresolved` переносит
-   [точку наблюдения](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L143-L156) перед ним.
-   Обязательный отказ под замком проверяется отдельно.
-   У нас положительный результат для открытого входа закреплён общим
-   свидетелем `Coherent`, для закрытого — проверкой исхода в `GateTree`.
-2. [StrongInvariantInliner](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/instrumentation/transformers/StrongInvariantInliner.kt#L49-L60)
-   вставляет проверку сильного инварианта перед абстрагированным вызовом.
-   После обычного вызова инвариант принимается как условие продолжения.
-   У делегирования есть отдельный случай изменения хранилища вызывающего.
-   Аналогичная точка проверки у нас находится прямо перед передачей
-   управления. В открытом варианте дальнейший код не использует предположение
-   о восстановлении собственного состояния внешним контрактом.
-3. [Havocer](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/analysis/icfg/Havocer.kt#L386-L428)
-   выбирает, какую память контрактов разрешено произвольно изменить.
-   `HAVOC_ECF` исключает вызывающий контракт, `HAVOC_ALL` допускает изменения
-   и у него. Поведение по умолчанию зависит от параметров и вида вызова.
-   Исключение хранилища из множества произвольных изменений само по себе
-   не доказывает отсутствия обратного пути. В режиме закрытой сети
-   сохранность приостановленного аккаунта выводится из кода адресатов.
+1. The [built-in viewReentrancy rule](https://docs.certora.com/en/latest/docs/cvl/builtin.html) checks observations. The [CVL generator](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/spec/genericrulegenerators/ViewReentrancyGenerator.kt#L27-L53) starts with a state-changing method of the current contract. [ViewReentrancyChecker](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyChecker.kt#L39-L106) selects public views and unresolved call sites. [CallAttributes](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/vc/data/taccmdutils/CallAttributes.kt#L35-L53) treats unknown signatures and symbolic or unknown targets as unresolved. A known signature alone cannot exclude callbacks. [Instrumentation](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L541-L608) compares the entire vector of observations with the initial or final snapshot. The exhaustive option splits the condition into pairs. This revision assumes success for [inserted reads](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L717-L761) and constrains the [unresolved call](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L766-L778) to return success. By [default](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/config/Config.kt#L3819-L3835) the inserted reads follow the call. `vr_checkBeforeUnresolved` moves the [observation point](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L143-L156) ahead of it. Mandatory rejection under lock needs a separate check. Hence uses a common witness in `Coherent` for exposed views and checks the outcome in `GateTree` for blocked entry.
+2. [StrongInvariantInliner](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/instrumentation/transformers/StrongInvariantInliner.kt#L49-L60) checks a strong invariant before an abstracted call and assumes it on continuation after an ordinary call. Delegation has a separate case because it can change caller storage. Hence also checks the state immediately before yielding control. The publication proof makes no assumption that the callee restores the caller's storage.
+3. [Havocer](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/analysis/icfg/Havocer.kt#L386-L428) selects the contract state that can change arbitrarily. `HAVOC_ECF` excludes the caller. `HAVOC_ALL` permits changes to the caller too. The default depends on configuration and call type. Excluding storage from this set cannot establish that no return path exists. In a closed network, Hence derives preservation of suspended accounts from the callees' code.
 
-Важная деталь для воспроизводимого сравнения с Certora.
-[Настройки этой ревизии](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/config/Config.kt#L1525-L1545)
-задают `havocAllByDefault = false` и `havocUnresolvedCalleeBalance = false`.
-Для обычного неизвестного `CALL` без явного описания это оставляет
-состояние вызывающего контракта защищённым по предположению.
-Кроме того, [реализация моделирования баланса](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/analysis/icfg/Havocer.kt#L166-L175)
-описывает дополнительное оптимистическое допущение о балансе ETH адресата.
-При проверке следует записывать конфигурацию, явные
-[описания вызовов](https://docs.certora.com/en/latest/docs/cvl/methods.html)
-и [сильные инварианты](https://docs.certora.com/en/latest/docs/cvl/invariants.html).
-Для сопоставления с открытым адресатом в CEI надо допускать изменения
-у самого вызывающего контракта через допустимые вложенные операции.
+For reproducibility, record the configuration. The [defaults at this revision](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/config/Config.kt#L1525-L1545) include `havocAllByDefault = false` and `havocUnresolvedCalleeBalance = false`. For an ordinary unknown `CALL` without a summary, the caller's state is protected by assumption. The [balance model](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/analysis/icfg/Havocer.kt#L166-L175) describes an additional optimistic assumption about the callee's ETH balance. Record explicit [call summaries](https://docs.certora.com/en/latest/docs/cvl/methods.html) and [strong invariants](https://docs.certora.com/en/latest/docs/cvl/invariants.html) too. A comparison with an open callee under CEI must allow callbacks to change the caller through permitted nested operations.
 
-### Приёмы из примеров Certora
+### Techniques from the Certora examples
 
-В [Reentrancy.spec](https://github.com/Certora/Examples/blob/6348aa1c33585bf08bdb3b49bdb781f165335095/CVLByExample/Reentrancy/certora/spec/Reentrancy.spec#L4-L37)
-правило выбирает пару изменяющих методов `f, g`. При выполнении `CALL`
-из первого метода перехватчик пытается вызвать второй и проверяет отказ.
-Это даёт систематическую проверку перекрёстных входов. В примере тело
-перехватчика перечисляет два метода вручную, для прочих селекторов
-признак отказа выставляется без вызова. При расширении ABI такой список
-нужно обновлять. В режиме полного замка отказ доказывается до разбора
-селектора. При выборочной защите проверяются все ветки диспетчера
-и каждый разрешённый путь чтения.
+In [Reentrancy.spec](https://github.com/Certora/Examples/blob/6348aa1c33585bf08bdb3b49bdb781f165335095/CVLByExample/Reentrancy/certora/spec/Reentrancy.spec#L4-L37), the rule selects two state-changing methods `f, g`. A hook intercepts `CALL` from the first, tries to invoke the second and checks for failure. This example explicitly handles two methods. Other selectors report failure without an attempted call. Extending the ABI requires updating that list. A full lock in Hence rejects entry before selector decoding. Selective protection checks every dispatch branch and every permitted read path.
 
-В [NoGuardSafety.spec](https://github.com/Certora/Examples/blob/6348aa1c33585bf08bdb3b49bdb781f165335095/CVLByExample/Reentrancy/certora/spec/NoGuardSafety.spec#L6-L40)
-флаги отмечают чтения и записи хранилища по обе стороны первого `CALL`.
-Так можно быстро отсеять некоторые опасные продолжения. Например,
-`CALL₁ → SSTORE → CALL₂` не ставит флаг доступа до первого вызова.
-Для этой формы по одним флагам нельзя заключить, что второму адресату
-доступен согласованный снимок. Поэтому для серии вызовов проверяем все
-рёбра, сохранность состояния и порядок продолжений. Примеры CVL здесь
-использованы при проектировании тестов. Certora Prover в сборке не запускается.
+In [NoGuardSafety.spec](https://github.com/Certora/Examples/blob/6348aa1c33585bf08bdb3b49bdb781f165335095/CVLByExample/Reentrancy/certora/spec/NoGuardSafety.spec#L6-L40), flags track storage reads and writes on either side of the first `CALL`. This can quickly identify risky continuations. For `CALL₁ → SSTORE → CALL₂`, there is no access before the first call. A single flag cannot establish that the second callee observes a consistent snapshot. Hence checks every edge in the sequence, state preservation and continuation order. The CVL examples informed the tests. Building Hence does not run Certora Prover.
 
-Для сравнения [Lithe](https://github.com/celestiaorg/lithe/blob/c8c56a4c680610d6309eb1600bac29ef39867ae5/docs/src/pages/language/reentrancy.mdx)
-удерживает замок во время отложенных вызовов и продолжений, оставляя
-`view` и `pure` открытыми. Для локального чтения из уже опубликованного
-снимка это полезная оптимизация. Если цена зависит от другого владельца,
-его состояние тоже должно входить в проверяемое отношение.
+[Lithe](https://github.com/celestiaorg/lithe/blob/c8c56a4c680610d6309eb1600bac29ef39867ae5/docs/src/pages/language/reentrancy.mdx) holds the lock through deferred calls and continuations while leaving `view` and `pure` open. A local view of a fully published snapshot can safely use that optimization. If a price depends on another storage owner, the checked relation must also include that owner's state.

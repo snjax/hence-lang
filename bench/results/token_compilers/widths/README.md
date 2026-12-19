@@ -1,49 +1,27 @@
-# Общая проверка двух адресов в ABI
+# General verification of two addresses in ABI
 
-Опция `--fuse-widths` уменьшает код исполнения Token на десять байт и
-экономит 365 газа в каждой из двух серий по 47 вызовов. В `allowance` и
-`transferFrom` компилятор объединяет два слова через `OR` перед сдвигом
-на 160 бит. Lean проверяет по байтам, что результат равен нулю после сдвига
-тогда и только тогда, когда оба исходных слова представляют адреса.
+The `--fuse-widths` option reduces the Token execution code by ten bytes and saves 365 gas in each of the two 47 series. In `allowance` and `transferFrom`, the compiler combines two words through `OR` before shifting to 160 bits. Lean checks bytes that the result is zero after the shift if and only if both source words represent addresses.
 
-При корректных адресах одна проверка стоит 34 газа вместо 50 и занимает
-13 байт вместо 18. При грязных старших битах первого слова отказ дороже
-на 9 газа, поскольку компилятор читает оба слова до перехода. Остаток
-газа для успешного исполнения зависит от выбранного байткода. Проверки
-типа вызова, размеров данных и результата статического вызова сохранены.
+At the correct addresses, one check costs 34 gas instead of 50 and takes 13 bytes instead of 18. With dirty older bits of the first word, a failure is 9 times more expensive because the compiler reads both words before the transition. The remaining gas for successful execution depends on the selected bytecode. Checks of call type, data sizes and static call result are saved.
 
-## Стоимость в Anvil Cancun
+## The cost is Anvil Cancun
 
-В [первой серии](strict.tsv) семь нулевых переводов. Во [второй](positive.tsv)
-сумма каждого из этих переводов равна единице. Цифры 0 и 20 обозначают
-прогноз доли нулевых переводов в процентах. В таблице указана стоимость
-транзакций по квитанциям с учётом возвратов газа. Для 22 вызовов экономия
-составила 16 газа, для `transferFrom.allEqual` после возврата она составила 13.
+[first-line](strict.tsv) has seven zero translations. In [second](positive.tsv), the sum of each of these transfers is equal to one. The numbers 0 and 20 represent the forecast of the percentage of zero transfers. The table shows the cost of transactions on receipts, taking into account gas returns. For 22 calls, the savings were 16 gas, for `transferFrom.allEqual` after the return it was 13.
 
-| Сборка | Создание / исполнение, байт | Развёртывание | Первая, вызовы | Первая, всего | Вторая, вызовы | Вторая, всего |
+| Assembly | Creation/execution, byte | Deployment | One, calls. | The first one. | Two, calls. | The second one. |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | compact0 | 509 / 465 | 198 742 | 1 459 229 | 1 657 971 | 1 476 731 | 1 675 473 |
 | fused0 | 499 / 455 | 196 582 | 1 458 864 | 1 655 446 | 1 476 366 | 1 672 948 |
 | compact20 | 524 / 480 | 201 972 | 1 419 138 | 1 621 110 | 1 477 512 | 1 679 484 |
 | fused20 | 514 / 470 | 199 824 | 1 418 773 | 1 618 597 | 1 477 147 | 1 676 971 |
 
-Если выбирать лучшие суммы отдельно для каждой серии после измерений,
-Fixed дешевле [Solar v50](../mixed/totals.tsv) на 670 газа в первой
-и дороже Solar v21 на 2 056 во второй. По стоимости одних вызовов Solar v56
-впереди на 483 и 558 газа соответственно. Выигрыш зависит от состава запросов.
+If you choose the best sums separately for each series after measurements, Fixed is cheaper than [Solar v50](../mixed/totals.tsv) by 670 gas in the first and more expensive Solar v21 by 2 056 in the second. For the cost of one Solar v56 calls ahead of the 483 and 558 gas, respectively. The winnings depend on the composition of the requests.
 
-## Воспроизведение
+## Reproduction
 
-К [профилям compact](../debits/README.md) с прогнозом 100 вызовов и весами
-`self1` добавлена только опция `--fuse-widths`. Стенд проверяет поведение
-на прямых вызовах, включая события, состояние, отказы и ранний выход
-из статического вызова. Отдельные пробы ABI и статических вызовов в суммы
-не входят. `certify` использует `--trust native` и проверяет разделение
-ключей для области пар, полученной из 54 запросов двух серий. Произвольные
-пары остаются за границей этой гарантии. `verify` независимо восстанавливает
-основной пакет по байтам без профиля. Газ измерен экспериментально.
+To the [compact](../debits/README.md) with 100 call prediction and `self1` weights, only the `--fuse-widths` option is added. The stand checks behavior on direct calls, including events, state, failures and early exit from a static call. Individual ABI samples and static calls are not included in the sum. `certify` uses `--trust native` and verifies key sharing for the pair area derived from 54 requests of the two series. Arbitrary couples remain outside this guarantee. `verify` independently restores the main package bytes without a profile. The gas was measured experimentally.
 
-Из корня репозитория выполните
+From the root of the repository perform
 
 ```sh
 python3 -B bench/toolchain.py
@@ -52,6 +30,4 @@ python3 -B bench/token_debits.py --check
 python3 -B bench/token_debits.py --fuse-widths --check
 ```
 
-Последняя команда берёт опубликованные исходные замеры, повторяет обе
-новые сборки и сравнивает результаты и [хеши](inputs.json).
-Опция `--write` вместо `--check` у этой команды обновляет только эту папку.
+The last command takes the published initial measurements, repeats both new builds, and compares the results to [hashes](inputs.json). The `--write` option instead of `--check`, this command updates only this folder.

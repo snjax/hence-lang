@@ -1,36 +1,21 @@
-# SharePool и два Token на Cancun
+# SharePool and two tokens on Cancun
 
-[История Pool](history.jsonl) начинается с трёх развёртываний на новой цепочке
-Anvil. Один и тот же байткод Token развёрнут дважды. Конструктор SharePool
-получает адреса обоих токенов. В строках CREATE записаны аргументы конструктора,
-возвращённый runtime сверен с образом [проекта](../../../examples/fixed/Pool.json).
-Имя роли клиента для чтения истории — `pool`.
+[History of Pool](history.jsonl) begins with three deployments on the new Anvil chain. Bytecode Token is deployed twice. The SharePool constructor receives the addresses of both tokens. In the CREATE lines, the constructor's arguments are recorded, the returned runtime is verified with the [draft](../../../examples/fixed/Pool.json) image. The name of the client’s role for reading history is `pool`.
 
-После развёртывания участники отправляют шесть транзакций токенам и 57 пулу.
-Вызваны все 13 методов пула. Два участника вносят и снимают ликвидность,
-обменивают токены в обоих направлениях и передают доли напрямую и по разрешению.
-В транзакции 23 первый токен успешно списан, второй отклоняет списание.
-После отката проверяются оба баланса и оба разрешения. В транзакции 65
-получатель долей забирает оба резерва, затем другой участник снова открывает пул.
+Once deployed, participants send six transactions to the tokens and the 57 pool. All 13 pool methods are called. Two participants deposit and withdraw liquidity, exchange tokens in both directions and transfer shares directly and by permission. In the 23 transaction, the first token is successfully debited, the second rejects the debit. After revert, both balances and both allowances are checked. In an 65 transaction, the recipient of the shares takes both reserves, then the other participant reopens the pool.
 
-| Транзакции | Количество | Газ |
+| Transactions | Number of | gas |
 |---|---:|---:|
-| Развёртывание | 3 | 852 993 |
-| Прямые вызовы Token | 6 | 285 084 |
-| Вызовы SharePool | 57 | 2 414 605 |
-| Всего | 66 | 3 552 682 |
+| Deployment | 3 | 852 993 |
+| Direct Token calls | 6 | 285 084 |
+| SharePool calls | 57 | 2 414 605 |
+| Totally. | 66 | 3 552 682 |
 
-[Газ](gas.tsv) учитывает все квитанции верхнего уровня, включая 26 откатов.
-41 вложенный STATICCALL и 26 CALL уже оплачены в транзакциях пула.
-Отдельно выполнены 866 проверок состояния через eth_call. С их учётом
-использованы все девять [пар пула](../../../examples/fixed/SharePool.scope.json)
-и две из пяти [пар токенов](../../../examples/fixed/Token.scope.json).
-Остальные три относятся к другому адресу пула.
+[gas](gas.tsv) includes all top-level receipts, including 26 reverts. The 41 invested STATICCALL and 26 CALL have already been paid for in pool transactions. Separately, 866 state checks through eth_call are performed. All nine [pool-pools](../../../examples/fixed/SharePool.scope.json) and two of the five [tokens](../../../examples/fixed/Token.scope.json) are used. The other three refer to a different pool address.
 
-## Повторный запуск
+## Re-launch
 
-Из корня репозитория на Linux x86-64 с установленным окружением проекта
-выполните следующие команды. Для уже собранного пакета пропустите `build`.
+From the root of the Linux x86-64 repository with the project environment installed, run the following commands. For the package already assembled, skip `build`.
 
 ```sh
 python3 -B bench/toolchain.py
@@ -38,21 +23,13 @@ python3 -B scripts/hence.py build examples/fixed/Pool.json .work/Pool --engine p
 python3 -B bench/project_pool.py .work/Pool --check
 ```
 
-[Сценарий](../../project_pool.py) сверяет образы, ABI, хеш исходника сертификата
-и повторяет историю на Anvil. Флаг `--check` проверяет побайтовое совпадение
-истории, газа и [метаданных](inputs.json). Это измерение одной последовательности.
-Для независимой пересборки и проверки сертификата в Lean замените `build`
-на `verify` в команде выше.
+[Script](../../project_pool.py) compares images, ABI, the hash of the certificate source, and repeats the history on Anvil. The `--check` flag checks for a byte match between history, gas and [metadata](inputs.json). It's a measurement of one sequence. For independent rebuild and certificate validation in Lean, replace `build` with `verify` in the command above.
 
-## Сравнение трёх развёртываний и 63 вызовов
+## Comparison of three deployments and 63 calls
 
-**PoolLeanOps** дешевле лучшей из девяти выбранных эталонных пар по сумме
-на 32 180 газа. Из них 21 859 приходится на развёртывание и 10 321 на вызовы.
-Минимум по вызовам у **PoolMinimax**. Его развёртывание дороже
-`solar-deploy` на 6 044, зато на вызовах он экономит 8 432 относительно
-`solar-calls`. Все строки ниже соответствуют целым сборкам.
+**PoolLeanOps** is cheaper than the best of the nine reference pairs chosen in terms of the sum per 32 180 gas. Of these, 21 859 is for deployment and 10 321 is for calls. At least **PoolMinimax** calls. Its deployment is more expensive than the `solar-deploy` on the 6 044, but on calls it saves the 8 432 relative to the `solar-calls`. All the lines below correspond to the entire builds.
 
-| Пара | Три развёртывания | 63 вызова | Всего |
+| Couple | Three deployments. | 63 call | Totally. |
 |---|---:|---:|---:|
 | [PoolLeanOps](compact/inputs.json) | 768 754 | 2 693 007 | 3 461 761 |
 | [PoolAuto](auto/inputs.json) | 774 162 | 2 693 397 | 3 467 559 |
@@ -62,56 +39,20 @@ python3 -B bench/project_pool.py .work/Pool --check
 | solc-deploy | 1 050 418 | 2 726 714 | 3 777 132 |
 | lithe-deploy | 977 183 | 2 719 628 | 3 696 811 |
 
-В таблице для каждого другого компилятора приведена пара с наименьшей
-суммой. У Solar отдельно приведён лучший результат среди эталонов по вызовам.
-[Все 12 сборок](compilers/settings.tsv) показывают отдельно стоимость
-конструктора пула, обоих конструкторов токена, вызовов пула и прямых
-вызовов токенов. В [разбивке по квитанциям](compilers/gas.tsv) PoolLeanOps
-уступает `solar-deploy` в 19 случаях (максимум 93 газа на `transferFrom`),
-`solar-calls` в 27 (193 на `quoteY`), `solc-deploy` в двух (1 на `totalShares`),
-`lithe-deploy` в семи (45 на `totalShares`). У PoolMinimax против
-`solar-calls` остаются четыре проигрыша на прямых `approve` токена и пять
-на `transferFrom` пула.
+The table for each other compiler shows the pair with the lowest sum. The Solar separately gives the best result among the standards for calls. [All 12 builds](compilers/settings.tsv) shows separately the cost of the pool constructor, both token constructors, pool calls, and direct token calls. In [check-out](compilers/gas.tsv), PoolLeanOps is inferior to `solar-deploy` in 19 cases (maximum 93 gas on `transferFrom`), `solar-calls` in 27 (193 on `quoteY`), `solc-deploy` in two (1 on `totalShares`), `lithe-deploy` in seven (45 on `totalShares`). PoolMinimax vs. `solar-calls` has four losses on the direct `approve` token and five on the `transferFrom` pool.
 
-У всех трёх профилей Fixed после [удаления перехода](../../../backend/fixed_continuations.py)
-в конце `addLiquidity` образ пула стал короче на четыре байта. Размеры
-исполняемого кода теперь составляют 1 312, 1 337 и 1 441 байт в порядке
-строк таблицы. Относительно таблиц в `ce9998c7` развёртывание подешевело на
-870, 864 и 864 газа. Два успешных `addLiquidity` (№ 25 и 26) подешевели
-на 11 газа каждый. Остальные вызовы и код токена (438 байт) сохранились.
+In all three Fixed profiles, after [removal](../../../backend/fixed_continuations.py) at the end of `addLiquidity`, the pool image became shorter by four bytes. Executable code dimensions are now 1 312, 1 337 and 1 441 bytes in the order of table rows. Relative to the tables in `ce9998c7`, the deployment fell in price on 870, 864 and 864 gas. Two successful `addLiquidity`s (Nos. 25 and 26) have fallen in price on the 11 gas each. The remaining calls and token code (438 bytes) are preserved.
 
-### Выбор и границы сравнения
+### Choices and Limits of Comparison
 
-- Для каждого из solc 0.9.0, Solar 0.3.1 и Lithe 0.7.0 стенд независимо
-  выбирает настройки [пула](../share_pool_compilers/strict/settings.tsv) и
-  [токена](../token_compilers/strict/settings.tsv), минимизирующие одну метрику
-  в отдельных сериях. Метрики — развёртывание, вызовы и сумма. Эти пары
-  получают суффиксы `-deploy`, `-calls`, `-total`. Полный перебор сочетаний
-  не проводился. Fixed использует частоты именно этой истории.
-  Отдельной контрольной выборки здесь нет.
-- Стенд пересобирает эталоны, сверяет ABI, селекторы и хеши кода создания
-  и выполнения с отдельными сериями. Все образы запускаются на Cancun
-  (у Lithe цель компиляции Prague). Исполнитель заводит новую цепочку
-  для каждого варианта. В CREATE у токена 32 байта аргументов, у пула 64.
-  Исполненный код создания и возвращённый код проверяются для каждого образа.
-  Сравнение ограничено точными аргументами. Эталоны разрешают лишние
-  байты после них, проекты Fixed проверяют точную длину.
-- У каждой сборки совпали отправители, адреса, аргументы, лимиты газа,
-  статусы, ответы, события, порядок, типы и результаты вложенных вызовов.
-  Дополнительно Anvil подтвердил [866 проверок состояния](compilers/inputs.json)
-  вне замера. Вложенный газ отдельно не суммируется. Число единиц газа,
-  переданное дочернему вызову, может различаться.
-- Флаг `--lean` проверяет через [ProjectReplay.firstFailure](../../../Hence/IR/Auto/Batch/ProjectReplay.lean)
-  все 66 квитанций каждой сборки с одной последовательностью входов, включая
-  конструкторы, код результата, эффекты, вложенные вызовы и расход газа.
-  Сравнение доверяет `native_decide`. Адреса развёртываний заданы, подписи,
-  nonce отправителей и оплата ETH не моделируются. Теорема относится к этой
-  последовательности. Она не доказывает соответствие эталонных программ DSL
-  для других входов. Сертификаты Fixed проверяются при сборке проектов.
+- For each of the solc 0.9.0, Solar 0.3.1 and Lithe 0.7.0, the stand independently selects the [pool](../share_pool_compilers/strict/settings.tsv) and [token](../token_compilers/strict/settings.tsv) settings that minimize one metric in the individual series. Metrics: Deployment, Calls, and Amount. These pairs receive the suffixes `-deploy`, `-calls`, `-total`. A complete review of the combinations was not carried out. The Fixed uses the frequencies of this history. There is no separate control sample here.
+- The stand reassembles benchmarks, compares ABI, selectors and hashes of the creation and execution code with individual series. All images are run on Cancun (Lithe has the goal of compiling Prague). The contractor starts a new chain for each option. In CREATE, the 32 token has a byte of arguments, the 64 pool. Executed creation code and returned code are verified for each image. The comparison is limited to precise arguments. Standards allow extra bytes after them, Fixed projects check the exact length.
+- Each assembly matched senders, addresses, arguments, gas limits, statuses, responses, events, order, types and results of embedded calls. Additionally, Anvil confirmed [866 status checks](compilers/inputs.json) out of the measurement. The gas deposited is not added separately. The number of units of gas transmitted to the child call may vary.
+- The `--lean` flag checks through [ProjectReplay.firstFailure](../../../Hence/IR/Auto/Batch/ProjectReplay.lean) all 66 receipts of each build with one input sequence, including constructors, result code, effects, nested calls and gas cost. Comparison trusts the `native_decide`. Deployment addresses are given, signatures, sender nonces, and ETH payment are not modeled. The theorem refers to this sequence. It does not prove that the DSL reference programs match other inputs. Fixed certificates are checked when building projects.
 
-### Воспроизведение сравнения
+### Reproduction of comparison
 
-После установки инструментов запустите из корня проекта
+After installing the tools, run from the root of the project
 
 ```sh
 for name in PoolAuto PoolMinimax PoolLeanOps; do
@@ -121,10 +62,7 @@ done
 python3 -B bench/project_pool_compilers.py .work --check --lean .work/PoolReceipt.lean
 ```
 
-Путь для `--lean` должен быть свободен. Без этого параметра
-[стенд](../../project_pool_compilers.py) выполняет сравнение только на Anvil.
-Если после изменения генератора сертификация останавливается на старой
-цене газа, подготовьте предварительные измерения в новом каталоге.
+The path for the `--lean` should be clear. Without this parameter, [stand](../../project_pool_compilers.py) only compares to Anvil. If after changing the generator, the certification stops at the old gas price, prepare preliminary measurements in the new catalog.
 
 ```sh
 python3 -B bench/project_pool_compilers.py .work/PoolDraft --prepare-gas
@@ -133,7 +71,4 @@ for mode in auto minimax compact; do
 done
 ```
 
-Эта команда проверяет наблюдаемое поведение на Anvil и оставляет архив
-нетронутым. После проверки отличий перенесите согласованные таблицы в
-соответствующие каталоги. Повторите сборку и сравнение с `--write` вместо
-`--check` для обновления отчётов.
+This command checks the observed behavior on Anvil and leaves the archive intact. After checking for differences, transfer the agreed tables to the appropriate directories. Repeat build and compare with `--write` instead of `--check` to update reports.

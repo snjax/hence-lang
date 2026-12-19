@@ -4,28 +4,6 @@ const select = (selector) => document.querySelector(selector);
 const root = new URL(document.body.dataset.root, location.href);
 document.body.classList.add("enhanced");
 
-const amount = select("#amount");
-if (amount) {
-  const fmt = new Intl.NumberFormat("ru-RU", {useGrouping: true});
-  function calculate() {
-    const x = 100 + amount.valueAsNumber;
-    select("#amount-value").value = amount.value + " X";
-    select("#reserve").textContent = x;
-    for (const row of document.querySelectorAll("[data-round]")) {
-      const y = row.dataset.round === "down" ? Math.floor(10000 / x) : Math.ceil(10000 / x);
-      const product = x * y;
-      const valid = product >= 10000 && product < 10000 + x;
-      row.classList.toggle("loss", !valid);
-      row.querySelector("b").textContent = x + " × " + y + " = " + fmt.format(product);
-      row.querySelector("small").textContent = "Выплата " + (100 - y) + " Y";
-      row.querySelector("strong").textContent = valid ? "Допустимо" : "Нарушение";
-    }
-  }
-  amount.addEventListener("input", calculate);
-  calculate();
-  select(".slider").hidden = false;
-}
-
 const menu = select("#menu");
 const sidebar = select("#sidebar");
 function showMenu(open) {
@@ -66,16 +44,16 @@ if (menu) {
       const wrap = document.createElement("div");
       wrap.className = "copy-wrap";
       const button = document.createElement("button");
-      button.textContent = "Копировать";
+      button.textContent = "Copy";
       button.className = "copy";
       button.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(block.textContent);
-          button.textContent = "Скопировано";
+          button.textContent = "Copied";
         } catch {
-          button.textContent = "Буфер недоступен";
+          button.textContent = "Clipboard unavailable";
         }
-        setTimeout(() => button.textContent = "Копировать", 1500);
+        setTimeout(() => button.textContent = "Copy", 1500);
       });
       block.replaceWith(wrap);
       wrap.append(block, button);
@@ -87,7 +65,7 @@ const finder = select("#find");
 const dialog = select("dialog");
 const input = select(".query input");
 const results = select("#hence-results");
-const normalize = s => s.toLocaleLowerCase("ru").replaceAll("ё", "е");
+const normalize = s => s.toLowerCase();
 let index, loading, cursor;
 const element = (tag, content) => {
   const node = document.createElement(tag);
@@ -107,7 +85,7 @@ function highlight(pos) {
 function search() {
   if (!index) return;
   const q = normalize(input.value.trim());
-  if (!q) return message("Попробуйте «округление», «повторный вход» или «hence build».");
+  if (!q) return message("Try “rounding”, “reentrancy” or “hence build”.");
   const words = q.split(/\s+/);
   const hits = [];
   for (const entry of index) {
@@ -125,7 +103,7 @@ function search() {
     hits.push({entry, score});
   }
   results.replaceChildren();
-  if (!hits.length) return message("Совпадений нет. Попробуйте часть слова.");
+  if (!hits.length) return message("No results. Try a shorter search.");
   for (const {entry} of hits.sort((a, b) => b.score - a.score).slice(0, 20)) {
     const [path, title, heading, body] = entry.raw;
     const text = entry.fields[2];
@@ -147,14 +125,14 @@ async function openSearch() {
   if (index) return search();
   if (loading) return;
   loading = true;
-  message("Загружаем локальный индекс…");
+  message("Loading the local index…");
   try {
     const res = await fetch(new URL("search.json", root));
     if (!res.ok) throw Error("Search unavailable");
     index = (await res.json()).map(raw => ({raw, fields: raw.slice(1).map(normalize)}));
     search();
   } catch {
-    message("Индекс недоступен. Откройте сайт через HTTP и повторите поиск.");
+    message("Index unavailable. Open the site over HTTP and try again.");
   } finally {
     loading = false;
   }

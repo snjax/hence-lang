@@ -1,72 +1,72 @@
-# Три контракта от математических условий до измерений в EVM
+# Three contracts from specification to EVM benchmarks
 
-Это локальный эксперимент. Получены развёртываемый байткод трёх контрактов, сравнения с эталонами и доказательства отдельных свойств. Главный открытый вопрос — как по короткой спецификации получать и проверять **весь** контракт. Здесь выбор алгоритмов, реализация большей части кода и формулировка лемм потребовали ручной работы. Включать эти сборки в реальный протокол на основании этого опыта нельзя.
+It's a local experiment. Deployable bytecode of three contracts, comparisons with standards and proof of individual properties are obtained. The main open question is how to obtain and verify an **whole** contract with a short specification. Here, the choice of algorithms, the implementation of most of the code, and the formulation of lemmas required manual work. It is impossible to include these builds in a real protocol on the basis of this experience.
 
-Спецификация ERC‑20 целиком в [FixedToken.lean](FixedToken.lean). Для неё [доказано](token/README.md) соответствие конструктора и всех девяти методов математической модели на любой конечной истории вызовов при достаточном газе и отсутствии коллизий используемых ключей. [Проверенный код создания](token/creation.hex) отклоняет ETH. Он занимает 1 107 байт и требует 293 955 газа. В таблице ниже сохранена исходная сборка с конструктором, который принимал ETH. Обе устанавливают один и тот же [runtime](dispatch/erc20.runtime.hex) размером 999 байт.
+The ERC-20 specification is entirely in [FixedToken.lean](FixedToken.lean). For it, the [proven](token/README.md) matches the constructor and all nine methods of the mathematical model on any finite call history with sufficient gas and no collisions of the used keys. [Proven creation code](token/creation.hex) rejects ETH. It takes up 1 107 bytes and requires 293 955 gas. The table below saves the original build with the constructor that accepted the ETH. Both install the same [runtime](dispatch/erc20.runtime.hex) size 999 bytes.
 
-## Формальная проверка обменников
+## Formal verification of exchangers
 
-[Округление на произвольной истории](rounding/README.md) — отдельный эксперимент на уровне спецификации StableSwap. В нём Lean проверяет влияние остатков на будущие обмены, модель с изолированными остатками и целочисленный критерий точной выплаты. Запуск через `./rounding/verify.sh`. Старые спецификации и байткод остаются прежними.
+[Rounding up on an arbitrary history](rounding/README.md) is a separate experiment at the StableSwap level. In it, Lean tests the impact of balances on future exchanges, the isolated balance model, and the integer exact payout criterion. Launch through `./rounding/verify.sh`. The old specifications and bytecode remain the same.
 
-[Проверка точности Curve и исполнения V1](full/README.md) воспроизводится командой `./full/verify.sh`. В [спецификации Curve](full/Spec.lean) задан допуск `4 + |r| / 10¹⁸` в нормализованных единицах до и после обмена. Новый [байткод](full/curve.runtime.hex) проверяет обе точки. Он занимает 19 641 байт. Для отдельного [модуля поиска на 366 байт](full/search.runtime.hex) получены [доказательство достижимости допуска](full/Solution.lean) в указанной области и [оценка ошибки относительно точной кривой](full/Ideal.lean). В таблицах ниже приведены более ранние сборки без этой проверки. Название каталога `full` отражает цель эксперимента. Сквозное доказательство всех методов обоих контрактов ещё не получено.
+[Verification of Curve accuracy and V1 execution](full/README.md) is reproduced by the `./full/verify.sh` command. In [specification Curve](full/Spec.lean), the tolerance of `4 + |r| / 10¹⁸` in normalized units before and after the exchange is given. The new [bytecode](full/curve.runtime.hex) checks both points. It takes 19 641 bytes. For the individual [366 byte search module](full/search.runtime.hex) obtained [proof of achievability](full/Solution.lean) in the specified area and [estimation of error with respect to the exact curve](full/Ideal.lean). The tables below show earlier builds without this check. The name of the `full` directory reflects the purpose of the experiment. End-to-end proof of all methods of both contracts has not yet been obtained.
 
-[Эксперимент с промежуточным слоем](ir/README.md) воспроизводится командой `./ir/verify.sh`. Обе программы собраны из планов Lean. Байты и газ совпали с предыдущей оптимизированной версией. Для V1 добавлены доказательства создания, ликвидности и маршрутов. Для Curve [доказан контрпример от PC 0 до ответа](ir/Skew.lean) к допуску 1 даже со свободным выбором целого `D`. Полная верификация обоих контрактов остаётся открытой.
+[Interlayer experiment](ir/README.md) is reproduced by the `./ir/verify.sh` command. Both programs are based on Lean plans. Bytes and gas coincided with the previous optimized version. For V1, proof of creation, liquidity and routes are added. For Curve [Proved counterexample from PC 0 to answer](ir/Skew.lean) to tolerance 1 even with the free choice of the whole `D`. The full verification of both contracts remains open.
 
-Математические условия для двух пулов собраны в [UniswapV1.lean](UniswapV1.lean) и [Curve3Pool.lean](Curve3Pool.lean). В [отчёте AMM](amm/README.md) разделены доказательства исполнения байткода, соответствие формулам, допущения о внешних токенах и конечные проверки. Lean проверил инвариант для серий прямых обменов V1 и [контрпример](amm/Precision.lean) к единому допуску Curve в одну нормализованную единицу. Проверка из каталога `experiment` запускается командой `./verify.sh --amm`.
+The mathematical conditions for the two pools are collected in [UniswapV1.lean](UniswapV1.lean) and [Curve3Pool.lean](Curve3Pool.lean). [report AMM](amm/README.md) separates proof of bytecode execution, formula compliance, assumptions about external tokens, and final checks. Lean tested the invariant for a series of direct exchanges V1 and [counterexample](amm/Precision.lean) to a single tolerance of Curve to one normalized unit. The check from the `experiment` directory is run by the `./verify.sh --amm` command.
 
-## Результаты с проверкой входа
+## Results with entry check
 
-Для всех 81 методов [Lean проверяет](Dispatch.lean) исполнение с PC 0 до входа в тело метода или пустого `REVERT`. Для Uniswap V1 отдельно разрешён `receive()` при пустых данных. Исторический V1 направляет в обмен и неизвестные селекторы. Новая сборка отклоняет неизвестные непустые вызовы. Исторические контракты Vyper и новый декодер Solidity имеют разные правила приёма данных. Цифры относятся к одним и тем же успешным вызовам.
+For all 81 methods, [Lean checks out](Dispatch.lean) is executed from PC 0 to method body entry or empty `REVERT`. For Uniswap V1, `receive()` is separately allowed with empty data. Historical V1 sends in exchange and unknown selectors. The new build rejects unknown non-empty calls. Historical Vyper contracts and the new Solidity decoder have different rules for receiving data. The numbers refer to the same successful calls.
 
-В парах сначала указан оригинал, затем сборка из [dispatch](dispatch/README.md). Газ по квитанциям локального Anvil 1.8.1 с `--hardfork cancun` включает отправку транзакции и данные с учётом возвратов. В [новой сводке](dispatch/summary.json) также приведены SHA-256 файлов и повторные замеры предыдущих сборок. [Прежняя сводка](summary.json) сохранена для сравнения.
+In pairs, first the original is indicated, then the build from [dispatch](dispatch/README.md). Gas on receipts of the local Anvil 1.8.1 with `--hardfork cancun` includes sending the transaction and data taking into account returns. [new-report](dispatch/summary.json) also provides SHA-256 files and remeasurements of previous builds. [Former report](summary.json) is saved for comparison.
 
-| Контракт | Runtime, байт | Код создания¹, байт | Газ деплоя | Газ успешных вызовов² | Снижение |
+| Contract | Runtime, byte | Creation bytes¹ | Gas deploy | Gas for successful calls² | Decline |
 |---|---:|---:|---:|---:|---:|
-| [ERC‑20](dispatch/erc20.gas.json) | 2 377 → 999 | 3 346 → 1 100 | 670 782 → 293 828 | 1 017 602 → 972 151 за 32 | 4,47% |
-| [Uniswap V1 Exchange](dispatch/uniswap.gas.json) | 12 440 → 4 568 | 12 468 → 4 580 | 2 734 471 → 1 037 337 | 1 618 712 → 1 557 698 за 23 | 3,77% |
-| [Curve 3pool](dispatch/curve.gas.json) | 21 199 → 19 173 | 21 711 → 19 685 | 4 853 946 → 4 422 487 | 2 418 528 → 2 322 194 за 30 | 3,98% |
+| [ERC‑20](dispatch/erc20.gas.json) | 2 377 → 999 | 3 346 → 1 100 | 670 782 → 293 828 | 1 017 602: 972 151 for 32 | 4,47% |
+| [Uniswap V1 Exchange](dispatch/uniswap.gas.json) | 12 440 → 4 568 | 12 468 → 4 580 | 2 734 471 → 1 037 337 | 1 618 712: 1 557 698 for 23 | 3,77% |
+| [Curve 3pool](dispatch/curve.gas.json) | 21 199 → 19 173 | 21 711 → 19 685 | 4 853 946 → 4 422 487 | 2 418 528: 2 322 194 for 30 | 3,98% |
 
-¹ Размер артефакта до добавления аргументов конструктора. Газ деплоя включает фактическую транзакцию. Для Uniswap установка токена через `setup` отделена от деплоя Exchange.
+¹ The size of the artifact before adding the constructor's arguments. The deploy gas includes the actual transaction. For Uniswap, installing the token through `setup` is separate from the Exchange deploy.
 
-² У каждого контракта свой состав нагрузки. У ERC‑20 и Curve часть чтений проведена транзакциями. Вызов через RPC `eth_call` не требует оплаты. При контрольном вызове обычного адреса с одним байтом `0xff` версия Anvil дала 21 040 газа даже с флагом Cancun. Поэтому перенос абсолютных затрат коротких отказов на другую среду требует отдельной проверки.
+² Each contract has its own load composition. The ERC-20 and Curve have some of the reads done with transactions. Calling through the RPC `eth_call` does not require payment. At a control call of a normal address with one byte `0xff`, the Anvil version gave the 21 040 gas even with the Cancun flag. Therefore, transferring the absolute cost of short failures to another environment requires separate verification.
 
-| Операция | Эталон | Результат | Снижение |
+| Operation. | standard | The result | Decline |
 |---|---:|---:|---:|
-| ERC‑20, новый получатель | 51 141 | 50 940 | 0,39% |
-| ERC‑20, пять обычных операций | 224 551 | 223 595 | 0,43% |
-| ERC‑20, перевод себе | 26 441 | 25 847 | 2,25% |
-| ERC‑20, перевод нуля | 28 417 | 23 585 | 17,00% |
-| Uniswap, ETH → токен с заданным входом | 44 072 | 42 510 | 3,54% |
-| Uniswap, токен → токен с заданным выходом | 95 458 | 89 259 | 6,49% |
-| Curve, котировка DAI → USDC | 49 629 | 46 767 | 5,77% |
-| Curve, обмен 1 000 DAI → USDC | 111 940 | 106 869 | 4,53% |
-| Curve, несбалансированный вывод | 146 120 | 134 319 | 8,08% |
+| ERC-20, new recipient | 51 141 | 50 940 | 0,39% |
+| ERC–20, the five normal operations | 224 551 | 223 595 | 0,43% |
+| ERC-20, translated to himself | 26 441 | 25 847 | 2,25% |
+| ERC-20, zero translation | 28 417 | 23 585 | 17,00% |
+| Uniswap, ETH → token with a given input | 44 072 | 42 510 | 3,54% |
+| Uniswap, token → token with a given output | 95 458 | 89 259 | 6,49% |
+| Curve, quote DAI → USDC | 49 629 | 46 767 | 5,77% |
+| Curve, exchange 1 000 DAI → USDC | 111 940 | 106 869 | 4,53% |
+| Curve, unbalanced output | 146 120 | 134 319 | 8,08% |
 
-У ERC‑20 большая часть экономии приходится на переводы нуля. Пустой вызов стоит 21 072 вместо 21 050. Для Uniswap на шести дополнительных наборах резервов все 228 операций оказались дешевле, сумма 15 750 464 → 15 067 920. По Curve с четырьмя ожидаемыми откатами сумма за 34 вызова составила 2 632 674 → 2 486 460.
+The ERC–20 has a large share of the savings from zero transfers. An empty call costs 21 072 instead of 21 050. For Uniswap, on the six additional sets of reserves, all 228 operations were cheaper, the sum of 15 750 464 → 15 067 920. For the Curve with four expected reverts, the sum per 34 call was 2 632 674 → 2 486 460.
 
-## Как получен код
+## How did the code come in
 
-Ниже описано получение исходных артефактов до замены диспетчера. Поиск в каждом подкаталоге воспроизводит прежнюю сборку. Затем [компоновщик](dispatch/link.py) заменяет вход, пересчитывает переходы и обновляет код создания. Для новых байтов [скрипт](dispatch/prove.py) переносит и проверяет локальные доказательства на изменившихся смещениях.
+The following is a description of obtaining the original artifacts before replacing the dispatcher. The search in each subdirectory reproduces the previous build. [linker](dispatch/link.py) then replaces the input, recalculates the transitions, and updates the creation code. For new bytes, [script](dispatch/prove.py) transfers and validates local proofs at changed offsets.
 
-- Эталон ERC‑20 — [OpenZeppelin Contracts 5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.4.0/contracts/token/ERC20/ERC20.sol) с фиксированной эмиссией 10²⁴ минимальных единиц. Из шести конфигураций эталона выбран самый дешёвый по сумме успешных вызовов. Самый компактный эталон занимал 1 489 байт, выигрыш по отношению к нему для новой версии составляет 33%. [Yul](erc20/Candidate.yul.in) специализирует константы, пропускает лишние записи и использует память повторно. Из декларации Lean берутся эмиссия, имя, символ, число десятичных знаков и политика ошибки. В [замерах](erc20/results.json) и [дополнительной проверке](erc20/validation.json) по 91 сценарию на сборку.
-- Эталон Uniswap — [опубликованный код создания Exchange V1](https://github.com/Uniswap/v1-contracts/blob/c10c08d81d6114f694baa8bd32f555a40f6264da/bytecode/exchange.txt). [Одна запись вычисления](Quotations.lean) интерпретируется на Nat и печатается в [Yul](generated/uniswap-prices.yul). [Остальной код](uniswap/Exchange.yul.in) написан отдельно. Проверены все 34 метода, fallback, шесть видов событий и вложенные вызовы. В [поиске](uniswap/results.json) выбран вариант с наименьшим газом основной серии. Более компактный вариант на 3 648 байт стоил на 3 044 газа больше в сумме.
-- Эталон Curve — [StableSwap3Pool.vy 2020 года](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/pools/3pool/StableSwap3Pool.vy), собранный Vyper 0.2.4. Из Lean переданы три параметра. [Преобразования исходника и инструкций](curve/build.py) выносят постоянные множители за пределы цикла, сокращают проверки арифметики и переносят блокировку в transient storage. [Четыре сборки](curve/results.json) сверены по 34 транзакциям, 144 котировкам и 23 чтениям. Этап оптимизации математики сам по себе увеличил код на 185 байт. Наибольшее сокращение дали преобразования инструкций. Действуют [условия правообладателя](curve/LICENSE.3pool).
+- ERC–20 is [OpenZeppelin Contracts 5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.4.0/contracts/token/ERC20/ERC20.sol) with a fixed emission of 10²⁴ minimum units. Of the six configurations of the standard, the cheapest in terms of the sum of successful calls was chosen. The most compact standard was occupied by 1 489 bytes, the gain in relation to it for the new version is 33%. The [Yul](erc20/Candidate.yul.in) specializes in constants, skips extra records, and reuses memory. From the Lean declaration, the issue, name, symbol, number of decimal places and error policy are taken. In [measurement](erc20/results.json) and [check-in](erc20/validation.json) on 91 scenario to build.
+- Uniswap is [Published Exchange V1 Creation Code](https://github.com/Uniswap/v1-contracts/blob/c10c08d81d6114f694baa8bd32f555a40f6264da/bytecode/exchange.txt). [One computation record](Quotations.lean) is interpreted in Nat and printed in [Yul](generated/uniswap-prices.yul). [The rest of the code](uniswap/Exchange.yul.in) is written separately. All 34 methods, fallback, six types of events and nested calls are tested. In [search](uniswap/results.json), the variant with the lowest gas of the main series is chosen. A more compact variant on the 3 648 byte cost the 3 044 more gas in total.
+- The Curve standard is [StableSwap3Pool.vy 2020 years](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/pools/3pool/StableSwap3Pool.vy), assembled by Vyper 0.2.4. From Lean, three parameters are transmitted. [Transformation of source and instructions](curve/build.py) takes constant multipliers out of the loop, reduces arithmetic checks, and transfers the lock to transient storage. [Four builds](curve/results.json) is verified by 34 transactions, 144 quotes and 23 reads. The optimization phase of mathematics itself increased the code by 185 bytes. The greatest reduction was given by the transformation of instructions. [rightholder](curve/LICENSE.3pool) is in operation.
 
-Выбор ограничен исследованными вариантами, глобальный минимум газа неизвестен. Эталонам Vyper доступны более старые инструкции. Сравнение показывает совокупный эффект специализации, ручного кода, компилятора и версии EVM. Измерения не позволяют целиком приписать результат декларативному описанию. Сеть Ethereum не использовалась.
+The choice is limited to the studied options, the global minimum gas is unknown. The Vyper standard has older instructions. The comparison shows the combined effect of specialization, manual code, compiler and EVM version. Measurements do not allow the whole result to be attributed to a declarative description. The Ethereum network was not used.
 
-## Как читать спецификацию
+## How to Read the Specification
 
-В [FixedToken.lean](FixedToken.lean) один блок `contract`. В таблицу вызываемых методов попадают только `external`. У `transfer` два аргумента. `Account(msg.sender)` связывает отправителя с текущим кадром. У `transferFrom` владелец указан явно, а `msg.sender` расходует его разрешение.
+[FixedToken.lean](FixedToken.lean) has one block of `contract`. Only `external` enters the call table. `transfer` has two arguments. `Account(msg.sender)` connects the sender to the current frame. `transferFrom` has an explicit owner, and `msg.sender` spends its allowance.
 
-| Объявление | Смысл |
+| An announcement. | Meaning. |
 |---|---|
-| `entity Account(owner: address) { balance: Nat }` | Адрес идентифицирует счёт. Поле `balance` хранит число для одного счёта. |
-| `relation limit(Account, Account): Nat` | Число для упорядоченной пары счетов. Его можно читать и задавать слева от `=`, `+=` и `-=`. |
-| `transition move(src: Account, dst: Account, value: Nat)` | Внутренние ограничения на перевод, общие для `transfer` и `transferFrom`. У перехода нет собственной ячейки для присваивания. |
+| `entity Account(owner: address) { balance: Nat }` | The address identifies the account. The `balance` field stores the number for one account. |
+| `relation limit(Account, Account): Nat` | A number for an ordered pair of accounts. It can be read and set to the left of `=`, `+=` and `-=`. |
+| `transition move(src: Account, dst: Account, value: Nat)` | Internal translation restrictions common to `transfer` and `transferFrom`. The transition has no own assignment cell. |
 
-При создании **все** поля и значения отношений равны нулю до применения ограничений конструктора. Это верно для произвольного ключа, включая пары, которые никогда не встречаются в вызовах. В `FixedToken` конструктор задаёт только баланс создателя. Если опустить `constructor()` целиком, допустимо только нулевое состояние при условии, что оно удовлетворяет инварианту. При положительной фиксированной эмиссии такое создание невозможно. Для обычного вызова базой служит состояние на входе. Перебора счетов и пар в байткоде нет.
+When **everything** is created, the field and relationship values are zero until the constructor’s limitations are applied. This is true for arbitrary keys, including pairs that never meet in calls. In `FixedToken`, the constructor only sets the balance of the creator. If `constructor()` is omitted as a whole, only the zero state is allowed, provided that it satisfies the invariant. With a positive fixed emission, such a creation is impossible. For a normal call, the base is the state at the entry. There are no invoices and pairs in bytecode.
 
-Первая строка задаёт инвариант всего контракта. Две другие взяты из перехода `move`.
+The first line is the invariant of the entire contract. The other two are taken from the `move` transition.
 
 ```lean
 invariant sum(Account.balance) = supply
@@ -75,17 +75,17 @@ src.balance = ?
 dst.balance += value
 ```
 
-`?` обозначает неизвестное натуральное число. Все изменения одной ячейки образуют одно уравнение. Если у неё есть `=`, правая часть задаёт базу, иначе базой служит входное значение. К базе применяются все `+=` и `-=`, расход ограничен базой. У ячейки может быть только одна база. Остальные поля сохраняются. Чтение через `let` фиксирует значение на входе в действие. Порядок условий определяет приоритет ошибок, порядок событий определяет порядок логов.
+`?` represents an unknown natural number. All changes in one cell form one equation. If it has an `=`, the right side defines the base, otherwise the input value is the base. All `+=` and `-=` apply to the base, the flow is limited to the base. A cell can only have one base. The remaining fields are preserved. Reading through `let` captures the value at the input. The order of conditions determines the priority of errors, the order of events determines the order of logs.
 
-В [ProtocolCore.lean](ProtocolCore.lean) доказано, что при одинаковых входных данных два допустимых решения могут отличаться только в ячейках с явным `= ?` (`Equations.agree`). Для них единственность может следовать из других ограничений. Нулевые значения пропущенных ключей при создании гарантирует `Answer.initializes.default_zero`. Случай без конструктора охватывает `empty_initialization`.
+In [ProtocolCore.lean](ProtocolCore.lean), it is proved that with the same input data, two acceptable solutions can differ only in cells with an explicit `= ?` (`Equations.agree`). For them, singularity can follow from other constraints. Zero values of missed keys when creating `Answer.initializes.default_zero` guarantees. The case without a constructor covers `empty_initialization`.
 
-Например, при балансе 7 и переводе 3 инвариант даёт `? + 3 = 7`. На разных счетах у отправителя останется 4. При совпадении счетов к тем же 4 прибавится 3 и итоговый баланс будет 7. При переводе 8 уравнение `? + 8 = 7` не имеет решения в `Nat` даже для перевода себе. [Вывод списания](token/Equations.lean) не использует проверку баланса. [Единственность результата](token/Certified.lean) проверена для всего токена. Суммирования счетов в байткоде нет.
+For example, in balance 7 and translation 3, invariant gives `? + 3 = 7`. In different accounts, the sender will have 4. If the accounts match, 3 will be added to the same 4 and the final balance will be 7. When translating 8, the equation `? + 8 = 7` has no solution in `Nat`, even for translation. [Conclusion of debit](token/Equations.lean) does not use a balance check. [Uniqueness of outcome](token/Certified.lean) is verified for the entire token. There is no summation in bytecode.
 
-[Макросы](Protocol.lean) создают определения Lean и таблицу вызовов. [Семантика](ProtocolCore.lean) задаёт допустимость состояния. [Импорт ABI](abi.py) читает [JSON](erc20/abi.json). Типы `Account` и `Nat` во входных аргументах соответствуют `address` и `uint256`. Lean проверяет сигнатуры, вид метода, допустимый тип результата, события, ошибки и полноту набора методов. [Привязка](token/Binding.lean) сверяет выбор тела и смещения аргументов с диспетчером. Хеши сигнатур проверяются [отдельно](token/ABI.lean).
+[Macros](Protocol.lean) creates Lean definitions and call tables. [Semantics](ProtocolCore.lean) specifies the admissibility of the state. [Import ABI](abi.py) reads [JSON](erc20/abi.json). Types `Account` and `Nat` in the input arguments correspond to `address` and `uint256`. Lean verifies signatures, method type, acceptable result type, events, errors, and completeness of the method set. The [Tethering](token/Binding.lean) verifies body selection and argument displacement with the dispatcher. Signature hashes are checked by [separately](token/ABI.lean).
 
-### Значение внутреннего перехода
+### The importance of internal transition
 
-Пример из [тестов DSL](token/dsl_tests.py) показывает, как снять разрешение и получить его исходное значение. Этот переход используется только в тестовом варианте токена.
+The example from [DSL test](token/dsl_tests.py) shows how to remove permission and get its original value, which is used only in the test version of the token.
 
 ```lean
 transition reset(owner: Account, spender: Account): Nat {
@@ -97,45 +97,45 @@ transition reset(owner: Account, spender: Account): Nat {
 }
 ```
 
-В теле вызывающего метода можно написать `let released = reset(src, to)` и использовать `released` в проверке и в выражении `value + released * 2`. Ограничения, проверка и событие `reset` включаются один раз. Присвоение `reset(src, to) = value` и вызов перехода в `view` отклоняются. Внутренний `return` поддерживает `Nat`, для арифметики доступны `+`, `*` и скобки. Связывание результата через `let` обязательно, если значение нужно в выражении.
+In the body of the caller method, you can write `let released = reset(src, to)` and use `released` in the test and in the expression `value + released * 2`. Limits, checks, and `reset` events are included once. The assignment of `reset(src, to) = value` and the transition call to `view` are rejected. The internal `return` supports `Nat`, `+`, `*` and brackets are available for arithmetic. Linking the result through `let` is mandatory if the value is needed in the expression.
 
-Это прототип для одной сущности с адресным ключом, полей и бинарных отношений со значениями `Nat` и одного инварианта суммы. Генератор использует специализированный Yul. Решение уравнений, доказательства и кодирование результатов привязаны к конкретному токену. При изменении модели требуется перепроверить сертификат. Формулы обменников остались в [Contracts.lean](Contracts.lean).
+It is a prototype for a single entity with an address key, fields and binary relationships with values of `Nat` and one invariant sum. The generator uses a specialized Yul. The solution of equations, proofs, and coding of results are tied to a specific token. When changing the model, you need to recheck the certificate. The formulas of the exchanges remained in [Contracts.lean](Contracts.lean).
 
-### Что меняет require
+### What changes requires
 
-[no-require.sh](no-require.sh) убирает диагностику нехватки средств во временной копии `FixedToken.lean`, перепроверяет леммы арифметики и запускает сборку без типизированной ошибки. Во всех семи случаях нехватки средств сохраняется отказ и исчезают 100 байт данных ошибки. [Тесты DSL](token/dsl_tests.py) отдельно перепроверяют вывод списания для этой правки. Полная теорема о байткоде относится к основной сборке с `ERC20InsufficientBalance`.
+The [no-require.sh](no-require.sh) removes the diagnosis of the shortage of funds in the temporary copy of the `FixedToken.lean`, rechecks the arithmetic lemmas and starts the build without a typed error. In all seven cases of lack of funds, a failure persists and 100 bytes of data errors disappear. [DSL tests](token/dsl_tests.py) separately double-check the debiting output for this edit. The complete bytecode theorem refers to the basic build with `ERC20InsufficientBalance`.
 
-## Что установлено формально
+## What is formally established
 
-Общие теоремы проходят проверку ядром Lean. В [выводе `#print axioms`](proofs.txt) для них встречаются только стандартные `propext`, `Classical.choice` и `Quot.sound`. Чтение байтов с диска и разбор фрагментов происходят при элаборации.
+General theorems are tested by the Lean kernel. In [output `#print axioms`](proofs.txt), only standard `propext`, `Classical.choice`, and `Quot.sound` are found for them. Reading bytes from the disk and parsing fragments occur during elaboration.
 
-| Объект | Утверждение и условия |
+| Object | Approval and conditions |
 |---|---|
-| [Вход из ABI](dispatch/Instances.lean) | Для любых байтов calldata и значения вызова результат исполнения диспетчера равен выбору по всему списку методов и ограничениям статического ABI. Подробности и доверенные компоненты приведены в [отчёте](dispatch/README.md). |
-| [FixedToken, вся история](token/Certified.lean) | Конструктор, непрерывное исполнение с PC 0, оба направления эквивалентности действий DSL, точные ответы, типизированные ошибки и логи, сохранение эмиссии и откат в [модели используемых инструкций](token/VM.lean). [Условие для ключей](token/Keccak.lean) проверяется на конечном множестве участников истории. |
-| [ERC‑20, отношения](TokenProofs.lean) | Точное соответствие модели списания и отношения перевода, случай одинаковых счетов, отказ при нехватке, сохранение эмиссии на списке, где обе стороны встречаются по разу. Обновление разрешений включает бесконечный лимит. |
-| [ERC‑20, байткод](TokenCode.lean) | Для обеих сборок от входа в функцию перемещения на PC 0x345 (прежде 0x2cd) до входа в блок события или ошибки. Ненулевые адреса, разделённые ключи двух счетов и сумма двух различных балансов в пределах эмиссии. Проверяются ветвление, записи и стек на входе в событие. |
-| [Uniswap, математика](UniProofs.lean) | Округление обеих цен, неубывание произведения резервов, начисление и сжигание долей для существующего пула. При точном делении цена заданного выхода всё равно включает добавочную единицу. |
-| [Uniswap, байткод](UniCode.lean) | Два внутренних вычисления цены от PC 0x8a5 и 0x8f2 (прежде 0x585 и 0x5d2), включая общий блок умножения, до возврата к вызывающему коду. При положительных входах, допустимых резервах и помещающихся в слово промежуточных значениях возвращаемое число удовлетворяет условиям цены и произведения. |
-| [Curve, арифметика](curve/Lowering.lean) | Четыре шаблона ADD, SUB, MUL, DIV с проверками для всех входных слов. В [карте кода](curve/build.json) найдено 199 вхождений. Lean проверяет по одному образцу каждого вида и общий обработчик, остальные вхождения сверяет Python. |
-| [Curve, комиссия](CurveProofs.lean) | При общем нормализованном результате до комиссии, допустимой ставке и положительном масштабе выплата не превышает котировку и отстаёт максимум на одну минимальную единицу выходного токена. Для 1 000 DAI котировка 999,599501 USDC, выплата 999,599500 USDC. |
-| [Curve, допуск](Surface.lean) и [72 точки](Grid.lean) | Для каждого сочетания двух состояний, шести направлений и шести сумм ядро проверило знаки полинома в концах интервала. Непрерывность даёт вещественное решение. До и после использован единый целочисленный D, в каждой тройке две координаты точны, третья отличается максимум на одну нормализованную единицу. До обмена допускается погрешность второй координаты, после — вычисляемого резерва. Проверка относится к виртуальным резервам до вычета защитной единицы и комиссии. |
+| [Entry to ABI](dispatch/Instances.lean) | For any calldata bytes and call value, the dispatcher's execution result is equal to the selection of the entire list of methods and the limitations of static ABI. Details and trusted components are given in [report](dispatch/README.md). |
+| [FixedToken, the whole history](token/Certified.lean) | Constructor, continuous execution with PC 0, both directions of equivalence of DSL actions, exact answers, typed errors and logs, saving emission and revert in [model of the used instructions](token/VM.lean). [Condition for keys](token/Keccak.lean) is tested on a finite set of participants in the history. |
+| [ERC-20, relationships](TokenProofs.lean) | The exact match of the debit model and the transfer relationship, the case of the same accounts, the failure in case of shortage, the preservation of the issue on the list where both parties meet once. Updating permissions includes an infinite limit. |
+| [ERC‑20, bytecode](TokenCode.lean) | For both builds, from entering the move function on PC 0x345 (formerly 0x2cd) to entering the event or error block. Non-zero addresses, split keys of two accounts and the sum of two different balances within the issue. Branch, recording and stack are checked at the event entry. |
+| [Uniswap, mathematics](UniProofs.lean) | Rounding both prices, not decreasing the production of reserves, accruing and burning shares for an existing pool, and if you divide it accurately, the price of a given output still includes an additional unit. |
+| [Uniswap, bytecode](UniCode.lean) | Two internal price calculations from PC 0x8a5 and 0x8f2 (formerly 0x585 and 0x5d2), including a common multiplication unit, before returning to the calling code. With positive inputs, allowable reserves and intermediate values placed in the word, the return number satisfies the conditions of price and product. |
+| [Curve, arithmetic](curve/Lowering.lean) | Four templates ADD, SUB, MUL, DIV with checks for all input words. [code-mapping](curve/build.json) found 199 entries. Lean checks one sample of each species and a common handler, Python checks the remaining occurrences. |
+| [Curve, fee](CurveProofs.lean) | With a general normalized result, before the fee, the allowable rate and the positive scale, the payment does not exceed the quotation and lags behind a maximum of one minimum unit of the output token. For the 1 000 DAI, the 999,599501 USDC quote, the 999,599500 USDC payout. |
+| [Curve, tolerance](Surface.lean) and [72 points](Grid.lean) | For each combination of two states, six directions, and six sums, the nucleus tested the polynomial signs at the end of the interval. Continuity gives a material solution. Before and after a single integer D is used, in each three two coordinates are accurate, the third differs by a maximum of one normalized unit. Before the exchange, the error of the second coordinate is allowed, after the calculated reserve. Verification refers to virtual reserves before deducting the protective unit and fee. |
 
-[Локальная модель опкодов](Fragment.lean) предполагает правильный вход в блок, достаточный газ, запас стека и допустимость записей. Хеширование ключей абстрагировано. Доказательства привязаны к байтам на фиксированных смещениях. При сдвиге адресов инструкций леммы о связях блоков требуют обновления. Это реальная цена небольших изменений при таком способе проверки. Смена GT на LT в копии арифметического блока Curve ломает доказательство, что проверяет сценарий [curve/run.sh](curve/run.sh).
+[Local model of opcodes](Fragment.lean) assumes the correct entry into the block, sufficient gas, stack stock, and record admissibility. Key hashing is abstracted. The proof is tied to bytes at fixed offsets. When the addresses of the instructions are shifted, the blocks link lemmas need to be updated. This is the real cost of small changes in this way of checking. Changing GT to LT in a copy of Curve’s arithmetic block breaks the proof that it checks the [curve/run.sh](curve/run.sh) script.
 
-**Полные вызовы конкретного байткода.** [Replay.lean](Replay.lean) запускает [Jaune](https://github.com/skbaek/jaune/tree/0f94f095e23802f6f9b0f09d276c642e31e2bb94) с выбранными состояниями. Проверены 9 выполнений ERC‑20, 10 Uniswap и 4 Curve, включая вызовы токенов. Сверяются успех или откат, точные байты ответа, порядок и содержимое логов, выбранные балансы и слоты. Старт на границе кадра после зачисления ETH. Подмена ответа, удаление события и замена конечного состояния исходным отвергаются. Эти конечные проверки используют `native_decide` с доверием к компилятору Lean. Они отделены от общих доказательств.
+The **Full calls of a specific bytecode.** [Replay.lean](Replay.lean) runs the [Jaune](https://github.com/skbaek/jaune/tree/0f94f095e23802f6f9b0f09d276c642e31e2bb94) with selected states. 9 executions of ERC–20, 10 Uniswap and 4 Curve were tested, including token calls. Success or revert, exact bytes of response, order and content of logs, selected balances and slots are checked. Start at the frame boundary after ETH credit. Substituting the response, deleting the event, and replacing the final state with the original state are rejected. These end checks use `native_decide` with confidence in the Lean compiler. They are separated from the general proof.
 
-Для FixedToken дополнительно проведены [39 сравнений с Jaune](token/CrossCheck.lean) и [91 шаг в Anvil](token/anvil.py) с эталоном OpenZeppelin. Отдельно проверен отказ конструктора при передаче 1 wei.
+For FixedToken, [39 comparisons to Jaune](token/CrossCheck.lean) and [91 step in Anvil](token/anvil.py) were additionally carried out with the OpenZeppelin standard. Separately checked the failure of the constructor in the transmission of 1 wei.
 
-**Что остаётся открытым.** Для FixedToken нет доказательства эквивалентности модели инструкций полной EVM, поведения при нехватке газа и эквивалентности всем путям OpenZeppelin. Для обоих обменников остаются создание и общая теорема соответствия математической модели на произвольной истории с внешними вызовами. У V1 она потребует связать операции с ликвидностью и маршруты между пулами с состоянием всех активов. Для Curve [16 тел](amm/coverage.json) ещё не связаны с входом от PC 0, включая `exchange`. Проверены захват блокировки в пяти методах и два цикла Ньютона. Открыты освобождение блокировки, поведение при чтении во время обмена и точность на всей допустимой области. Допуск в одну нормализованную единицу по выходной координате при фиксированных остальных подходит для 72 примеров выше, но [нарушается на другом входе](amm/Precision.lean).
+**Which stays open.** For FixedToken, there is no proof of equivalence to the instruction model of the full EVM, gas-scarcity behavior, and equivalence to all OpenZeppelin paths. For both exchangers, the creation and general theorem of the correspondence of a mathematical model on an arbitrary history with external calls remain. For V1, it will require linking liquidity operations and routes between pools to the state of all assets. For the Curve, [16 bodies](amm/coverage.json) is not yet associated with input from PC 0, including `exchange`. Checked lock capture in five methods and two Newton cycles. The release of the lock, the reading behavior during the exchange and the accuracy on the entire permissible area are open. The tolerance of one normalized unit at the output coordinate with fixed others is suitable for 72 examples above, but [broken at another entry](amm/Precision.lean).
 
-## Воспроизведение
+## Reproduction
 
-Из каталога `experiment` выполните
+From the `experiment` directory, perform
 
 ```sh
-./verify.sh          # Lean и воспроизведение сохранённых кадров EVM
-./verify.sh --full   # дополнительно пересборка и все локальные замеры
+./verify.sh          # Lean and replay of saved frames in the EVM
+./verify.sh --full   # also rebuild and run all local benchmarks
 ```
 
-Нужны Bash, Git, Python 3.10+, elan и версия Lean из `lean-toolchain`. [setup.sh](setup.sh) при первом запуске получает зафиксированную ревизию Jaune и кэш mathlib в `.work`. Для замеров дополнительно требуются [Anvil](https://getfoundry.sh/anvil/reference/) 1.8.1, solc 0.8.34 и uv. По умолчанию бинарник solc ищется в `~/.svm/0.8.34/solc-0.8.34`. Можно указать путь в `SOLC`. Зависимости Vyper устанавливаются в отдельное окружение. Вывод проверки теорем сохраняется в `.work/proofs.log`, конечных вызовов в `.work/finite.log`, повторных измерений в `.work/bench.log` и `.work/dispatch-bench.log`. Подробности по версиям и снимкам состояния находятся в README каждого контракта.
+You need Bash, Git, Python 3.10+, elan and Lean version from `lean-toolchain`. The [setup.sh](setup.sh) receives a fixed Jaune revision and a mathlib cache in the `.work` at its first launch. For measurements, [Anvil](https://getfoundry.sh/anvil/reference/) 1.8.1, solc 0.8.34 and uv are additionally required. By default, the solc binary is searched for in `~/.svm/0.8.34/solc-0.8.34`. You can point the way to `SOLC`. Vyper dependencies are set in a separate environment. Theorem verification output is stored in `.work/proofs.log`, final calls in `.work/finite.log`, repeated measurements in `.work/bench.log` and `.work/dispatch-bench.log`. Details on versions and state snapshots are in the README of each contract.

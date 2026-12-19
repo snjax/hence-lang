@@ -1,129 +1,67 @@
-# Соответствие байткода спецификации
+# Bytecode conformance
 
-Обязательства ниже входят в проверяемое утверждение о конкретном runtime. Для
-Fixed его можно прочитать в `Expected.lean` как `Delivery`. Для Auto проверяющий
-[строит утверждение заново](../scripts/verify_auto.py) из исходника и артефактов.
-Для FullFlash смотрите `delivered` в `LandedFlash.lean`. Сертификат, выпущенный до
-добавления этих условий, нужно собрать заново.
+Each certificate makes a claim about particular runtime bytes. For Fixed, inspect `Delivery` in `Expected.lean`. For Auto, the [verifier](../scripts/verify_auto.py) reconstructs the claim from the source and artifacts. For FullFlash, inspect `delivered` in `LandedFlash.lean`. Rebuild certificates issued before these checks were introduced.
 
-| Профиль | Добавочные байты | Сохранность постоянного состояния | Внешние вызовы |
+| Profile | Trailing bytes | Persistent storage | External calls |
 | --- | --- | --- | --- |
-| Auto | `Extension.SameReceipt` | `StorageMap` и `Footprint` | В этом профиле локальные методы |
-| Fixed, включая общую арифметику | `FixedEntry.TailIndependent` | `Timed.Framed` или `Batch.PairFramed` | `Interactions` и `Isolated` |
-| Fixed с автоматической публикацией | `FixedEntry.TailIndependent` | `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Sequence.Agrees` | `Publication.Linked` и `Coherent` либо `¬ Reenters` для установленной сети |
-| Fixed с выборочным замком | `FixedEntry.TailIndependent` | `WriteSet.PrefixConfined`, `Surface.StableReads` | `Window.Policy`, `Window.CheckedCalls` и `Gate.Screened` |
-| Замкнутая группа | `TailIndependent` для клиента | `NetworkFrame.Guarantee` и `NetworkFrame.History` для всей группы | Изоляция активных владельцев и совместный откат |
-| FullFlash, кредитор | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` и `WindowSpec` |
+| Auto | `Extension.SameReceipt` | `StorageMap` and `Footprint` | Local methods only |
+| Fixed, including general arithmetic | `FixedEntry.TailIndependent` | `Timed.Framed` or `Batch.PairFramed` | `Interactions` and `Isolated` |
+| Fixed with automatic publication | `FixedEntry.TailIndependent` | `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Sequence.Agrees` | `Publication.Linked` and `Coherent` or `¬ Reenters` for an installed network |
+| Fixed with selective lock | `FixedEntry.TailIndependent` | `WriteSet.PrefixConfined`, `Surface.StableReads` | `Window.Policy`, `Window.CheckedCalls` and `Gate.Screened` |
+| Closed group | `TailIndependent` for the client | `NetworkFrame.Guarantee` and `NetworkFrame.History` for the entire group | Isolation of active owners and shared rollback |
+| FullFlash, lender | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` and `WindowSpec` |
 
-Для [локальных таблиц пар с прямым входом](reentrancy.md#локальный-токен)
-в обычной сборке проверяется `Delivery ∧ LocalDelivery`. В частности, байткод
-не читает временное хранилище и может записать в него только ноль.
+For [local pair tables with direct entry](reentrancy.md#local-token), the default build checks `Delivery ∧ LocalDelivery`. The bytecode never reads transient storage and can write only zero to it.
 
-Для публикации и защищённых скалярных сборок со списком `stableLocalReads`
-проверяется `Delivery ∧ PrefixDelivery`. Второй компонент удостоверяет
-[неизменность выбранных полей на всех префиксах](reentrancy.md#замок-и-исключения).
+Publication and guarded scalar builds with a `stableLocalReads` list check `Delivery ∧ PrefixDelivery`. The second part certifies [preservation of selected fields throughout execution](reentrancy.md#locks-and-exceptions).
 
-Таблица относится к указанным профилям. У других специализированных сборок,
-включая прокси и Exchange, собственные утверждения. Наличие метода в ABI само
-по себе этих гарантий не даёт.
+This table covers the listed profiles. Specialized builds such as proxy and Exchange have their own statements. An ABI entry alone establishes none of these guarantees.
 
-## Один запрос с любым хвостом
+## Trailing calldata
 
-Пусть `data` уже содержит селектор и все слова аргументов статического ABI,
-то есть не менее `4 + 32 * n` байт. При одинаковом состоянии, окружении и газе
-на входе в вызов для любой последовательности байтов `suffix` выполняется
+Suppose `data` already contains a selector and all argument words for a static ABI, at least `4 + 32 * n` bytes. Under the profile's preconditions, with identical state, environment and gas on entry, any byte string `suffix` satisfies
 
 ```lean
 run j f = run j {f with data := f.data ++ suffix}
 ```
 
-В равенство входит весь результат машины, включая ответ или отказ, журнал
-состояния, вложенные наблюдения и остаток газа. Внешняя стоимость передачи
-транзакции за пределами вызова сюда не входит. Дополнение короткого запроса
-до полного может сделать его допустимым. Динамический ABI и произвольный
-fallback этим утверждением не покрываются.
+Equality covers return data or failure, the state journal, nested observations and remaining gas. It excludes intrinsic transaction costs. Extending a short request can make it valid. The theorem does not cover dynamic ABI arguments or arbitrary fallback functions.
 
-* [Fixed](../Hence/IR/FixedTail.lean) требует установленный код, известный
-  селектор и достаточную длину. Равенство охватывает и отказы при неверном
-  значении аргумента, ненулевом `msg.value` или закрытом входе.
-* [Auto](../Hence/IR/Auto/Extension.lean) предполагает `WorldReady` и
-  `StaticABI.Decodes`. Дополнительно проверяется равенство самих аргументов.
-* [FullFlash](../Hence/Flash/Tail.lean) требует установленный код и
-  декодируемый запрос кредитору. Условия допуска фазы проверяются отдельно.
+* [Fixed](../Hence/IR/FixedTail.lean) requires installed code, a known selector and sufficient length. It covers failures from invalid argument values, nonzero `msg.value` and blocked entry.
+* [Auto](../Hence/IR/Auto/Extension.lean) assumes `WorldReady` and `StaticABI.Decodes` and also checks equality of the decoded arguments.
+* [FullFlash](../Hence/Flash/Tail.lean) requires installed code and a decoded request to the lender. Phase authorization is checked separately.
 
-[Анализ тела](../Hence/EVM/TailCheck.lean) отслеживает константы на стеке,
-проверяет обе ветви условного перехода и границы каждого `CALLDATALOAD`.
-Неизвестный адрес чтения, выход хотя бы на байт за аргументы или использование
-`CALLDATASIZE` в теле блокируют сертификат. Диспетчер с проверкой длины
-доказывается отдельно. Для [циклов](../Hence/World/TailLoop.lean) проверяется
-переход к началу следующей итерации. Число итераций исполнения не ограничено
-глубиной поиска анализатора.
+The [body checker](../Hence/EVM/TailCheck.lean) tracks stack constants, follows both branches of each conditional jump and checks the bounds of every `CALLDATALOAD`. It rejects unknown read offsets, reads extending even one byte past the argument region and uses of `CALLDATASIZE` in the body. The entry length check has a separate proof. For [loops](../Hence/World/TailLoop.lean), it checks the back edge. Search depth does not bound runtime iterations.
 
-## Что именно сохраняется
+## Storage preservation
 
-Сравниваются значения в постоянном хранилище владельца до вызова и после
-завершения. При отказе восстанавливается исходный журнал. Гарантия конечного
-состояния сама по себе допускает временную запись с последующим восстановлением.
-Доступ к состоянию во время внешних вызовов проверяется отдельно.
+The verifier compares persistent storage at entry and completion. Reverts restore the input journal. A final-state check alone allows temporary writes followed by restoration, so visibility during external calls needs a separate proof.
 
-В [Auto](../Hence/IR/Auto/Footprint.lean) проверяющий извлекает цели обновлений
-из выполненной ветви DSL. Каждый логический ключ вне этих целей сохраняет
-значение. Изменение физического слова требует доказанного соответствия хотя бы
-одной цели. Для упаковки двух полей в слово с границей `b` отдельно проверяется
-сохранность `word % 2^b` и `word / 2^b`, если соответствующее поле не менялось.
-Граница и смещение верхнего поля входят в доказательство раскладки.
+In [Auto](../Hence/IR/Auto/Footprint.lean), the verifier extracts update targets from the executed DSL branch. Every other logical key keeps its value. A physical word may change only if the layout proof links it to a target. For two fields packed at bit `b`, the verifier separately checks preservation of `word % 2^b` and `word / 2^b` for any field outside the update. The layout proof covers the split and upper-field offset.
 
-В [Fixed](../Hence/IR/Auto/Batch/StorageFrame.lean) ответ и все изменившиеся
-слова должны соответствовать одному и тому же допустимому переходу DSL.
-Это относится и к адресным таблицам. У неописанных слотов сохраняется исходное
-значение, даже ненулевое. Из `Preserved.read` можно вывести сохранность маски
-или проекции поля. Для [пар ключей](../Hence/IR/Auto/Batch/PairStorageFrame.lean)
-действуют условия `Ready` и `Covers` для рассматриваемых пар. Свойства историй
-с логическими парами требуют разделения ключей. У прямого входа дополнительно
-требуется свободный замок.
+In [Fixed](../Hence/IR/Auto/Batch/StorageFrame.lean), the response and all changed words must match one allowed DSL transition, including for address tables. Unspecified slots keep their original values even when nonzero. `Preserved.read` implies preservation of any mask or field projection of an unchanged word. For [pair keys](../Hence/IR/Auto/Batch/PairStorageFrame.lean), `Ready` and `Covers` apply to the pairs under consideration. Histories over logical pairs require key separation. Direct entry also requires a free lock.
 
-[WriteSet](../Hence/World/WriteSet.lean) позволяет доказать по самому
-байткоду, что изменения ограничены конечным списком слотов даже при вызовах
-неизвестного кода. Проверяющий прослеживает адреса `SSTORE` и запрещает
-`DELEGATECALL` из защищаемой программы. При возврате во владение её storage
-должен исполняться её код. Для корневого кадра это предпосылка, для потомков
-это доказано. У FullFlash список содержит только слот комиссии. Значение
-комиссии и корректность расчёта требуют отдельных доказательств протокола.
+[WriteSet](../Hence/World/WriteSet.lean) can confine writes to a finite list of slots even across calls to unknown code. It tracks `SSTORE` addresses and rejects `DELEGATECALL` in the protected program. A frame accessing the owner's storage must execute its own code. This is assumed at the root and proved for descendants. In FullFlash only the fee slot can change. The actual fee and settlement calculation need separate protocol proofs.
 
-## Повторный вход
+## Reentrancy
 
-В [профиле публикации](reentrancy.md) проверка открытых чтений требует одного общего снимка. Для замкнутого графа проверяется отсутствие возврата к владельцу. Эти утверждения применимы к пакетам с `profile = publication` в `assumptions.json`.
+The [publication profile](reentrancy.md) proves that exposed reads agree on one snapshot, or that a closed call graph prevents reentry to the owner. Look for `profile = publication` in `assumptions.json`.
 
-В Fixed компилятор выбирает один из следующих вариантов. Команда
-`python3 scripts/hence.py explain examples/fixed/OracleCache.lean --engine fixed`
-показывает выбор для методов с внешними вызовами.
+For Fixed, run `python3 scripts/hence.py explain examples/fixed/OracleCache.lean --engine fixed` to inspect the compiler's choice for methods with external calls.
 
-| Метод | Защита |
+| Method | Protection |
 | --- | --- |
-| Локальный | Управление не передаётся вовне. Возможна запись нуля в transient-слот для проверки статического контекста |
-| Читающий метод с внешним запросом | Только статическое чтение исходного состояния. Внешнее дерево работает в режиме чтения |
-| Изменяющий метод с внешним запросом | При доказанной публикации замка нет. В остальных случаях замок берётся до передачи управления. Повторный вход разрешён только для проверенных независимых чтений из `openWhileLocked`. При успехе замок освобождается, при отказе действует откат |
+| Local | A zero write to transient storage can detect a static context. |
+| View with an external call | Reads use the initial state. The entire external subtree executes in static mode. |
+| Update with an external call | Proven publication needs no lock. Otherwise the method acquires the lock before yielding control. Only verified independent reads in `openWhileLocked` can reenter. Success releases the lock and failure rolls it back. |
 
-Это консервативная реализация принципа [CEI](https://docs.soliditylang.org/en/latest/security-considerations.html#use-the-checks-effects-interactions-pattern).
-Если обновление зависит от ответа внешнего контракта, проверка ответа и
-фиксация выполняются под замком. Компилятор пока не выводит произвольные
-перестановки операций для устранения замка. [Анализ байткода](../Hence/IR/Interaction.lean)
-проверяет пути входа, установки и снятия защиты. В обычном теле запрещено
-читать transient-слоты, а диспетчер может проверять замок.
-[Семантическое условие](../Hence/IR/Auto/Batch/Isolation.lean) проверяет
-дерево наблюдений того же исполнения, включая вызовы в откатившихся поддеревьях.
+This implements a conservative form of [checks-effects-interactions](https://docs.soliditylang.org/en/latest/security-considerations.html#use-the-checks-effects-interactions-pattern). When an update depends on a callee's response, validation and commitment happen under lock. The compiler supports limited reordering. The [bytecode checker](../Hence/IR/Interaction.lean) checks entry, acquisition and release paths. Only the dispatcher may read the transient lock in an ordinary method. The [isolation property](../Hence/IR/Auto/Batch/Isolation.lean) covers the same execution's observation tree, including reverted subtrees.
 
-Для [мгновенного займа](flash-policy.md) в DSL явно объявляются фаза и один
-разрешённый обработчик. Это отдельный проверяемый профиль. Защита входов
-не скрывает баланс ETH адреса или состояние других контрактов и не даёт
-атомарности произвольного набора зависимостей.
+[Flash loans](flash-policy.md) explicitly declare a phase and a single permitted handler in a separate profile. Entry protection cannot hide an address's ETH balance or the state of other contracts. Atomicity across arbitrary dependencies requires a separate proof.
 
-Результат `none` в семантике означает неподдержанное исполнение. Равенство двух
-`none` не гарантирует исполнимости. Для свойств конкретного результата требуется
-`run … = some o`, для утверждений о полных историях с внешним кодом действуют
-условия покрытия соответствующего профиля.
+In the semantics, `none` means unsupported execution. Two equal `none` values say nothing about successful execution. Claims about a specific outcome require `run … = some o`. Complete histories involving external code depend on the coverage conditions of the profile.
 
-## Регрессии
+## Regression tests
 
 ```sh
 lake build Hence

@@ -1,26 +1,14 @@
-# Пропуск записи безлимитного разрешения
+# Skipping writes for unlimited allowances
 
-На [47 прямых вызовах Token](../strict/requests.json) опция
-`--skip-unlimited` снижает газ вызовов во всех пяти проверенных профилях
-Fixed. **Доплата за развёртывание за 47 вызовов не окупается ни в одном профиле.**
-При равномерном прогнозе с 20% нулевых переводов вызовы дешевеют на 432,
-а развёртывание дорожает на 1 734 газа. Опция остаётся выключенной по умолчанию.
+On the [47 direct Token calls](../strict/requests.json), the `--skip-unlimited` option reduces call gas in all five Fixed profiles tested. **Deployment fees for 47 calls don’t pay off on any profile.** With a uniform forecast from 20% zero transfers, calls become cheaper on 432, and deployment costs more on 1 734 gas. The option remains off by default.
 
-В [DSL](../../../../examples/fixed/Token.lean) запись `-= n unless max`
-сохраняет максимальное разрешение. Обычно код вычисляет новое значение
-и записывает его, даже если оно совпало с прочитанным. С опцией код
-после чтения различает конечное разрешение и максимум. При максимуме
-он сразу переходит к списанию баланса. Проверка баланса, событие, ответ
-и откат при недостатке средств сохраняются.
+In [DSL](../../../../examples/fixed/Token.lean), the `-= n unless max` record retains the maximum allowance. Normally, a code computes a new value and writes it down, even if it matches the one it read. With the option, the code after reading distinguishes between the final allowance and the maximum. At the maximum, he immediately goes to write off the balance. Balance check, event, response, and revert are retained if funds are scarce.
 
-## Две серии на Anvil Cancun
+## Two series on the Anvil Cancun
 
-В [исходной серии](strict.tsv) 36 успехов и 11 отказов. В [контрольной](positive.tsv)
-семь нулевых сумм перевода заменены на единицу. Получилось 34 успеха и 13 отказов.
-В обеих сериях измерены одни и те же образы. Каждая сумма включает одно
-развёртывание и 47 транзакций с учётом возвратов газа. Чтения отправлены транзакциями.
+In the [feed-in](strict.tsv) 36 successes and 11 failures. In [control](positive.tsv), seven zero transfer sums are replaced by one. It was 34 success and 13 failure. In both series, the same images are measured. Each amount includes one deployment and 47 transactions, including gas returns. Reads are sent in transactions.
 
-| Fixed | Runtime, байт | Развёртывание | Исходные вызовы | Сумма | Контрольные вызовы | Сумма |
+| Fixed | Runtime, byte | Deployment | Initial calls | Sum | Control calls | Sum |
 |---|---:|---:|---:|---:|---:|---:|
 | pairs20 | 453 | 196 150 | 1 421 347 | 1 617 497 | 1 479 711 | 1 675 861 |
 | pairs20_skip | 460 | 197 662 | 1 421 009 | 1 618 671 | 1 479 258 | 1 676 920 |
@@ -33,83 +21,40 @@ Fixed. **Доплата за развёртывание за 47 вызовов �
 | uniform20 | 447 | 194 848 | 1 418 489 | **1 613 337** | 1 476 876 | 1 671 724 |
 | uniform20_skip | 455 | 196 582 | **1 418 057** | 1 614 639 | 1 476 342 | 1 672 924 |
 
-В каждой паре меняется только опция пропуска записи. Индексы 0 и 20
-задают ожидаемый процент нулевых переводов. [pairs20](../pairs/README.md)
-и uniform используют прогноз 50 вызовов с равными весами методов.
-Для stack взяты прогноз 43 и веса из [MarketStack](../../project_market/stack/inputs.json).
-У [MarketSized](../../project_market/sized/inputs.json) тот же токен.
-Uniform использует те же оптимизации, что stack. Все настройки сохранены
-в [inputs.json](inputs.json). Сценарии были известны до измерений.
+In each pair, only the option of skipping the record changes. Indices 0 and 20 set the expected percentage of zero transfers. [pairs20](../pairs/README.md) and uniform use 50 call prediction with equal weighting methods. For stack, we take the 43 forecast and the weight from [MarketStack](../../project_market/stack/inputs.json). [MarketSized](../../project_market/sized/inputs.json) has the same token. Uniform uses the same optimizations as stack. All settings are saved in [inputs.json](inputs.json). Scenarios were known before measurements.
 
-В stack0 каждый из четырёх вызовов `transferFrom` с максимумом сэкономил
-116 газа, включая отказ при нехватке средств. Остальные 14 подорожали
-в сумме на 55 газа. Все другие методы сохранили цену. При такой экономии
-и отсутствии дополнительных расходов на конечные разрешения разница
-за развёртывание в 1 730 газа окупилась бы на 15 вызовах с максимумом.
+In stack0, each of the four `transferFrom` calls saved 116 gas with a maximum, including a failure when there was a shortage of funds. The remaining 14 rose in price in the amount of 55 gas. All other methods have kept the price. With such savings and no additional costs for final allowances, the difference for the deployment of gas to 1 730 would pay off on 15 calls with a maximum.
 
-В uniform20 при нулевой сумме отдельная ветка уже пропускает работу с разрешением.
-В исходной серии `transferFrom` сэкономил суммарно 316 газа.
-Из-за изменения раскладки подешевели также `approve` на 98, `balanceOf`
-и `transfer` на 9 газа каждый. На контрольной серии те же байты экономят
-534 газа на вызовах. Полная стоимость при этом на 1 200 газа выше.
+In uniform20 at zero sum, a separate branch already skips the work with the permission. In the original series, the `transferFrom` saved 316 gas in total. Due to the change in layout, `approve` also fell on 98, `balanceOf` and `transfer` by 9 gases each. On the holdout run, the same bytes save 534 gas on calls. The total cost of the 1 200 gas is higher.
 
-## Сопоставление с другими компиляторами
+## Comparison with other compilers
 
-Стенд пересобирает [98 вариантов](../strict/settings.tsv) и проверяет 57
-различных пар байткода на обеих сериях. В таблице для каждого компилятора
-выбрана одна сборка по наименьшей сумме и отдельно одна по цене вызовов.
-Полные результаты по выбранным образам, включая самые дешёвые
-развёртывания и прежних поставщиков Market, есть в [totals.tsv](totals.tsv).
+The booth reassembles [98 variants](../strict/settings.tsv) and checks 57 for different bytecode pairs on both series. In the table for each compiler, one assembly is selected for the lowest amount and separately one for the price of calls. Full results on selected images, including the cheapest deployments and previous Market vendors, are available in [totals.tsv](totals.tsv).
 
-| Серия | Компилятор | По сумме | Развёртывание | Вызовы | Сумма | По вызовам | Вызовы |
+| Series | Compiler | By the amount | Deployment | Calls | Sum | On call. | Calls |
 |---|---|---|---:|---:|---:|---|---:|
-| Исходная | Fixed | uniform20 | 194 848 | 1 418 489 | 1 613 337 | uniform20_skip | 1 418 057 |
+| Reference | Fixed | uniform20 | 194 848 | 1 418 489 | 1 613 337 | uniform20_skip | 1 418 057 |
 | | Solar | v50 | 200 221 | 1 419 046 | 1 619 267 | v56 | 1 418 290 |
 | | solc | v48 | 274 314 | 1 430 509 | 1 704 823 | v57 | 1 427 344 |
 | | Lithe | v37 | 208 818 | 1 420 916 | 1 629 734 | v37 | 1 420 916 |
-| Контрольная | Fixed | uniform0 | 190 958 | 1 475 952 | 1 666 910 | uniform0_skip | 1 475 543 |
+| Control | Fixed | uniform0 | 190 958 | 1 475 952 | 1 666 910 | uniform0_skip | 1 475 543 |
 | | Solar | v21 | 193 301 | 1 477 591 | 1 670 892 | v56 | 1 475 808 |
 | | solc | v19 | 252 054 | 1 486 980 | 1 739 034 | v27 | 1 484 980 |
 | | Lithe | v09 | 202 768 | 1 480 352 | 1 683 120 | v37 | 1 479 095 |
 
-Исходные 47 вызовов в uniform20_skip дешевле Solar v56 на **233 газа**.
-У Fixed дороже 11 отдельных вызовов, включая переводы себе. На контрольной
-серии эта же сборка дороже v56 на 534 газа. Для выигрыша в 265 газа
-на контрольной серии нужен другой прогноз, uniform0_skip. Результаты
-зависят от нагрузки. Суммы двух серий с разными профилями нельзя считать
-расходами одного развёрнутого контракта.
+The original 47 calls in uniform20_skip are cheaper than Solar v56 on **233**. The Fixed is more expensive than the 11 for individual calls, including self-transfers. In the holdout run, the same assembly is more expensive than v56 per 534 gas. To win the 265 gas in the holdout run, you need another forecast, uniform0_skip. The results depend on the load. The amounts of two series with different profiles cannot be considered expenses of one expanded contract.
 
-В [сравнении поставщиков Market](../../project_market/stack/provider.tsv)
-использовались solc t53, Solar t13 и Lithe t01. По хешам кода создания
-и исполнения это v27, v26 и v09. На исходной серии у stack0 против
-Solar t13 было четыре проигрыша, все с безлимитным разрешением.
-У stack0_skip 38 вызовов дешевле и девять стоят столько же. При этом
-по сумме stack0_skip дороже Solar v50 на 31 438 газа.
+The [Comparison of Market suppliers](../../project_market/stack/provider.tsv) used the solc t53, Solar t13 and Lithe t01. The hashes of the creation and execution code are v27, v26 and v09. On the original series, the stack0 vs. Solar t13 had four losses, all with unlimited allowance. The stack0_skip 38 calls are cheaper and nine cost the same. At the same time, the sum of stack0_skip is more expensive than Solar v50 per 31 438 gas.
 
-## Как воспроизвести
+## How to reproduce
 
-Из корня репозитория на Linux x86-64 выполните
+From the root repository on Linux x86-64
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/token_unlimited.py --check
 ```
 
-Для обновления этих таблиц замените `--check` на `--write`.
-[Скрипт](../../../token_unlimited.py) использует API сборки Fixed
-для настроек проекта, повторно восстанавливает сертификат по байтам
-без подсказок и запускает Lean в режиме `native`. Проверяется также
-`PairScope` для объединения 47 исходных и семи изменённых запросов.
-Доказательство покрывает разделение ключей в этой области. Глобальная
-инъективность хеша не предполагается. Газ взят из квитанций Anvil,
-формальная проверка относится к поведению байткода Fixed.
+To update these tables, replace `--check` with `--write`. [Script](../../../token_unlimited.py) uses API builds Fixed to customize the project, re-restores the certificate bytes without prompts, and runs Lean in `native` mode. `PairScope` is also checked to combine 47's original and seven modified queries. The proof covers the sharing of keys in this area. Global hash injectivity is not expected. Gas is taken from Anvil receipts, a formal verification refers to the behavior of bytecode Fixed.
 
-Как в [основном сравнении](../README.md), все конструкторы принимают
-лишние байты после обязательного слова. У stack0 байты исполнения
-и все цены совпадают с MarketStack. В коде создания Fixed проверка
-длины заменена с точной на минимальную, поэтому его хеш отличается.
-Конструктор выдаёт создателю 10²⁴ единиц без события. Нулевой адрес
-допустим. Отказы возвращают пустые данные. Сверяются аргументы, ответы,
-события, состояние и поведение при `STATICCALL`. Некорректные входы
-и дополнительные проверки конструктора не входят в газ 47 вызовов.
-Это прямые транзакции локального токена без дочерних вызовов.
+As in [comparison](../README.md), all designers take extra bytes after the obligatory word. The stack0 run bytes and all prices are the same as the MarketStack. In the Fixed creation code, the length check is replaced from the exact to the minimum, so its hash is different. The constructor gives the creator 10²⁴ units without an event. Zero address, let's say. Revert returns empty data. Arguments, answers, events, state, and behaviors are compared in `STATICCALL`. Incorrect inputs and additional constructor checks are not included in 47 call gas. These are direct transactions of a local token without child calls.

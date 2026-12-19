@@ -1,23 +1,15 @@
-# Два ограниченных поля в одном слоте EVM
+# Two bounded fields in one EVM slot
 
-Опция `--pack` у движка `auto` включает поиск пар среди скалярных `Nat`.
-Для каждого поля компилятор извлекает границы из явных инвариантов вида
-`x <= limit`, `x < limit`, `threshold <= x`, `threshold < x` или равенства
-с числом. Нижняя граница по умолчанию равна нулю. Для упаковки нужны
-конечные верхние границы и конструктор с фиксированными начальными
-значениями. Если подходящей пары нет, сборка с этой опцией завершится
-диагностикой.
+The `--pack` option of the `auto` engine includes searching for pairs among the scalar `Nat`. For each field, the compiler extracts boundaries from explicit invariants of the form `x <= limit`, `x < limit`, `threshold <= x`, `threshold < x`, or equality with a number. The lower limit is zero by default. Packaging requires finite upper bounds and a constructor with fixed initial values. If there is no suitable pair, the build with this option will end with a diagnosis.
 
-Например, [Rate](curves/Rate.hence) выводит `rate` из ограничений на
-частное. Остаются два поля. Оба не превышают `2^112 - 1`, а `units`
-всегда положительно.
+For example, [Rate](curves/Rate.hence) takes `rate` out of the confines to the particular. There are two fields left. Both do not exceed `2^112 - 1`, and `units` is always positive.
 
 ```sh
 python3 scripts/hence.py build examples/auto/curves/Rate.hence .work/PackedRate --engine auto --pack
 python3 scripts/hence.py verify examples/auto/curves/Rate.hence .work/PackedRate
 ```
 
-В `plan.json` указаны физические слоты и схема декодирования.
+`plan.json` specifies physical slots and a decoding scheme.
 
 ```json
 {
@@ -26,27 +18,13 @@ python3 scripts/hence.py verify examples/auto/curves/Rate.hence .work/PackedRate
 }
 ```
 
-Для слова `w` в слоте 0 логические значения равны `budget = w % 2^112`
-и `units = w / 2^112 + 1` с целочисленным делением. При запуске
-`budget = 0` и `units = 1` соответствуют нулевому слову. При успешном
-добавлении `amount` и `count` компилятор может записать одно число
-`w + amount + count * 2^112`. Проверка Lean связывает этот переход с
-инструкциями итогового байткода, включая извлечение полей с помощью
-сдвигов и масок. Эффект проверяется для каждого поля. Если действие
-допускает перенос из младшего поля в старшее с нарушением спецификации,
-оно не получит сертификат.
+For the word `w` in slot 0, the logical values are equal to `budget = w % 2^112` and `units = w / 2^112 + 1` with integer division. At launch, `budget = 0` and `units = 1` correspond to zero word. With the successful addition of `amount` and `count`, the compiler can write one `w + amount + count * 2^112` number. The Lean check associates this transition with the instructions of the final bytecode, including extracting fields using shifts and masks. The effect is tested for each field. If an action allows transfer from junior to senior in violation of the specification, it will not receive a certificate.
 
-## Выбор по фактическому расходу газа
+## Choosing the actual gas cost
 
-С флагом `--auto-pack` сборщик сравнивает обычное размещение с максимум
-пятью вариантами упаковки. Для каждого он перебирает те же варианты
-диспетчера. Сначала проверяется схема `--pack`, затем отдельные пары,
-включая перестановки и смещения. Раньше рассматриваются поля, которые
-чаще встречаются в одном методе с учётом весов профиля. При отсутствии
-подходящих границ или конструкторе с аргументами остаётся обычная схема.
-Без `--pack` и `--auto-pack` новая сборка с нуля сохраняет отдельные слоты.
+With the `--auto-pack` flag, the compiler compares the usual placement with a maximum of five packaging options. For each, he goes through the same options of the dispatcher. First, the `--pack` circuit is checked, then the individual pairs, including permutations and offsets, are checked. Previously, fields are considered that are more often found in one method, taking into account the profile weights. In the absence of suitable boundaries or the constructor with arguments, the usual scheme remains. Without the `--pack` and `--auto-pack`, the new build from scratch retains individual slots.
 
-Для измерений нужен закреплённый Anvil из `python3 bench/toolchain.py`.
+To measure, you need a fixed Anvil from `python3 bench/toolchain.py`.
 
 ```sh
 python3 scripts/hence.py build examples/auto/curves/Rate.hence .work/ChosenRate --engine auto --auto-pack
@@ -54,62 +32,30 @@ python3 scripts/hence.py verify examples/auto/curves/Rate.hence .work/ChosenRate
 python3 scripts/test_auto_select.py --linked
 ```
 
-Без `--workload` в профиль входят одно развёртывание и вызовы в порядке
-ABI. Методы без аргументов вызываются один раз, остальные дважды, со
-всеми аргументами сначала 0, затем 1. Для `bool` это `false` и `true`,
-для адреса — адреса 0 и 1. Аргументы конструктора равны 1. Вес каждой
-транзакции равен единице. Если такой сценарий не покрывает обычную работу
-контракта, добавьте к обеим командам `--workload файл.json`. Веса меняют
-оценку стоимости, каждый вызов исполняется один раз.
+Without `--workload`, the profile includes one deployment and calls in order ABI. Methods without arguments are invoked once, the rest twice, with all arguments first 0, then 1. For `bool`, it is `false` and `true`, for addresses 0 and 1. The constructor's argument is 1. The weight of each transaction is equal to one. If such a scenario does not cover the normal operation of the contract, add to both `--workload file.json` commands. Weights change the estimate of cost, each call is executed once.
 
-У каждого кандидата на Anvil Cancun сверяются исходы транзакций, ответы,
-журналы, баланс контракта и декодированные значения полей после каждого
-шага. В отчёте `.work/ChosenRate.gas.json` записаны кандидаты, схемы,
-профиль и фактический `gasUsed`. Побеждает минимальная взвешенная сумма
-с учётом отказов, затем меньший размер runtime и порядок предложения.
-Например, для Rate на стандартном профиле стоимость исходного варианта
-составила 197 095 газа, выбранного — 166 318, включая развёртывание.
-Поиск ограничен числом кандидатов и заданными вызовами.
+Each Anvil Cancun candidate is matched with transaction outcomes, responses, logs, contract balances, and decoded field values after each step. The `.work/ChosenRate.gas.json` report lists candidates, schemas, profiles, and the actual `gasUsed`. The winner is the minimum weighted amount, taking into account the failures, then the smaller runtime size and the order of the offer. For example, for Rate on a standard profile, the cost of the original variant was 197 095 gas, selected 166 318, including deployment. The search is limited to the number of candidates and the given calls.
 
-Итоговые байты проходят обычную независимую проверку Lean. Сборщик
-публикует пакет только после её успеха. Команда `verify --auto-pack`
-также воспроизводит выбор и сверяет отчёт. При обновлении фиксируйте
-раскладку через `--layout-from`, даже если первый пакет получен с
-`--auto-pack`. Изменение частоты чтений может сменить победителя.
+The final bytes are subject to the usual Lean independent verification. The builder publishes the package only after its success. The `verify --auto-pack` command also reproduces the selection and compares the report. When updating, fix the layout via `--layout-from`, even if the first package is received from `--auto-pack`. Changing the frequency of reading can change the winner.
 
-В таблице приведены [результаты теста](../../scripts/test_auto_select.py).
-Каждая ячейка содержит минимальную взвешенную стоимость среди
-диспетчеров для этой группы раскладок.
+The table shows [test results](../../scripts/test_auto_select.py). Each cell contains a minimum weighted cost among dispatchers for this group of layouts.
 
-| Исходник и профиль | Отдельные слоты | Первая пара | Лучшая упаковка |
+| Source and profile | Separate slots | First couple. | Best packaging. |
 |---|---:|---:|---:|
-| Measurements, стандартный | 210 918 | 187 943 | 187 943 |
-| Measurements, одна запись и два чтения с весом 5000 | 232 473 170 | 232 507 372 | 232 507 372 |
-| Sensor, три поля, стандартный | 260 605 | 247 905 | 235 746 |
-| Measurements, границы диапазона и три отказа | 202 975 | 182 183 | 182 183 |
+| Measurements, standard | 210 918 | 187 943 | 187 943 |
+| Measurements: One record and two reads with 5000 weight | 232 473 170 | 232 507 372 | 232 507 372 |
+| Sensor, three fields, standard | 260 605 | 247 905 | 235 746 |
+| Measurements, range limits and three failures | 202 975 | 182 183 | 182 183 |
 
-## Обновление
+## Update
 
-`--layout-from` закрепляет номера занятых слотов, состав пар,
-разрядность и смещение. Перестановка объявлений допустима. Если границы
-новой версии выходят за доступный диапазон, сборка останавливается.
-Изменение границы внутри диапазона всё равно требует доказательства
-совместимости состояний. Для новой версии укажите только
-`--layout-from .work/PackedRate`. Заново искать пары при совместимом
-обновлении нельзя.
+`--layout-from` fixes the numbers of occupied slots, pair composition, bit size and offset. Advertising permutation is permissible. If the boundaries of the new version go beyond the available range, the build stops. Changing the boundary within the range still requires proof of state compatibility. For the new version, specify only `--layout-from .work/PackedRate`. It is impossible to search for pairs again with a compatible update.
 
 ```sh
 python3 scripts/hence.py build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate
 python3 scripts/hence.py upgrade examples/auto/curves/Rate.hence .work/PackedRate RateV2.hence .work/PackedRateV2
 ```
 
-Команда `upgrade` заново проверяет обе программы и переход для всех
-достижимых состояний при неизменных словах хранилища. Механизм смены
-реализации, права администратора и миграция с перекодированием хранилища
-выходят за пределы этого сертификата.
+The `upgrade` command retests both programs and transitions for all achievable states with unchanging store words. The implementation change mechanism, administrator rights, and repository recoding migration go beyond this certificate.
 
-Полный пример обновления с перестановкой полей и добавлением слота
-генерирует `python3 scripts/test_auto_packing.py --linked --gas`. Для
-флага `--gas` понадобится Anvil из `python3 bench/toolchain.py`.
-[Таблица сравнений](../../bench/results/auto_affine/README.md) включает
-как обычную сборку Rate, так и вариант с упаковкой.
+A full example of a field-shifting and slot-addition update generates `python3 scripts/test_auto_packing.py --linked --gas`. The `--gas` flag will need Anvil from `python3 bench/toolchain.py`. The [Table of comparisons](../../bench/results/auto_affine/README.md) includes both a conventional Rate build and a packed variant.

@@ -1,12 +1,8 @@
-# Проверка MarketGuided на другой нагрузке
+# Testing MarketGuided on a different load
 
-Для MarketGuided использован профиль [первых 63 транзакций](../history.jsonl).
-В [новой истории из 117 транзакций](history.jsonl) те же байты сэкономили
-**11 040 газа** относительно MarketShared. Обе сборки потратили одинаковую
-сумму на развёртывание. Из 113 вызовов у MarketGuided дешевле 111, дороже
-два чтения `allowance` по 66 газа каждое.
+MarketGuided uses an [The first 63 transactions](../history.jsonl) profile. [A new history of 117 transactions](history.jsonl) saves **11 040** bytes relative to MarketShared. Both builds spend the same amount on deployment. 113 calls MarketGuided is cheaper than 111, more expensive than two reads `allowance` to 66 gas each.
 
-| Сборка | Четыре развёртывания | 113 вызовов | Всего |
+| Assembly | Four deployments | 113 calls | Totally. |
 |---|---:|---:|---:|
 | MarketShared | 915 405 | 5 402 462 | 6 317 867 |
 | MarketGuided | 915 405 | 5 391 422 | 6 306 827 |
@@ -18,44 +14,27 @@
 | solc m29-t53 | 1 549 830 | 5 471 677 | 7 021 507 |
 | Lithe m01-t01 | 1 144 345 | 5 486 162 | 6 630 507 |
 
-Отрыв MarketGuided от лучшего внешнего результата составил 33 660 газа
-(0,53%) по сумме и 3 666 газа (0,068%) по вызовам. У Solar m08-t13
-все 60 котировок обошлись суммарно на 6 090 газа дешевле, а прямые вызовы
-токенов на 534 дешевле. Расход по методам можно сверить с [квитанциями](gas.tsv).
+The gap MarketGuided from the best external result was 33 660 gas (0.53%) by sum and 3 666 gas (0.068%) by call. Solar m08-t13 all 60 quotes cost 6 090 gas cheaper, and direct calls tokens on 534 cheaper. The cost of the methods can be compared with [receipts](gas.tsv).
 
-| Операции | MarketShared | MarketGuided | Solar m08-t13 |
+| Operations | MarketShared | MarketGuided | Solar m08-t13 |
 |---|---:|---:|---:|
-| 60 котировок | 2 150 028 | 2 148 708 | 2 142 618 |
-| 32 попытки обмена | 1 984 815 | 1 976 829 | 1 983 029 |
-| Инициализация ликвидности и два пополнения | 355 337 | 354 721 | 356 809 |
-| Четыре снятия | 310 476 | 309 556 | 311 558 |
-| 14 прямых вызовов токенов | 601 806 | 601 608 | 601 074 |
+| 60 quotations | 2 150 028 | 2 148 708 | 2 142 618 |
+| 32 Attempts to Exchange | 1 984 815 | 1 976 829 | 1 983 029 |
+| Liquidity initialization and two replenishments | 355 337 | 354 721 | 356 809 |
+| Four withdrawals | 310 476 | 309 556 | 311 558 |
+| 14 Direct Token Calls | 601 806 | 601 608 | 601 074 |
 
-## Условия сравнения
+## Comparison conditions
 
-Выбор [семи внешних пар](settings.tsv) основан на [первой истории](../frontier/README.md).
-Включены четыре пары Solar на общей границе Парето и минимумы по сумме и
-вызовам для solc и Lithe. У Lithe это одна пара. Перед повтором проверяются
-[хеши](inputs.json) образов создания и исполнения всех девяти сборок по
-[исходным результатам](../guided/inputs.json) и [сетке компиляторов](../frontier/inputs.json).
-На новой нагрузке полный перебор настроек не проводился.
+The [seven-fold](settings.tsv) selection is based on the [first](../frontier/README.md). Included are four Solar pairs on the common Pareto boundary and sum and call minima for solc and Lithe. The Lithe has one pair. Before repeating, [hashes](inputs.json) images of the creation and execution of all nine builds on [baseline](../guided/inputs.json) and [compiler](../frontier/inputs.json) are checked. At the new load, a full search of settings was not carried out.
 
-Два участника запрашивают обе котировки перед каждым обменом. Успешны
-12 продаж X и 18 продаж Y. Два завышенных минимума приводят к откату
-после входного списания. Между обменами третье лицо по разрешению пополняет
-резерв X. В конце оба участника забирают остаток ликвидности.
+Two participants request both quotes before each exchange. 12 sales of X and 18 sales of Y. Two inflated lows result in a revert after an input debit. Between exchanges, a third-party authorisation shall replenish the X reserve. At the end, both participants take the remaining liquidity.
 
-Для каждой сборки на отдельной цепочке Anvil Cancun проверяются четыре
-адреса CREATE, пять [ключей разрешений](../../../../examples/fixed/LiquidityInterleave.scope.json),
-ответы, откаты, 93 события, 230 дочерних STATICCALL, 83 дочерних CALL и
-2 499 контрольных чтений состояния. Газ учтён по квитанциям верхнего уровня.
-Котировки отправлены как платные транзакции. Контрольные чтения через
-`eth_call` в расход не входят. Это конечный тест. Для другой смеси операций
-и при бесплатных котировках соотношение затрат может измениться.
+For each build on a separate Anvil Cancun chain, four CREATE addresses, five [permit-key](../../../../examples/fixed/LiquidityInterleave.scope.json) addresses, answers, reverts, 93 events, 230 child STATICCALL, 83 child CALL and 2 499 state control reads are checked. Gas is recorded on top-level receipts. Quotes are sent as paid transactions. Test reads via `eth_call` are not included in the flow rate. It's the final test. For another mix of transactions and free quotes, the cost ratio may change.
 
-## Повтор
+## Repeat
 
-Из корня репозитория на Linux x86-64 выполни
+From the root of the repository on Linux x86-64
 
 ```sh
 python3 -B bench/toolchain.py
@@ -66,7 +45,4 @@ done
 python3 -B bench/project_market_holdout.py .work/MarketShared .work/MarketGuided --check
 ```
 
-Если пакеты и инструменты уже есть, достаточно последней команды.
-Она сверяет метаданные, повторяет историю и побайтно сравнивает четыре
-файла результатов. Для повторной проверки доказательств Lean используй
-`hence.py verify` вместо `build` в том же цикле.
+If you already have packages and tools, the last command is enough. It cross-checks metadata, repeats history, and compares four bytes of results. To re-check the proof Lean, use `hence.py verify` instead of `build` in the same cycle.

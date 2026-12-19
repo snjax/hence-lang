@@ -1,15 +1,15 @@
-# Текущая задача — выпуск компилятора и автопрувера Hence
+# Hence release requirements
 
-Разработчик описывает состояния, инварианты и переходы на декларативном DSL. Общий движок собирает оптимизированный байткод и автоматически проверяет его соответствие исходному описанию. Сертификат должен охватывать размещаемый код и исполняемые байты, включая ABI, ошибки, события и внешние взаимодействия.
+Developers specify state, invariants and transitions in a declarative language. The engine compiles the specification into optimized bytecode and checks it automatically. Certificates must cover creation and runtime bytes, including the ABI, errors, events and external interactions.
 
-## Условия первого релиза
+## Conditions of the first release
 
-- Не менее 80% работы направлять на компилятор и автопрувер. Не более 20% тратить на ручные доказательства и только для диагностики. После выявления причины добавить воспроизводящий тест и исправить общий механизм.
-- Включить cvc5 и Z3 в допустимую доверенную базу. Lean может принимать установленные ими факты как истинные без повторного доказательства в ядре. Для доказательства цели через опровержение проверять, что солвер вернул `unsat` для предпосылок вместе с отрицанием цели. Ответ `unknown`, таймаут и ошибка доказательства не дают.
-- Разрешено использовать нативные вычисления Lean, включая `native_decide`, для ускорения проверок.
-- Отражать фактически использованные доверенные компоненты и допущения в результатах проверки. Охват верификации байткода остаётся полным требованием.
-- Минимизацию доверенной базы и восстановление доказательств солверов в ядре перенести на этап **после первого релиза**.
+- Spend at least 80% of the work on the compiler and automated prover. Limit manual proofs to 20% and use them only for diagnosis. Once the cause is known, add a regression test and fix the general mechanism.
+- Allow cvc5 and Z3 in the trusted computing base. Lean may accept facts established by those solvers without reconstructing their proofs in the kernel. To prove a goal by refutation, require an `unsat` result for the premises together with the negated goal. An `unknown` result, timeout or error establishes nothing.
+- Allow native Lean computation, including `native_decide`, to speed up checks.
+- Report the trusted components and assumptions actually used. Full verification of the bytecode remains a requirement.
+- Defer minimizing the trusted computing base and reconstructing solver proofs in the kernel until **after the first release**.
 
-## Проверка готовности
+## Release criteria
 
-Проверять переносимость на новых контрактах и изменениях DSL без индивидуальных доказательств. Сравнивать расход газа при развёртывании и вызовах с solc, Solar и Lithe. Проверить работу с внешними контрактами по ABI, по принятому предположению и по сертификату байткода, с отдельными и встроенными библиотеками, обновлениями с доказанной миграцией и защитой от наблюдения промежуточных состояний. Явно описывать разрешённые повторные вызовы. Для оценки зрелости полностью верифицировать несколько крупных протоколов DeFi.
+Test the engine on fresh contracts and DSL changes without contract-specific proofs. Compare deployment and call gas with solc, Solar and Lithe. Test external contracts using the ABI alone, explicit behavioral assumptions and verified bytecode. Cover inline and separately deployed libraries, upgrades with proven migrations and protection against observing intermediate states. Specify permitted reentrancy explicitly. Assess maturity through complete verification of several major DeFi protocols.

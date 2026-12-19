@@ -1,28 +1,28 @@
-> Архив первой редакции. Актуальные требования собраны в [основном документе](ARCHITECTURE.md).
+> Archived first draft. See the [current architecture](ARCHITECTURE.md) for the latest requirements.
 
-# Hence · проект архитектуры
+# Original architecture proposal
 
-Цель — по короткому описанию допустимого поведения получить байткод EVM и проверяемое в Lean доказательство для конкретных байтов. Это предложение для обсуждения. Для ERC‑20 уже есть [работающий прототип DSL](experiment/FixedToken.lean) и [доказательство для конкретных байтов](experiment/token/Certified.lean). Общий компилятор и остальные разделы ниже остаются проектом.
+The goal is to produce EVM bytecode and a Lean proof about those exact bytes from a concise description of allowed behavior. At the time of this draft, ERC-20 had a [DSL prototype](experiment/FixedToken.lean) and a [bytecode proof](experiment/token/Certified.lean). The general compiler and the remaining sections were proposals.
 
-## Три артефакта
+## Three artifacts
 
-| Артефакт | Кто задаёт | Что в нём зафиксировано |
+| Artifact | Who's asking? | What's in it? |
 |---|---|---|
-| S · спецификация | Инженер и импортированные библиотеки | Наблюдаемые результаты, обязательные условия успеха, допустимые ошибки, инварианты, предположения о среде |
-| M · реализация | Генератор и LLM | Конкретный алгоритм, округление, порядок эффектов и вызовов, диапазоны промежуточных значений |
-| B · байткод | Низкоуровневый генератор и оптимизатор | Представление данных, стек, память, storage, ABI, точные байты создания и исполнения |
+| S · specification | Engineer and imported libraries | Observable results, prerequisites for success, allowable errors, invariants, assumptions about the environment |
+| M. | Generator and LLM | Specific algorithm, rounding, order of effects and calls, ranges of intermediate values |
+| B · bytecode | Low-level generator and optimizer | Data representation, stack, memory, storage, ABI, exact bytes of creation and execution |
 
-Сначала доказываем, что M удовлетворяет S. Потом доказываем, что B реализует M при заданном соответствии абстрактного состояния физическому. Итоговая теорема связывает B непосредственно с S. Такое разделение позволяет менять алгоритм, не переписывая спецификацию, и менять допуск, не касаясь доказательства машинной арифметики.
+First, we prove that M satisfies S. Then we prove that B realizes M when the abstract state corresponds to the physical state. The resulting theorem connects B directly to S. This division allows you to change the algorithm without rewriting the specification, and change the tolerance without touching the proof of machine arithmetic.
 
-## Язык и Lean
+## Language and Lean
 
-Первый вариант — встроенный язык в файлах Lean 4. Макросы сокращают запись. [Обработчик команд Lean](https://lean-lang.org/doc/reference/latest/Notations-and-Macros/Elaborators/) разрешает имена и импорты, проверяет типы и строит типизированное дерево спецификации. У дерева одно определение смысла в Lean. Из него получаем отношение между входным состоянием, вызовом, наблюдаемыми действиями, исходом и выходным состоянием. Представление для SMT выводится из целей Lean.
+The first option is the built-in language in the Lean 4 files. Macros are cutting down the record. [Lean command handler](https://lean-lang.org/doc/reference/latest/Notations-and-Macros/Elaborators/) allows names and imports, checks types, and builds a typed specification tree. Trees have one definition of meaning in Lean. From it we obtain the relation between the input state, the call, the observed actions, the outcome and the output state. The representation for SMT is derived from the objectives of Lean.
 
-## Связь объектов и ABI
+## Communication of objects and ABI
 
-У контракта один источник поведения. В [эксперименте с ERC‑20](experiment/FixedToken.lean) это блок `contract FixedToken implements ABI.Token`. Интерфейс импортируется [из JSON ABI](experiment/erc20/abi.json). Аргументы связываются по позиции. Полный набор объявлений, сигнатуры, обработку событий и ошибок проверяет Lean. В таблицу методов входят только объявления `external`.
+The contract has one source of conduct. In [experiment with ERC-20](experiment/FixedToken.lean), it's block `contract FixedToken implements ABI.Token`. The interface is imported by [JSON ABI](experiment/erc20/abi.json). Arguments are linked by position. The full set of ads, signatures, event and error handling checks Lean. The method table includes only `external` declarations.
 
-`relation limit(Account, Account): Nat` задаёт изменяемую величину для пары счетов. `transition move(...)` задаёт ограничения на изменение состояния. Внутренний переход может возвращать число. При `let x = f(...)` его ограничения присоединяются один раз, а `x` можно использовать в нескольких формулах. В левой части присваивания допустимы поля сущностей и значения отношений.
+`relation limit(Account, Account): Nat` specifies a variable value for a pair of accounts. `transition move(...)` sets limits on the change of state. An internal transition can return a number. With `let x = f(...)`, its limitations are attached once, and `x` can be used in several formulas. On the left side of the assignment, entity fields and relationship values are permissible.
 
 ```lean
 external transfer(to: Account, value: Nat) {
@@ -33,122 +33,122 @@ external transfer(to: Account, value: Nat) {
 }
 ```
 
-`move` связывает счета одновременно двумя ограничениями `src.balance = ?` и `dst.balance += value`. Инвариант `sum(Account.balance) = supply` действует на все методы. [Семантика и пример перевода себе](experiment/README.md#как-читать-спецификацию) показывают, почему неизвестный остаток должен быть натуральным числом.
+`move` binds the invoices together by the two limitations of `src.balance = ?` and `dst.balance += value`. Invariant `sum(Account.balance) = supply` acts on all methods. [Semantics and an Example of Self-Translation](experiment/README.md#how-to-read-the-specification) shows why an unknown remainder must be a natural number.
 
-### Два направления одного интерфейса
+### Two Directions of the Same Interface
 
-В Lean у каждого публичного типа есть математический тип, тип в ABI и отношение между значениями. Здесь `σ` обозначает состояние конкретного экземпляра контракта, а `w` — уже декодированное значение ABI.
+In Lean, every public type has a mathematical type, a type in ABI, and a relationship between values. Here, `σ` represents the state of a particular instance of a contract, and `w` represents the already decoded value of ABI.
 
 ```text
 Rep Account σ w a  ⇔  a ∈ σ.accounts ∧ a.owner = w
 Rep Nat     σ w n  ⇔  w.toNat = n
 ```
 
-У FixedToken для каждого адреса есть ровно один логический аккаунт. Адрес служит ключом. При создании все поля и отношения читаются как нули. Нулевое состояние также задаёт базу уравнений конструктора, в том числе для неупомянутых ключей. Пропущенный конструктор эквивалентен пустому. После применения ограничений должен выполняться инвариант. При последующих вызовах сохраняются все неупомянутые значения. [Общие теоремы Lean](experiment/ProtocolCore.lean) охватывают произвольные ключи. Физически инициализировать все адреса не требуется.
+FixedToken has exactly one logical account for each address. The address serves as the key. When created, all fields and relationships are read as zeros. The zero state also provides the basis of constructor equations, including for unmentioned keys. A missing constructor is equivalent to a blank one. After the restrictions are applied, the invariant must be implemented. In subsequent calls, all unmentioned values are retained. [General Lean theorems](experiment/ProtocolCore.lean) covers arbitrary keys. Physically initializing all addresses is not required.
 
-Для другого проекта с частичным поиском необходимо задать поведение при отсутствии объекта. Произвольный аргумент типа address не становится аккаунтом. Роль задаёт тип конкретного параметра. Обычный JSON ABI типы ролей теряет, поэтому при его импорте недостающие связи с моделью задаются один раз в адаптере.
+For another project with partial search, you need to set the behavior in the absence of the object. An arbitrary argument like an address does not become an account. The role specifies the type of a particular parameter. The regular JSON ABI loses role types, so when it is imported, the missing links to the model are set once in the adapter.
 
-На входе требуется доказать однозначное разрешение ссылки или предусмотренную ошибку. На выходе нужно доказать представимость значения. Например, из границы общей эмиссии и неотрицательности можно вывести, что баланс помещается в uint256. Молчаливое усечение запрещено. Локальная арифметика остаётся математической.
+At the entry, you need to prove the unambiguous allowance of the link or the intended error. At the exit, you need to prove the conceivability of the value. For example, from the boundary between total emission and non-negative, it can be deduced that the balance is placed in uint256. Silent truncation is forbidden. Local arithmetic remains mathematical.
 
-| Публичное объявление | Обязательство для байткода |
+| Public announcement | Obligation for bytecode |
 |---|---|
-| `transfer` | Селектор `0xa9059cbb`, вход `(address,uint256)`, разрешение адреса в Account текущего экземпляра, результат ABI bool |
-| `balanceOf` | Селектор `0x70a08231`, вход `(address)`, результат ABI uint256. Отсутствие изменений доказывается и при обычном входящем CALL |
-| `Transfer` | topic0 равен keccak256 от `Transfer(address,address,uint256)`. В следующих двух topics закодированы адреса владельцев, в data — сумма |
-| `ERC20InsufficientBalance` | Данные REVERT начинаются с `0xe450d38c`, затем следуют адрес, доступный баланс и требуемая сумма |
+| `transfer` | `0xa9059cbb` selector, `(address,uint256)` input, address allowance in the Account of the current instance, result ABI bool |
+| `balanceOf` | Selector `0x70a08231`, input `(address)`, result ABI uint256. No change is proved with the usual incoming CALL. |
+| `Transfer` | topic0 is equal to keccak256 from `Transfer(address,address,uint256)`. The following two topics encode the owners' addresses, the data is the sum of the data. |
+| `ERC20InsufficientBalance` | REVERT data starts with `0xe450d38c`, followed by address, available balance and required amount |
 
-Селекторы и расположение полей следуют из [правил ABI](https://docs.soliditylang.org/en/latest/abi-spec.html). Сигнатура ошибки взята из [ERC-6093](https://eips.ethereum.org/EIPS/eip-6093). Для событий проверяется соответствие лога математическим значениям. Обратимость всех полей не требуется, поскольку некоторые индексированные значения представлены только хешем.
+Selectors and field locations follow from [rule ABI](https://docs.soliditylang.org/en/latest/abi-spec.html). The error signature is taken from [ERC-6093](https://eips.ethereum.org/EIPS/eip-6093). For events, the compliance of the log with mathematical values is checked. Reversibility of all fields is not required, since some indexed values are represented only by a hash.
 
-Для исходящих вызовов в будущем предлагается типизированная ссылка `asset: Token`. Пусть адрес вызываемого контракта равен `asset.address`, а `recipient` — адрес владельца в его системе аккаунтов. Фрагменты вызовов выглядят так.
+For outbound calls in the future, we're going to suggest a typed `asset: Token` link, let the contract address be `asset.address` and `recipient` be the owner's address in his account system, and the call fragments look like this.
 
 ```text
 let amount = asset.balanceOf(this.address)
 let ok = asset.transfer(recipient, value)
 ```
 
-Первый вызов формирует STATICCALL, второй — CALL. Клиент передаёт ключи. Объекты разрешаются в состоянии получателя. В трассе проверяются адрес назначения, вид вызова, значение, calldata, допустимые вложенные вызовы, возврат либо отказ. Внешний вызов самого себя через `this.transfer(...)` создаёт новый контекст. Локальная ссылка на математическое определение обходится без ABI.
+The first call is STATICCALL, the second is CALL. The client is handing over the keys. Objects are allowed in the state of the recipient. The route checks the destination address, type of call, value, calldata, allowable enclosed calls, return or revert. Calling yourself externally through the `this.transfer(...)` creates a new context. A local reference to a mathematical definition does not have ABI.
 
-Успешный возврат false, известная ошибка, произвольный отказ и некорректный ответ — разные исходы. [ERC-20](https://eips.ethereum.org/EIPS/eip-20) прямо требует учитывать false. Распознавание данных ошибки не устанавливает её источник. Интерфейс определяет формат наблюдения. Гарантии изменения чужих балансов требуют отдельной спецификации поведения и доказательства или явного предположения о вызываемом контракте.
+A successful false return, a known error, an arbitrary revert, and an incorrect response are different outcomes. The [ERC-20](https://eips.ethereum.org/EIPS/eip-20) is clearly a false one to consider. Recognition of the error data does not identify its source. The interface defines the format of the observation. Guarantees of changing someone else’s balance sheets require a separate specification of conduct and proof or an explicit assumption about the contract being called.
 
-### Семантика тела действия
+### Semantics of the action body
 
-* `let` именует входное значение поля или ссылку на объект. Такая привязка не требует отдельной ячейки EVM.
-* `=` выбирает базу, `= ?` оставляет её неизвестной. Все `+=` и `-=` для одной ячейки суммируются в единственном уравнении. Для совпадающих счетов действует то же правило.
-* Для локальных эффектов действует правило сохранения всех остальных полей. Разрешённые изменения при внешнем вызове описываются отдельно.
-* У создания и у вызова разные контексты. У каждого вложенного вызова свой контекст, включая внешний вызов самого себя. Внутренняя функция наследует текущий контекст.
+* `let` refers to the input value of a field or reference to an object, and this binding does not require a separate EVM cell.
+* `=` selects a base, `= ?` leaves it unknown. `+=` and `-=` for a single cell are summed up in a single equation. The same rule applies for matching accounts.
+* For local effects, there is a rule of saving all other fields, and allowed changes in external calls are described separately.
+* The creation and the call have different contexts. Each nested call has its own context, including the external call of itself. The internal function inherits the current context.
 
-Инвариант может участвовать в определении результата. Поэтому отдельно доказываем, что на разрешённых входах решение существует. Для токена оно единственно. Если условия противоречат друг другу, это обязательство останется недоказанным. Генератору запрещено скрывать противоречие произвольным отказом.
+Invariant can be involved in determining the outcome. Therefore, we separately prove that there is a solution at the allowed entry points. It's the only token. If the conditions contradict each other, the obligation will remain unproven. The generator is forbidden to hide the contradiction by arbitrary revert.
 
-## Как задавать точность
+## How to set accuracy
 
-Пусть z — наблюдаемый результат и u — точка на идеальной поверхности. В этом проекте предлагается считать относительную погрешность от идеального значения. Для всех координат и связанных уравнений нужен единый свидетель u.
+Let z be the observable result and u be the point on the ideal surface. In this draft, it is proposed to consider the relative error from the ideal value. For all coordinates and related equations, a single witness u is needed.
 
 ```text
 ∃ u,  F(u) = D  ∧  ∀ i, |z[i] − u[i]| ≤ δ[i] + ε[i] · |u[i]|
 ```
 
-У точных координат оба допуска нулевые. Уравнение балансов, выплаты, минимально допустимый выход и направление округления задаются отдельно. Иначе оптимизатор сможет выбрать любой экономически допустимый по формуле край интервала. Если допуск относится к одному обмену, сохранение глобальной границы ошибки после серии обменов требует отдельной теоремы.
+The exact coordinates have both tolerances zero. The balance equation, payouts, minimum allowable output and rounding direction are set separately. Otherwise, the optimizer will be able to choose any economically permissible edge of the interval according to the formula. If the tolerance refers to a single exchange, maintaining the global error boundary after a series of exchanges requires a separate theorem.
 
-В [спецификации 3pool](experiment/full/Spec.lean) для выходного резерва выбраны `δ = 4` нормализованные единицы и `ε = 10⁻¹⁸`. Входной и третий резервы точны. Есть два разных доказательства. [Проверка двух точек](experiment/full/Path.lean) позволяет принять результат метода Ньютона, если он проходит проверку, и откатить вычисление при нарушении границ. [Отдельный модуль двоичного поиска](experiment/full/Solution.lean) гарантированно возвращает допустимый результат на [заданной области](experiment/full/Reachable.lean). Для него получена [оценка отклонения выплаты](experiment/full/Ideal.lean) от идеальной кривой через исходные резервы. Стоимость и ограничения обеих реализаций приведены в [отчёте](experiment/full/README.md).
+In [3pool specification](experiment/full/Spec.lean), `δ = 4` normalized units and `ε = 10⁻¹⁸` are selected for the output reserve. Input and third reserves are accurate. There are two different evidences. [Two-point checks](experiment/full/Path.lean) allows you to take the result of Newton's method, if it passes the test, and roll back the calculation when the boundaries are violated. [A separate binary search module](experiment/full/Solution.lean) is guaranteed to return the acceptable result to [given](experiment/full/Reachable.lean). For it, [dismissal](experiment/full/Ideal.lean) is obtained from the ideal curve through the initial reserves. The cost and limitations of both implementations are listed in [report](experiment/full/README.md).
 
-В [примере с пулом](examples/PoolRounding.lean) заданы точные x > 0 и число долей s. Идеальный резерв равен s²/x. Для округления вверх с абсолютным допуском δ требование эквивалентно
+In [pool-like](examples/PoolRounding.lean), the exact x > 0 and the number of shares s are given. The ideal reserve is s²/x. For rounding up with an absolute tolerance δ, the requirement is equivalent.
 
 ```text
 s² ≤ x · y ≤ s² + x · δ
 ```
 
-При δ = 1 подходят и `ceil(s²/x)`, и `floor(s²/x) + 1`. Для x = 2, s = 2 второй вариант оставляет 3 вместо точных 2. Строгая граница ошибки < 1 исключает его. Этот пример касается одной координаты условного пула без комиссии. Он не моделирует протокол целиком.
+At δ = 1, both `ceil(s²/x)` and `floor(s²/x) + 1` are suitable. For x = 2, s = 2, the second option leaves 3 instead of the exact 2. A strict error boundary of <1 excludes it. This example concerns one co-ordinate of a contingent pool without fee. He doesn't model the whole protocol.
 
-## Генерация и оптимизация
+## Generation and optimization
 
-В [эксперименте с промежуточным слоем](experiment/ir/README.md) проверена часть этой схемы для Uniswap V1 и Curve 3pool. Выбранный алгоритм задаёт вычисление и продолжение, которое получает его результат. Блок нижнего уровня задаёт изменение стека и адрес выхода при ошибке. [Правило композиции](experiment/ir/Blocks.lean) позволяет один раз доказать поведение машинного блока для произвольного продолжения. [Пример в Curve](experiment/ir/Chain.lean) связывает это правило с конкретными 36 байтами внутри цикла. На уровне протокола [правило цены V1](experiment/ir/Rules.lean) одинаково применимо к обмену в одном пуле и к первому шагу маршрута.
+In [intermediate-layer](experiment/ir/README.md), a portion of this circuit is tested for the Uniswap V1 and Curve 3pool. The selected algorithm specifies the calculation and the continuation that receives its result. The lower-level block sets the stack change and exit address when an error occurs. [Rule of composition](experiment/ir/Blocks.lean) allows you to once prove the behavior of the machine unit for arbitrary continuation. [Example in Curve](experiment/ir/Chain.lean) relates this rule to specific 36 bytes within the loop. At the protocol level, [price-rule](experiment/ir/Rules.lean) is equally applicable to exchanges in a single pool and to the first step of a route.
 
-Генератор плана использует уже оптимизированные входы Yul и Vyper. Lean собирает код из планов и [проверяет равенство](experiment/ir/Images.lean) четырёх образов прежним оптимизированным версиям. Стоимость сохранилась. Общую теорему ограничивают полнота модели внешних эффектов и требования к точности. В частности, [проверенная котировка Curve](experiment/ir/Skew.lean) исключает единичный допуск при любом общем целом `D` для двух точек.
+The plan generator uses already optimized inputs Yul and Vyper. Lean collects code from the plans and [testify](experiment/ir/Images.lean) of the four images from the previously optimized versions. The cost has been maintained. The general theorem is limited by the completeness of the external effects model and the requirements for accuracy. In particular, [verified quote Curve](experiment/ir/Skew.lean) excludes a unit tolerance for any total of `D` for two points.
 
-1. Библиотека предлагает реализации и доказанные леммы для типовых операций, например округления частного произведения. Генератор подставляет параметры. LLM предлагает варианты для оставшихся целей и их доказательства.
-2. Исполнимый план M содержит именованные временные значения, ветвления и явно упорядоченные эффекты. Чистые вычисления можно переставлять в пределах доказанных зависимостей. Внешние вызовы требуют отдельного обоснования порядка.
-3. Для первого генератора предлагается [Blanc](https://github.com/skbaek/blanc) поверх [Jaune](https://github.com/skbaek/jaune). У Blanc есть структурированная запись низкоуровневых программ и теорема о связи исполнения поддерживаемых программ с полученными байтами. Сопоставление нашей модели с Blanc, завершение, ошибки и создание контракта требуют своих доказательств. [Границы модели](https://github.com/skbaek/blanc/blob/main/SECURITY.md) входят в условия итоговой теоремы.
-4. [Yul](https://docs.soliditylang.org/en/latest/yul.html) и закреплённая версия solc дают альтернативные байты для сравнения. При таком пути проверяем результат компиляции. Для каждого кандидата важны байты после всех оптимизаций, подстановок и линковки.
-5. Дешёвые проверки и измерения отбрасывают слабые варианты. Из кандидатов с полным доказательством выбираем лучший по объявленной метрике. Для минимизации числа исполненных инструкций фиксируем сценарии и их веса, отдельно показываем газ, худший случай в заданных пределах и размер кода. Минимум среди проверенных вариантов не гарантирует глобального оптимума.
+1. The library offers implementations and proven lemmas for typical operations, such as rounding a particular work. The generator substitutes parameters. LLM offers options for the remaining purposes and their proof.
+2. The executable plan M contains named time values, branching, and clearly ordered effects. Pure calculations can be rearranged within proven dependencies. External calls require a separate rationale for order.
+3. For the first generator, [Blanc](https://github.com/skbaek/blanc) is offered on top of [Jaune](https://github.com/skbaek/jaune). Blanc has a structured record of low-level programs and a theorem about the relationship between the execution of supported programs and the received bytes. Comparing our model to Blanc, completing, making mistakes and creating a contract requires proof. [The boundaries of the model](https://github.com/skbaek/blanc/blob/main/SECURITY.md) is part of the final theorem.
+4. [Yul](https://docs.soliditylang.org/en/latest/yul.html) and the fixed version of solc provide alternate bytes for comparison, and in this way, we check the compilation result, and for each candidate, bytes are important after all the optimizations, substitutions and linking.
+5. Cheap checks and measurements discard weak options. From candidates with full proof, choose the best according to the declared metric. To minimize the number of executed instructions, we record scenarios and their weights, separately show gas, the worst case within the specified limits and the size of the code. A minimum of proven options does not guarantee a global optimum.
 
-Для Curve основная работа библиотеки — доказать границы приближения корня, диапазон всех промежуточных значений и число итераций. Можно использовать доказанную оценку остатка уравнения, если из неё выведена требуемая ошибка координаты. Малый остаток сам по себе такой оценки не даёт.
+For Curve, the library’s main job is to prove the root approximation boundaries, the range of all intermediate values, and the number of iterations. A proven estimate of the remainder of the equation can be used if the required coordinate error is derived from it. A small balance does not give such an estimate by itself.
 
-## Что проверять
+## What to check
 
-Пусть R связывает абстрактное состояние a с миром EVM w. Для каждого допустимого входа и каждой разрешённой истории ответов внешних контрактов нужны следующие результаты.
+Let R link the abstract state a to the world EVM w. For each valid input and each allowed history of external contract responses, the following results are required.
 
-| Свойство | Обязательство |
+| Properties. | Obligation |
 |---|---|
-| Начало | После успешного создания установлены нужные байты и параметры, выполнены R и начальные инварианты. Условия успеха и отказа конструктора тоже проверены |
-| Спецификация | Каждый разрешённый переход сохраняет объявленные инварианты. На входах с обязательным успехом существует допустимый результат |
-| Реализация | Выбранный алгоритм возвращает такой результат. Доказаны точность, завершение, границы значений, соответствие математических операций машинным |
-| Внешняя граница | Для точных байтов доказаны диспетчеризация, декодирование, кодирование результата, логи, данные ошибок, откат и сохранение остальных полей. При новом состоянии снова выполнено R |
-| Прогресс | Когда требуется успех и выполнены предположения о внешних ответах, существует обоснованная граница газа, при которой вызов успешно завершается. При необходимости граница должна уложиться в бюджет проекта |
+| Beginning | After successful creation, the right bytes and parameters are set, R and initial invariants are executed. |
+| Specification | Each allowed transition saves declared invariants. At the inputs, with mandatory success, there is a valid result. |
+| Implementation | The algorithm that you select returns that result, and you've proven accuracy, completion, value boundaries, mathematical operations matching machine operations. |
+| External boundary | For precise bytes, scheduling, decoding, result encoding, logs, error data, revert and saving the remaining fields have been proven. |
+| Progress | When success is required and assumptions about external responses are fulfilled, there is a reasonable boundary of gas at which the call is successfully completed. |
 
-Последний пункт исключает программу, которая всегда отказывает или исчерпывает газ. Например, [EquiVM](https://github.com/argotorg/EquiVM) предлагает полезный образец связи байткода с более высоким уровнем, включая создание контракта. В описанной там теореме для ERC-20 при исчерпании газа поведение спецификации не ограничено. Одной такой теоремы для прогресса мало. Для итоговой проверки стоит выбрать одну модель EVM и закрепить её версию и форк.
+The last clause excludes a program that always fails or exhausts the gas. For example, [EquiVM](https://github.com/argotorg/EquiVM) offers a useful example of higher-level bytecode communication, including contract creation. In the ERC-20 theorem described therein, the behavior of the specification is not limited when the gas is exhausted. One such theorem is not enough for progress. For the final check, you should choose one model EVM and fix its version and fork.
 
-Во время передачи управления вовне проверяем допустимые наблюдения для вложенных вызовов, в том числе чтений. Например, можно требовать, чтобы все доступные котировки во время конкретного обмена соответствовали одному согласованному состоянию резервов и долей, либо явно задать отказ. Отдельные результаты отдельных чтений могут быть корректны и при этом противоречить друг другу. Модель должна охватывать всю разрешённую историю наблюдений. Предположения о поведении внешнего токена, доступном газе и отсутствии коллизий используемых ключей хранилища указываются в условиях, если доказательство от них зависит.
+During the control transfer outside, we check the permissible observations for enclosed calls, including reads. For example, you can require that all available quotes during a particular exchange correspond to one agreed state of reserves and shares, or explicitly give a revert. Individual results of individual reads can be correct and contradict each other. The model should cover the entire permitted observational history. Assumptions about the behavior of the external token, the available gas and the absence of collisions of the used storage keys are indicated in the conditions, if the proof depends on them.
 
-### Решатели
+### Decisives
 
-* Z3 предлагается использовать для быстрого отсева кандидатов и проверки небольших формул. Найденный контрпример воспроизводим на исходной модели. [Экспорт доказательств Z3 в Lean](https://github.com/Z3Prover/z3/blob/master/lean/README.md) пока охватывает часть правил.
-* [Lean-SMT](https://github.com/ufmg-smite/lean-smt) переводит цель в SMT и восстанавливает доказательство cvc5 в Lean. В первую очередь это полезно для линейной арифметики и неинтерпретируемых функций. Для битовых векторов поддержка экспериментальная. Оставшиеся цели нужно закрыть отдельно.
-* Деление, нелинейные инварианты и ошибки округления выгодно выносить в параметрические леммы библиотеки. Для конечных слов отдельно проверяем соответствие математике, включая случаи, где промежуточное произведение требует больше 256 бит.
+* Z3 is proposed to be used for quick screening of candidates and testing of small formulas. The counterexample found is reproduced on the original model. [Export of Z3 proof to Lean](https://github.com/Z3Prover/z3/blob/master/lean/README.md) covers part of the rules so far.
+* [Lean-SMT](https://github.com/ufmg-smite/lean-smt) translates the target to SMT and restores the cvc5 proof to Lean. This is especially useful for linear arithmetic and uninterpreted functions. For bit vectors, support is experimental. The remaining targets should be closed separately.
+* Division, nonlinear invariants, and rounding errors are advantageously carried out in the parametric lemmas of the library. For the end words, we separately check the compliance with mathematics, including cases where the intermediate product requires more than 256 bits.
 
-Генератору выдаётся зафиксированное утверждение. При приёмке сверяем само утверждение, байты, гипотезы, зависимости и [аксиомы доказательства](https://lean-lang.org/doc/reference/latest/ValidatingProofs/). Одного ответа unsat недостаточно. Тайм-аут или unknown оставляют цель открытой. Пользователь должен видеть развёрнутую спецификацию и предположения, поскольку ядро Lean проверяет именно полученную формулу.
+The generator is given a fixed approval. When receiving, we verify the statement itself, bytes, hypotheses, dependencies and [proof-of-fact](https://lean-lang.org/doc/reference/latest/ValidatingProofs/). One unsat answer is not enough. A timeout or unknown leaves the target open. The user should see the expanded specification and assumptions, as the Lean kernel checks the resulting formula.
 
-## Повторная сборка
+## Rebuild
 
-Храним граф зависимостей отдельных определений и теорем. Для каждого узла учитываем его нормализованное утверждение, предположения, использованные определения и версии инструментов. Байты, ABI, раскладка storage и форк входят в зависимости там, где от них зависит вывод.
+Keep the dependency graph of individual definitions and theorems. For each node, take into account its normalized statement, assumptions, definitions used, and tool versions. Bytes, ABI, storage layout and fork are included depending on the output.
 
-1. Сравнить спецификации после раскрытия импортов. Вывести изменения входов, обязательного успеха, разрешённых исходов и наблюдений.
-2. Проверить, следует ли новое требование из старого. Например, для прежних входов и неизменного обязательного успеха достаточно включения старого множества результатов в новое. Сохранить прежние байты и составить доказательства.
-3. Если включения нет, проверить прежнюю M под новыми условиями. Более сильная лемма об алгоритме может уже быть в библиотеке. При новых допустимых входах проверить покрытие и границы арифметики.
-4. Менять только затронутую реализацию, если это необходимо. После новой линковки заново связать доказательства с точными байтами всего контракта. Правки селекторов и раскладки могут затронуть много функций. Для обновления с сохранением состояния нужно доказать совместимость хранения или корректность миграции.
-5. Дать отдельный режим повторной оптимизации. Расширение допуска даёт новые возможности, хотя старый байткод уже может подходить. Новое доказательство само по себе ничего не меняет в развёрнутом контракте.
+1. Compare specifications after import disclosures, infer changes in inputs, mandatory success, permitted outcomes, and observations.
+2. Check to see if the new requirement follows from the old one. For example, for the old inputs and the permanent obligatory success, it is sufficient to include the old set of results in the new. Save the previous bytes and make proof.
+3. If you don't turn on, check the old M under the new conditions. A stronger lemma about the algorithm may already be in the library. At new valid inputs, check the coverage and the boundaries of arithmetic.
+4. Change only the affected implementation, if necessary. After a new link, re-link the proof to the exact bytes of the entire contract. Selector edits and layouts can affect many functions. To update with state preservation, you need to prove the compatibility of storage or correct migration.
+5. Separate re-optimization modes. Expanding the security clearance gives you new capabilities, although the old bytecode may already fit. The new proof alone doesn't change anything in the expanded contract.
 
-## Первая проверка проекта
+## First inspection of the project
 
-В [PoolRounding.lean](examples/PoolRounding.lean) проверены семь теорем об округлении. Из корня проекта на Lean 4.36.0 достаточно выполнить `lean examples/PoolRounding.lean`. Внешние пакеты не нужны. Пример не измеряет скорость SMT или повторной сборки.
+In [PoolRounding.lean](examples/PoolRounding.lean), seven rounding theorems have been tested. From the root of the project on Lean, 4.36.0, it is enough to run `lean examples/PoolRounding.lean`. No external packages are needed. The example does not measure the speed of SMT or rebuild.
 
-Следующий эксперимент — повторить путь [от декларации токена до байтов](experiment/token/README.md) для вычисления котировки с двумя вариантами округления. Сравнить время полной и повторной проверки, число заново построенных доказательств, исполненные инструкции и газ на одинаковых сценариях. Взаимодействия нескольких контрактов потребуют отдельного эксперимента с вложенными вызовами.
+The next experiment is to repeat the [token declaration to bytes](experiment/token/README.md) path to calculate a quote with two rounding options. Compare the time of full and repeated verification, the number of newly constructed proof, the instructions executed and the gas in the same scenarios. Interactions between multiple contracts will require a separate experiment with nested calls.

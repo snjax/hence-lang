@@ -1,16 +1,10 @@
-# Таблица переходов для локального токена
+# Transition table for local token
 
-[MarketPacked](../../../../examples/fixed/MarketPacked.json) включает
-`"optimization": "auto-packed"`. Этот профиль расширяет поиск раскладки
-[MarketMemory](../memory/README.md). Для [MarketPackedTopic](../../../../examples/fixed/MarketPackedTopic.json)
-используется компактный клиент MemoryTopic и `providers.packedEntry`.
-В каждой паре байты клиента и прогноз вызовов одинаковы. Обе истории
-были доступны при разработке. Прогноз использует только первую, включая
-вложенные вызовы. Во второй исполняются те же байты.
+[MarketPacked](../../../../examples/fixed/MarketPacked.json) includes `"optimization": "auto-packed"`. This profile extends the search for the [MarketMemory](../memory/README.md) layout. [MarketPackedTopic](../../../../examples/fixed/MarketPackedTopic.json) uses the compact client MemoryTopic and `providers.packedEntry`. In each pair, client bytes and call forecast are the same. Both histories were available during development. Forecast uses only the former, including nested calls. In the second, the same bytes are executed.
 
-## Цена на Cancun
+## Price for Cancun
 
-| Образ | Deploy четырёх ролей | Вызовы 1 | Сумма 1 | Вызовы 2 | Сумма 2 |
+| Image | Deploy's four-star roles | Calls 1 | Amount 1 | Calls 2 | Amount 2 |
 |---|---:|---:|---:|---:|---:|
 | MarketMemory | 911067 | 2831441 | 3742508 | 5380554 | 6291621 |
 | MarketPacked | 907827 | 2831594 | 3739421 | 5383734 | 6291561 |
@@ -20,65 +14,33 @@
 | solc m29-t53 | 1549830 | 2869059 | 4418889 | 5471677 | 7021507 |
 | Lithe m01-t01 | 1144345 | 2867241 | 4011586 | 5486162 | 6630507 |
 
-Runtime токена сократился с 435 до 430 байт, код создания с 479 до 474.
-За три развёртывания сэкономлено 3240 газа. Вызовы [Packed](gas.tsv)
-подорожали на 153 газа в первой истории и на 3180 [во второй](../holdout/packed/gas.tsv).
-Итоговая экономия составила 3087 и 60 газа. У [PackedTopic](../packed-topic/gas.tsv)
-и [его второй серии](../holdout/packed-topic/gas.tsv) экономия с учётом
-развёртывания составила 3086 и 81 газа. В обоих сравнениях с Memory
-дешевле стали 23 из 63 и 18 из 117 квитанций, дороже 29 и 98.
-При повторении второй нагрузки на уже развёрнутом проекте выгоднее Memory.
+The runtime token has shrunk from 435 to 430 bytes, creating code from 479 to 474. For three deployments, 3240 gas was saved. The [Packed](gas.tsv)'s calls went up in price on the 153 gas in the first history and on the 3180 [second](../holdout/packed/gas.tsv). The resulting savings were 3087 and 60 gas. The [PackedTopic](../packed-topic/gas.tsv) and [second series](../holdout/packed-topic/gas.tsv) had deployment savings of 3086 and 81 gas. In both comparisons with Memory, 23 from 63 and 18 from 117 receipts became cheaper, 29 and 98 were more expensive. When repeating the second load on an already deployed project, Memory is more profitable.
 
-В [сводке по методам](by_method.tsv) для каждого внешнего компилятора
-взята одна пара образов с минимальной суммой вызовов из
-[базового сравнения](../entry/README.md). В таблице ниже положительное
-число означает перерасход за один успешный прямой вызов.
+In [methodologies](by_method.tsv), for each external compiler, one pair of images with the minimum sum of calls from [baseline](../entry/README.md) is taken. In the table below, a positive number means overrun per successful direct call.
 
-| Метод | Вызовы 1 и 2 | Packed минус Memory | Packed минус Solar m08-t13 |
+| Method | Calls 1 and 2 | Packed minus Memory | Packed minus Solar m08-t13 |
 |---|---:|---:|---:|
-| approve | 10 и 8 | −45 | +13 |
-| allowance | 2 и 2 | −67 | −40 |
-| transfer | 4 и 3 | −12 | +1 |
-| transferFrom | 1 и 1 | −12 | −124 |
-| quoteX | 3 и 30 | +42 | +28 |
-| quoteY | 3 и 30 | +42 | +17 |
-| totalShares | 2 и 0 | 0 | +3 |
+| approve | 10 and 8 | −45 | +13 |
+| allowance | 2 and 2 | −67 | −40 |
+| transfer | 4 and 3 | −12 | +1 |
+| transferFrom | 1 and 1 | −12 | −124 |
+| quoteX | 3 and 30 | +42 | +28 |
+| quoteY | 3 and 30 | +42 | +17 |
+| totalShares | 2 and 0 | 0 | +3 |
 
-У Packed дороже Solar 22 и 71 квитанция против 18 и 13 у Memory.
-В этой выборке у Packed все квитанции дешевле solc и Lithe. У PackedTopic
-дороже Solar 22 и 71, дороже solc 2 и 0, дороже Lithe 4 и 0.
+Packed has more than Solar 22 and 71 receipts vs. 18 and 13 in Memory. In this sample, Packed has all receipts cheaper than solc and Lithe. PackedTopic is more expensive than Solar 22 and 71, more expensive than solc 2 and 0, more expensive than Lithe 4 and 0.
 
-## Как компилятор выбирает таблицу
+## How the compiler selects a table
 
-Для прямого входа без внешних вызовов компилятор перебирает делители
-до 32, при которых у всех селекторов разные остатки. У токена подходит
-`selector % 7`. Одна инструкция PUSH7 хранит смещения относительно PC.
-После перехода полный селектор сравнивается с константой в общей проверке
-с CALLVALUE и длиной calldata. Пустая ячейка ведёт к откату. Если
-селектор заканчивается нулевым байтом или смещения не помещаются в байт,
-остаётся обычная диспетчеризация. Оптимизатор также сравнивает стоимость
-с прежним вариантом по прогнозу и рассматривает оба порядка размещения
-общего конца двух переводов.
+For direct input without external calls, the compiler sifts through the divisors to 32, where all selectors have different residues. The token has an `selector % 7`. One instruction PUSH7 stores biases relative to PC. After the transition, the full selector is compared to the constant in the overall check with CALLVALUE and the calldata length. Empty cell leads to revert. If the selector ends with a zero byte or the offsets are not placed in the byte, the usual dispatching remains. The optimizer also compares the cost with the previous forecast and considers both the order of placement of the common end of two transfers.
 
-[Трассировка](routing.tsv) даёт 47 газа до перехода и ещё 7 за сравнение
-селектора относительно обычной проверки ABI. Итого 54 на каждый известный
-метод. Для approve в [Memory](../memory/routing.tsv) требовалось 99,
-для allowance 121. У balanceOf стоимость выросла с 33 до 54.
-Этим объясняются 42 дополнительных газа на котировку с двумя чтениями
-баланса. Во второй серии на balanceOf пришлось 229 из 327 обращений к
-токенам, в первой 69 из 130. В transfer общий конец перенесён в
-transferFrom, поэтому из 23 сэкономленных на поиске газа 11 ушли на переход.
+[Tracing](routing.tsv) gives 47 gas before the transition and another 7 for comparing the selector relative to the usual ABI test. A total of 54 for every known method. [Memory](../memory/routing.tsv) required 99 to approve, 121 to allowance. BalanceOf has gone from 33 to 54. This explains 42 of the additional gas per quote with two balance reads. In the second series, balanceOf accounted for 229 of 327 token calls, in the first 69 of 130. In transfer, the overall end is moved to transferFrom, so 23 saved on the search for gas 11 went to the transition.
 
-Lean проверяет код перехода, все адреса назначения и проверки селектора,
-значения и ширины на конкретном байткоде. Тот же механизм проверяет
-отказ при любом неизвестном селекторе. Сохраняются условия Linked.lean
-об активации, локальности прямых входов, покрытии и разделении ключей.
-Точный газ обеих конечных историй проверен Lean в режиме native и Anvil.
-Первая состоит из 63 квитанций и 112 вложенных вызовов, вторая из 117 и 313.
+Lean checks the transition code, all destination addresses and selector checks, values and widths on a specific bytecode. The same mechanism checks for failure at any unknown selector. Linked.lean’s terms of activation, locality of direct inputs, coverage and key sharing are saved. The exact gas of both finite histories is verified by Lean in native and Anvil modes. The first consists of 63 receipts and 112 nested calls, the second of 117 and 313.
 
-## Воспроизведение
+## Reproduction
 
-В окружении [базового сравнения](../README.md) из корня проекта выполните
+In the [baseline](../README.md) environment from the root of the project
 
 ```sh
 for image in MarketPacked MarketPackedTopic
@@ -91,6 +53,4 @@ python3 -B bench/project_entry.py MarketPacked .work/MarketPacked | diff bench/r
 FIXED_LEAN=1 FIXED_ANVIL=1 python3 -B scripts/test_fixed_packed.py
 ```
 
-Тест также проверяет другой DSL с методом send и обычным списанием
-разрешения без исключения для максимального значения. Там выбрана таблица
-из 11 ячеек. Подмены селектора, длины, CALLVALUE и адреса перехода отвергаются.
+The test also checks another DSL with send method and the usual debit of the allowance without exception for the maximum value. There is a table of 11 cells selected. Selector, length, CALLVALUE and transition addresses are rejected.

@@ -1,59 +1,32 @@
-# Раннее размещение темы LOG3
+# Placing the LOG3 topic early
 
-[MarketTopic](../../../../examples/fixed/MarketTopic.json) использует те же
-контракты, веса и опции, что [MarketLeanOps](../compact/README.md), с одной
-добавкой `providers.earlyTopic`. Опция расширяет поиск раскладки с
-`compactIndexed`. Когда несколько методов используют общий LOG3 и отвечают
-`true`, часть методов может положить тему на стек сразу под размером и
-смещением данных. Такие ветви перескакивают через SWAP2. Смещения DUP
-для обоих слов ключа в памяти меняются согласованно, событие остаётся
-после SSTORE. На этом проекте это сэкономило **3 газа на approve**.
-Байткод поставщика занимает те же 438 байт. Остальные квитанции не изменились.
+The [MarketTopic](../../../../examples/fixed/MarketTopic.json) uses the same contracts, weights and options as the [MarketLeanOps](../compact/README.md), with one `providers.earlyTopic` add-on. The option extends the layout search from `compactIndexed`. When multiple methods use common LOG3 and respond to `true`, some methods may put a topic on the stack just below the size and bias of the data. Such branches jump over the SWAP2. The DUP displacements for both key words in memory change in concert, the event remains after SSTORE. This project saved the **3 gases to approve**. The bytecode provider takes the same 438 bytes. The rest of the receipts haven't changed.
 
-| История | Развёртывание | Вызовы | Всего | Экономия относительно MarketLeanOps |
+| History. | Deployment | Calls | Totally. | Savings over MarketLeanOps |
 |---|---:|---:|---:|---:|
-| [63 транзакции](gas.tsv) | 899189 | 2832689 | 3731878 | 30 |
-| [117 транзакций](../holdout/topic/gas.tsv) | 899189 | 5387435 | 6286624 | 24 |
+| [63 transactions](gas.tsv) | 899189 | 2832689 | 3731878 | 30 |
+| [117 transactions](../holdout/topic/gas.tsv) | 899189 | 5387435 | 6286624 | 24 |
 
-## Сравнение по методам
+## Comparison of methods
 
-`project_methods.py` сопоставляет построчно сохранённые квитанции и сверяет
-суммы с таблицами `settings.tsv`. Для каждого компилятора и каждой серии
-используется одна опубликованная пара с минимальной суммой вызовов на
-данной серии. Имена вариантов указаны в шапке таблицы. Расход сгруппирован
-по методу и статусу. Колонки `losses` показывают, сколько отдельных
-квитанций MarketTopic дороже соответствующего варианта. Сохранены и
-успешные вызовы, и отказы. Профиль MarketTopic построен по первой истории.
-Котировки включены в обе серии как платные транзакции.
+`project_methods.py` compares line-by-line saved receipts and compares the amounts with the `settings.tsv` tables. For each compiler and each series, one published pair is used with the minimum sum of calls in a given series. The names of the options are indicated in the table cap. Expenditure is grouped by method and status. The `losses` columns show how many individual MarketTopic receipts are more expensive than the corresponding variant. Successful calls and failures are preserved. The MarketTopic profile is based on the first history. Quotes are included in both series as paid transactions.
 
-| Серия | Метод | Перерасход газа на квитанцию относительно Solar |
+| Series | Method | Gas overflow per receipt relative to Solar |
 |---|---|---:|
-| Обе | approve | 62 |
-| Обе | allowance | 52 |
-| Первая | totalShares | 99 |
-| Первая | seed при отказе | 26 |
-| Первая | quoteY | 6 |
-| Вторая | transfer | 14 |
-| Вторая | quoteX | 72 |
-| Вторая | quoteY | 61 |
+| Both | approve | 62 |
+| Both | allowance | 52 |
+| First first | totalShares | 99 |
+| First first | seed upon revert | 26 |
+| First first | quoteY | 6 |
+| Second | transfer | 14 |
+| Second | quoteX | 72 |
+| Second | quoteY | 61 |
 
-Во второй серии 60 из 73 более дорогих квитанций приходятся на котировки.
-По трассировке Anvil исходного MarketLeanOps, чей клиент остался неизменным,
-от входа до первого JUMPDEST выбранной ветви включительно у quoteX/quoteY
-расходуется 259/281 газа, у Solar m08-t13 по 93. Точка входа в ветвь
-выбрана для диагностики. К этому моменту разные реализации уже успевают
-выполнить разные проверки, в частности у нас сюда входит чтение блокировки.
-При этом каждое из двух вложенных чтений balanceOf расходует 2213
-против 2232 газа. В прямых approve и allowance до входа в ветвь
-расходуется 100 и 144 газа против 72 и 115. Каждый следующий шаг
-линейного поиска стоит 22 газа. Сокращение общего выхода LOG3 этих
-затрат не устраняет. Итоговых проигрышей относительно Solar по-прежнему
-20 из 63 и 73 из 117. Против solc их 2 и 0, против Lithe 13 и 8.
+In the second 60 series of 73, the more expensive receipts fall on quotes. By tracing Anvil of the original MarketLeanOps, whose client remained unchanged, from the input to the first JUMPDEST of the selected branch inclusively, 259/281 of the gas is consumed from the quoteX/quoteY, Solar m08-t13 of 93. The point of entry into the branch is selected for diagnosis. By this point, different implementations have already managed to perform different checks, in particular, we have here the reading of the lock. In this case, each of the two nested balanceOf reads consumes 2213 against 2232 gas. In direct approval and allowance, 100 and 144 gases are consumed before entering the branch against 72 and 115. Each next linear search step costs 22 gas. Reducing the total output of LOG3 does not eliminate these costs. The final losses against Solar are still 20 from 63 and 73 from 117. Against solc are 2 and 0, against Lithe 13 and 8.
 
-## Воспроизведение
+## Reproduction
 
-Из корня репозитория с установленным набором компиляторов из
-[основного сравнения](../README.md) выполните
+From the root of the repository with an installed set of compilers from [comparison](../README.md) run
 
 ```sh
 python3 -B scripts/hence.py build examples/fixed/MarketTopic.json .work/MarketTopic --engine project --trust native
@@ -61,9 +34,4 @@ python3 -B bench/project_auto.py MarketTopic .work/MarketTopic --check
 python3 -B bench/project_methods.py
 ```
 
-Lean с нативными вычислениями проверяет доставку двух образов для четырёх
-ролей и точный газ двух конечных серий с 112 и 313 дочерними вызовами.
-Для произвольных серий действуют условия Linked.lean о развёртывании,
-активации, локальности прямых вызовов, покрытии и разделении ключей.
-Сравнение методов читает сохранённые результаты остальных компиляторов.
-Оно не доказывает оптимальность на произвольных нагрузках.
+Lean with native computing checks the delivery of two images for four roles and the exact gas of the two end series with 112 and 313 child calls. For arbitrary series, Linked.lean terms apply on deployment, activation, locality of direct calls, coverage and key sharing. Comparison of methods reads the saved results of other compilers. It does not prove optimality on arbitrary loads.

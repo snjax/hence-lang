@@ -1,58 +1,27 @@
-# Стоимость проверки максимального разрешения в Token
+# Checking unlimited allowances in Token
 
-В [Token.lean](../../../../examples/fixed/Token.lean) запись
-`limits[owner, msg.sender] -= n unless max` оставляет максимальное разрешение
-неизменным. На слове EVM обе проверки `x + 1 == 0` и `NOT x == 0` истинны
-ровно для максимума. Замена `DUP1 PUSH1 1 ADD` на `DUP1 NOT` в `transferFrom`
-сократила код создания и исполнения на **два байта** в каждом профиле.
-На Anvil Cancun развёртывание стало дешевле на 432–434 газа, серия из
-47 транзакций на 41–54 газа.
+In [Token.lean](../../../../examples/fixed/Token.lean), the `limits[owner, msg.sender] -= n unless max` record leaves the maximum allowance unchanged. On the word EVM, both `x + 1 == 0` and `NOT x == 0` are true for the maximum. Replacing `DUP1 PUSH1 1 ADD` with `DUP1 NOT` in `transferFrom` reduced the **two-byte** creation and execution code in each profile. On the Anvil Cancun, deployment became cheaper on the 432–434 gas, a series of 47 transactions on the 41–54 gas.
 
-| Профиль | Creation, байт | Runtime, байт | Развёртывание | Исходные вызовы | Контрольные вызовы |
+| Profile | Creation, byte | Runtime, byte | Deployment | Initial calls | Control calls |
 |---|---:|---:|---:|---:|---:|
 | uniform0 | 473 → 471 | 429 → 427 | 190 958 → 190 526 | 1 458 404 → 1 458 351 | 1 475 952 → 1 475 899 |
 | uniform0_skip | 481 → 479 | 437 → 435 | 192 688 → 192 254 | 1 457 995 → 1 457 942 | 1 475 543 → 1 475 490 |
 | uniform20 | 491 → 489 | 447 → 445 | 194 848 → 194 416 | 1 418 489 → 1 418 447 | 1 476 876 → 1 476 822 |
 | uniform20_skip | 499 → 497 | 455 → 453 | 196 582 → 196 150 | 1 418 057 → 1 418 016 | 1 476 342 → 1 476 289 |
 
-Каждая строка сравнивает [прежний образ](../unlimited/inputs.json) и образ
-с `invert_max=True` при том же прогнозе в 50 вызовов с одинаковыми весами
-методов. Индекс обозначает ожидаемую долю нулевых переводов в процентах,
-`_skip` включает пропуск `SSTORE` при максимальном разрешении. С учётом
-развёртывания пропуск записи остаётся дороже на обеих сериях.
+Each row compares [former](../unlimited/inputs.json) and the image to `invert_max=True` with the same prediction in 50 calls with the same method weights. The index indicates the expected percentage of zero transfers, `_skip` includes the `SSTORE` pass at maximum allowance. With the deployment, the recording pass remains more expensive on both series.
 
-В [исходной серии](strict.tsv) 36 успехов и 11 отказов. В профиле
-`uniform20` четыре нулевых `transferFrom` обходят проверку разрешения
-и стоят столько же. В [контрольной серии](positive.tsv) семь нулевых
-переводов заменены на единичные, получились 34 успеха и 13 отказов.
-По квитанциям с учётом возвратов газа один `transferFrom` с проверкой
-подешевел на 2–3 газа. Цены остальных методов не изменились.
-[Итоги](totals.tsv) включают успешные вызовы и отказы по отдельности.
-Суффикс `_not` обозначает новый код, `_delta` показывает разницу
-между новой и прежней ценой.
+In the [feed-in](strict.tsv) 36 successes and 11 failures. In the `uniform20` profile, four zero `transferFrom`s bypass allowance checks and cost the same. In [test-series](positive.tsv), seven zero transfers were replaced by single transfers, resulting in 34 success and 13 failures. According to receipts, taking into account gas returns, one `transferFrom` with the check fell by 2-3 gases. The prices of the other methods have not changed. [Outcome](totals.tsv) includes successful calls and failures individually. The suffix `_not` indicates the new code, `_delta` shows the difference between the new and the old price.
 
-## Воспроизведение
+## Reproduction
 
-Из корня репозитория на Linux x86-64 выполните
+From the root repository on Linux x86-64
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/token_not.py --check
 ```
 
-Для обновления таблиц используйте `--write`. [Скрипт](../../../token_not.py)
-сверяет прежние байты по SHA-256 и каждую прежнюю цену с опубликованными
-данными. Он собирает новые пакеты через `hence.py certify --optimize`,
-повторяет `hence.py verify` без подсказок и сверяет байткод и сгенерированные
-файлы Lean с генератором провайдера `auto-latest` при том же прогнозе.
-Обе версии принимают суффикс после обязательного аргумента конструктора.
-Размер creation дан до добавления аргумента, квитанция включает его.
+Use `--write` to update the tables. [Script](../../../token_not.py) compares the previous SHA-256 bytes and each previous price with the published data. It collects new packages through `hence.py certify --optimize`, repeats `hence.py verify` without prompts, and compares bytecode and Lean generated files with the `auto-latest` provider generator at the same prediction. Both versions accept the suffix after the constructor's obligatory argument. The creation size is given before the argument is added, the receipt includes it.
 
-Для каждого образа Lean проверяет сертификат в режиме `native` и разделение
-ключей `PairScope` для 54 запросов из обеих серий. [Хеши и настройки](inputs.json)
-фиксируют границы проверки. Измерения относятся к прямым вызовам локального
-токена с начальным выпуском 10²⁴ в новой сети для каждой серии. Сверяются
-ввод, исход, ответ, события, балансы и разрешения. Дополнительные пробы
-`STATICCALL`, ошибочных аргументов и конструктора исключены из суммы.
-Газ измерен по квитанциям, формальные гарантии относятся к поведению
-байткода в указанной области ключей.
+For each image, Lean checks the certificate in `native` mode and the `PairScope` key sharing for 54 queries from both series. [Hashes and settings](inputs.json) fixes the limits of the check. Measurements refer to direct calls of a local token with an initial 10²⁴ release on the new network for each series. Input, outcome, response, events, balances and permissions are checked. Additional samples of `STATICCALL`, erroneous arguments and constructor are excluded from the sum. Gas is measured from receipts, formal warranties refer to the behavior of bytecode in the specified key area.

@@ -1,7 +1,6 @@
-# Формулы в контрактах
+# Formulas in contracts
 
-В [Pair](Pair.hence) одна котировка служит для обмена в обе стороны и для
-предварительного расчёта. Меняется только порядок резервов в аргументах.
+In [Pair](Pair.hence), one quote is used for both-way exchanges and pre-calculation, and only the order of the reserves in the arguments changes.
 
 ```
 const net = 997
@@ -11,52 +10,21 @@ formula quote(input: Nat, output: Nat, amount: Nat) =
   weighted(amount) * output / (input * 1000 + weighted(amount))
 ```
 
-`formula` задаёт выражение типа `Nat`. Формула может использовать параметры
-типа `Nat`, объявленные выше константы, поля состояния и другие формулы.
-Внутри допустимы скобки и операции `+`, `-`, `*`, `/`. Деление округляется вниз.
-Вычитание с отрицательным результатом и деление на ноль обрабатываются
-так же, как в выражении, написанном непосредственно в методе.
+`formula` gives the expression `Nat` type. The formula can use `Nat` parameters, declared constants, state fields, and other formulas. Inside, brackets and operations `+`, `-`, `*`, `/` are permissible. The division is rounded down. Subtraction with negative result and division by zero are treated in the same way as in the expression written directly in the method.
 
-Формулу можно вызвать в арифметике, условии, определении `let`, инварианте
-или возвращаемом значении. Поля читаются во входном состоянии того
-выражения, в котором стоит вызов. В инварианте `5000000000000 <= product()`
-проверяется произведение резервов для каждого проверяемого состояния.
-В [Seats](Seats.hence) значение `seats(groups)` вычисляется только внутри
-выбранной ветви `book`. Вызов `reserve(seats(groups))` передаёт результат
-сразу в переход. В `cancel` у того же результата есть локальное имя `count`.
-Обе записи обходятся без отдельного места хранения.
+The formula can be invoked in arithmetic, condition, definition `let`, invariant, or return value. The fields are read in the input state of the expression in which the call is placed. In invariant `5000000000000 <= product()`, the production of reserves for each test state is checked. In [Seats](Seats.hence), the value of `seats(groups)` is calculated only within the selected branch of `book`. The `reserve(seats(groups))` call transmits the result immediately to the transition. In `cancel`, the same result has the local name `count`. Both records are dispensed with no separate storage space.
 
-Переход можно вызывать с любым выражением нужного типа. Для
-`storage Nat` по-прежнему нужен отдельный именованный слот. Если переход
-не читает один из числовых аргументов, проверка его определённости остаётся.
-Например, вызов с `n / d` при нулевом `d` прерывает действие, даже если
-результат деления дальше не используется. На уровне DSL выражения можно
-передавать и в ABI-вызовы, например `call token.send(msg.sender, seats(n))`.
-Поддержка внешних вызовов в байткоде зависит от выбранного компилятора.
+The transition can be induced with any expression of the desired type. The `storage Nat` still needs a separate named slot. If the transition does not read one of the numerical arguments, the test of its certainty remains. For example, a call from `n / d` at zero `d` interrupts the action even if the result of the division is no longer used. At DSL, expressions can be transmitted to ABI calls, such as `call token.send(msg.sender, seats(n))`. Support for external calls in bytecode depends on the selected compiler.
 
-Парсер Lean раскрывает формулы до проверки общего дерева контракта.
-Параметры подставляются одновременно по позиции. Локальное имя из
-вызывающего метода не может случайно попасть в тело формулы. Формула
-не создаёт метод ABI или поле. Каждое определение и вызов после
-раскрытия ограничены 1024 узлами выражения. Допустимы до 16 параметров.
-Все параметры должны участвовать в вычислении, иначе при раскрытии
-можно было бы пропустить ошибку в аргументе. Рекурсия запрещена.
+The Lean parser reveals formulas before checking the common contract tree. Parameters are set at the same time in position. The local name of the calling method cannot accidentally enter the body of the formula. The formula does not create an ABI method or a field. Each definition and call after disclosure is limited to 1024 expression nodes. Allowed up to 16 parameters. All parameters must be involved in the calculation, otherwise an error in the argument could be missed in the disclosure. Recursion is prohibited.
 
-На каждый файл есть отдельный общий предел в 131 072 единицы работы
-парсера. Он учитывает узлы выражений при их повторной подстановке,
-обработку инструкций и раскрытие переходов, в том числе пустых. Размер
-свёрнутой константы ограничен 20 480 битами. Оба ограничения относятся
-к разбору текста. Числа в математической модели остаются `Nat`.
+For each file, there is a separate total limit of 131 072 parser work units. It takes into account nodes of expressions when they are re-substituted, processing instructions and disclosing transitions, including empty ones. The size of the folded constant is limited to 20 480 bits. Both limitations apply to the analysis of the text. The numbers in the mathematical model remain `Nat`.
 
-Пример Pair моделирует только расчёт и учёт резервов. Он не принимает
-и не отправляет токены. Пример доказывает заявленные границы резервов
-и нижнюю границу произведения. Для полной модели пула потребуются ещё
-правила передачи активов и учёта долей.
+The Pair example only models the calculation and accounting of reserves. It does not accept or send tokens. The example proves the stated reserve limits and the lower limit of the work. For a full pool model, more rules for transferring assets and accounting for shares will be required.
 
-## Проверка
+## Verification
 
-Из корня репозитория собери сертификат в новом каталоге и затем отдельно
-проверь его против исходного файла.
+From the root of the repository, collect the certificate in the new directory and then separately check it against the original file.
 
 ```sh
 python3 scripts/hence.py build examples/auto/formulas/Pair.hence .work/Pair --engine auto
@@ -64,30 +32,17 @@ python3 scripts/hence.py verify examples/auto/formulas/Pair.hence .work/Pair
 python3 scripts/test_auto_formulas.py --linked --gas
 ```
 
-Без флагов тест проверяет разбор, совпадение ABI, размещения полей и обоих
-образов байткода с вариантом, где автор раскрыл формулу вручную. Даже при
-совпадении образов подмена файла в сертификате отклоняется. С `--linked`
-тест дополнительно воспроизводит сертификаты через Lean и проверяет
-изменённые формулы. С `--gas` он отправляет транзакции на локальный Anvil
-и сверяет состояние, результат и данные возврата после каждого вызова.
+Without flags, the test checks parsing, matching ABI, placing fields and both bytecode images with the option where the author disclosed the formula manually. Even if the images match, the file substitution in the certificate is rejected. With `--linked`, the test further reproduces certificates via Lean and checks for modified formulas. With `--gas`, it sends transactions to local Anvil and checks status, result, and return data after each call.
 
-## Свойство последовательности обменов
+## Properties of sequence of exchanges
 
-Чтобы подтвердить, что произведение резервов никогда не убывает, одной
-проверки нижней границы недостаточно. Например, падение с 6 до 5 триллионов
-укладывается в эту границу. Потребуем неубывания самой формулы.
+To confirm that the product of reserves never decreases, a single check of the lower bound is not enough, for example, a drop from 6 trillion to 5 trillion fits into this boundary.
 
 ```sh
 python3 scripts/hence.py prove examples/auto/formulas/Pair.hence --nondecreasing 'product()'
 python3 scripts/hence.py prove examples/auto/formulas/Pair.hence --nondecreasing 'product()' --package .work/Pair
 ```
 
-Первая команда проверяет все переходы модели, включая отказы. Вторая
-переносит результат на проверенный байткод из пакета. Для любой конечной
-последовательности вызовов из корректного состояния с выполненными
-инвариантами конечное произведение не меньше начального. Входные данные
-и газ произвольны. Между вызовами значения полей контракта должны
-сохраняться. Каждое окружение должно быть допустимо по модели EVM.
+The first command checks all model transitions, including failures. The second transfers the result to the verified bytecode from the package. For any finite sequence of calls from the correct state with invariants executed, the final product is not less than the initial product. The input and gas are arbitrary. Between calls, the values of the contract fields must be maintained. Each environment must be acceptable according to the EVM model.
 
-Флаг `--history` у `scripts/test_auto_formulas.py` проверяет это свойство
-на заново собранном пакете Pair.
+The `--history` flag of the `scripts/test_auto_formulas.py` checks this property on the newly assembled Pair package.

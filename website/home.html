@@ -2,169 +2,164 @@
   <section class="hero container">
     <div class="intro">
       <a class="version" href="docs/status/"><i></i> EVM <span>/</span> 0.1.0-alpha.1</a>
-      <h1>Смарт-контракты<br>с <em>доказательством</em></h1>
-      <p>Hence — декларативный язык для EVM. Опишите состояние и&nbsp;правила его изменения. Hence скомпилирует контракт и&nbsp;проверит в&nbsp;Lean, что байткод соблюдает эти правила.</p>
+      <h1>Smart contracts<br><em>proved in Lean.</em></h1>
+      <p>Hence is a declarative language for the EVM. Describe how your contract can change and what must stay true. Hence compiles those rules and checks the resulting bytecode against them.</p>
       <div class="actions">
-        <a class="primary" href="docs/">Начать работу <span>→</span></a>
-        <a href="#amm">Разобрать AMM <span>↓</span></a>
+        <a class="primary" href="docs/">Get started <span>→</span></a>
+        <a href="#amm">Explore Balancer V2 <span>↓</span></a>
       </div>
     </div>
     <div class="plot">
       <svg viewBox="0 0 500 420" role="img" aria-labelledby="diagram">
-        <title id="diagram">Кривая постоянного произведения. При обмене резерв X растёт, а резерв Y уменьшается.</title>
+        <title id="diagram">A continuous obligation of 81.9625 units falls between two integer values. Only 82 covers the obligation with less than one unit of excess.</title>
         <defs>
-          <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse">
-            <path d="M-2 2L2 -2M0 8L8 0M6 10L10 6" stroke="#3455f3" stroke-width="1" opacity=".34"/>
+          <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse">
+            <path d="M-1 1L1 -1M0 7L7 0M6 8L8 6" stroke="#2548e7" stroke-width="1" opacity=".38"/>
           </pattern>
-          <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse" x="35" y="21">
-            <circle cx="10" cy="10" r="1" fill="#bdc6db"/>
+          <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse" x="5" y="6">
+            <circle cx="10" cy="10" r="1" fill="#b6c1d8"/>
           </pattern>
-          <path id="curve" d="M123 31 C131.3 79.9 139.7 109.6 148 133.4 C159.0 164.9 170.0 184.9 181 201.0 C201.3 230.8 221.7 246.8 242 259.6 C269.3 276.8 296.7 286.8 324 294.9 C347.3 301.7 370.7 306.8 394 311.1 C417.7 315.4 441.3 318.8 465 321.7"/>
-          <path id="area" d="M65 371V31H123 C131.3 79.9 139.7 109.6 148 133.4 C159.0 164.9 170.0 184.9 181 201.0 C201.3 230.8 221.7 246.8 242 259.6 C269.3 276.8 296.7 286.8 324 294.9 C347.3 301.7 370.7 306.8 394 311.1 C417.7 315.4 441.3 318.8 465 321.7V371Z"/>
-          <marker id="arrow" orient="auto" markerWidth="8" markerHeight="8" refX="6" refY="4">
-            <path d="M0 1L6 4L0 7" fill="none" stroke="#344051"/>
-          </marker>
+          <path id="band" d="M55 276 315 16H395L55 356Z"/>
         </defs>
-        <rect x="14" y="3" width="480" height="407" fill="url(#dots)"/>
-        <use fill="#eef1ff" href="#area"/>
-        <use fill="url(#hatch)" href="#area"/>
-        <path d="M65 371H482" stroke="#344051" stroke-width="1.5" marker-end="url(#arrow)"/>
-        <path d="M65 371V17" stroke="#344051" stroke-width="1.5" marker-end="url(#arrow)"/>
-        <g stroke="#2b4ef0" stroke-width="1.5" stroke-dasharray="5 5" fill="none">
-          <path d="M65 201H181V371M65 295H324V371"/>
+        <rect x="34" y="15" width="441" height="361" fill="url(#dots)"/>
+        <use fill="#eef1ff" href="#band"/>
+        <use fill="url(#hatch)" href="#band"/>
+        <path d="M55 276 315 16M55 356 395 16" stroke="#2548e7" stroke-width="1.4" stroke-dasharray="5 5" opacity=".7"/>
+        <path d="M55 16V376H477" fill="none" stroke="#36466a" stroke-width="1.4"/>
+        <path d="M55 196H292V376M55 116H292" stroke="#7c8bae" stroke-dasharray="4 5" fill="none"/>
+        <path d="M55 356V276H135V196H215V116H295V36H375" stroke="#2548e7" stroke-linejoin="round" stroke-width="4" fill="none"/>
+        <path d="M292 196V116" stroke="#101e39" stroke-width="1.8"/>
+        <circle cx="292" cy="116" r="22" fill="#284fee" opacity=".12"/>
+        <circle cx="292" cy="116" r="9" fill="#284fee" stroke="white" stroke-width="3"/>
+        <circle cx="292" cy="196" r="7" fill="white" stroke="#17223a" stroke-width="3"/>
+        <g font-size="17" font-weight="700">
+          <text x="318" y="122" fill="#2548e7">Covers payout</text>
+          <text x="318" y="202" fill="#17223a">Underpriced</text>
         </g>
-        <use href="#curve" stroke="#284fee" fill="none" stroke-linecap="round" stroke-width="4.5"/>
-        <circle cx="181" cy="201" r="7" fill="#14213e" stroke="white" stroke-width="3"/>
-        <circle cx="324" cy="295" r="22" fill="#284fee" opacity=".12"/>
-        <circle cx="324" cy="295" r="10" fill="#284fee" stroke="white" stroke-width="3"/>
-        <g font-family="Georgia,serif" font-style="italic">
-          <text x="267" y="116" font-size="48" fill="#284fee">x · y = k</text>
-          <g fill="#14213e" font-size="25">
-            <text x="35" y="26">y</text><text x="468" y="402">x</text>
-            <text x="24" y="207">y₀</text><text x="24" y="301">y₁</text>
-            <text x="169" y="401">x₀</text><text x="312" y="401">x₁</text>
-          </g>
+        <g font-size="16" font-family="monospace" fill="#475572">
+          <text x="23" y="122">82</text><text x="23" y="202">81</text>
+          <text x="292" y="404" text-anchor="middle">81.9625</text>
         </g>
-        <g font-size="14" font-weight="650">
-          <text x="198" y="194">до обмена</text><text x="340" y="277" fill="#2242d5">после обмена</text>
-        </g>
+        <text x="91" y="75" fill="#2548e7" font-size="29" font-family="Georgia,serif" font-style="italic">y = ⌈x⌉</text>
       </svg>
     </div>
   </section>
   <section class="band" id="language">
     <div class="container">
-      <div class="kicker">01 &nbsp; / &nbsp; Язык</div>
-      <h2>Сколько оставить в пуле?</h2>
-      <p class="lead">В автоматическом обменнике (AMM) клиент вносит X и получает Y. После обмена произведение резервов должно быть не меньше прежнего. Как выдать максимум Y и сохранить это правило?</p>
+      <div class="kicker">01 &nbsp; / &nbsp; The language</div>
+      <h2>What could go wrong with rounding up?</h2>
+      <p class="lead">In a Balancer V2 exact-output swap, the trader chooses how many tokens to receive. The pool converts that amount into common units, solves for the price and rounds up the payment. Each step looks reasonable.</p>
       <div class="pair">
         <div>
           <div class="sample">
-            <div class="file"><span>Solidity</span> Пример с ошибкой</div>
-            <pre><code><b>function</b> sell(<b>uint256</b> amount) <b>external</b> {
-  <b>require</b>(amount &lt;= cap - x);
-  <b>uint256</b> k = x * y;
-  x += amount;
-  y = k / x;
+            <div class="file"><span>Solidity</span> Simplified swap logic</div>
+            <pre><code><b>function</b> quote(<b>uint</b> rawOut, <b>uint</b> rate)
+    <b>internal view returns</b> (<b>uint</b>)
+{
+    <b>uint</b> out = mulDown(rawOut, rate);
+    <b>uint</b> price = calcInGivenOut(out);
+
+    <b>return</b> downscaleUp(price);
 }</code></pre>
           </div>
-          <h3>Написать формулу</h3>
-          <p>Для положительных целых Solidity округляет частное вниз. Если дробная часть ненулевая, пул отдаст лишнюю единицу. Проверка переполнения при этом не сработает. Чтобы обнаружить ошибку, нужно отдельно проверить инвариант.</p>
+          <h3>The loss happens on the first line</h3>
+          <p>Rounding a payout down usually protects the pool. Here the payout is fixed. Rounding down its <em>value</em> tells the pricing function to charge for less than the trader will receive. The final round-up has already lost that information.</p>
         </div>
         <div>
           <div class="sample dark">
-            <div class="file"><span><img src="assets/mark.svg" width="17" height="17" alt=""> Hence</span> <a href="docs/amm/#одно-целое-решение">ProductBand.hence ↗</a></div>
-            <pre><code>@@PRODUCT@@</code></pre>
+            <div class="file"><span><img src="assets/mark.svg" width="17" height="17" alt=""> Hence</span> <a href="docs/amm/#exactout-in-hence">ExactOut.hence ↗</a></div>
+            <pre><code>@@QUOTE@@</code></pre>
           </div>
-          <h3>Задать границы результата</h3>
-          <p>В <code>k</code> сохраняется прежнее произведение. Две границы оставляют единственное целое решение для <code>y = ?</code>. Компилятор подбирает расчёт, а Lean проверяет его на конкретном байткоде. Ошибочное округление не пройдёт проверку этих условий.</p>
+          <h3>Specify what the quote must cover</h3>
+          <p>The two inequalities pin down the smallest integer that covers the full payout value. Hence solves for <code>owed</code>. We changed the generated bytecode to round down and left the specification intact. Lean rejected the modified program.</p>
         </div>
       </div>
       <div class="principles">
         <div>
-          <h3>Числа без переполнения</h3>
-          <p>В модели <code>Nat</code> — целые числа от нуля без верхней границы. Чтобы заменить их арифметикой EVM, нужно доказать, что результат совпадает с моделью.</p>
+          <h3>Exact arithmetic</h3>
+          <p>Write formulas over nonnegative integers. The verifier checks that the EVM’s bounded arithmetic implements the specified result.</p>
         </div>
         <div>
-          <h3>Явные изменения</h3>
-          <p>Метод указывает, какие поля меняются. Если байткод заодно затрёт соседнее поле в том же слоте, проверка сохранности состояния не пройдёт.</p>
+          <h3>Explicit state changes</h3>
+          <p>Specify which fields can change. An update that corrupts a neighboring field in a packed slot violates the storage guarantee.</p>
         </div>
         <div>
-          <h3>Проверка после оптимизации</h3>
-          <p>Сертификат связан с конкретными байтами создания и исполнения. Можно менять формулу и раскладку данных, сохраняя требования к контракту.</p>
+          <h3>Proof after optimization</h3>
+          <p>The certificate binds the specification to the creation and runtime bytes. An optimizer can choose a cheaper formula if the result still satisfies the rules.</p>
         </div>
       </div>
-      <a class="more" href="docs/language/">Изучить язык <span>→</span></a>
+      <a class="more" href="docs/language/">Read the language guide <span>→</span></a>
     </div>
   </section>
   <section class="container block" id="amm">
-    <div class="kicker">02 &nbsp; / &nbsp; Пример AMM</div>
-    <h2>Цена одной единицы</h2>
+    <div class="kicker">02 &nbsp; / &nbsp; Balancer V2 &nbsp; · &nbsp; 2025</div>
+    <h2>One payout, two different debits</h2>
     <div class="experiment">
       <div>
-        <p>Для наглядности возьмём по 100 единиц X и Y. Комиссии нет. Произведение резервов должно остаться не ниже <strong>10 000</strong>.</p>
+        <p>Suppose the pool holds 1,000 tokens. The trader asks for one token plus <span id="extra">79</span> wei. At a rate of 1.0375, the extra amount is worth <strong id="fraction">81.9625</strong> normalized units. Compare the standalone quote with the change in the pool’s normalized balance.</p>
         <div class="slider" hidden>
-          <label for="amount">Вход в пул <output id="amount-value" for="amount">23 X</output></label>
-          <input type="range" min="1" max="100" value="23" id="amount">
-          <div><span>1 X</span><span>100 X</span></div>
+          <label for="amount">Extra wei in the payout <output id="amount-value" for="amount">79</output></label>
+          <input type="range" min="0" max="160" value="79" id="amount">
+          <div><span>0 wei</span><span>160 wei</span></div>
         </div>
-        <a class="more" href="docs/amm/">Воспроизвести проверку в Lean <span>→</span></a>
+        <a class="more" href="docs/amm/#balancer-v2">Follow the calculation <span>→</span></a>
       </div>
       <div class="calc" aria-live="polite">
-        <div class="calc-head">Остаток в пуле &nbsp; y = 10 000 / <span id="reserve">123</span></div>
+        <div class="calc-head">Normalized units above 1.0375 tokens</div>
         <div data-round="down" class="loss">
-          <span>Округление вниз</span>
-          <b>123 × 81 = 9 963</b>
-          <small>Выплата 19 Y</small><strong>Нарушение</strong>
+          <span>Quote for the extra wei</span>
+          <b id="floor">81</b>
+          <strong id="gap">1 unit short</strong>
         </div>
         <div data-round="up">
-          <span>Округление вверх</span>
-          <b>123 × 82 = 10 086</b>
-          <small>Выплата 18 Y</small><strong>Допустимо</strong>
+          <span>Change in pool balance</span>
+          <b id="debit">82</b>
+          <strong>Fully covered by <code id="owed">82</code></strong>
         </div>
       </div>
     </div>
-    <p class="note">Для байткода ProductBand Lean подтвердил, что произведение локальных резервов не уменьшается на любой допустимой конечной последовательности вызовов, включая откаты. Внешних переводов токенов в примере нет.</p>
+    <p class="note">Try 80 wei. A test using only exact conversions would miss the difference. These numbers isolate the rounding step. In the affected pools, low liquidity could amplify the pricing error.</p>
     <div class="incidents">
-      <h2>Какие ошибки исключает доказательство?</h2>
-      <p class="lead">Гарантия зависит от выбранного свойства. Вот что пришлось бы доказать для двух реальных протоколов.</p>
+      <div class="kicker">03 &nbsp; / &nbsp; PancakeBunny &nbsp; · &nbsp; 2021</div>
+      <h2>Whose fees did the pool redeem?</h2>
+      <p class="lead">A vault sends LP tokens to collect a fee. The router returns a receipt for the assets it recovered. The reward contract uses that receipt to calculate how much to mint. Even a perfectly accurate receipt can give the wrong answer.</p>
       <div class="pair">
         <div>
-          <h3>Balancer V2 <small>2025</small></h3>
-          <p>При расчёте обмена с фиксированной выплатой округление занижало вход. Если при неизменных курсах, параметрах и числе долей каждый обмен сохраняет или увеличивает инвариант StableSwap по фактическим резервам, то и серия обменов не сможет его снизить.</p>
-          <a class="more" href="docs/amm/#balancer-v2">Как задать границу <span>→</span></a>
+          <h3>Same fee, different receipt</h3>
+          <p>Suppose the vault pays 2 LP tokens. If the pair holds no other LP tokens, it burns 2. If it already holds 30, it burns 32. The receipt measures the whole burn. A live pool price can further distort the reward.</p>
         </div>
         <div>
-          <h3>PancakeBunny <small>2021</small></h3>
-          <p>Временная цена долей пула влияла на выпуск наград. Здесь кривой обменника недостаточно. Если доказать, что при тех же правах и подтверждённом доходе изменение временной цены не меняет награду, завысить её таким способом невозможно.</p>
-          <a class="more" href="docs/amm/#pancakebunny">Как проверить зависимость <span>→</span></a>
+          <h3>Compare two histories</h3>
+          <p>Fix the user’s entitlement, attributable fees and an independent valuation. Vary the unrelated LP balance and the spot price. A successful claim must pay the same reward in both histories. A proof of the swap invariant alone says nothing about this.</p>
         </div>
       </div>
-      <p class="note">Альфа проверяет пример ProductBand. Для Balancer и PancakeBunny здесь сформулированы требования. Сертификатов этих протоколов в проекте нет.</p>
+      <a class="more" href="docs/amm/#pancakebunny">Read the reward specification <span>→</span></a>
+      <p class="note">The alpha verifies the ExactOut conversion. Both case studies use illustrative values. The full Balancer and PancakeBunny contracts have no certificates here.</p>
     </div>
   </section>
   <section class="band">
     <div class="container cost">
       <div>
-        <div class="kicker">03 &nbsp; / &nbsp; Газ</div>
-        <h2>Проверка до запуска</h2>
-        <p>Lean проверяет доказательство при сборке. В сети оплачивается исполнение байткода. В контрольной серии для пула и двух токенов Hence потратил на 7,7% меньше газа, чем solc.</p>
-        <a class="more" href="docs/status/#газ-на-anvil-cancun">Методика и другие серии <span>→</span></a>
+        <div class="kicker">04 &nbsp; / &nbsp; Gas</div>
+        <h2>Check the proof before deployment</h2>
+        <p>Lean runs during verification. On-chain, you pay for the bytecode. In this benchmark with a pool and two tokens, Hence used 7.7% less gas than solc overall. The result depends on the workload.</p>
+        <a class="more" href="docs/status/#gas-on-anvil-cancun">Compare benchmarks <span>→</span></a>
       </div>
       <div class="gas">
         <h3>PoolLeanOps <small>Anvil Cancun</small></h3>
-        <p>Развёртывание и 62 вызова</p>
+        <p>Deployment and 62 calls</p>
         <dl>
-          <dt>Hence · Fixed</dt><dd>3 929 322</dd>
-          <dt>Solar</dt><dd>3 962 461</dd>
-          <dt>Lithe</dt><dd>4 175 801</dd>
-          <dt>solc</dt><dd>4 257 161</dd>
+          <dt>Hence · Fixed</dt><dd>3,929,322</dd>
+          <dt>Solar</dt><dd>3,962,461</dd>
+          <dt>Lithe</dt><dd>4,175,801</dd>
+          <dt>solc</dt><dd>4,257,161</dd>
         </dl>
       </div>
     </div>
   </section>
   <section class="start container">
-    <h2>Соберите первый контракт</h2>
-    <p>Для локальной проверки нужны Python и Lean. Кошелёк не потребуется.</p>
-    <a class="primary" href="docs/">Открыть документацию <span>→</span></a>
+    <h2>Verify your first contract</h2>
+    <p>Run the example locally with Python and Lean. No wallet required.</p>
+    <a class="primary" href="docs/">Open the quickstart <span>→</span></a>
   </section>
 </main>

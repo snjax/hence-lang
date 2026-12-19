@@ -1,6 +1,6 @@
-# Flash с произвольным разрешением заёмщика
+# Flash loans with arbitrary borrower allowances
 
-[Стенд](flash_allowance.py) создаёт заёмщика с заданным разрешением ERC‑20, переводит средства кредитору и заёмщику, затем отправляет запросы на заём. Все суммы указаны в минимальных единицах токена. Запуск из корня репозитория требует Lean из `lean-toolchain` и [зафиксированный набор инструментов](toolchain.py) в `.work/bench`.
+[Stand.](flash_allowance.py) creates a borrower with a given permission ERC-20, transfers the funds to the lender and the borrower, then sends out loan requests. All amounts are specified in the minimum units of the token. Running from the root of the repository requires Lean from `lean-toolchain` and [fixture](toolchain.py) to `.work/bench`.
 
 ```sh
 python3 bench/flash_allowance.py
@@ -8,25 +8,25 @@ python3 bench/flash_allowance.py --checked
 python3 bench/flash_allowance.py --checked 31 100 5 31 10 19 1
 ```
 
-Первые три числа задают разрешение, баланс кредитора и баланс заёмщика. Следующие числа задают суммы займов. Все аргументы лежат в диапазоне `uint256`. Сумма исходных балансов ограничена эмиссией 10²⁴. Разрешение `2^256 - 1` сохраняется при успешном платеже. Конечное разрешение уменьшается на сумму займа и комиссию `1 + floor(amount / 1000)`. При отказе оба баланса, разрешение и счётчик комиссий остаются прежними.
+The first three numbers define the allowance, the balance of the lender and the balance of the borrower. The following numbers indicate the amount of loans. All arguments are in the `uint256` range. The sum of the initial balances is limited to the emission of 10²⁴. The `2^256 - 1` allowance is retained on successful payment. The final permit is reduced by the amount of the loan and the fee `1 + floor(amount / 1000)`. In case of revert, both balances, permission and fee counter remain the same.
 
-Без числовых аргументов стенд проверяет девять сценариев с 28 запросами. Среди них нулевое разрешение, разрешение только на основную сумму, нехватка средств на комиссию, конечное разрешение на единицу ниже максимального, безлимитное разрешение, переход через 1000 и история без запросов. В [примере из пакета](../examples/flash/allowance.json) проходят займы 3000 и 1999. После семи запросов у кредитора 4006, у заёмщика 1, разрешение исчерпано, сумма комиссий 6.
+Without numerical arguments, the booth checks nine scenarios with 28 queries. These include zero allowance, principal-only permission, lack of fee funds, final allowance per unit below the maximum, unlimited allowance, 1000 browsing, and no-query history. [packet-like](../examples/flash/allowance.json) has 3000 and 1999 loans. After seven requests from the lender 4006, the borrower 1, the permission is exhausted, the amount of fees 6.
 
-## Что проверяется
+## What's being tested
 
-Обычный запуск берёт байты и ожидаемые квитанции из [сборщика](../scripts/allowance.py), а адреса, байты зависимостей, сообщения и бюджеты газа из [Lean](../Hence/Flash/Allowance/Anvil.lean). Флаг `--checked` дополнительно проверяет каждую специализацию `Allowance.certify` в Lean и повторяет проверку через `leanchecker`. Сертификат связывает точный код создания, runtime заёмщика и расход на создание со статусом и четырьмя величинами после каждого запроса. [Теорема replay](../Hence/Flash/Allowance/Replay.lean) читает эти величины из хранилища после исполнения байткода на канонических вызовах с бюджетом 165000 газа сверх базовых затрат транзакции.
+A typical launch takes bytes and expected receipts from [assembler](../scripts/allowance.py), and addresses, dependency bytes, messages, and gas budgets from [Lean](../Hence/Flash/Allowance/Anvil.lean). The `--checked` flag further checks each `Allowance.certify` specialization in the Lean and repeats the check through the `leanchecker`. The certificate links the exact creation code, the borrower’s runtime, and the creation cost to the status and four values after each request. [replay theorem](../Hence/Flash/Allowance/Replay.lean) reads these values from storage after execution of bytecode on canonical calls with a budget of 165000 gas in excess of the base transaction costs.
 
-Стенд работает на Anvil 1.4.4 в Cancun без списка доступа. Кредитор и токен проходят настоящий deploy. Затем стенд устанавливает их код на адресах 256 и 30 и переносит слот выпуска токена. Эти два адреса заданы в профиле. Заёмщик создаётся отдельной транзакцией с nonce 2 на вычисленном адресе. Конструктор вызывает `approve` у токена. Стенд сверяет ответ, газ и событие `Approval`. После двух переводов и каждого запроса он сверяет чтение по ABI и физические слоты. Для займов также проверяются возвращённые данные, события и вложенные вызовы, включая отказ на чтение `feesPaid()` внутри `onFlash`.
+The booth runs on Anvil 1.4.4 in Cancun without an access list. The lender and token pass the real deploy. The booth then sets their code at 256 and 30 addresses and transfers the slot release of the token. These two addresses are in the profile. The borrower is created by a separate transaction with nonce 2 at the calculated address. The constructor calls `approve` to the token. The stand compares the answer, gas and event `Approval`. After two translations and each query, it compares reading on ABI and physical slots. For loans, returns, events, and attachments are also checked, including a revert to read `feesPaid()` inside `onFlash`.
 
-## Газ создания
+## gas
 
-Новый образ занимает 208 байт, включая 32 байта аргумента. Код установленного заёмщика занимает прежние 122 байта. [Формула Lean](../Hence/Flash/Allowance/Cost.lean) учитывает данные транзакции, исполнение и размещение кода. Для нуля расход равен 87287, для положительного разрешения равен `107187 + 12 × число ненулевых байтов аргумента`.
+The new image occupies 208 bytes, including 32 bytes of the argument. The code of the installed borrower occupies the previous 122 bytes. [Formula Lean](../Hence/Flash/Allowance/Cost.lean) takes into account transaction data, code execution and placement. For zero, the flow rate is 87287, for a positive allowance it is `107187 + 12 × nonzero argument bytes`.
 
-| Разрешение | Газ создания | Газ вложенного approve |
+| Permission | gas | Contained gas approved |
 |---|---:|---:|
 | 0 | 87287 | 4268 |
-| 1, 31 или 256 | 107199 | 24168 |
-| 5005 или 2¹²⁸ + 1 | 107211 | 24168 |
-| 2²⁵⁶ − 2 или 2²⁵⁶ − 1 | 107571 | 24168 |
+| 1, 31 or 256 | 107199 | 24168 |
+| 5005 or 2¹²⁸ + 1 | 107211 | 24168 |
+| 2²⁵⁶ - 2 or 2²⁵⁶ - 1 | 107571 | 24168 |
 
-При разрешении 31 создание обходится на 180 газа дороже прежнего [фиксированного конструктора](flash_grant.py). Расходы отдельных займов в поле `loanGas` измеряет Anvil по полным квитанциям, включая транзакционные затраты и возврат газа. Сертификат гарантирует результат при заданном бюджете, точные значения `loanGas` в него не входят.
+At 31 allowance, 180 costs more gas than the previous [fixed-builder](flash_grant.py). The costs of individual loans in field `loanGas` measures Anvil on full receipts, including transaction costs and gas returns. The certificate guarantees the result with a given budget, the exact values of `loanGas` are not included in it.

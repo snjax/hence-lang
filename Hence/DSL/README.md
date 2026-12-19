@@ -1,6 +1,6 @@
-# Спецификация контракта
+# Specification of the contract
 
-Пример можно сохранить как `Credits.lean` в корне проекта.
+The example can be saved as `Credits.lean` at the root of the project.
 
 ```lean
 import Hence.DSL
@@ -45,50 +45,20 @@ lake env lean Credits.lean
 lake build Hence.DSL.Examples.TokenComplete Hence.DSL.Examples.EndpointChecks
 ```
 
-`Credits` — значение Lean типа [Contract](Core.lean). Теорема `Credits.checked`
-проверяет [типы и соответствие ABI](Check.lean). Корректность переходов,
-единственность результата, диспетчеризация и исполнение конкретных байтов
-требуют отдельных доказательств. Для просмотра фактической поверхности вызовов
-можно добавить `#eval Credits.abi`.
+`Credits` is the value of Lean type [Contract](Core.lean). Theorem `Credits.checked` tests [Types and Compliances of ABI](Check.lean). Correctness of transitions, uniqueness of the result, dispatching and execution of specific bytes require separate proofs. `#eval Credits.abi` can be added to view the actual call surface.
 
-## Состояние и переходы
+## Status and transitions
 
-* `entity Account(owner: address)` задаёт объекты по адресу владельца.
-  `state` задаёт общую величину, `relation limit(Account, Account): Nat` —
-  хранимое значение для упорядоченной пары. `limit(owner, spender) = value`
-  фиксирует его в результате. При создании у каждой величины исходное значение
-  ноль. Нетронутые значения сохраняются при каждом переходе.
-* `external` открывает метод через ABI. `transition` задаёт внутреннюю группу
-  условий, эффектов и уравнений. Её можно использовать повторно и именовать
-  результат через `let`. `msg.sender` относится к текущему кадру. При создании
-  это создатель. При обычном CALL это непосредственный вызывающий контракт или
-  отправитель, включая вызов контракта самим собой. DELEGATECALL сохраняет
-  отправителя исходного кадра. Внутренний переход нового кадра не создаёт.
-* `let` именует значение выражения. Все чтения локального состояния в переходе,
-  включая `return`, используют снимок при входе. Чтобы вернуть увеличенный счётчик,
-  запишите `let next = count + 1`, `count = next`, `return next`. Порядок проверок,
-  внешних вызовов и событий важен. Первая ошибка останавливает исполнение.
-* Изменения по одному ключу образуют [одно уравнение](Equations.lean).
-  База равна исходному значению, заданной величине `= value` или неизвестной
-  величине `= ?`. Сумма списаний `-=` должна покрываться базой. Конечное
-  значение плюс списания равно базе плюс зачисления `+=`. Два назначения базы
-  для одного ключа несовместимы, в том числе при совпадении адресов.
-* В `send` неизменность общей суммы определяет неизвестное. Если адреса разные,
-  баланс отправителя уменьшается на `amount`. При совпадении адресов
-  зачисление и неизвестная база относятся к одному ключу. Баланс остаётся
-  прежним, а проверка достаточности средств сохраняется. [Доказательство
-  для токена](Examples/TokenProof.lean) охватывает оба случая.
-* `invariant each a, a.used <= a.limit` проверяется для каждого 160-битного
-  адреса. `sum` охватывает все ненулевые значения поля. Инвариант действует
-  после успешного создания, при входе в метод и после успешного завершения.
-  Неоднозначность или противоречивость уравнений разработчик увидит при
-  доказательстве существования и единственности результата. Само нарушение
-  инварианта не даёт реализации права произвольно откатить вызов.
+* `entity Account(owner: address)` specifies objects at the owner's address. `state` sets the total value, `relation limit(Account, Account): Nat` is the stored value for the ordered pair. `limit(owner, spender) = value` captures it as a result. When each value is created, the initial value is zero. The undisturbed values are retained at each transition.
+* `external` opens the method through ABI. `transition` specifies an internal group of conditions, effects, and equations. It can be re-used and named via `let`. `msg.sender` refers to the current frame. In making it, it's the creator. In a conventional CALL, it is the direct calling contract or sender, including calling the contract by itself. DELEGATECALL retains the sender of the original frame. The internal transition does not create a new frame.
+* `let` gives the meaning of the expression. All local state reads in the transition, including `return`, use the snapshot when entering. To return the enlarged counter, write `let next = count + 1`, `count = next`, `return next`. The order of checks, external calls and events is important. The first mistake stops the execution.
+* Changes in one key form [equation](Equations.lean). The base is equal to the initial value, the given value `= value` or the unknown value `= ?`. The amount of `-=`'s debits should be covered by the base. The final value plus the debit is the base plus the `+=` credit. Two base assignments for the same key are incompatible, including when the addresses match.
+* In `send`, the immutability of the total determines the unknown. If the addresses are different, the sender’s balance is reduced to `amount`. When the addresses match, the enrollment and the unknown database belong to the same key. The balance remains the same, and the adequacy check is maintained. [Proof for the token](Examples/TokenProof.lean) covers both cases.
+* `invariant each a, a.used <= a.limit` is verified for each 160-bit address. `sum` covers all non-zero values of the field. Invariant is effective after successful creation, upon entry into the method, and upon successful completion. The developer will see the ambiguity or mismatch of the equations when proving the existence and uniqueness of the result. The violation of invariant itself does not give the right to arbitrarily roll back the call.
 
-## Общий переход для нескольких методов
+## General transition for several methods
 
-В [пуле](Examples/Liquidity.lean) два метода обмена отличаются направлением.
-Так же можно описать перекладывание единиц между двумя резервами.
+In [bullet](Examples/Liquidity.lean), the two exchange methods differ in direction, and you can also describe the transfer of units between two reserves.
 
 ```lean
 contract Inventory {
@@ -106,67 +76,29 @@ contract Inventory {
 }
 ```
 
-У обоих методов один аргумент ABI типа `uint256`. Остальные имена связываются
-при раскрытии перехода. Для `storage Nat` подходят переменные `state` и
-переданные дальше параметры `storage Nat`. Два таких параметра одного перехода
-обязаны обозначать разные переменные. Копия через `let` хранит только значение.
-В форме `external ... = shift(...)` разрешены только имена. Для вычисляемого
-аргумента напишите тело метода с вызовом перехода внутри.
+Both methods have the same ABI type `uint256` argument. The remaining names are associated when disclosing the transition. For `storage Nat`, the `state` variables and the `storage Nat` parameters transmitted further are suitable. Two such parameters of one transition must indicate different variables. The `let` copy only stores the value. Form `external ... = shift(...)` allows only names. For a computable argument, write a method body with a transition call inside.
 
-Проверки `require a && b else Error()` идут слева направо, как две отдельные
-проверки с одной ошибкой. Если `a` ложно, выражение `b` не вычисляется.
-[Тесты](Examples/TransitionChecks.lean) сравнивают полные раскрытые определения,
-включая порядок проверок, сигнатуры методов и цели присваиваний.
+The `require a && b else Error()` checks go from left to right like two separate checks with one error. If `a` is false, `b` is not computed. [Tests.](Examples/TransitionChecks.lean) compares the full definitions disclosed, including the order of checks, method signatures, and assignment objectives.
 
-## Числа, ошибки и ABI
+## Numbers, Errors and ABI
 
-`Nat` представляет произвольное неотрицательное целое. Сложение и умножение
-точны, деление округляется вниз. Отрицательная разность, деление на ноль,
-непокрытый дебет с известной базой или непредставимый результат ABI дают
-пустой откат. Если нужен определённый тип ошибки, используйте более ранний
-`require ... else Error(...)`. При отказе состояние восстанавливается,
-попытки вызовов остаются в трассе, события не фиксируются.
+`Nat` is an arbitrary nonnegative integer. Addition and multiplication are precise, division is rounded down. Negative difference, division by zero, an uncovered debit with a known base, or an unimaginable ABI result give an empty revert. If you want a specific error type, use the earlier `require ... else Error(...)`. If the failure is restored, attempts to call remain on the track, events are not recorded.
 
-В `.hence` и в макросе `contract` можно проверять, помещаются ли сразу несколько
-выражений в заданное число битов. Например, перед делением при выпуске долей
-нужна проверка промежуточных произведений.
+In `.hence` and `contract`, you can check if multiple expressions are placed in a given number of bits at once, for example, before dividing when you issue shares, you need to check intermediate products.
 
 ```
 require fits(uint256, amount * reserve, amount * shares) else TooLarge(amount)
 ```
 
-Выражения остаются в `Nat`. Каждое должно быть строго меньше `2^256`.
-Проверки идут слева направо до первого отказа с общей ошибкой. Допустимы
-от одного до 16 выражений и ширины от `uint8` до `uint256` с шагом в 8 бит.
-Для разных ошибок напишите несколько `require`. В `.hence` пользовательские
-определения с именем `fits` сохраняют свой смысл.
-[Проверка обоих способов записи](../../scripts/TestSourceFits.lean) сравнивает
-результаты раскрытия и разбора и проверяет код ошибки на границах диапазона.
+Expressions remain in `Nat`. Each should be strictly smaller than `2^256`. Checks go from left to right until the first failure with a common error. One to 16 expressions and widths from `uint8` to `uint256` in 8-bit increments are allowed. For different errors, write a few `require`s. In `.hence`, user definitions called `fits` retain their meaning. [Checking both methods of recording](../../scripts/TestSourceFits.lean) compares the results of the disclosure and parsing and checks the error code at range boundaries.
 
-Для поиска границы можно написать `let root = boundary t <= x { t*t >= x }`.
-При всюду определённом монотонном условии это наименьшее подходящее значение
-от 0 до `x`. [Boundary.run_iff](Boundary.lean) даёт сведение к проверке точки
-и её предшественника. Чтобы применить правило, доказывают определённость
-и монотонность условия. Для существования достаточно проверить верхнюю границу.
-У [Stable](Examples/Stable.lean) эти обязательства проверены в
-[StableMath](Examples/StableMath.lean). Реализация может вычислять границу
-любым эквивалентным способом.
+You can write `let root = boundary t <= x { t*t >= x }` to find the border. Under a monotonous condition, it is the lowest suitable value from 0 to `x`. [Boundary.run_iff](Boundary.lean) provides a summary of the point and its predecessor. In order to apply a rule, the certainty and monotony of the condition are proved. To exist, it is enough to check the upper limit. [Stable](Examples/Stable.lean) has these obligations verified in [StableMath](Examples/StableMath.lean). The implementation can calculate the boundary in any equivalent way.
 
-`implements` проверяет точное множество методов, включая выходные типы и
-изменяемость. События и ошибки контракт импортирует из интерфейса.
-`interface Extended extends Base { ... }` добавляет определения к
-существующему интерфейсу. Без `implements` сигнатуры выводятся из контракта,
-а события и ошибки объявляются в нём самом. `Nat` кодируется как `uint256`,
-`Bool` как `bool`, объекты и внешние цели как `address`.
-Сейчас поддержаны один тип объектов на контракт, парные отношения, конструктор
-без аргументов, уникальные имена методов без перегрузки, фиксированные
-аргументы и один результат либо отсутствие результата. Строки поддержаны
-только как литералы, возвращаемые локальными `view`.
+The `implements` tests a precise variety of methods, including output types and variability. Events and errors are imported from the interface. `interface Extended extends Base { ... }` adds definitions to the existing interface. Without `implements`, signatures are withdrawn from the contract, and events and errors are declared in the contract. `Nat` is coded as `uint256`, `Bool` as `bool`, objects and external targets as `address`. Now supported one type of objects per contract, pair relations, constructor without arguments, unique names of methods without overload, fixed arguments and one result or no result. Lines are supported only as literals returned by local `view`.
 
-## Адреса при линковке
+## Linked addresses
 
-Роли в алгоритме можно указать один раз, а конкретные адреса назначить
-при сборке. Например, контракт читает баланс заранее известного пула.
+Roles in the algorithm can be specified once, and specific addresses can be assigned at assembly, such as a contract reading the balance of a pre-known pool.
 
 ```lean
 import Hence.DSL.Examples.Interfaces
@@ -187,29 +119,17 @@ link PoolCash nonzero outsideCancunPrecompiles { pool := 256, asset := 30 }
 link PoolCash as SecondPool nonzero outsideCancunPrecompiles { pool := 257, asset := 40 }
 ```
 
-`links` объявляет именованные адреса. Указанные значения подставляются в
-выражения и не занимают места в ABI или хранилище. В `link` каждое поле
-задают ровно один раз, порядок свободный. По умолчанию разрешены все
-160-битные адреса, включая совпадающие. Можно выбрать дополнительные условия.
+`links` announces named addresses. These values are substituted in expressions and do not occupy space in ABI or storage. In `link`, each field is set exactly once, the order is free. By default, all 160-bit addresses are allowed, including matching ones. Additional conditions may be selected.
 
-* `distinct` в объявлении ролей требует, чтобы они имели разные адреса.
-* `nonzero` при линковке исключает ноль.
-* `outsideCancunPrecompiles` исключает адреса от 1 до 10 включительно.
+* `distinct` in role declarations requires that they have different addresses.
+* `nonzero` when linking eliminates zero.
+* `outsideCancunPrecompiles` excludes addresses from 1 to 10 inclusively.
 
-В Lean `PoolCash.Links` содержит поля `pool` и `asset`. Функция `PoolCash.bind`
-принимает такую структуру и доказательство допустимости адресов.
-`PoolCash.links` хранит выбранные параметры. Теоремы `PoolCash.wiring` и
-`PoolCash.policy` проверяют ограничения объявления и развёртывания.
-`PoolCash.checked` проверяет типы, `PoolCash.abiChecked` проверяет интерфейс,
-включая соответствие `implements`, если оно указано.
+Lean `PoolCash.Links` contains fields `pool` and `asset`. `PoolCash.bind` takes this structure and proof of address admissibility. `PoolCash.links` stores selected parameters. Theorems `PoolCash.wiring` and `PoolCash.policy` test the limitations of announcement and deployment. `PoolCash.checked` checks types, `PoolCash.abiChecked` checks the interface, including `implements` compliance, if specified.
 
-`link ... as ...` создаёт другое описание на том же алгоритме.
-[Тесты](../../tests/Links.lean) проверяют неизменность ABI и фактические
-цели вызовов по новым адресам. Сертификат байткода конкретной конфигурации
-действует только для неё. Для других адресов требуется связать их с кодом
-и повторно проверить байты.
+`link ... as ...` creates a different description on the same algorithm. [Tests.](../../tests/Links.lean) checks the immutability of ABI and the actual purpose of new addresses. The bytecode certificate of a specific configuration is valid only for it. For other addresses, you need to link them to the code and re-check the bytes.
 
-## Внешние контракты
+## External contracts
 
 ```lean
 endpoint Asset using TokenABI certified Token
@@ -217,47 +137,20 @@ endpoint Borrower using BorrowerABI
 const asset: Asset = address(30)
 ```
 
-Цель можно объявить и как объект с полями, например
-`entity Coin(owner: address) using TokenABI certified Token { reserve: Nat }`.
-Тип связывает имя получателя при раскрытии вызова с ABI и обязательствами
-для конкретного взаимодействия. Само объявление адреса не доказывает
-никаких свойств установленного на нём кода.
+The target can also be declared as an object with fields, such as `entity Coin(owner: address) using TokenABI certified Token { reserve: Nat }`. The type associates the name of the recipient when disclosing the call with ABI and the obligations for the specific interaction. The announcement of the address itself does not prove any properties of the code installed on it.
 
-| Объявление | Что требуется при доказательстве |
+| An announcement. | What is required for proof |
 | --- | --- |
-| `using TokenABI` | Учесть любые эффекты и ответы внешнего контракта. ABI задаёт формат. |
-| `using TokenABI assuming ExactBalance` | Обозначить предположение `ExactBalance` явной гипотезой. |
-| `using TokenABI certified Token` | Связать адрес с реальными байтами и доказать существование и соответствие всех исходов спецификации `Token`. |
+| `using TokenABI` | Take into account any effects and responses of the external contract. ABI sets the format. |
+| `using TokenABI assuming ExactBalance` | The assumption `ExactBalance` is an explicit hypothesis. |
+| `using TokenABI certified Token` | Link the address to real bytes and prove the existence and compliance of all outcomes of the `Token` specification. |
 
-Для обычного адреса можно указать `using ...` прямо у вызова. Для объявленной
-цели второй выбор ABI и режима запрещён. `let cash: Nat = call asset.balanceOf(lender)`
-ожидает числовой результат. `require call asset.transfer(borrower, amount)`
-ожидает `true`. При `false` срабатывает обычная проверка, включая необязательный
-`else`. Откат дочернего кадра или некорректный формат ответа приводит
-к пустому откату. Внешние вызовы размещаются безусловно внутри изменяющего
-метода или конструктора, в том числе через внутренние переходы.
+For a normal address, you can specify `using ...` right at the call. For the stated purpose, the second ABI selection and mode is prohibited. `let cash: Nat = call asset.balanceOf(lender)` expects a numerical result. `require call asset.transfer(borrower, amount)` awaits `true`. With `false`, the usual check, including the optional `else`, is triggered. A revert of a child frame or an incorrect response format results in an empty revert. External calls are placed unconditionally inside the changing method or constructor, including through internal transitions.
 
-По умолчанию разрешённые чтения во время взаимодействия используют единый
-снимок, обратные записи запрещены. В [Flash](Contracts/Flash.lean) декларация
-`callback flash.repay(amount: Nat)` резервирует вход для фазы `flash`.
-Строка `require call borrower.onFlash(amount, fee) during flash` разрешает
-на время вызова войти в `repay` только самому заёмщику в нестатическом кадре.
-[Правила доступа](../../docs/flash-policy.md) закрывают на это время все чтения кредитора. Для фазы отдельно доказывают сохранение инварианта
-и соответствие наблюдений [модели взаимодействия](../World/README.md).
+By default, allowed reads during interaction use a single snapshot, reverse recordings are prohibited. In [Flash](Contracts/Flash.lean), the `callback flash.repay(amount: Nat)` declaration reserves an entry for phase `flash`. The `require call borrower.onFlash(amount, fee) during flash` line allows only the borrower in a nonstatic frame to enter `repay` at the time of the call. [Access rules](../../docs/flash-policy.md) closes all the lender's reads. For the phase, the preservation of invariant and the conformance of [modelling](../World/README.md) observations are separately proved.
 
-[Пулы V1](Examples/V1.lean) и [Stable](Examples/Stable.lean) используют
-`guard transient`. Блокировка захватывается перед первым изменяющим внешним
-вызовом. Пока она удерживается, все повторные входы, включая чтения,
-отклоняются. В статическом кадре попытка захвата завершает исполнение
-до передачи управления. Проверки до захвата сохраняют обычные ошибки.
+The [Pools V1](Examples/V1.lean) and [Stable](Examples/Stable.lean) use the `guard transient`. The lock is captured before the first altering external call. As long as it is held, all repeat inputs, including reads, are rejected. In a static frame, the capture attempt completes the execution before handing over control. Pre-capture checks retain the usual errors.
 
-## Где искать доказательства
+## Where to look for proof
 
-[Semantics](Semantics.lean) разделяет вычисление плана `Method.execute` и
-отношение `Contract.admits`, включающее результат, эффекты, уравнения и
-инварианты. `Contract.enter` учитывает входящую блокировку, а
-`Contract.initializes` задаёт создание. [Token](Examples/Token.lean),
-[Quota](Examples/Quota.lean), [V1](Examples/V1.lean) и [Stable](Examples/Stable.lean)
-содержат сами описания протоколов. [Обновление Quota](../Upgrade/README.md)
-показывает отдельную цепочку доказательств от этих определений до байтов
-конкретной реализации и прокси.
+[Semantics](Semantics.lean) separates the calculation of the `Method.execute` plan and the `Contract.admits` ratio, which includes the result, effects, equations, and invariants. `Contract.enter` takes into account the incoming lock, and `Contract.initializes` specifies the creation. [Token](Examples/Token.lean), [Quota](Examples/Quota.lean), [V1](Examples/V1.lean), and [Stable](Examples/Stable.lean) contain the protocol descriptions themselves. [Quota Update](../Upgrade/README.md) shows a separate chain of proof from these definitions to bytes of a particular implementation and proxy.

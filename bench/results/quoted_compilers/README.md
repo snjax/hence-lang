@@ -1,73 +1,41 @@
-# Котировки и сделки QuotedMarket на Cancun
+# Quotes and deals QuotedMarket on Cancun
 
-[Контракт на DSL](../../../examples/fixed/QuotedMarket.lean) использует два ERC‑20.
-`quoteX` и `quoteY` получают резервы через `balanceOf`. В сделке цена считается
-по фактически зачисленному количеству входного токена. У всех вариантов
-одинаковые ABI, проверка разных адресов при создании и блокировка вложенных
-вызовов, включая чтения. У Fixed создание занимает 518 байт, runtime — 444.
+The [Contract for DSL](../../../examples/fixed/QuotedMarket.lean) uses two ERC-20s. The `quoteX` and `quoteY` receive reserves through `balanceOf`. In the transaction, the price is considered by the actually credited amount of the input token. All variants have the same ABI, checking different addresses when creating and blocking nested calls, including reads. Fixed has 518 bytes, runtime 444.
 
-| Газ по квитанциям Anvil | Fixed | solc | Solar | Lithe |
+| Gas on Anvil receipts | Fixed | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
-| Развёртывание | 195 275 | 246 406 | 205 952 | 294 690 |
-| 9 котировок | 314 509 | 315 303 | 314 715 | 319 074 |
-| 9 попыток обмена | 450 843 | 452 538 | 451 893 | 455 345 |
-| Отказ по неизвестному селектору | 22 287 | 22 209 | 22 198 | 22 208 |
-| 19 вызовов | 787 639 | 790 050 | 788 806 | 796 627 |
-| Создание и 19 вызовов | 982 914 | 1 041 886 | 994 758 | 1 095 218 |
+| Deployment | 195 275 | 246 406 | 205 952 | 294 690 |
+| 9 quotations | 314 509 | 315 303 | 314 715 | 319 074 |
+| 9 Attempts to Exchange Exchange | 450 843 | 452 538 | 451 893 | 455 345 |
+| Revert by an unknown selector | 22 287 | 22 209 | 22 198 | 22 208 |
+| 19 calls | 787 639 | 790 050 | 788 806 | 796 627 |
+| Creating and 19 Calls | 982 914 | 1 041 886 | 994 758 | 1 095 218 |
 
-Для каждой строки выбран минимум по **одной сборке на всю строку**.
-Поэтому сумма минимумов может отличаться от минимума суммы. Во всех 18
-обращениях к публичным методам, включая отказы, Fixed оказался дешевле.
-При неизвестном селекторе Fixed тратит на 89 газа больше Solar. Общая
-экономия относительно Solar на этой истории составила 11 844 газа.
+For each line, a minimum of **single-line** is selected. Therefore, the minimum amount may differ from the minimum amount. In all of the 18's public calls, including rejections, the Fixed proved to be cheaper. With an unknown selector, Fixed spends more Solar on 89. The total savings relative to Solar on this history was 11 844 gas.
 
-По сравнению с предыдущей сборкой Fixed (485 байт runtime) общий код
-вычисления цены сократил runtime на 41 байт. Создание подешевело на 8 870 газа.
-Восемь котировок подорожали на 21 единицу газа каждая, семь попыток обмена — на 33.
-Все 19 вызовов в сумме подорожали на 399 газа. С учётом создания эта история
-обошлась на 8 471 газа дешевле.
+Compared to the previous Fixed build (485 byte runtime), the common price calculation code has reduced runtime by 41 bytes. The creation has fallen in price on 8 870 gas. Eight quotations went up on the 21 unit of gas each, seven attempts to exchange — on 33. All 19 calls in total increased the price of 399 gas. With the creation of this history cost 8 471 gas cheaper.
 
-## Условия
+## Conditions
 
-[Стенд](../../measured_compilers.py) сравнивает 51 вариант сборки, включая
-Fixed, по 20 уникальным парам байткодов. В [Solidity](../../fixed_profile/QuotedMarket.sol)
-и [Lithe](../../fixed_profile/QuotedMarket.lithe) сравнивается загрузка
-второго адреса до и после первого вызова. Для Solidity дополнительно
-проверяется вариант с передачей номеров слотов. Версии инструментов и
-хеши приведены в [inputs.json](inputs.json). Для Lithe целевой форк Prague,
-исполнение всех образов проверено на Anvil Cancun на этих сценариях.
+[Stand.](../../measured_compilers.py) compares the 51 build variant, including Fixed, to 20 unique bytecode pairs. [Solidity](../../fixed_profile/QuotedMarket.sol) and [Lithe](../../fixed_profile/QuotedMarket.lithe) compare the loading of the second address before and after the first call. For Solidity, the option with the transfer of slots numbers is additionally checked. Versions of tools and hashes are given in [inputs.json](inputs.json). For the Lithe target fork Prague, the execution of all images is tested on the Anvil Cancun on these scenarios.
 
-Прогноз для оптимизатора Fixed равен 100 вызовам, распределённым поровну
-между четырьмя методами. Измеряется отдельная история из 19 транзакций.
-Начальные резервы после пополнения равны 1 000 и 2 000, разрешения — по 500.
-Первые проверки отказа идут до пополнения. Суммы включают базовую цену
-транзакции и calldata. Развёртывание токенов, пополнения и разрешения исключены.
-Проверки с дополнительными контрактами, включая ответы неверной длины,
-переполнения и попытки вложенного чтения, в замер не входят.
+The prediction for an Fixed optimizer is equal to 100 calls distributed equally between the four methods. A separate history of 19 transactions is measured. Initial reserves after replenishment are equal to 1 000 and 2 000, allowances - according to 500. The first checks of revert go before replenishment. The amounts include the base transaction price and calldata. Deployment of tokens, replenishments and permissions are excluded. Verifications with additional contracts, including incorrect length answers, overflows, and attempts at nested reading, are not included in the measurement.
 
-- [Все сборки](settings.tsv) и [сводка по вызовам](minima.tsv)
-- [Газ для каждого образа](gas.tsv) и [этапы успешных сделок](phases.tsv)
+- [All builds.](settings.tsv) and [call-out](minima.tsv)
+- [Gas for every image](gas.tsv) and [stage of successful transactions](phases.tsv)
 
-## Воспроизведение
+## Reproduction
 
-Из корня репозитория с установленными [инструментами](../../README.md)
-выполните сборку и сравнение с сохранёнными результатами.
+From the root of the repository with [tool](../../README.md) installed, build and compare with the saved results.
 
 ```sh
 python3 -B bench/measured_compilers.py --quoted --check
 ```
 
-Отдельно можно [получить сертификат для двух токенов](../../../examples/fixed/README.md#котировки-и-сделки)
-и проверить тот же байткод.
+You can also check [Obtain a certificate for two tokens](../../../examples/fixed/README.md#quotes-and-transactions) and check the same bytecode.
 
 ```sh
 python3 -B bench/measured_compilers.py --quoted --package .work/MarketFlow/package --check
 ```
 
-В таблице использованы байты базового пакета с допущением
-`Coverage.SupportedSeries`. Для него в отчёте указаны семь фактов
-Lean Native. Отдельный сертификат `RoleLink.lean` содержит 16 фактов
-Lean Native с учётом базовых и связывает клиент с конкретным кодом
-ERC‑20. Оценки достаточного газа в сертификате относятся ко входу
-в кадр вызова при выполнении предпосылок теоремы. Сравнение компиляторов
-ограничено измеренной историей.
+The table uses bytes of the base package with the `Coverage.SupportedSeries` assumption. For him, the report lists seven Lean Native facts. A separate `RoleLink.lean` certificate contains 16 facts Lean Native, taking into account the basics and links the client to a specific ERC-20 code. Sufficient gas estimates in the certificate refer to the entry into the call frame when the theorem premises are fulfilled. Compiler comparisons are limited by measured history.

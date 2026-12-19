@@ -1,71 +1,34 @@
-# Общий выход для чтения балансов и разрешений
+# A shared return path for balances and allowances
 
-На [Token](../../../../examples/fixed/Token.lean) опция `--compact-pairs`
-сократила исполняемый код на 5 байт. Развёртывание подешевело на 1 080
-газа. Чтение стало дороже на 20 газа за всю серию, расходы на изменения
-состояния остались прежними. Один вызов `totalSupply` подорожал на 12 газа,
-три `balanceOf` и пять `allowance` на один газ каждый.
-Экономия за развёртывание и 47 запросов
-составила 1 060 газа на каждом из двух наборов.
+On [Token](../../../../examples/fixed/Token.lean), the `--compact-pairs` option reduced the executable code by 5 bytes. Deployment has become cheaper on 1 080 gas. Reading became more expensive on 20 gas over the entire series, the cost of changes in condition remained the same. One `totalSupply` call went up on the 12 gas, three `balanceOf` and five `allowance` on one gas each. Savings for deployment and 47 requests amounted to 1 060 gas on each of the two sets.
 
-## Две серии на Anvil Cancun
+## Two series on the Anvil Cancun
 
-[Исходная серия](strict.tsv) включает семь нулевых переводов. Во
-[второй серии](positive.tsv) их суммы заменены на единицу. Все четыре
-образа собраны с прогнозом 50 вызовов и равными весами методов.
-0 и 20 в именах означают ожидаемую долю нулевых переводов в процентах.
-В строках base и pairs меняется только флаг `--compact-pairs`.
+[Original series](strict.tsv) includes seven zero translations. In [second](positive.tsv), their sums are replaced by one. All four images are assembled with 50 call prediction and equal method weights. The 0 and 20 names represent the expected percentage of zero transfers. Only the `--compact-pairs` flag changes in base and pairs.
 
-| Образ | Создание / исполнение, байт | Развёртывание | Исходные вызовы | Исходная сумма | Вызовы во второй | Сумма во второй |
+| Image | Creation/execution, byte | Deployment | Initial calls | Reference amount | Calls in the second | Amount in second |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | base0 | 487 / 443 | 193 984 | 1 461 410 | 1 655 394 | 1 478 910 | 1 672 894 |
 | pairs0 | 482 / 438 | 192 904 | 1 461 430 | 1 654 334 | 1 478 930 | 1 671 834 |
 | base20 | 502 / 458 | 197 230 | 1 421 327 | 1 618 557 | 1 479 691 | 1 676 921 |
 | pairs20 | 497 / 453 | 196 150 | 1 421 347 | 1 617 497 | 1 479 711 | 1 675 861 |
 
-В [предыдущем прогоне](../mixed/totals.tsv) среди solc, Solar и Lithe
-самым дешёвым по развёртыванию оказался Solar v21. В этой сборке pairs0
-экономит ещё 397 газа. По сумме на исходной серии pairs20 дешевле
-Solar v50 на 1 770 газа, во второй серии pairs0 дороже Solar v21 на 942.
-По вызовам без развёртывания лучший вариант Fixed дороже Solar v56
-на 3 057 и 3 122 газа соответственно. Для каждой серии здесь выбран
-свой профиль постфактум. Конкуренты повторно не запускались.
-В [другом сравнении](../indexed/) использованы веса из истории
-и прогноз 100 вызовов. Разница цен между тем прогоном и этим зависит
-также от порядка селекторов.
+In [preceding run](../mixed/totals.tsv) among solc, Solar and Lithe the cheapest deployment was Solar v21. In this assembly, pairs0 saves 397 gas. By the sum of the original series pairs20 cheaper Solar v50 on 1 770 gas, in the second series pairs0 more expensive Solar v21 on 942. On non-deployment calls, the best Fixed option is more expensive than Solar v56 on 3 057 and 3 122 gases, respectively. For each series, a profile is selected after the fact. Competitors were not re-launched. The [comparison](../indexed/) uses weights from history and 100 call prediction. The price difference between that run and that also depends on the order of selectors.
 
-## Что компилятор изменил
+## What the compiler has changed
 
-* Из подготовленных данных события на стеке можно повторно взять длину
-  слова 32 и вычислить `32 << 156` вместо `1 << 161` для разделения
-  ключей хранилища. Удалось сэкономить по байту в двух методах записи.
-* Код чтения по паре адресов вычисляет ключ и доходит до общего
-  участка `SLOAD` и возврата одного слова. Остальные методы чтения
-  передают готовый ключ через переход. Компоновщик сравнивает варианты
-  с разным расположением блоков, учитывая стоимость переходов,
-  размер адресов и цену развёртывания. При большом числе чтений
-  отдельные выходы могут оказаться выгоднее.
+* From the data generated on the stack, you can re-take the word length of 32 and calculate `32 << 156` instead of `1 << 161` to separate the storage keys, and you could save bytes in two writing methods.
+* The read code for a pair of addresses computes the key and reaches the common `SLOAD` section and returns a single word. The rest of the reading methods pass the finished key through the transition. The builder compares options with different block locations, taking into account the cost of transitions, address size and deployment price. With a large number of reads, individual outputs may be more profitable.
 
-## Воспроизведение и границы
+## Reproduction and boundaries
 
-Из корня репозитория выполните
+From the root of the repository perform
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/token_pairs.py --check
 ```
 
-[Скрипт](../../../token_pairs.py) запускает `certify` с `--trust native`,
-`--allow-constructor-suffix`, `--direct-entry`, `--mixed-jumps`,
-`--compact-debits`, `--fuse-widths`, `--compact-indexed` и параметрами
-таблицы. Для каждого пакета он запускает `verify` без профиля и проверяет
-совпадение результатов, логов, итогов чтений, отказов и поведения при
-`STATICCALL`. Проверки ABI, конструктора и статического вызова вынесены
-за пределы суммы газа. Цена транзакций взята из квитанций Anvil.
+[Script](../../../token_pairs.py) runs `certify` with `--trust native`, `--allow-constructor-suffix`, `--direct-entry`, `--mixed-jumps`, `--compact-debits`, `--fuse-widths`, `--compact-indexed` and table parameters. For each package, it runs `verify` without a profile and checks for matching results, logs, read results, bounces and behaviors at `STATICCALL`. Tests of the ABI, the constructor and the static call are carried out beyond the gas sum. The transaction price is taken from Anvil receipts.
 
-Сертификат относится к прямым вызовам после успешного создания.
-Разделение ключей проверено для адресных пар из 54 входных запросов
-обеих серий. Для произвольных пар отсутствие коллизий не доказано.
-Контракт не вызывает другие контракты и не передаёт управление
-пользователю. Цены газа измерены экспериментально.
-[Хеши](inputs.json) привязаны к входам, пакетам и отчётам доверия.
+The certificate refers to direct calls after successful creation. Key separation is verified for address pairs of 54 input requests of both series. For arbitrary pairs, the absence of collisions is not proven. The contract does not invoke other contracts and does not transfer control to the user. Gas prices were measured experimentally. [heshi](inputs.json) is tied to inputs, packages, and trust reports.

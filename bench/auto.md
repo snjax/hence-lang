@@ -1,39 +1,39 @@
-# Сравнение скалярных переходов
+# Comparison of scalar transitions
 
 ```sh
 python3 bench/toolchain.py
 python3 bench/auto_compare.py --check
 ```
 
-Вторая команда из корня проекта собирает [Allocation](../examples/auto/Allocation.hence) и [Reserve](../examples/auto/Reserve.hence) через [единый CLI](../scripts/hence.md) с проверкой Lean. Затем она компилирует реализации на Solidity и Lithe, прогоняет их в локальном Anvil и сверяет результат с [сырыми измерениями](results/auto.json). Для обновления измерений после изменения оптимизатора используй `--write`. Если пакеты уже собраны в каталогах `.work/auto/Allocation` и `.work/auto/Reserve`, можно добавить `--packages .work/auto`. В таком случае CLI выполнит независимый `verify` для обоих пакетов.
+The second command from the root of the project assembles the [Allocation](../examples/auto/Allocation.hence) and [Reserve](../examples/auto/Reserve.hence) through the [CLI](../scripts/hence.md) with Lean validation. It then compiles implementations on Solidity and Lithe, runs them in local Anvil, and compares the result with [raw-measure](results/auto.json). To update your measurements after you change your optimizer, use `--write`. If packages are already collected in the `.work/auto/Allocation` and `.work/auto/Reserve` directories, you can add `--packages .work/auto`. In this case, CLI will run an independent `verify` for both packages.
 
-## Сравниваемые переходы
+## Comparable transitions
 
-* [Allocation.sol](Allocation.sol) и [Allocation.lithe](Allocation.lithe) инициализируют свободный остаток значением 10000. При размещении суммы и комиссии на двух отдельных счетах их сумма и новый остаток дают 10000. В DSL комиссия определяется из этого инварианта. Для сравнения используются обе раскладки. Обычные версии хранят все три значения. У версий с префиксом `derived/` скрипт удаляет поле комиссии и запись в него. Во всех вариантах с двумя слотами проверка восстанавливает значение комиссии по остатку и резерву. Для `auto` расположение полей и выражение для восстановления берутся из проверенного `plan.json`.
-* [Reserve.sol](Reserve.sol) и [Reserve.lithe](Reserve.lithe) хранят занятый объём. `book` возвращает его новое значение. При `cancel` запись происходит до отказа при недостатке средств. Поэтому `STATICCALL` получает исключение на любой правильно закодированный `cancel`, включая попытку отмены сверх занятого. В обычной транзакции откат восстанавливает исходное состояние. Явный отказ `book` при недостатке доступного объёма происходит до записи.
+* [Allocation.sol](Allocation.sol) and [Allocation.lithe](Allocation.lithe) initialize the free remainder with the value of 10000. When placing the amount and fee in two separate accounts, the amount and the new balance are given by 10000. In DSL, the fee is defined from this invariant. For comparison, both layouts are used. Conventional versions store all three values. In versions with the `derived/` prefix, the script deletes the fee field and the entry into it. In all variants with two slots, the check restores the value of the balance and reserve fee. For `auto`, the location of the fields and the expression for recovery are taken from the verified `plan.json`.
+* [Reserve.sol](Reserve.sol) and [Reserve.lithe](Reserve.lithe) store the occupied volume. `book` returns its new value. With `cancel`, the recording occurs before failure with a lack of funds. Therefore, the `STATICCALL` receives an exception on any properly encoded `cancel`, including an attempt to cancel overtime. In a normal transaction, revert restores the original state. An obvious failure of `book` with a lack of available volume occurs before recording.
 
-Компиляторы используют [закреплённые настройки](toolchain.py). На каждую раскладку каждого контракта приходится восемь вариантов solc, восемь Solar и один Lithe с целью Prague. Все измерения выполнены в Cancun. Одинаковые пары байткодов объединены в поле `labels`. Один набор транзакций прогоняется один раз для каждой уникальной пары на одинаковом исходном снимке.
+Compilers use [fixation](toolchain.py). For each layout of each contract, there are eight solc variants, eight Solar variants, and one Lithe variant for the Prague target. All measurements are made in Cancun. The same pairs of bytecodes are combined in the `labels` field. One set of transactions is run once for each unique pair on the same source image.
 
-## Чтение отчёта
+## Reading the report
 
-Для каждого примера `initial` задаёт исходные значения, `cases` содержит запросы в порядке исполнения, ожидаемые ответы, исход статического вызова и состояние после каждой транзакции. В `measurements` приведены настройки, расположение полей, размеры и SHA-256 байткода. `deploy` и `gas` содержат полный расход газа из квитанций с учётом возвратов. Названия `initial`, `first` и `again` в `gas` обозначают чтение до первой записи и две последовательные записи в разных транзакциях.
+For each example, `initial` sets the initial values, `cases` contains the execution requests, the expected responses, the outcome of the static call, and the state after each transaction. `measurements` shows settings, field location, dimensions and SHA-256 bytecode. The `deploy` and `gas` contain the full gas cost of return receipts. The names `initial`, `first`, and `again` in `gas` denote reading before the first write and two consecutive records in different transactions.
 
-Проверяются отказ создания с 1 wei, фактически установленный код и 18 вызовов Allocation или 22 вызова Reserve. Для каждого вызова сравниваются `eth_call`, статус квитанции и данные ответа или отката из трассы. Дополнительно проверяются отсутствие логов и вложенных вызовов, значения хранимых полей, баланс ETH и `available()` после транзакции. При нулевой стоимости в ETH перед транзакцией проверяется отдельный `STATICCALL` через временный вызывающий код только в `debug_traceCall`. Для эталонных реализаций на Solidity и Lithe это проверка конечного набора примеров. Сертификаты Lean относятся к байткоду пакетов Hence.
+The failure to create with 1 wei, actually installed code and 18 Allocation calls or 22 Reserve calls are checked. For each call, `eth_call`, receipt status and response or revert data from the track are compared. In addition, the absence of logs and nested calls, the values of stored fields, the balance of ETH and `available()` after the transaction are checked. At zero value in ETH, a separate `STATICCALL` is checked through a temporary caller code in `debug_traceCall` only before the transaction. For reference implementations on Solidity and Lithe, this is a test of a finite set of examples. Lean certificates refer to Hence package bytecode.
 
-## Где проверять CALLVALUE
+## Where to check CALLVALUE
 
-`python3 bench/auto_dispatch.py --check` заново собирает и проверяет обе схемы для [Product](../examples/auto/Product.hence) и Allocation. Результаты проверяются по [отчёту](results/dispatch.json). В режиме `fused` общая проверка при ненулевом платеже направляет запрос к заведомо несуществующему нулевому селектору. В режиме `local` каждый метод через OR объединяет проверку платежа со своим условием отказа. Оба варианта требуют ненулевого последнего байта селектора. Для `local` все методы кроме последнего также должны проверять минимальный размер аргументов.
+`python3 bench/auto_dispatch.py --check` reassembles and validates both [Product](../examples/auto/Product.hence) and Allocation circuits. The results are being checked on [report](results/dispatch.json). In `fused` mode, a general non-zero payment check directs the request to a knowingly non-existent zero selector. In `local` mode, each method, via OR, combines a payment verification with its own withdrawal condition. Both options require a non-zero last selector byte. For `local`, all methods other than the latter must also test the minimum size of arguments.
 
-| Контракт | Схема | Байт runtime | Газ создания | Первая запись | Вторая запись |
+| Contract | Schema. | Byte runtime | gas | First entry | Second entry |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Product | local | 87 | 116 476 | 31 380 | 31 396 |
 | Product | fused | 88 | 116 692 | 31 385 | 31 401 |
 | Allocation | local | 79 | 92 514 | 48 590 | 31 490 |
 | Allocation | fused | 78 | 92 296 | 48 595 | 31 495 |
 
-При одном методе компилятор по умолчанию выбирает `local`, когда селектор позволяет эту схему. Для двух методов `local` требует дополнительный байт. На Allocation дополнительные 218 газа создания окупаются через 44 успешных вызова при экономии 5 газа за вызов. Чтобы выбрать эту схему вручную, выполни `python3 scripts/auto.py examples/auto/Allocation.hence --out .work/LocalAllocation --router local`. Описание расположения полей, включая вычисляемое поле комиссии, совпадает в обеих сборках.
+In one method, the compiler selects `local` by default when the selector allows this circuit. For two methods, `local` requires an additional byte. On Allocation, the additional 218 gas creation pays off through the 44 successful call while saving 5 gas per call. To select this circuit manually, run `python3 scripts/auto.py examples/auto/Allocation.hence --out .work/LocalAllocation --router local`. The description of the location of the fields, including the calculated fee field, coincides in both builds.
 
-## Ранний отказ
+## Early abandonment
 
 ```sh
 python3 scripts/test_auto_denials.py
@@ -41,30 +41,30 @@ python3 scripts/test_auto_exits.py
 python3 bench/auto_denials.py --check
 ```
 
-[Стенд](auto_denials.py) собирает исходники до и после оптимизации, сохраняя ABI, раскладку и схему диспетчера. Для Redemption стенд также собирает варианты с `--router fused` и `--router local` через [модуль компилятора](../scripts/auto.py). Их можно [воспроизвести через CLI](../examples/auto/README.md). Каждый комплект байткода проходит независимую проверку в Lean. Одинаковые транзакции выполняются с одного снимка Cancun Anvil. [Отчёт](results/denials.json) содержит полные расходы газа по квитанциям, включая случаи удорожания.
+[Stand.](auto_denials.py) collects the source before and after optimization, saving ABI, layout and dispatcher circuitry. For Redemption, the booth also collects variants from the `--router fused` and `--router local` through the [compiler](../scripts/auto.py). They can be [play through CLI](../examples/auto/README.md). Each bytecode kit is independently verified in Lean. The same transactions are executed from a single Cancun Anvil image. [Report.](results/denials.json) contains the full gas cost on receipts, including cases of rise in price.
 
-| Сценарий | До | После |
+| Script | Do. | After |
 |---|---:|---:|
-| Redemption, создание | 142530 | 142746 |
-| claim, успех | 26520 | 26520 |
-| claim, превышен лимит | 23620 | 21493 |
-| claim, превышен остаток | 23619 | 23645 |
-| claim, оба условия нарушены | 23955 | 21853 |
-| withdraw, успех | 26350 | 26350 |
-| withdraw, нулевая сумма | 23451 | 21327 |
-| Authority, создание | 105311 | 103163 |
-| Authority, смена владельца | 28657 | 28647 |
-| Authority, доступ запрещён | 23892 | 23890 |
+| Redemption, the making | 142530 | 142746 |
+| claim, success | 26520 | 26520 |
+| claim, exceeded the limit | 23620 | 21493 |
+| claim, exceeded balance | 23619 | 23645 |
+| Claim, both conditions are violated | 23955 | 21853 |
+| withdraw, success | 26350 | 26350 |
+| withdraw, zero sum | 23451 | 21327 |
+| Authority, creation | 105311 | 103163 |
+| Authority, change of ownership | 28657 | 28647 |
+| Authority, no access. | 23892 | 23890 |
 
-В [Redemption](../examples/auto/Redemption.hence) обе ошибки `claim` имеют один и тот же ответ. У `withdraw` ответы разные, но нулевая сумма заведомо не превышает любой остаток типа Nat. Эти условия позволяют сэкономить холодное чтение слота. При отказе только по остатку приходится выполнять обе проверки. В [Authority](../examples/auto/Authority.hence) упрощены сравнения с нулевым адресом и логическим флагом. В отрицательных тестах изменены порядок ошибок с разными аргументами и селектор ошибки на допустимый для другой ветви. Lean должен отвергнуть обе подмены.
+In [Redemption](../examples/auto/Redemption.hence), both `claim` errors have the same answer. `withdraw` has different answers, but the zero sum is known to be no more than any Nat type remainder. This allows you to save a cold reading slot. If you refuse only on the remainder, you have to perform both checks. [Authority](../examples/auto/Authority.hence) simplifies comparisons with zero address and logical flag. In negative tests, the order of errors with different arguments and the error selector are changed to the permissible one for another branch. Lean must reject both substitutions.
 
-### Сравнение Redemption с другими компиляторами
+### Comparison of Redemption with other compilers
 
-На [Solidity](Redemption.sol) и [Lithe](Redemption.lithe) ранние отказы написаны вручную до чтения остатка везде, где это совместимо с семантикой ошибок. В каждом из 24 сценариев стенд сверяет точный ответ, включая данные ошибок и поведение в статическом контексте при нулевом платеже, и проверяет все поля после транзакции. Сравнение охватывает все 17 настроек основного стенда. В таблице у каждой строки один фиксированный образ для всех операций.
+On the [Solidity](Redemption.sol) and [Lithe](Redemption.lithe), early failures are written manually before remainder reading wherever it is compatible with error semantics. In each of the 24 scenarios, the booth checks the exact answer, including error data and behavior in a static context at zero payment, and checks all fields after the transaction. The comparison covers all 17 settings of the main stand. Each row has one fixed image for all operations.
 
-Среднее рассчитано по первому успешному вызову каждого из пяти методов с одинаковым весом. Это транзакции `initial`, `redeem`, `first`, `reserve` и `withdraw`. В JSON сохранены их сумма, значения для каждой транзакции и все варианты компиляторов.
+The average is calculated from the first successful call of each of the five methods with the same weight: these are `initial`, `redeem`, `first`, `reserve` and `withdraw` transactions. JSON stores their sum, values for each transaction and all compiler variants.
 
-| Компилятор | Байт | Создание | Среднее | claim | claim сверх лимита | withdraw | withdraw(0) | redeem(0) |
+| Compiler | byte | Creation | Average. | claim | claim over limit | withdraw | withdraw(0) | redeem(0) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | auto | 312 | 142746 | 25793,0 | 26520 | 21493 | 26350 | 21327 | 23416 |
 | auto fused | 216 | 122090 | 25805,2 | 26515 | 21488 | 26397 | 21374 | 23389 |
@@ -75,13 +75,13 @@ python3 bench/auto_denials.py --check
 | Solar gas 10000 | 244 | 128222 | 25811,4 | 26542 | 21516 | 26373 | 21350 | 21346 |
 | Lithe Prague | 231 | 125548 | 25827,4 | 26531 | 21498 | 26416 | 21380 | 21278 |
 
-Для этих пяти методов стандартная сборка выбирает индекс по селектору. У него наименьшая средняя цена успешного вызова среди проверенных образов. Компактная схема `local` проверяет платёж вместе с длиной аргументов. Метод без аргументов находится в конце цепочки, где проверка платежа совмещается с последним сравнением. Стоимость создания этого образа ниже лучшего результата других компиляторов на 724 газа, а средний успешный вызов дешевле на 9,2 газа. При другой частоте вызовов результат может измениться.
+For these five methods, a standard build selects an index by selector. It has the lowest average cost of a successful call among the verified images. The `local` compact scheme checks the payment along with the length of the arguments. The no-argument method is at the end of the chain, where payment verification is combined with the latest comparison. The cost of creating this image is lower than the best result of other compilers on 724 gas, and the average successful call is cheaper by 9.2 gases. With a different frequency of calls, the result may change.
 
-У `redeem` обе ошибки пусты. Планировщик объединяет проверки через OR и сохраняет меньшую стоимость успешного вызова. Обратная сторона такого решения видна на `redeem(0)`, где проверка читает холодный слот. Для пяти методов переход на `fused` уменьшает код диспетчера, но в конце цепочки дороже обходится сравнение селекторов. В частности, это видно на `withdraw`.
+The `redeem` has both errors empty. The scheduler combines checks through OR and saves less cost of a successful call. The flip side of this solution is visible on the `redeem(0)`, where the check reads cold slot. For the five methods, switching to `fused` reduces the dispatcher's code, but at the end of the chain it costs more to compare selectors. In particular, this can be seen on the `withdraw`.
 
-## Выбор по истории транзакций
+## Choice of transaction history
 
-Импортёр берёт из [denials.json](results/denials.json) буквальные данные запросов, суммы ETH, ожидаемые исходы и ответы. Он сохраняет порядок и то же чередование отправителей, что в `auto_compare.measure`. Значения газа компилятор заново получает из квитанций Anvil. Для [auto.json](results/auto.json) также доступны `Allocation` и `Reserve`.
+The importer takes from [denials.json](results/denials.json) the literal data of the requests, the amounts of ETH, the expected outcomes and responses. It maintains the order and the same rotating of senders as in `auto_compare.measure`. Gas values are retrieved from Anvil receipts. `Allocation` and `Reserve` are also available for [auto.json](results/auto.json).
 
 ```sh
 python3 scripts/auto_workload.py bench/results/denials.json Redemption --out .work/redeem.json
@@ -91,11 +91,11 @@ python3 scripts/hence.py verify examples/auto/Redemption.hence .work/TunedBench 
   --engine auto --workload .work/redeem.json
 ```
 
-Ниже учтено одно успешное создание и все 24 транзакции `Redemption`, каждая с весом 1. Пробы статического контекста и отказ при создании с ETH в сумму не входят. Для каждого внешнего компилятора взят один образ с минимальной суммой на этой последовательности. Нагрузка используется и для выбора нашего образа, и для его измерения. Сравнение описывает эту историю без прогноза на новые запросы.
+Below are one successful creation and all 24 `Redemption` transactions, each with a weight of 1. Statistical context samples and ETH failures are not included. For each external compiler, a single image with a minimum sum on that sequence is taken. The load is used both to select our image and to measure it. The comparison describes this history without predicting new queries.
 
-| Образ | Создание | Успехи | Отказы | Сумма |
+| Image | Creation | Success. | Revert | Sum |
 |---|---:|---:|---:|---:|
-| auto по умолчанию | 142 746 | 224 512 | 337 551 | 704 809 |
+| default | 142 746 | 224 512 | 337 551 | 704 809 |
 | auto fused | 122 090 | 224 587 | 337 892 | 684 569 |
 | auto fused-early | 122 522 | 224 597 | 335 788 | 682 907 |
 | auto grouped-early-hot | 120 146 | 224 823 | 336 046 | 681 015 |
@@ -106,26 +106,26 @@ python3 scripts/hence.py verify examples/auto/Redemption.hence .work/TunedBench 
 | Lithe Prague | 125 548 | 224 774 | 335 767 | 686 089 |
 | solc viaIR 1 | 153 864 | 225 454 | 336 751 | 716 069 |
 
-Победитель `grouped-early-hot-tail-filtered-value` среди 25 измеренных образов расходует на 27 575 газа меньше стандартного варианта. Успешные вызовы в сумме дороже стандартных на 172 газа и дешевле Solar на 99 и Lithe на 90. По отказам Solar выигрывает у победителя 176 газа, Lithe выигрывает 305. Для [другой нагрузки](../examples/auto/Redemption.workload.json) с 300-кратным весом успешного `redeem` из 21 образа выбран `fused-early-hot-tail`. В нём частый селектор оказывается первым. [Руководство](../scripts/hence.md#выбор-байткода-под-нагрузку) описывает веса, точный состав отчёта и границу формальной проверки.
+The winner of the `grouped-early-hot-tail-filtered-value` among the 25 measured images consumes less gas per 27 575 than the standard variant. Successful calls are more expensive than standard 172 gases and cheaper than Solar on 99 and Lithe on 90. On failures, Solar wins the winner of 176 gas, Lithe wins 305. For [load](../examples/auto/Redemption.workload.json) with 300-fold weight of successful `redeem` from 21 image selected `fused-early-hot-tail`. In it, the frequent selector is the first. [Management](../scripts/hence.md#selecting-bytecode-under-load) describes the weights, the exact composition of the report, and the boundary of formal verification.
 
-### Общие проверки длины запроса и общие блоки записи
+### General query length checks and common recording blocks
 
-Режим `grouped` объединяет проверки минимальной длины для методов с одинаковым числом статических аргументов. [Стенд](auto_grouped.py) сравнивает лучший вариант без `grouped` и общих блоков записи со всем набором кандидатов, а также отдельно сохраняет победителей перед каждым расширением поиска, которое изменило выбор. Для всех версий выполняется одна и та же история, включая неудачные транзакции. В каждой ячейке слева показана стоимость до расширения поиска, справа стоимость после. Последние три столбца дают полную цену той же истории у внешних компиляторов. Для каждого компилятора выбирается один образ на всю историю.
+The `grouped` mode combines minimum length checks for methods with the same number of static arguments. [Stand.](auto_grouped.py) compares the best option without `grouped` and shared entry blocks with the entire set of candidates, and separately saves the winners before each search extension that changed the selection. All versions run the same history, including failed transactions. Each cell on the left shows the cost before the search extension, on the right the cost after. The last three columns give the full price of the same history to external compilers. For each compiler, one image is selected for the entire history.
 
-| История | Создание | Успехи | Отказы | Сумма | Solar | Lithe | solc |
+| History. | Creation | Success. | Revert | Sum | Solar | Lithe | solc |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Allocation, 18 вызовов | 92 296 → 92 068 | 207 847 → 207 861 | 243 644 → 243 772 | 543 787 → 543 701 | 544 968 | 548 143 | 554 595 |
-| Reserve, 22 вызова | 76 587 → 76 371 | 214 056 → 214 136 | 306 940 → 304 933 | 597 583 → 595 440 | 620 236 | 623 378 | 633 856 |
-| Redemption, 24 вызова | 122 522 → 116 478 | 224 597 → 224 684 | 335 788 → 336 072 | 682 907 → 677 234 | 685 443 | 686 089 | 716 069 |
+| Allocation, 18 calls | 92 296 → 92 068 | 207 847 → 207 861 | 243 644 → 243 772 | 543 787 → 543 701 | 544 968 | 548 143 | 554 595 |
+| Reserve, 22 call | 76 587 → 76 371 | 214 056 → 214 136 | 306 940 → 304 933 | 597 583 → 595 440 | 620 236 | 623 378 | 633 856 |
+| Redemption, 24 call | 122 522 → 116 478 | 224 597 → 224 684 | 335 788 → 336 072 | 682 907 → 677 234 | 685 443 | 686 089 | 716 069 |
 
-При разной длине аргументов оптимизатор пробует фильтр `selector * (calldatasize > minimum - 1)` вместо перехода к отказу. При нехватке байтов селектор обнуляется, и все следующие проверки тоже дают ноль, поскольку пороги идут по возрастанию. Lean проверяет пороги, порядок, полные селекторы, отсутствие нулевого селектора и байткод сравнений вплоть до последнего метода. Для ABI с `0x00000000` такой вариант исключён. Фильтр занимает 5 байт и стоит 13 газа против 7 байт и 21 газа у перехода. Короткий запрос проходит оставшиеся сравнения, поэтому цена отказа может вырасти.
+At different argument lengths, the optimizer tries the `selector * (calldatasize > minimum - 1)` filter instead of going to failure. With a shortage of bytes, the selector is reset, and all subsequent checks also give zero, since the thresholds go up. Lean checks thresholds, order, full selectors, no zero selector, and bytecode comparisons down to the latter method. For ABI with `0x00000000`, this option is excluded. The filter takes 5 bytes and costs 13 gas against 7 bytes and 21 gas at the transition. A short query passes the remaining comparisons, so the cost of failure may rise.
 
-Второй вариант фильтра начинает с `selector * iszero(callvalue)`. Это экономит ещё один байт кода и 5 газа при каждом вызове без ETH. За отказ с ETH приходится платить больше, поскольку вызов проходит всю таблицу селекторов. Оптимизатор оставляет ранний отказ в числе кандидатов и сравнивает полные цены по квитанциям.
+The second filter starts with the `selector * iszero(callvalue)`. This saves one more byte of code and 5 gas on each call without ETH. For failure from the ETH you have to pay more, since the call passes the entire table of selectors. The optimizer leaves an early revert in the number of candidates and compares the full prices on receipts.
 
-На `Allocation` фильтр длины сам по себе стоит на 90 газа дороже стандартного варианта по всей истории. Вместе с фильтром ETH код сокращается с 78 до 77 байт, цена создания снижается на 228 газа относительно стандартного варианта. Успешные вызовы и отказы дорожают на 14 и 128 газа в сумме. Экономия за всю историю составляет 86 газа.
+On the `Allocation`, the length filter itself costs the 90 more than the standard variant in history. Together with the ETH filter, the code is reduced from 78 to 77 bytes, the creation price is reduced by 228 gas relative to the standard version. Successful calls and failures cost 14 and 128 gas in total. The savings over history are 86 gases.
 
-На `Reserve` до фильтра победил `grouped-preflight`. По сравнению с `grouped` на том же входе дополнительная проверка верхней границы увеличивает runtime со 104 до 110 байт, цену создания на 1 296 газа, четыре успешных вызова `book` на 16 газа каждый и отказ `full` на 19 газа. Зато отказ `maxAmount` стоит 21 701 вместо 23 809. В сумме это экономит ещё 729 газа. Фильтр сокращает код до 108 байт, развёртывание дешевеет на 432 газа и успешные вызовы на 48. Отказы дорожают на 117 газа, из них пять запросов стоят на 33 газа больше каждый. Фильтр ETH сокращает код до 107 байт и цену создания ещё на 216 газа. Три отказа с ETH дорожают на 82 газа каждый. Успешные вызовы в итоге на 42 газа дешевле Solar и на 12 дешевле Lithe.
+On the `Reserve` before the filter, the `grouped-preflight` won. Compared to the `grouped` at the same input, the additional upper boundary check increases runtime from 104 to 110 bytes, the creation price per 1 296 of gas, four successful `book` calls to 16 of gas each, and `full` failures to 19 of gas. But the failure of the `maxAmount` costs 21 701 instead of 23 809. This saves 729 more gas in total. The filter reduces the code to 108 bytes, deployment is cheaper on 432 gas and successful calls on 48. Failures are more expensive for 117 gas, of which five requests cost 33 gas more each. The ETH filter reduces the code to 107 bytes and the cost of creating another 216 gas. The three failures from the ETH go up for the 82 gas each. Successful calls in the end on 42 gas cheaper than Solar and 12 cheaper than Lithe.
 
-На `Redemption` вариант `grouped-early-hot` уменьшает runtime с 218 до 207 байт. Общий блок записи для `withdraw` и `claim` вместе с переходом к нему по ненулевой сумме сокращает runtime до 195 байт. Относительно `grouped-early-hot` развёртывание дешевле на 2 582 газа. Шесть вызовов `claim` платят дополнительно по 1 за метку. Два вызова `withdraw` экономят по 2, ещё два по 3. В сумме успешные вызовы дороже на 2, а отказы дешевле на 6. Два фильтра сокращают код ещё на 4 байта до 191 байта, цену создания на 870 газа, успешных вызовов на 96, отказов на 37. Отдельно отказ на пустых данных дорожает на 90 газа, на коротких на 25. Фильтр ETH уменьшает код до 190 байт и даёт экономию ещё 192 газа за всю историю с учётом подорожавшего на 139 газа отказа с ETH. При стократном весе тех же запросов оптимизатор оставляет `local-early-hot` без дополнительного перехода.
+On the `Redemption`, the `grouped-early-hot` reduces runtime from 218 to 207 bytes. The common block of record for `withdraw` and `claim`, together with the transition to it at a non-zero sum, reduces runtime to 195 bytes. Relative to `grouped-early-hot`, deployment is cheaper on 2 582 gas. Six `claim` calls pay an extra 1 per tag. Two `withdraw` calls save 2, two more 3. In total, successful calls are more expensive by 2, and failures are cheaper by 6. Two filters reduce the code by another 4 bytes to 191 bytes, the cost of creating gas on 870, successful calls on 96, failures on 37. Separately, the failure on empty data rises in price for 90 gas, for short for 25. The ETH filter reduces the code to 190 bytes and saves another 192 gas for the entire history, taking into account the 139's higher failure gas from the ETH. With a hundred times the weight of the same queries, the optimizer leaves `local-early-hot` without an additional transition.
 
-[Отчёт](results/grouped.json) сохраняет исходную последовательность, хеши исходников и образов, стоимость каждой транзакции и выбранные настройки. Для воспроизведения запусти `python3 bench/auto_grouped.py --check`. Скрипт пересобирает внешние варианты, сверяет каждую квитанцию с исходным стендом и повторяет проверку Lean для каждого из выбранных образов `auto` вместе с верхними границами расхода газа. При совпадении образов достаточно одного прогона.
+[Report.](results/grouped.json) stores the original sequence, source and image hashes, the cost of each transaction, and the selected settings. Launch `python3 bench/auto_grouped.py --check` to play back. The script reassembles the exterior versions, checks each receipt against the original stand, and repeats the Lean check for each of the selected `auto` images along with the upper limits of the gas cost. When the images match, one run is enough.

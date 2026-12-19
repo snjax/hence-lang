@@ -1,6 +1,6 @@
-# Фабрика обменников
+# Exchange factory
 
-Профиль `market-factory` собирает фабрику и шаблон [Exchange](Exchange.md) в один пакет. В [Factory.hence](Factory.hence) публичная таблица `getExchange` связывает токен с адресом его обменника. Для отсутствующей записи, включая `getExchange(0)`, исходное значение равно нулю.
+Profile `market-factory` puts the factory and the [Exchange](Exchange.md) template into one package. In [Factory.hence](Factory.hence), public table `getExchange` links the token to the address of its exchanger. For missing record, including `getExchange(0)`, the original value is zero.
 
 ```text
 external createExchange(token: address) {
@@ -11,11 +11,11 @@ external createExchange(token: address) {
 }
 ```
 
-Фабрика отклоняет нулевой адрес и повторную регистрацию. Для нового токена она выполняет `CREATE` со встроенным кодом создания Exchange, проверяет, что код созданного контракта не пуст, и вызывает `setup(token)` без ETH. Только после успешного вызова с пустым ответом она записывает и возвращает адрес. Если фабрика откатывается, отменяется и создание обменника.
+The factory rejects zero address and re-registration. For a new token, it executes `CREATE` with the built-in Exchange creation code, checks that the code of the created contract is not empty, and calls `setup(token)` without ETH. Only after a successful call with a blank answer does she record and return the address. If the factory reverts, the creation of an exchanger is canceled.
 
-## Сборка и проверка
+## Assembly and inspection
 
-Понадобятся Python 3.11+ и [Lean с Lake](../../lean-toolchain). Запусти команды из корня репозитория. Укажи для `build` новый каталог.
+You're going to need Python 3.11+ and [Lean with Lake](../../lean-toolchain). Run commands from the root of the repository. Specify a new directory for `build`.
 
 ```sh
 python3 -B scripts/hence.py explain examples/historical --engine market-factory --trust native
@@ -23,29 +23,29 @@ python3 -B scripts/hence.py build examples/historical .work/Factory --engine mar
 python3 -B scripts/hence.py verify examples/historical .work/Factory --engine market-factory --trust native
 ```
 
-`explain` показывает методы обоих контрактов. Для `verify` передай независимо выбранные исходники [Factory.hence](Factory.hence), [Exchange.hence](Exchange.hence), [ExchangeActions.hence](ExchangeActions.hence) и [LiquidityToken.hence](LiquidityToken.hence) в одном каталоге. [Проверяющий](../../scripts/verify_atomic_factory.py) заново строит утверждение по этим текстам и байтам из пакета. Он запускает локальную проверку Lean и сверяет содержимое пакета, включая `Certificate.lean` и `Certificate.lean.trust.json`. В режиме `--trust native` в доверенную базу входят нативные вычисления Lean. Поле `trust.additional` перечисляет принятые таким образом утверждения.
+`explain` shows the methods of both contracts. For `verify`, pass independently selected source [Factory.hence](Factory.hence), [Exchange.hence](Exchange.hence), [ExchangeActions.hence](ExchangeActions.hence), and [LiquidityToken.hence](LiquidityToken.hence) in one directory. [Checker](../../scripts/verify_atomic_factory.py) builds a statement on these texts and bytes from the package. It runs a local Lean check and checks the contents of the package, including `Certificate.lean` and `Certificate.lean.trust.json`. In `--trust native` mode, the trusted computing base includes native Lean computations. Field `trust.additional` lists the statements thus accepted.
 
-| Контракт | ABI | Код создания | Код исполнения |
+| Contract | ABI | Creation code | Code of execution |
 |---|---|---|---|
 | Factory | `abi.json` | `creation.hex` | `runtime.hex` |
 | Exchange | `exchange.abi.json` | `exchange.creation.hex` | `exchange.runtime.hex` |
 
-Можно [переименовать](../../scripts/test_factory_variants.py) метод создания, его параметр и локальную переменную. Селектор метода пересчитается. Обменник использует `getExchange(address)` при первом внесении ликвидности и поиске второго пула, поэтому это имя закреплено. [Разбор фабрики](../../Hence/DSL/AtomicFactorySource.lean) требует указанной формы атомарного создания и совместимого `setup(address)`. Для изменений в трёх файлах обменника требуется [эквивалентность модели Market](../../Hence/Market/Equivalent.lean).
+You can create an [name](../../scripts/test_factory_variants.py) method, its parameter and local variable. The method selector will be recalculated. The exchanger uses `getExchange(address)` when first depositing liquidity and searching for a second pool, so this name is fixed. [Disassembly of the factory](../../Hence/DSL/AtomicFactorySource.lean) requires a specified atomic form and a compatible `setup(address)`. Changes to three exchanger files require [Market model equivalence](../../Hence/Market/Equivalent.lean).
 
-## Что гарантирует сертификат
+## What guarantees the certificate
 
-Поле `scope` содержит `Market.ModelDelivery+AtomicFactory.AllCreates`. Даже без `--history` (`transactions: 0`) Lean проверяет [код создания обоих контрактов](../../Hence/IR/Auto/AtomicFactory.lean) и следующие свойства байткода.
+The `scope` field contains `Market.ModelDelivery+AtomicFactory.AllCreates`. Even without `--history` (`transactions: 0`), Lean checks [code-code](../../Hence/IR/Auto/AtomicFactory.lean) and the following properties of bytecode.
 
-* Если по адресу вне прекомпиляций установлен проверенный код фабрики, [проверка входа](../../Hence/IR/Auto/FactoryEntry.lean) охватывает произвольные данные и бюджет газа. Оба метода требуют `msg.value = 0`, полный селектор и 32-байтовое слово с адресом, у которого обнулены старшие 96 бит. Лишние байты в конце разрешены. Ошибка ввода приводит к пустому `REVERT` или исчерпанию газа. Проверяются чтение таблицы и отказ при повторной регистрации.
-* Для свободной записи [AllCreates](../../Hence/IR/Auto/FactoryRun.lean) связывает исполнение кадра фабрики с расчётом результата при любом бюджете газа. Учтены статический режим, предел глубины, ограничение nonce и коллизии адресов. Общая формула использует фактическое исполнение дочернего вызова.
-* [Правило для setup](../../Hence/Registry/SetupAdapter.lean) даёт точный результат дочернего вызова при допустимом `CREATE`. Адреса фабрики и токена должны быть ненулевыми, адрес обменника должен быть вне прекомпиляций. Слот 0 временного хранилища обменника должен содержать ноль. Успешный `setup` не делает вложенных вызовов. При двух холодных ключах он расходует 44 496 единиц газа внутри кадра, при одном прогретом ключе 42 496, при двух прогретых 40 496. При меньшем бюджете он исчерпывает газ. Даже после успешного `setup` фабрике может не хватить газа для записи или возврата ответа.
-* [FactoryLink.Refines](../../Hence/IR/Auto/FactoryLink.lean) связывает регистрацию с [переходом DSL](../../Hence/DSL/AtomicFactory.lean) для вызова фабрики в её собственном хранилище (`owner = codeAt`), если запись свободна и при допустимом `CREATE` выполнены условия для `setup`. При отказе исходное состояние кадра сохраняется. При успехе возвращённый адрес указывает на обменник с проверенным кодом, nonce 1 и сохранёнными адресами токена и фабрики. Проверяются фактический вызов `setup`, ответ ABI и совпадение итоговой таблицы с моделью по всем ключам.
+* If a verified factory code is installed at an address outside the precompilation, [check-in](../../Hence/IR/Auto/FactoryEntry.lean) covers arbitrary data and the gas budget. Both methods require an `msg.value = 0`, a full selector, and an 32-byte word with an address that has the senior 96 bits zeroed. Extra bytes are allowed at the end. An input error results in an empty `REVERT` or exhaustion of the gas. Check the table reading and revert at re-registration.
+* For free recording, [AllCreates](../../Hence/IR/Auto/FactoryRun.lean) links the execution of a factory frame to the calculation of the result at any gas budget. Static mode, depth limit, nonce limitation and address collisions are taken into account. The general formula uses the actual execution of the child call.
+* [Rule for setup](../../Hence/Registry/SetupAdapter.lean) gives an accurate child call result at an acceptable `CREATE`. Addresses of the factory and token must be non-zero, the address of the exchanger must be outside of precompilation. Slot 0 of the transient storage of the exchanger must contain zero. A successful `setup` does not make any nested calls. With two cold keys, it consumes 44 496 units of gas inside the frame, with one heated 42 496 key, with two heated 40 496. With a smaller budget, it runs out of gas. Even after a successful `setup`, the factory may not have enough gas to record or return a response.
+* [FactoryLink.Refines](../../Hence/IR/Auto/FactoryLink.lean) associates the registration with [transition DSL](../../Hence/DSL/AtomicFactory.lean) to call the factory to its own storage (`owner = codeAt`) if the recording is free and the conditions for `setup` are met with `CREATE`. If you refuse, the initial state of the frame is maintained. If successful, the returned address points to an exchanger with a verified code, nonce 1 and stored token and factory addresses. Check the actual call `setup`, the answer ABI and the match of the final table with the model in all keys.
 
-Это гарантии для одного входа в фабрику. Для дальнейших операций с ликвидностью и обменов действуют [условия сертификата Exchange](Exchange.md#все-34-метода-и-приём-eth), в том числе охват внешних вызовов и разделение ключей хранилища. Свойства произвольного токена по его адресу не устанавливаются.
+This is a guarantee for one entry to the factory. [Terms of the Exchange Certificate](Exchange.md#all-34-methods-and-eth-reception) is used for further liquidity transactions and exchanges, including external call coverage and storage key sharing. The properties of an arbitrary token at its address are not established.
 
-## Проверка конкретной истории
+## Verification of a specific history
 
-Для эталонных исходников [сценарий Anvil](../../scripts/test_atomic_factory.py) записывает развёртывание и 25 прямых вызовов фабрики в Cancun. Семь из них передают список доступа, в том числе с повторяющимися адресами и ключами. При расчёте начальной платы учитывается каждое вхождение. Для прогрева ключа достаточно одного вхождения. Флаг `--compact` выбирает ту же компоновку фабрики, что и `hence`. Передай один и тот же файл истории при сборке и проверке. Его байты также входят в пакет.
+For reference sources, [Anvil](../../scripts/test_atomic_factory.py) records the deployment and 25 direct factory calls to Cancun. Seven of them pass an access list, including those with repeatable addresses and keys. When calculating the initial fee, each entry is taken into account. A single entry is enough to warm up the key. The `--compact` flag chooses the same factory layout as the `hence`. Pass the same history file when you assemble and verify it. Its bytes are also included in the package.
 
 ```sh
 python3 bench/toolchain.py
@@ -54,21 +54,21 @@ python3 -B scripts/hence.py build examples/historical .work/FactoryHistory --eng
 python3 -B scripts/hence.py verify examples/historical .work/FactoryHistory --engine market-factory --trust native --history .work/Factory.history.json
 ```
 
-[Проверка истории](../../Hence/IR/Auto/AtomicFactory.lean) начинается с развёртывания фабрики с лимитом 1 000 000 газа без передачи ETH. Адрес фабрики выводится из адреса отправителя и nonce 0. После развёртывания проверка задаёт отправителю 10²⁴ wei и nonce 1. Цена газа в модели равна нулю. Перед каждым запросом следующий адрес `CREATE` должен быть свободен, с нулевыми балансом и nonce. В серии должна быть хотя бы одна успешная регистрация.
+[History check.](../../Hence/IR/Auto/AtomicFactory.lean) begins with the deployment of a factory with a limit of 1 000 000 gas without the transmission of ETH. The address of the factory is displayed from the address of the sender and nonce 0. Once deployed, the check will specify the sender 10²⁴ wei and nonce 1. The price of gas in the model is zero. Before each request, the next `CREATE` address must be free, with zero balance and nonce. There must be at least one successful registration in the series.
 
-Lean исполняет байткод, сверяет статус, возвращённые байты, расход газа и попытки `CREATE` и `CALL`, включая отменённые. После каждого запроса он проверяет записи таблицы по ключам всей серии, код и nonce фабрики и обменников, а также адреса токена и фабрики в хранилище каждого обменника. В шаге `replyOOG` для возврата ответа не хватает одной единицы газа. Запись и развёртывание отменяются, затем `retry` успешно регистрирует тот же токен. Этот результат относится к переданной последовательности.
+Lean executes bytecode, checks status, returned bytes, gas cost, and `CREATE` and `CALL` attempts, including canceled ones. After each request, it checks the table entries on the keys of the entire series, the code and nonce of the factory and exchangers, as well as the addresses of the token and the factory in the vault of each exchanger. In step `replyOOG`, one unit of gas is missing to return the response. The recording and deployment are cancelled, and `retry` successfully registers the same token. This result refers to the transmitted sequence.
 
-## Сравнение газа
+## Gas comparison
 
-[Стенд](../../bench/results/atomic_factory/README.md) сравнивает [66 конфигураций](../../bench/results/atomic_factory/gas.tsv) с одинаковым кодом создания и исполнения Exchange. Для каждого компилятора выбрана сборка с наименьшей суммой по пяти транзакциям Cancun с учётом базовых затрат на транзакцию и calldata. Это развёртывание фабрики, чтение пустой записи, создание, чтение заполненной записи и отказ при повторе.
+[Stand.](../../bench/results/atomic_factory/README.md) compares [66 configurations](../../bench/results/atomic_factory/gas.tsv) to the same Exchange creation and execution code. For each compiler, the build with the lowest amount of five Cancun transactions is selected, taking into account the base transaction costs and calldata. It's deploying a factory, reading an empty record, making, reading a completed record, and refusing to repeat.
 
-| Сборка | Суммарный газ |
+| Assembly | Total gas |
 |---|---:|
 | Hence compact | 1 600 513 |
 | Solar 0.3.1 | 1 608 451 |
 | solc 0.9.0 | 1 619 738 |
 | Lithe 0.7.0 | 1 795 146 |
 
-Лучшие по сумме варианты Solar и solc используют тот же генератор конструктора фабрики, что и Hence. Из разницы с Solar в 7 938 единиц газа на развёртывание фабрики приходится 7 784. Для одного создания обменника лучший результат Solar составляет 759 804, у Hence он равен 759 733. Разница составляет 71 единицу газа.
+The best-selling variants of the Solar and solc use the same factory constructor generator as the Hence. From the difference from Solar to 7 938 units of gas, the factory deployment accounts for 7 784. For one exchanger, the best result of Solar is 759 804, Hence is 759 733. The difference is 71 unit of gas.
 
-В [варианте на Lithe](../../bench/factory/AtomicFactory.lithe.in) исполнение `CREATE` отложено. Код собран для Prague и исполнен на том же узле Anvil в режиме Cancun. Для возврата адреса эта версия вычисляет его заранее и хранит отдельный счётчик созданий. Его запись увеличивает расход. Замер характеризует эти реализации и конкретную нагрузку.
+In [Lithe variant](../../bench/factory/AtomicFactory.lithe.in), the `CREATE` execution has been delayed. The code is collected for Prague and executed on the same Anvil node in Cancun mode. To return the address, this version calculates it in advance and stores a separate creation counter. His recording increases the cost. Measurement characterizes these implementations and the specific load.

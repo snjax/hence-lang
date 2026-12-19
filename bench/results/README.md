@@ -1,53 +1,53 @@
-# Измерения на Cancun
+# Measurements on Cancun
 
-На локальной сети Anvil расход газа у `candidate` ниже каждой из 17 настроек solc, Solar и Lithe во всех 169 успешных транзакциях и всех одиннадцати развёртываниях. Из 169 транзакций 44 относятся к арифметике, 42 к программам на DSL, 40 к токену, десять к V1, 13 к Stable и 20 к Liquidity. Наименьшая разница составила одну единицу газа на `name()` и `reservesB()` у Liquidity. Результат относится к указанным сценариям.
+On the Anvil LAN, `candidate`’s gas cost is below each of 17’s solc, Solar, and Lithe settings in all 169 successful transactions and all eleven deployments. Of the 169 transactions, 44 relates to arithmetic, 42 to programs on DSL, 40 to the token, ten to V1, 13 to Stable, and 20 to Liquidity. The smallest difference was one unit of gas per `name()` and `reservesB()` from Liquidity. The result relates to these scenarios.
 
-| Таблица | Содержание |
+| Table | Contents |
 | --- | --- |
-| [summary.tsv](summary.tsv) | Размеры в байтах, газ создания, суммы газа, число побед и совпадений по отдельным транзакциям |
-| [calls.tsv](calls.tsv) | Все вызовы токена и пулов, граничные примеры DSL и первый вход остальных групп чистых функций |
-| [tools.tsv](tools.tsv) | Версии и SHA-256 бинарных файлов на Linux x86-64 |
-| [images.tsv](images.tsv) | SHA-256 кода создания и runtime каждого профиля, отдельно исторического V1 |
-| [historical.tsv](historical.tsv) | Контекст для обменника ETH/ERC‑20 V1 с другой ABI и локальным реестром |
+| [summary.tsv](summary.tsv) | Dimensions in bytes, gas creation, amounts of gas, number of wins and matches on individual transactions |
+| [calls.tsv](calls.tsv) | All token and pool calls, DSL boundary examples, and the first input of the remaining groups of pure functions |
+| [tools.tsv](tools.tsv) | Versions and SHA-256 binary files on Linux x86-64 |
+| [images.tsv](images.tsv) | SHA-256 create and runtime codes for each profile, separately historical V1 |
+| [historical.tsv](historical.tsv) | Context for the ETH/ERC–20 V1 exchanger with another ABI and local registry |
 
-[Отдельный эксперимент с DistinctMarket](distinct_compilers/README.md) сравнивает создание обменника с проверкой адресов, четыре успешных обмена и шесть отклонённых вызовов. Эти транзакции не входят в таблицу выше.
+[Separate experiment with DistinctMarket](distinct_compilers/README.md) compares the creation of an exchange to address verification, four successful exchanges, and six rejected calls, which are not in the table above.
 
-[QuotedMarket](quoted_compilers/README.md) объединяет котировки и обмены. На отдельной истории Fixed экономит 10 677 газа при создании и 1 167 газа на 19 вызовах по сравнению с Solar. Вызов неизвестного селектора стоит на 89 газа больше.
+[QuotedMarket](quoted_compilers/README.md) combines quotes and exchanges. On a separate history, Fixed saves 10 677 gas on creation and 1 167 gas on 19 calls compared to Solar. Calling an unknown selector costs 89 more gas.
 
-[LiquidityMarket](liquidity_compilers/README.md) добавляет к котировкам и обменам операции с долями. В сценарии с двумя поставщиками Fixed экономит 5 376 газа на развёртывании и 3 918 на 31 вызове по сравнению с Solar `v24`. В сравнении с Solar `v29` оба успешных обмена у Fixed дешевле на 12 газа каждый. С учётом двух отклонённых обменов `v29` выигрывает 42 газа на четырёх попытках и ещё 109 на четырёх чтениях.
+[LiquidityMarket](liquidity_compilers/README.md) adds share transactions to quotes and exchanges. In a two-supplier scenario, Fixed saves 5 376 gas on deployment and 3 918 on 31 call compared to Solar `v24`. Compared to the Solar `v29`, both successful exchanges from the Fixed are cheaper to the 12 gas each. With two rejected exchanges, `v29` wins 42 gas on four tries and 109 on four reads.
 
-[PoolShares](pool_shares_compilers/README.md) хранит доли обоих поставщиков в самом пуле. На развёртывании и 34 вызовах Fixed экономит 8 038 газа относительно Solar, 123 603 относительно solc и 179 059 относительно Lithe. Сборка Solar `v61` с минимальной суммой за вызовы выигрывает 122 газа на четырёх попытках обмена и 126 на семи чтениях. Для Solidity проверены как `mapping`, так и прямая адресация долей.
+[PoolShares](pool_shares_compilers/README.md) holds the shares of both suppliers in the pool itself. On deployment and 34 calls, Fixed saves 8 038 gas relative to Solar, 123 603 relative to solc and 179 059 relative to Lithe. Building the Solar `v61` with the minimum sum per call wins 122 gas on four exchange attempts and 126 on seven reads. For Solidity, both `mapping` and direct share addressing have been tested.
 
-[SharePool](share_pool_compilers/README.md) разрешает прямые переводы долей и списания по разрешению. При одинаковом поведении в статическом вызове Fixed экономит 15 660 газа на развёртывании и 57 вызовах относительно Solar, 166 894 относительно solc и 194 888 относительно Lithe. На одних вызовах Fixed дешевле лучшей сборки Solar по этому показателю на 5 756 газа. Отдельная серия показывает цену раннего отказа в статическом вызове.
+[SharePool](share_pool_compilers/README.md) allows direct transfers of shares and debits upon authorization. With the same static call behavior, Fixed saves 15 660 gas on deployment and 57 calls relative to Solar, 166 894 relative to solc and 194 888 relative to Lithe. On some calls, the Fixed is cheaper than the best Solar build on this indicator on the 5 756 gas. A separate series shows the price of early failure in a static call.
 
-[SharePool и два Token](project_pool/README.md) сравнивает три профиля проекта Fixed и девять пар эталонных сборок на одной истории. Включены все три конструктора и 63 вызова. PoolLeanOps экономит 32 180 газа относительно лучшей пары Solar по сумме, уступая ей в 19 транзакциях.
+[SharePool and two Token](project_pool/README.md) compares three Fixed project profiles and nine pairs of reference builds on a single history. All three constructors and 63 call are included. PoolLeanOps saves 32 180 gas relative to the best Solar pair by sum, second to it in 19 transactions.
 
-[RemoteQuotes](remote_quotes/README.md) отдельно сравнивает две котировки с внешним чтением баланса. Здесь минимальная цена развёртывания у Fixed, а минимальная цена вызовов у Solar.
+[RemoteQuotes](remote_quotes/README.md) separately compares the two quotes to the external balance reading, with Fixed having the minimum deployment price and Solar having the minimum call price.
 
-[ReserveQuotes](reserve_quotes/README.md) запрашивает оба резерва у токенов. У Fixed развёртывание дешевле ближайшего результата Solar на 4 344 газа, шесть вызовов в сумме дешевле на 309. Измерения обеих групп котировок идут отдельно от базовых 169 транзакций.
+[ReserveQuotes](reserve_quotes/README.md) asks for both reserves from tokens. Fixed deploys less than Solar's closest result on 4 344 gas, six calls total less than 309. Both groups of quotations are measured separately from the base 169 transactions.
 
-## Проверка без сети
+## Checking without a network
 
-После сборки выполните `python3 bench/report.py --offline`. В распакованном релизе используйте `python3 bench/report.py --offline --artifacts artifacts`. Достаточно Python, сеть и установленная EVM для этой сверки не требуются. Локально нужны результаты `scripts/Emit.lean` и `scripts/formula.py` для всех трёх примеров.
+Once built, run `python3 bench/report.py --offline`. In the unpacked release, use `python3 bench/report.py --offline --artifacts artifacts`. Python is enough, the network and EVM installed are not required for this reconciliation. Locally you need the results of `scripts/Emit.lean` and `scripts/formula.py` for all three examples.
 
-[Проверка](../audit.py) сверяет размеры и SHA-256 байтов, цену развёртывания всех одиннадцати программ с утверждениями Lean и для семи чистых методов цену каждого вызова с учётом calldata. [Генератор](../report.py) проверяет набор версий и 17 настроек, хеши исходных файлов и пересчитывает все таблицы из [измерений](measurements.json). Такая сверка выявляет рассогласование файлов. Доказательства проверяет Lean, повторные измерения выполняются отдельно.
+[Verification](../audit.py) compares the sizes and SHA-256 bytes, the cost of deploying all eleven programs with Lean statements, and for seven pure methods, the price of each call with calldata. [Generator](../report.py) checks the set of versions and 17 settings, hashes of source files and recalculates all tables from [measurement](measurements.json). Such a reconciliation reveals a mismatch of files. The proof is checked by Lean and repeated measurements are performed separately.
 
-## Чтение таблиц
+## Reading tables
 
-* В `summary` колонка `n` показывает число измерений в строке. `wins` и `ties` считаются по каждому входу в сравнении с лучшей из 17 настроек. Строки `creation_bytes` и `runtime_bytes` сравнивают длины в байтах. Все остальные значения выражены в полном `gasUsed` квитанции, включая базовую стоимость транзакции и calldata. `deploy_with_value` означает отказ при создании с 1 wei.
-* В столбцах `solc`, `solar` и `lithe` приведены минимумы по настройкам данного компилятора. Для группы транзакций сначала суммируется расход каждой настройки на всей группе. Выбирается наименьшая из этих сумм. Поэтому суммирование по отдельным ячейкам `calls` может дать другой итог. В `calls` отрицательный `candidate_minus_best` означает экономию.
-* `previous` показывает восстановленный предыдущий код из [variants.py](../variants.py). `experiment` показывает исходный токен из [эксперимента](../../experiment/token/README.md). Эти столбцы и исторический ETH/ERC‑20 не участвуют в подсчёте побед. Прочерк обозначает отсутствие измерения.
-* Отказы учтены отдельно. По ним V1 и Stable дешевле всех настроек в 11 из 11 и 13 из 13 случаев. ERC‑20 дешевле в 29 из 47. Liquidity выигрывает 26 из 27, отказ на некорректном адресе `transfer.dirty` дороже на 118 газа. Все семь чистых методов уступают на вызовах с ETH, усечённых запросах и неизвестных селекторах. Идентификаторы случаев арифметики и формул отсчитываются с нуля внутри каждой группы в порядке [cases](../run.py) и [FORMULAS](../hence.py).
+* In `summary`, column `n` shows the number of dimensions per row. `wins` and `ties` count for each input compared to the best of the 17 settings. The `creation_bytes` and `runtime_bytes` lines compare lengths in bytes. All other values are expressed in the full `gasUsed` receipt, including the base transaction value and calldata. `deploy_with_value` means failure when created with 1 wei.
+* Columns `solc`, `solar`, and `lithe` have minimums for the compiler. For a group of transactions, the cost of each setup is first summed up across the entire group. The lowest of these amounts is selected. Therefore, summing up the individual cells of `calls` can give a different result. In `calls`, negative `candidate_minus_best` means savings.
+* `previous` shows the recovered previous code from [variants.py](../variants.py). `experiment` shows the original token from [experiment](../../experiment/token/README.md). These columns and the historical ETH/ERC‐20 are not involved in the winning count. The dash indicates no measurement.
+* Reverts are accounted for separately. According to them, V1 and Stable are cheaper than all settings in 11 from 11 and 13 from 13 cases. The ERC-20 is cheaper in the 29 from the 47. Liquidity wins 26 out of 27, a failure on an incorrect `transfer.dirty` address is more expensive on 118 gas. All seven pure methods yield on ETH calls, truncated requests, and unknown selectors. Case identifiers and formulas are counted from scratch within each group in the order of [cases](../run.py) and [FORMULAS](../hence.py).
 
-## Ограничения
+## Restrictions
 
-Профили V1 и Stable фиксируют набор ERC‑20 с эмиссией 10²⁴ и одного поставщика ликвидности. Для операций используются адреса из DSL. В тестах V1 проверяются начальный депозит, сделки с фиксированным входом и выходом и чтения. В Stable проверяются начальный депозит, шесть направлений обмена с фиксированным входом, чтения и три крупных обмена. Отдельный профиль Liquidity добавляет к V1 второго поставщика, пополнение, вывод вплоть до последней доли и передачу долей. Затраты исторической Curve в этих таблицах не измерялись.
+The V1 and Stable profiles capture a set of ERC–20 with 10²⁴ and one liquidity provider. Addresses from DSL are used for operations. In the V1 tests, the initial deposit, fixed entry and exit trades and reads are checked. Stable checks the initial deposit, six fixed-entry exchange directions, reads, and three major exchanges. A separate Liquidity profile adds to V1 the second supplier, replenishment, withdrawal up to the last share and transfer of shares. The historical Curve costs were not measured in these tables.
 
-Все реализации одного профиля проходят общий сценарий. Во всех трёх пулах используется одна и та же версия токена. Компиляторы solc и Solar нацелены на Cancun, Lithe на Prague. Каждый результат получен на Anvil в режиме Cancun. Совместимость более поздней цели проверена для выполненных путей. У Solar генерация кода экспериментальная. Измерения не гарантируют преимущества для произвольной последовательности операций и новых версий компиляторов. Доказательства Lean о байткоде и его поведении проверяются [отдельно](../../scripts/check.py).
+All implementations of one profile pass through a common scenario. All three pools use the same token version. The solc and Solar compilers target Cancun, Lithe target Prague. Each result is obtained on Anvil in Cancun mode. Compatibility of the later goal is tested for the completed paths. The Solar code generation is experimental. Measurements do not guarantee advantages for arbitrary sequences of operations and new versions of compilers. Lean's proof of bytecode and its behavior is verified by [separately](../../scripts/check.py).
 
-## Воспроизведение
+## Reproduction
 
-Из корня проекта выполните команды на Linux x86-64. Условия и контрольные проверки описаны в [методике](../README.md).
+From the root of the project, run commands on Linux x86-64. Terms and checks are described in [technique](../README.md).
 
 ```sh
 python3 bench/toolchain.py
@@ -61,4 +61,4 @@ python3 bench/liquidity.py --output .work/liquidity.gas.json
 python3 bench/report.py
 ```
 
-Последняя команда сверяет версии, точный набор настроек, хеши исходных байтов и все таблицы. Флаг `--write` заменяет таблицы результатами локального прогона.
+The last command checks the versions, the exact set of settings, the hashes of the source bytes and all the tables. The `--write` flag replaces the tables with the results of the local run.

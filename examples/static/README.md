@@ -12,7 +12,7 @@ contract Weighted {
 }
 ```
 
-| Declaration | Evidence | Result |
+| Declaration | Proof | Result |
 | --- | --- | --- |
 | `via Asset` | ABI only | Every successful call returns a complete word obtained from a real static child. |
 | `via Split assume result = quantity * basisPoints / 10000` | Explicit premise on successful remote answers | The returned word has this value under that premise. Availability remains open. |
@@ -209,13 +209,9 @@ The peer creation theorem establishes `Good` on successful initialization.
 The client does no on-chain code hash check. Replacing the target code or
 using an incompatible storage layout invalidates the linked result claim.
 
-The [compiler-only release](../../scripts/hence.md#воспроизведение-проверки-компилятора)
-also checks a generated `Matching` peer with two getters and a `Quotes`
-client using them in reverse order. This test checks that removing a used
-Z3 dependency from the linked `trust.json` causes rejection.
+The [compiler-only release](../../scripts/hence.md#reproduction-of-compiler-verification) also checks a generated `Matching` peer with two getters and a `Quotes` client using them in reverse order. This test checks that removing a used Z3 dependency from the linked `trust.json` causes rejection.
 
-To exercise both peer and client trust records independently, run
-the following with the [pinned solver packages](../../scripts/hence.md#доверие-к-солверам).
+To exercise both peer and client trust records independently, run the following with the [pinned solver packages](../../scripts/hence.md#solver-trust).
 
 ```sh
 python3 scripts/test_view_trust.py --trust z3 --controls

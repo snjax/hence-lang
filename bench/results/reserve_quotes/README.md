@@ -1,30 +1,30 @@
-# Котировки с двумя последовательными чтениями ERC‑20
+# Quotes with two consecutive ERC-20 reads
 
-[ReserveQuotes](../../../examples/fixed/ReserveQuotes.lean) вычисляет котировку по формуле постоянного произведения с комиссией 0,3 %. Для `sellX` контракт сначала запрашивает `balanceOf` у X, затем у Y. Для `sellY` порядок обратный. Каждый запрос получает адрес самого клиента. Контракт только рассчитывает цену.
+[ReserveQuotes](../../../examples/fixed/ReserveQuotes.lean) calculates the quotation according to the formula of a permanent work with a fee of 0.3%. For `sellX`, the contract first requests `balanceOf` from X, then Y. For the `sellY`, the order is reversed. Each request receives the address of the client. The contract only calculates the price.
 
-## Измерения на Cancun
+## Measurements on Cancun
 
-| Лучшая сумма по компилятору | Байты создания / runtime | Развёртывание | Шесть вызовов | Всего |
+| The best compiler amount | Bytes of creation / runtime | Deployment | Six calls. | Totally. |
 | --- | ---: | ---: | ---: | ---: |
 | Fixed | 266 / 204 | 143 109 | 214 419 | 357 528 |
 | Solar gas/1 | 305 / 222 | 147 453 | 214 728 | 362 181 |
 | Lithe Prague | 350 / 271 | 157 929 | 216 213 | 374 142 |
 | solc viaIR/1 | 486 / 309 | 167 823 | 215 322 | 383 145 |
 
-[Квитанции по каждому входу](gas.json) показывают выигрыш Fixed относительно самого дешёвого альтернативного варианта на 4 344 газа при развёртывании, на 62 за каждый `sellX` и на 41 за каждый `sellY`. При резервах 997 и 1 000 003 в каждом направлении передавались 1, 10 001 и 1 000 002. В сумму входят данные транзакции. Создание токенов и пополнение резервов оплачены отдельно.
+[Receipts for each entry](gas.json) shows the gain of Fixed relative to the cheapest alternative on 4 344 gas deployment, 62 for each `sellX` and 41 for each `sellY`. With 997 and 1 000 003 reserves, 1, 10 001 and 1 000 002 were transmitted in each direction. The amount includes transaction data. The creation of tokens and replenishment of reserves are paid separately.
 
-Оба метода используют один участок кода. После проверки селектора и размера calldata каждый передаёт свои номера слотов. Оба вызова `balanceOf` читают один и тот же аргумент из памяти. Первый ответ замещает только слово с селектором. Lean проверяет оба пути независимо по фактическим байтам. С параметром `--expected-calls 100000` компилятор выбирает отдельные тела и экономит на переходах во время вызова. Таблица показывает обычную сборку без прогноза.
+Both methods use a single piece of code. After checking the selector and the size of the calldata, each sends its slots numbers. Both `balanceOf` calls read the same argument from memory. The first answer replaces only the word with the selector. Lean checks both paths independently from actual bytes. With the `--expected-calls 100000` option, the compiler selects individual bodies and saves on transitions during a call. The table shows the usual assembly without a forecast.
 
-## Что именно проверено
+## What exactly is verified
 
-* [Стенд](../../remote_quotes.py) использует восемь настроек solc, восемь Solar и одну Lithe. Одинаковые пары образов измеряются один раз. solc и Solar компилируют [один исходник](../../fixed_profile/ReserveQuotes.sol). У solc отключены метаданные. [Lithe](../../fixed_profile/ReserveQuotes.lithe) генерирует код для Prague. На Cancun проверены только задействованные пути.
-* Каждый замер начинается с холодного доступа. Проверены порядок обращений, адреса, calldata, возвращённые значения, одно чтение блокировки, отсутствие записи и событий. Оба дочерних вызова тратят по 2 273 газа. Ключ блокировки у Lithe равен 2, у остальных 0.
-* Для создания использована каноническая длина аргументов. Fixed отклоняет лишний байт в конце, все эталонные сборки его принимают. Тесты конкурентов на Anvil не доказывают полную эквивалентность их кода.
-* Для Fixed проверено создание и исполнение по DSL с семью вычислениями `native_decide`. В профиле `abi-only` допустимо любое 32-байтовое значение ответа. Завершение требует `Coverage.SupportedSeries`. Корректность балансов внешнего токена в этот сертификат не входит.
+* The [Stand.](../../remote_quotes.py) uses eight solc settings, eight Solar and one Lithe. The same pairs of images are measured once. Solc and Solar compile [spring-off](../../fixed_profile/ReserveQuotes.sol). solc's metadata is disabled. [Lithe](../../fixed_profile/ReserveQuotes.lithe) generates code for Prague. On Cancun, only the tracks involved are checked.
+* Each measurement begins with cold access. The order of calls, addresses, calldata, returned values, one reading of the lock, no record and events are checked. Both child calls spend on 2 273 gas. The locking key of Lithe is 2, the other 0.
+* It uses the canonical length of the arguments. Fixed rejects the extra byte at the end, all reference builds accept it. Competitors' tests on Anvil don't prove the complete equivalence of their code.
+* For Fixed, the creation and execution of DSL with seven `native_decide` computations has been verified. In the `abi-only` profile, any 32-byte response value is allowed. Completion requires an `Coverage.SupportedSeries`. Correctness of external token balances is not included in this certificate.
 
-Отдельный сертификат `--link-token --funded` связывает оба чтения с конкретными байтами ERC‑20. При выполнении [условий на токены и окружение](../../../examples/fixed/README.md#достаточный-газ-для-вызовов-erc20) для успешного пути достаточно 14 530 газа на входе в `sellX` и 14 541 на входе в `sellY`. В отдельной проверке с суммой 257 и резервами 1 727 и 1 000 003 Anvil израсходовал внутри фрейма 14 515 и 14 526 газа соответственно. Базовая плата за транзакцию и стоимость calldata в эти числа не включены.
+A separate `--link-token --funded` certificate links both reads to specific ERC–20 bytes. When performing [conditions for tokens and environment](../../../examples/fixed/README.md#sufficient-gas-for-erc20-calls), 14 530 is sufficient for a successful path at the input to `sellX` and 14 541 at the input to `sellY`. In a separate test with the sum of 257 and the reserves of 1 727 and 1 000 003, the Anvil consumed within the frame of the 14 515 and 14 526 gas, respectively. The base transaction fee and calldata cost are not included in these numbers.
 
-## Воспроизведение
+## Reproduction
 
 ```sh
 python3 bench/toolchain.py

@@ -1,110 +1,50 @@
-# Доли двух поставщиков в PoolShares
+# Shares of two suppliers in PoolShares
 
-[PoolShares](../../../examples/fixed/PoolShares.lean) хранит доли каждого
-владельца в самом пуле. Внешними контрактами остаются два ERC‑20.
-Первый взнос выпускает столько долей, сколько внесено первого токена.
-Дальше для заданного числа долей каждый взнос округляется вверх, а каждая
-выплата вниз. Снять больше своего баланса или получить нулевую выплату нельзя.
+The [PoolShares](../../../examples/fixed/PoolShares.lean) stores each owner’s share in the pool itself. There are two ERC-20 external contracts. The first installment releases as many shares as the first token. Further, for a given number of shares, each contribution is rounded up, and each payment is down. You cannot withdraw more of your balance or get a zero payout.
 
-| Газ по квитанциям Anvil Cancun | Fixed | solc | Solar | Lithe |
+| Gas on receipts Anvil Cancun | Fixed | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
-| Развёртывание | 313 253 | 426 228 | 318 162 | 479 514 |
-| 23 попытки внести или снять ликвидность | 1 140 867 | 1 146 461 | 1 143 537 | 1 148 558 |
-| 4 попытки обмена | 230 258 | 230 698 | 230 136 | 232 116 |
-| 7 чтений | 194 682 | 195 393 | 194 556 | 196 533 |
-| 15 успешных вызовов | 936 963 | 940 206 | 938 652 | 944 167 |
-| 19 отказов | 628 844 | 632 346 | 629 729 | 633 016 |
-| Все 34 вызова | 1 565 807 | 1 572 552 | 1 568 381 | 1 577 303 |
-| Развёртывание и 34 вызова | 1 879 060 | 2 002 663 | 1 887 098 | 2 058 119 |
+| Deployment | 313 253 | 426 228 | 318 162 | 479 514 |
+| 23 Attempts to deposit or withdraw liquidity | 1 140 867 | 1 146 461 | 1 143 537 | 1 148 558 |
+| 4 Attempts to Exchange | 230 258 | 230 698 | 230 136 | 232 116 |
+| 7 reads | 194 682 | 195 393 | 194 556 | 196 533 |
+| 15 successful calls | 936 963 | 940 206 | 938 652 | 944 167 |
+| 19 failures | 628 844 | 632 346 | 629 729 | 633 016 |
+| All 34 calls | 1 565 807 | 1 572 552 | 1 568 381 | 1 577 303 |
+| Deployment and 34 call | 1 879 060 | 2 002 663 | 1 887 098 | 2 058 119 |
 
-В каждой строке выбрана лучшая настройка компилятора для всей группы.
-У Solar наименьшую общую стоимость даёт `v56`. В сравнении с этой сборкой
-Fixed экономит 4 909 газа на развёртывании и 3 129 на вызовах, всего 8 038.
-На одних вызовах лучшая сборка Solar `v61` уступает Fixed на 2 574 газа.
-По сумме с развёртыванием Fixed дешевле solc на 123 603 газа и Lithe
-на 179 059. Если выбирать лучшую настройку среди всех конкурентов
-отдельно для каждого вызова, Fixed выигрывает 19 раз и уступает
-в 15 случаях.
+Each line selects the best compiler setting for the entire group. The Solar has the lowest total value given by `v56`. Compared to this build, the Fixed saves 4 909 gas on deployment and 3 129 on calls, a total of 8 038. On some calls, the best build of the Solar `v61` is inferior to the Fixed to the 2 574 gas. In terms of deployment, Fixed is cheaper than solc by 123 603 gas and Lithe by 179 059. If you choose the best setup among all competitors separately for each call, the Fixed wins 19 times and loses in 15 cases.
 
-## Что влияет на результат
+## What Affects the Results
 
-- У Fixed код создания занимает 1 064 байта без аргументов, исполняемый код
-  занимает 990 байт. У Solar `v56` это 1 101 и 1 011 байт. Разница
-  в 21 байт приносит Fixed экономию 4 200 газа на сохранении кода.
-  Разница в цене передачи кода создания составляет 652 газа, округление
-  длины до слов добавляет ещё 2. Сам конструктор Fixed дешевле на 55 газа.
-- Прямая адресация долей помогает и Solidity. В Solar замена `mapping`
-  у `v26` на `uint256[2**160]` у `v56` сокращает исполняемый код с 1 044
-  до 1 011 байт. Индекс равен `uint160(owner)`. Это даёт те же слоты,
-  что у Fixed.
-- В успешных `addLiquidity` и `removeLiquidity` Fixed читает четыре разных
-  ключа по одному разу. У Solar `v61` при взносе шесть чтений, при снятии
-  пять. Каждый успешный взнос у Fixed дешевле на 424 газа, каждое снятие
-  до возврата газа дешевле на 230. При полном выходе возврат у Fixed
-  меньше на 46, поэтому разница в квитанциях равна 184.
-- На четырёх попытках обмена Solar `v61` экономит 122 газа. Каждый успешный
-  обмен у Solar дешевле на 8, отклонённый на 53. На семи чтениях та же
-  сборка выигрывает 126 газа. Успешные `quoteX` и `quoteY` у Fixed дороже
-  на 101 и 112 соответственно, отклонённый `quoteX` дороже на 49. Оба
-  вызова `totalShares` дешевле на 23 газа каждый, оба `balanceOf` на 45.
+- In Fixed, the creation code takes 1 064 bytes without arguments, the executable code takes 990 bytes. The Solar `v56` has 1 101 and 1 011 bytes. The difference in 21 bytes brings Fixed the gas saving of 4 200 on saving the code. The difference in the cost of transmitting the creation code is 652 gas, rounding the length to words adds another 2. The Fixed itself is cheaper than the 55 gas.
+- Direct share addressing helps Solidity. In Solar, replacing `mapping` from `v26` to `uint256[2**160]` from `v56` reduces executable code from 1 044 to 1 011 bytes. The index is `uint160(owner)`. This gives the same slots as the Fixed.
+- In the successful `addLiquidity` and `removeLiquidity`, the Fixed reads four different keys once. The Solar `v61` has six reads on deposit and five reads on withdrawal. Each successful contribution from Fixed is cheaper on 424 gas, each withdrawal before gas return is cheaper on 230. With full output, the return on Fixed is less on 46, so the difference in receipts is 184.
+- On four exchange attempts, the Solar `v61` saves the 122 gas. Every successful exchange Solar has is cheaper by 8, rejected by 53. On seven reads, the same build wins the 126 gas. Successful `quoteX` and `quoteY` Fixed more expensive on 101 and 112, respectively, rejected `quoteX` more expensive on 49. Both `totalShares` calls are cheaper on 23 gas each, both `balanceOf` on 45.
 
-[Разбивка](phases.tsv) показывает успешные вызовы. Столбцы `toCall1`…`toCall5`
-заканчиваются сразу после очередного вызова токена, `finish` обозначает
-оставшийся участок. Чтобы получить сумму по квитанции, к `marketExecution`
-нужно добавить `erc20Execution`, базовую стоимость транзакции и calldata,
-затем вычесть `refund`. Столбец `repeatedSloads` учитывает каждое чтение
-того же ключа после первого в рамках одного вызова пула.
+The [Breakdown](phases.tsv) shows successful calls. Columns `toCall1`...`toCall5` end immediately after the next call of the token, `finish` denotes the remaining area. To get the receipt amount, `marketExecution` must be added to `erc20Execution`, the base transaction value and calldata, then subtract `refund`. Column `repeatedSloads` counts each reading of the same key after the first in a single pool call.
 
-## Как проверяли
+## Checked out
 
-[Стенд](../../liquidity_compilers.py) проверяет 99 настроек и запускает
-63 уникальные пары кода создания и исполнения. Для каждого компилятора
-[Solidity](../../fixed_profile/PoolShares.sol) проверяются обе схемы хранения
-и три способа загрузки адресов резервов. [Lithe](../../fixed_profile/PoolShares.lithe)
-использует два варианта загрузки с целью компиляции Prague. Все байткоды
-исполняются на Cancun. В Fixed прогноз равен 100 вызовам с равными весами
-девяти методов.
+[Stand.](../../liquidity_compilers.py) checks 99 settings and runs 63 unique code pairs for creation and execution. For each [Solidity](../../fixed_profile/PoolShares.sol) compiler, both storage schemes and three ways of loading reserve addresses are checked. [Lithe](../../fixed_profile/PoolShares.lithe) uses two download options to compile Prague. All bytecodes are executed on Cancun. In Fixed, the prediction is equal to 100 calls with equal weights of nine methods.
 
-[История](../../../scripts/test_pool_shares_evm.py) заново развёртывает оба
-токена для каждой сборки. Два поставщика вносят ликвидность, обменивают
-токены, полностью выходят из пула и повторно его открывают. Проверяются
-границы округления, лимиты обмена, недостаток долей и откат уже состоявшегося
-списания при отказе второго токена. Стенд сверяет результаты, события,
-балансы, доли, разрешения и вложенные вызовы, включая их фактическую
-стоимость. Допускается разный объём переданного газа. Создание и подготовка
-токенов исключены из итогов, расходы самих токенов при обращении из пула
-включены. Методы чтения измеряются как отдельные транзакции.
+[History.](../../../scripts/test_pool_shares_evm.py) re-deploys both tokens for each build. Two vendors contribute liquidity, exchange tokens, exit the pool completely and reopen it. The rounding boundaries, exchange limits, lack of shares and revert of the already held debit in case of failure of the second token are checked. The stand compares results, events, balances, shares, permits and attached calls, including their actual cost. Different volumes of gas transferred are allowed. The creation and preparation of tokens are excluded from the results, the costs of the tokens themselves when circulating from the pool are included. Reading methods are measured as individual transactions.
 
-Вне замера проверяются блокировка повторного входа во все девять методов,
-переполнение при вычислении обоих взносов и некорректные входы ABI.
-Все сборки отклоняют укороченные аргументы конструктора и ненулевые
-старшие биты адресов. Есть отличие в обработке дополнительных данных.
-[Спецификация конструктора Fixed](../../../Hence/IR/Auto/Batch/Timed.lean)
-требует ровно 64 байта на два адреса. [Генератор](../../../backend/constructor.py)
-сравнивает `CODESIZE` с длиной кода создания плюс 64. Если приписать
-нулевой байт, Fixed отклоняет создание, остальные сборки принимают его.
-В [inputs.json](inputs.json) это отражено в поле `constructor_suffix`.
-Дополнительно проверили суффиксы `ff` и третье слово с адресом.
-Результат тот же. Все 62 сборки, принявшие эти данные, установили
-ожидаемый исполняемый код и сохранили первые два адреса.
-При замере передаются ровно два адреса. Совпадение результатов на этой
-истории не доказывает эквивалентность на произвольных входах.
+Outside the measurement, checks are made for blocking reentrancy to all nine methods, overflows in calculating both contributions, and incorrect ABI inputs. All builds reject shortened constructor arguments and non-zero senior bits of addresses. There is a difference in the processing of additional data. [Design specification Fixed](../../../Hence/IR/Auto/Batch/Timed.lean) requires exactly 64 bytes for two addresses. [Generator](../../../backend/constructor.py) compares `CODESIZE` to the length of the creation code plus 64. If you attribute a zero byte, Fixed rejects the creation, the rest of the builds accept it. In [inputs.json](inputs.json), this is reflected in the `constructor_suffix` field. Additionally, we checked the `ff` suffix and the third word with the address. Same result. All 62 builds that received this data set the expected executable code and stored the first two addresses. When measured, exactly two addresses are transmitted. Matching the results on this history does not prove equivalence on arbitrary inputs.
 
-- [Настройки и размеры](settings.tsv)
-- [Квитанции пула](gas.tsv)
-- [Минимумы по компиляторам](minima.tsv)
+- [Settings and sizes](settings.tsv)
+- [Pool receipts](gas.tsv)
+- [Minimums by compiler](minima.tsv)
 
-## Воспроизведение
+## Reproduction
 
-Из корня репозитория с установленными [инструментами](../../README.md)
-запустите проверку с пересборкой Fixed.
+From the root of the repository with [tool](../../README.md) installed, run the Fixed rebuild check.
 
 ```sh
 python3 -B bench/liquidity_compilers.py --pool-shares --check
 ```
 
-Для отдельной проверки [правил взаимодействия с токенами](../../../examples/fixed/PoolShares.rules)
-можно сначала получить сертификат, затем сверить его базовый пакет.
+For a separate [rules of interaction with tokens](../../../examples/fixed/PoolShares.rules) check, you can first obtain a certificate, then verify its basic package.
 
 ```sh
 python3 -B scripts/hence.py certify examples/fixed/PoolShares.lean .work/PoolLinked \
@@ -112,11 +52,4 @@ python3 -B scripts/hence.py certify examples/fixed/PoolShares.lean .work/PoolLin
 python3 -B bench/liquidity_compilers.py --pool-shares --package .work/PoolLinked/package --check
 ```
 
-Стенд проверяет базовый пакет Fixed с семью фактами Lean Native и допущением
-`Coverage.SupportedSeries`. Команда `certify` проверяет отдельный сертификат
-`RoleLink.lean` с 16 фактами Lean Native. В частности, для успешного
-[`seed`](../../../Hence/IR/Auto/Batch/RoleSeed.lean) он связывает два
-подтверждённых вызова `transferFrom` с выпуском долей на счёт вызывающего.
-Нулевой выпуск до `seed` допускает ненулевые резервы. Для интерпретации
-переводов нужны заданный байткод обоих токенов, соответствие их хранилищ
-модели и разделение используемых ключей.
+The booth checks the Fixed base pack with the seven facts of Lean Native and the assumption of `Coverage.SupportedSeries`. The `certify` command verifies a separate `RoleLink.lean` certificate with 16 facts Lean Native. Specifically, for a successful [`seed`](../../../Hence/IR/Auto/Batch/RoleSeed.lean), it associates two confirmed `transferFrom` calls with the issue of shares to the caller's account. Zero output up to `seed` allows for non-zero reserves. To interpret the transfers, you need a given bytecode of both tokens, the correspondence of their storage models and the separation of the used keys.

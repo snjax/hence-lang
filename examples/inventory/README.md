@@ -1,6 +1,6 @@
-# Перемещение запаса между полями
+# Moving reserves between fields
 
-В [Inventory](Inventory.hence) есть два остатка и четыре метода. [Warehouse](Warehouse.hence) добавляет третий остаток, меняет разрешённые направления и публикует шесть методов. Оба исходника используют один компилятор и одну теорему о последовательности вызовов. Любой адрес может вызывать методы из этих учебных примеров. Для токенов с владельцами есть [отдельная спецификация](../tokens).
+The [Inventory](Inventory.hence) has two residues and four methods. [Warehouse](Warehouse.hence) adds a third remainder, changes the permitted directions, and publishes six methods. Both sources use a single compiler and a single call sequence theorem. Any address can invoke methods from these training examples. For tokens with owners, there is [specification](../tokens).
 
 ```
 state left, right: Nat
@@ -17,11 +17,11 @@ external view leftBalance() = left
 external toRight(amount: Nat) = shift(left, right, amount)
 ```
 
-Внешний метод принимает только сумму. Внутренний переход связывает имена полей с параметрами `src` и `dst`. Результат задают одновременные уравнения. Пропущенные поля при создании равны нулю. Без строки `invariant` компилятор выводит сохраняемую сумму из конструктора, а при наличии строки проверяет её. В этом профиле каждое перемещение связывает два различных поля. Сумма всех остатков должна помещаться в одно слово, поэтому зачисление после проверки остатка не требует отдельной проверки переполнения.
+The external method accepts only the amount. The internal junction associates field names with `src` and `dst` parameters. The result is given by simultaneous equations. Missed fields when created are zero. Without the `invariant` string, the compiler outputs the stored amount from the constructor, and if there is a string, checks it. In this profile, each movement connects two different fields. The sum of all balances must be placed in one word, so enrollment after checking the balance does not require a separate overflow check.
 
-## Сборка и независимая проверка
+## Assembly and independent inspection
 
-Команды запускаются из корня репозитория с новыми выходными каталогами.
+Commands are run from the root of the repository with new output directories.
 
 ```sh
 python3 scripts/inventory.py examples/inventory/Inventory.hence --out .work/Two \
@@ -34,22 +34,22 @@ python3 scripts/verify_inventory.py examples/inventory/Inventory.hence .work/One
 python3 scripts/test_inventory.py --controls-only
 ```
 
-По умолчанию сохраняется поле на каждый остаток в порядке объявления. Вариант `--kept right` хранит только `right` в слоте 0. Чтение `left` возвращает `100 - right`. Начальное значение `right` равно нулю и конструктор пропускает запись. Этот выбор меняет физическую раскладку. Для уже развёрнутой системы переход на другую раскладку требует отдельной миграции и доказательства переноса состояния.
+By default, a field is saved for each remainder in the order of the announcement. The `--kept right` option stores only `right` in slot 0. Reading `left` returns `100 - right`. The initial value of `right` is zero and the constructor misses the record. This choice changes the physical layout. For an already deployed system, switching to a different layout requires separate migration and proof of state transfer.
 
-При `--router auto` генератор сначала пробует компактную диспетчеризацию. Вызовы короче 36 байтов сразу переходят к проверкам чтения. У каждого селектора чтения последний байт должен быть ненулевым, иначе короткий ввод с нулевым дополнением мог бы совпасть с ним. Длинные вызовы сохраняют доступ ко всем методам чтения. Если условия оптимизации не выполняются или адрес перехода не помещается в байт, генератор выбирает `standard` с проверками длины у каждого метода. Сжатие хранения требует компактного маршрута. `--router sized` и `--router standard` фиксируют выбор вручную. При `sized` приоритет действует внутри каждой группы методов.
+With the `--router auto`, the generator first tries compact dispatching. Calls shorter than 36 bytes go straight to read checks. For each reader selector, the last byte must be non-zero, otherwise a short input with a zero addition could match with it. Long calls retain access to all reading methods. If the optimization conditions are not met or the transition address is not placed in a byte, the generator selects `standard` with length checks for each method. Storage compression requires a compact route. The `--router sized` and `--router standard` record the selection manually. In `sized`, priority is within each group of methods.
 
-## Что удостоверяет пакет
+## What certifies the package
 
-[Certified](../../Hence/Proof/Inventory/Certificate.lean) связывает буквальные байты исходника, initcode и runtime. Проверяющий строит требуемое утверждение заново, сверяет ABI и манифест, запускает Lean с `--trust=0` и повторяет проверку модуля через `leanchecker`. Для полного повтора зависимостей служит `python3 scripts/check.py --bundle`.
+[Certified](../../Hence/Proof/Inventory/Certificate.lean) connects the literal bytes of the source, initcode and runtime. The verifier builds the required statement anew, checks ABI and manifest, runs Lean from `--trust=0`, and repeats the module check through `leanchecker`. `python3 scripts/check.py --bundle` is used for complete repetition of dependencies.
 
-- Конструктор проверяется при произвольном бюджете газа, сумме и списке доступа. Есть явное доказательство достижимости успешного развёртывания.
-- Для каждого ввода доказана принадлежность ровно одному методу ABI либо откат. Для метода проверяются результат, переход, расход газа, прогрев слотов и откат, включая недостаток газа и статический вызов.
-- [История](../../Hence/Proof/Inventory/History.lean) допускает любое конечное число вызовов, смену транзакции и отбрасывание результата вызова родителем. На каждом префиксе сохраняется соответствие между хранимыми словами и математическими остатками.
-- Доказательство использует локальную семантику `Storage.run` и `Deployment.run` для подмножества Cancun. Профиль допускает чтения и перемещения фиксированных скаляров, максимум 256 непосредственно хранимых полей. Внешние вызовы, произвольные формулы и владение адресами в этом профиле отсутствуют.
+- The design is tested against an arbitrary gas budget, amount and access list, and there's clear proof that successful deployment is achievable.
+- For each input, exactly one ABI or revert method is proven to belong to the method. For the method, the result, transition, gas cost, heating slots and revert, including gas shortage and static call, are checked.
+- [History.](../../Hence/Proof/Inventory/History.lean) allows any finite number of calls, transaction changes, and parental discards of the call result, and each prefix retains a match between stored words and mathematical residues.
+- The proof uses local semantics `Storage.run` and `Deployment.run` for a subset of Cancun. The profile allows reading and moving fixed scalars, a maximum of 256 directly stored fields. External calls, arbitrary formulas and ownership of addresses in this profile are absent.
 
-[Измерения на Anvil](../../bench/results/inventory/README.md) учитывают и отклонённые вызовы. Порядок сравнений влияет на газ. Сравнивать разные варианты хранения следует с учётом выбранной нагрузки и издержек чтения вычисляемого остатка.
+[Measurements on Anvil](../../bench/results/inventory/README.md) also takes into account rejected calls. The order of comparisons affects the gas. The different storage options should be compared based on the selected load and the cost of reading the computed balance.
 
-## Автоматический выбор по нагрузке
+## Automatic choice of loading
 
 ```sh
 python3 scripts/inventory.py examples/inventory/Warehouse.hence --out .work/Tuned \
@@ -57,8 +57,8 @@ python3 scripts/inventory.py examples/inventory/Warehouse.hence --out .work/Tune
 python3 scripts/verify_inventory.py examples/inventory/Warehouse.hence .work/Tuned
 ```
 
-Профиль содержит одно развёртывание и упорядоченный массив `calls`. Каждый элемент задаёт новую транзакцию, например `{"method":"stock","amount":20}` или `{"method":"inbound"}`. Сырые данные `{"data":"0x00"}` позволяют учесть отклонённые входы. Поле `value` по умолчанию равно нулю. Компилятор оценивает газ Cancun при достаточном бюджете, без списков доступа, с учётом исходных остатков, изменений и возврата газа. В оценку входят стоимость кода и транзакций. При равных суммах приоритет получает меньшая стоимость развёртывания, затем меньший runtime.
+The profile contains one deployment and an ordered `calls` array. Each element sets a new transaction, such as `{"method":"stock","amount":20}` or `{"method":"inbound"}`. The raw `{"data":"0x00"}` data allows for deflected inputs. The default `value` field is zero. The compiler evaluates the Cancun gas on a sufficient budget, without access lists, taking into account the initial residues, changes and returns of gas. The estimate includes the cost of the code and transactions. At equal amounts, a lower deployment cost is given priority, followed by a smaller runtime.
 
-Опция `--profile` самостоятельно выбирает схему хранения, слот с индексом 0, тип диспетчера и порядок методов. Её используют без `--order`, `--kept`, `--derive` и фиксированного диспетчера. Для одного поля с одним методом чтения доступен `--router constant`. Его [доказательство](../../Hence/Proof/Inventory/Constant.lean) выводит ответ из закона сохранения суммы. Для остальных случаев `--derive shelf` позволяет явно вычислять `shelf` вычитанием остальных остатков из общей суммы.
+The `--profile` option chooses the storage scheme, the slot with the index 0, the type of dispatcher and the order of methods. It is used without `--order`, `--kept`, `--derive` and fixed controller. `--router constant` is available for a single field with a single reading method. His [proof](../../Hence/Proof/Inventory/Constant.lean) deduces the answer from the law of conservation. For other cases, `--derive shelf` allows you to explicitly calculate `shelf` by subtracting the remaining balances from the total amount.
 
-При числе методов до 6, полей до 5 и вызовов до 100 перебираются все порядки методов в выбранных шаблонах, с группировкой по типам у `sized`. На больших примерах вместо полного перебора используются порядок объявления, частоты вызовов и перестановки последнего чтения. Если полей больше 5, на слот 0 претендуют первое и наиболее востребованное хранимые поля. Поиск рассматривает плотные раскладки. Остальные поля следуют в порядке объявления. Оценка служит только для выбора. Перед выдачей пакета проверяется обычный сертификат для всех допустимых историй. Профиль и Python-оценщик в доказательстве не участвуют. Оптимальность цены не доказывается.
+With the number of methods up to 6, fields up to 5 and calls up to 100, all the order of methods in the selected templates are sorted out, with grouping by type in `sized`. In large examples, instead of a complete search, the order of the announcement, the frequency of calls and the rearrangement of the last reading are used. If there are more than 5 fields, the first and most popular stored fields claim slot 0. The search looks at tight layouts. The remaining fields follow in the order of the announcement. Evaluation is for choice only. Before issuing the package, the usual certificate for all valid histories is checked. Profile and Python evaluator are not involved in the proof. The optimality of the price is not proved.

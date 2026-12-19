@@ -1,98 +1,51 @@
-# Полный перебор настроек рынка и токена
+# Complete search of market and token settings
 
-Для [одной истории Cancun](../history.jsonl) проверены **все 1 653 уникальные пары образов**
-из сетки внешних компиляторов. Лучшая по общей стоимости пара Solar осталась
-прежней. При выборе только по стоимости 59 вызовов нашёлся вариант Solar
-на 2 204 газа дешевле прежнего минимума и вариант solc на 5 629 газа дешевле.
-В [первом сравнении](../README.md) для этих целей выбирались настройки
-по отдельным историям рынка и токена.
+For [one Cancun history](../history.jsonl), **all 1 653 unique pairs of images** is checked from a grid of external compilers. The best pair in terms of total value Solar remained the same. When choosing only the cost of 59 calls, there was an Solar variant on 2 204 gas cheaper than the previous minimum and an solc variant on 5 629 gas cheaper. In [first-hand](../README.md), for these purposes, settings were selected for individual market and token histories.
 
-## Газ на полную историю
+## Gas for full history
 
-Каждая строка соответствует одной сборке на протяжении всех 63 транзакций.
-Для каждого внешнего компилятора показана пара с минимальной суммой.
+Each row corresponds to one assembly over all 63 transactions, and for each external compiler, the pair with the minimum amount is shown.
 
-| Сборка | Код рынка и токена | Четыре развёртывания | 59 вызовов | Всего |
+| Assembly | Market and token code | Four deployments | 59 calls | Totally. |
 |---|---|---:|---:|---:|
-| Market | базовый | 1 002 603 | 2 847 803 | 3 850 406 |
-| MarketProfiled | профиль токена | 945 651 | 2 838 265 | 3 783 916 |
-| MarketCompact | компактный | 919 515 | 2 838 568 | 3 758 083 |
+| Market | basic | 1 002 603 | 2 847 803 | 3 850 406 |
+| MarketProfiled | token | 945 651 | 2 838 265 | 3 783 916 |
+| MarketCompact | compact | 919 515 | 2 838 568 | 3 758 083 |
 | Solar | m14-t07 | 923 658 | 2 845 726 | 3 769 384 |
 | Lithe | m01-t01 | 1 144 345 | 2 867 241 | 4 011 586 |
 | solc | m24-t41 | 1 205 113 | 2 876 498 | 4 081 611 |
 
-Для Solar минимальную сумму даёт рынок `size/1/slots` и токен `gas/1/tag`.
-Самые дешёвые вызовы даёт другая пара `m08-t13` с `gas/10000/slots` и
-`gas/10000/tag`. Она расходует 2 841 129 газа на вызовы и 955 660 на
-развёртывание. Для solc минимум по вызовам составляет 2 869 059 газа
-с парой `m29-t53`. У Lithe одна пара даёт оба минимума.
-Все четыре точки на общей границе Парето принадлежат Solar. Комбинация
-разных компиляторов не улучшила ни один минимум.
+For Solar, the minimum amount is given by the `size/1/slots` market and the `gas/1/tag` token. The cheapest calls are given by another pair of `m08-t13` with `gas/10000/slots` and `gas/10000/tag`. It spends 2 841 129 gas on calls and 955 660 on deployment. For solc, the minimum on calls is 2 869 059 gas with a pair of `m29-t53`. The Lithe has one pair of lows. All four points on the common Pareto boundary belong to Solar. The combination of different compilers did not improve any minimum.
 
-MarketCompact экономит 11 301 газа (0,30%) по сумме относительно лучшей
-внешней пары. MarketProfiled экономит 2 864 газа по вызовам относительно
-лучшей внешней пары для вызовов. [Отдельный замер MarketShared](../shared/README.md)
-на той же истории дал 915 405 газа за развёртывание и 2 838 775 за вызовы.
-Его сумма 3 754 180 ниже лучшего внешнего результата на 15 204 газа (0,40%).
-MarketShared в этом прогоне повторно не измерялся.
+MarketCompact saves 11 301 gas (0.30%) by the amount of the best external pair. The MarketProfiled saves 2 864 gas on calls relative to the best external pair for calls. [Separate measurement MarketShared](../shared/README.md) on the same history gave 915 405 gas for deployment and 2 838 775 for calls. Its 3 754 180 sum is lower than the best external result per 15 204 gas (0.40%). MarketShared was not measured again in this run.
 
-## Покрытие
+## Coverage
 
-| Компилятор | Рынок, настроек | Рынок, образов | Токен, настроек | Токен, образов | Пар одним компилятором |
+| Compiler | Market, settings | Market, images. | Token, settings. | Token, images. | Steam by one compiler |
 |---|---:|---:|---:|---:|---:|
 | solc | 24 | 15 | 48 | 35 | 525 |
 | Solar | 24 | 12 | 48 | 20 | 240 |
 | Lithe | 2 | 2 | 2 | 2 | 4 |
-| Всего | 50 | 29 | 98 | 57 | 769 |
+| Totally. | 50 | 29 | 98 | 57 | 769 |
 
-Взяты все настройки из замеров [рынка](../../liquidity_compilers/settings.tsv)
-и [токена](../../token_compilers/strict/settings.tsv). Для solc проверены
-`viaIR` и `legacy`, для Solar `gas` и `size`. У параметра
-`runs` четыре значения прогнозируемого числа исполнений — 1, 200, 10 000
-и 1 000 000. Для Lithe используется целевая версия
-Prague. На каждый режим приходятся три версии Solidity для рынка и шесть
-для токена, по две версии Lithe на контракт. Все токены используют
-[строгую семантику STATICCALL](../../token_compilers/README.md#статические-вызовы).
+All settings are taken from measurements [market](../../liquidity_compilers/settings.tsv) and [token](../../token_compilers/strict/settings.tsv). Solc tested `viaIR` and `legacy`, Solar `gas` and `size`. The `runs` parameter has four values of the predicted number of executions - 1, 200, 10 000 and 1 000 000. For Lithe, the target version of Prague is used. For each mode, there are three versions of Solidity for the market and six for the token, two versions of Lithe per contract. All tokens use [STATICCALL strict semantics](../../token_compilers/README.md#static-calls).
 
-Из 4 900 сочетаний настроек объединены только варианты с одинаковыми
-байтами создания **и** исполнения каждого контракта. Помимо 769 пар одного
-компилятора проверены все 884 смешанные пары. В каждом прогоне все три
-токена используют один и тот же образ с разными адресами и состояниями.
+Of the 4 900 setup combinations, only variants with the same **and** bytes of each contract execution are combined. In addition to the 769 pairs of a single compiler, all 884 mixed pairs have been tested. In each run, all three tokens use the same image with different addresses and states.
 
-* [Все суммы](settings.tsv) указывают по одному варианту настроек на образ.
-  [Входы](inputs.json) содержат все эквивалентные настройки, версии,
-  хеши исходников и байткода.
-* [Граница Парето](frontier.tsv) показывает пары, для которых нет более
-  дешёвого варианта по одному показателю при той же или меньшей стоимости
-  другого. Показатели — развёртывание и вызовы. Группа `all` включает
-  все внешние пары. В остальных группах первым указан компилятор рынка.
-* [Газ по квитанциям](receipts.tsv) дан в порядке транзакций
-  [исходной истории](../history.jsonl). Для трёх проектов и восьми пар
-  из старой выборки расход совпал на каждой транзакции.
+* [All sums](settings.tsv) specifies one image setting. [Entry points](inputs.json) contains all equivalent settings, versions, source hashes, and bytecode.
+* [Pareto border](frontier.tsv) shows pairs for which there is no cheaper option for one indicator at the same or less cost of another. Indicators are deployment and calls. The `all` group includes all external pairs. In the other groups, the market compiler is listed first.
+* [Gas on receipts](receipts.tsv) is given in the order of [baseline](../history.jsonl) transactions. For three projects and eight pairs from the old sample, the cost coincided on each transaction.
 
-## Ограничения
+## Restrictions
 
-На 1 653 внешние пары пришлось 104 139 транзакций и 1 682 754 контрольных
-чтения. В каждом прогоне [тот же сценарий](../../../project_market.py) на отдельной
-цепочке Anvil проверяет аргументы, ответы, отказы, логи, дочерние вызовы
-и 1 018 чтений состояния. Газ берётся только из квитанций верхнего уровня.
-Вложенные вызовы уже оплачены, а дополнительные запросы состояния не входят
-в сумму. Сравнение охватывает конкретные настройки и исходники. Другие
-версии инструментов, формы контрактов и нагрузки могут изменить результат.
-MarketCompact и MarketShared подбирались с учётом этой истории. Совпадение
-наблюдений на ней не доказывает эквивалентность произвольных вызовов.
+The 1 653 external pairs accounted for 104 139 transactions and 1 682 754 control reads. In each run, [same-scene](../../../project_market.py) on a separate chain, Anvil checks arguments, answers, bounces, logs, child calls, and 1 018 state reads. Gas is only taken from top-level receipts. Enclosed calls have already been paid, and additional state requests are not included in the amount. The comparison covers specific settings and source codes. Other versions of tools, contract forms, and loads can change the outcome. The MarketCompact and MarketShared were chosen with this in mind. The match of observations on it does not prove the equivalence of arbitrary calls.
 
-## Повтор
+## Repeat
 
-Из корня репозитория подготовь три пакета по [инструкции](../README.md#воспроизведение).
-Для повторной компиляции эталонов, запуска всей матрицы и побайтной проверки
-четырёх файлов результатов выполни
+From the root of the repository, prepare three [instruction](../README.md#reproduction) packages to recompile the benchmarks, run the entire matrix, and byte-byte check the four results files.
 
 ```sh
 python3 -B bench/project_market_frontier.py .work/Market .work/MarketProfiled .work/MarketCompact --jobs 4 --check
 ```
 
-Параметр `--jobs` ограничивает число параллельных процессов Anvil.
-Для обновления результатов замени `--check` на `--write`. Скрипт проверяет
-метаданные готовых проектов. Для повторной проверки доказательств используй
-`scripts/hence.py verify`, как в инструкции к первому сравнению.
+The `--jobs` parameter limits the number of parallel Anvil processes. To update the results, replace `--check` with `--write`. The script checks the metadata of finished projects. Use `scripts/hence.py verify` to re-check the proof, as in the first comparison.

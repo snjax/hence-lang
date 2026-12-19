@@ -1,14 +1,8 @@
-# MarketGuided на истории, по которой выбран профиль
+# MarketGuided on the history from which the profile is selected
 
-[MarketGuided](../../../../examples/fixed/MarketGuided.json) расходует
-**3 749 019 газа** на [63 транзакции](../history.jsonl). Относительно
-[MarketShared](../shared/README.md) экономия составила 5 161 газа, из них
-4 809 пришлось на обращения к рынку и 352 на прямые вызовы токенов.
-Стоимость развёртывания совпала. Из 59 вызовов подешевели 52. Семь стали
-дороже — два `totalShares` на 154 газа каждый, два `allowance` на 66
-и три неуспешных `seed` на 44.
+[MarketGuided](../../../../examples/fixed/MarketGuided.json) spends **3 749 019** on [63 transactions](../history.jsonl). Relative to [MarketShared](../shared/README.md), the savings amounted to 5 161 gas, of which 4 809 accounted for market calls and 352 for direct token calls. The cost of the deployment matched. Of the 59 calls, the 52 has fallen. Seven became more expensive - two `totalShares`s per 154 gas each, two `allowance`s on the 66 and three unsuccessful `seed`s on the 44.
 
-| Сборка | Четыре развёртывания | 59 вызовов | Всего |
+| Assembly | Four deployments | 59 calls | Totally. |
 |---|---:|---:|---:|
 | [Market](../../../../examples/fixed/Market.json) | 1 002 603 | 2 847 803 | 3 850 406 |
 | [MarketProfiled](../../../../examples/fixed/MarketProfiled.json) | 945 651 | 2 838 265 | 3 783 916 |
@@ -19,52 +13,27 @@
 | Lithe m01-t01 | 1 144 345 | 2 867 241 | 4 011 586 |
 | solc m24-t41 | 1 205 113 | 2 876 498 | 4 081 611 |
 
-Для каждого внешнего компилятора в таблице приведена одна сборка с минимальной
-суммой. [Сценарий](../../../project_market.py) повторно измеряет восемь пар,
-[выбранных заранее](../README.md) по отдельным тестам рынка и токена.
-[Настройки](settings.tsv) и [квитанции](gas.tsv) включают все восемь.
-[Перебор 1 653 пар](../frontier/README.md) на той же истории подтвердил все
-три минимума по сумме, а по вызовам улучшил два результата.
+For each external compiler, the table shows one assembly with a minimum sum. [Script](../../../project_market.py) re-measurs eight pairs, [pre-selected](../README.md) on separate market and token tests. [Settings](settings.tsv) and [receipt](gas.tsv) include all eight. [Entering 1 653 pairs](../frontier/README.md) confirmed all three lows on the same history, and improved two results on calls.
 
-| Компилятор | Минимум за 59 вызовов среди выбранных пар | Минимум в полной сетке | Пара из полной сетки |
+| Compiler | Minimum 59 calls among selected pairs | Minimum full grid. | Couple from full grid |
 |---|---:|---:|---|
 | Solar | 2 843 333 | 2 841 129 | m08-t13 |
 | Lithe | 2 867 241 | 2 867 241 | m01-t01 |
 | solc | 2 874 688 | 2 869 059 | m29-t53 |
 
-Относительно [лучших внешних пар](../frontier/frontier.tsv) MarketGuided
-сэкономил 20 365 газа (0,54%) по сумме и 7 515 (0,265%) по вызовам.
-Сумма сравнивается с Solar `size/1/slots` и `gas/1/tag`, вызовы с Solar
-`gas/10000/slots` и `gas/10000/tag`. В каждой паре первым указан рынок.
-Один и тот же образ токена разворачивается три раза.
+Relatively, the [top-of-the-line](../frontier/frontier.tsv) MarketGuided saved 20 365 gas (0.54%) on sum and 7 515 (0.265%) on calls. The sum is compared to the Solar `size/1/slots` and `gas/1/tag`, calls from the Solar `gas/10000/slots` and `gas/10000/tag`. In each pair, the first market is indicated. The same image of the token unfolds three times.
 
-## Профиль и границы проверки
+## Profile and limits of verification
 
-У MarketGuided и MarketShared одинаковые опции оптимизации и размеры
-исполняемого кода — 976 байт у рынка и 443 у токена. В MarketShared
-заданы 50 вызовов на экземпляр. Для MarketGuided [компилятор](../../../../scripts/fixed_project_history.py)
-считает частоты методов по истории, включая откаты. Получается 41 вызов рынка
-и 130 вызовов токенов, в том числе 18 прямых и 112 вложенных. Прогноз
-на экземпляр токена после округления равен 43. В [метаданных](inputs.json)
-записаны частоты, версии инструментов и хеши образов.
+MarketGuided and MarketShared have the same optimization options and executable code sizes – 976 bytes for the market and 443 for the token. MarketShared sets 50 calls per instance. For the MarketGuided, [compiler](../../../../scripts/fixed_project_history.py) counts the frequency of methods by history, including reverts. It turns out 41 call market and 130 call tokens, including 18 direct and 112 nested. The forecast for the token instance after rounding is 43. The [metadata](inputs.json) has frequencies, tool versions, and image hashes.
 
-Те же транзакции использованы для подбора профиля и для этого измерения.
-[На другой нагрузке](../holdout/README.md) неизменённый MarketGuided
-сэкономил 11 040 газа относительно MarketShared за 117 транзакций.
-Там повторены семь внешних пар. Полный перебор относится только к первой истории.
+The same transactions are used for profile selection and for this measurement. The [On another load.](../holdout/README.md) unchanged MarketGuided saved 11 040 gas relative to MarketShared for 117 transactions. There are seven external pairs repeated. A complete search only applies to the first history.
 
-Газ берётся из квитанций Anvil Cancun верхнего уровня. Вложенные обращения
-уже оплачены. Вызовы view в составе транзакций учитываются, 1 018 контрольных
-чтений через `eth_call` исключены. [Проверка в Lean](../../../../Hence/IR/Auto/Batch/PairObserved.lean)
-подтверждает, что обращения к разрешениям из истории укладываются в
-[заданную область ключей](../../../../examples/fixed/LiquidityInterleave.scope.json).
-Результаты транзакций и стоимость газа проверяются при воспроизведении.
-Они не служат предпосылками доказательства. Другая нагрузка может изменить
-соотношение затрат.
+Gas is taken from Anvil Cancun top-level receipts. The enclosed calls have already been paid. View calls are taken into account in transactions, 1 018 checks through `eth_call` are excluded. [Testing in Lean](../../../../Hence/IR/Auto/Batch/PairObserved.lean) confirms that access to permissions from history fits into [key-field](../../../../examples/fixed/LiquidityInterleave.scope.json). The transaction results and the gas cost are verified upon playback. They are not preconditions of proof. Another burden can change the cost ratio.
 
-## Повтор
+## Repeat
 
-Из корня репозитория на Linux x86-64 выполни
+From the root of the repository on Linux x86-64
 
 ```sh
 python3 -B bench/toolchain.py
@@ -76,9 +45,4 @@ python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/Marke
     --shared .work/MarketShared --guided .work/MarketGuided --check
 ```
 
-При наличии пакетов и инструментов достаточно последней команды. Она проверяет
-метаданные, повторно компилирует внешние контракты и побайтно сверяет историю
-и три файла результатов. Для повторной проверки доказательств Lean замени
-`build` на `verify` в цикле. Команды для независимых прогонов приведены
-в описаниях [полного перебора](../frontier/README.md#повтор)
-и [второй нагрузки](../holdout/README.md#повтор).
+With packages and tools, the last command is sufficient. It verifies metadata, recompiles external contracts, and bytes the history and three results files. To re-check the proof of Lean, replace `build` with `verify` in the loop. Commands for independent runs are given in descriptions [brute-force](../frontier/README.md#repeat) and [second-load](../holdout/README.md#repeat).

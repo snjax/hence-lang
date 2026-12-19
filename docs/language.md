@@ -1,21 +1,21 @@
-# Язык контрактов Hence
+# The Hence language
 
-Для текстовой спецификации с вычисляемым результатом начните с [примера Auto](amm.md). Для вызовов других контрактов используйте **Fixed**. В одном файле Lean можно задать состояние, инварианты, ABI, события и отказы. В примерах ниже разработчик не пишет доказательств. Компилятор предлагает байткод, а проверяющий строит в Lean утверждение о конкретных байтах и проверяет его.
+Hence describes state transitions and their constraints. Start with [Auto](amm.md) for a text specification with an inferred result. Use **Fixed** for calls to other contracts. A single Lean file can define state, invariants, the ABI, events and errors. In these examples, Hence generates the proofs and Lean checks them against the actual bytecode.
 
-В [условиях соответствия байткода](conformance.md) указано, как для каждого профиля проверяются хвост calldata, сохранность состояния и повторный вход.
+[Bytecode conformance](conformance.md) explains how each profile handles trailing calldata, storage preservation and reentrancy.
 
-| Задача | Исходник | Профиль |
+| Use case | Source | Profile |
 | --- | --- | --- |
-| Счётчики, лимиты, балансы, разрешения, вызовы по интерфейсу | [Fixed на Lean](../examples/fixed/README.md) | `fixed` |
-| Завершённый переход перед вызовом, закрытый граф адресатов | [Публикация и повторный вход](reentrancy.md) | `cei` |
-| Локальные переходы со скалярами и сущностями в текстовом DSL | [Auto](../examples/auto/README.md) | `auto` |
-| Обмен ETH и токенов, маршруты через второй пул | [Exchange на DSL.Service](../examples/historical/Exchange.md) | `market` или `market-slices` |
+| Counters, limits, balances, allowances and interface calls | [Fixed in Lean](../examples/fixed/README.md) | `fixed` |
+| State publication before a call, closed call graphs | [Reentrancy](reentrancy.md) | `fixed` (alias `cei`) |
+| Local transitions with scalars and entities in text DSL | [Auto](../examples/auto/README.md) | `auto` |
+| Exchange of ETH and tokens, routes through the second pool | [Exchange on DSL.Service](../examples/historical/Exchange.md) | `market` or `market-slices` |
 
-У профилей разные грамматики и границы автоматической проверки. Расширение `.hence` встречается и у Auto, и у специализированных протоколов. Полный список профилей и условий есть в [справочнике CLI](../scripts/hence.md).
+Profiles differ in syntax and verification coverage. Both Auto and specialized protocol profiles use the `.hence` extension. See the [CLI reference](../scripts/hence.md) for the full list.
 
-## Первый контракт Fixed
+## Your first Fixed contract
 
-[Count.lean](../examples/fixed/Count.lean) хранит одно число. Любой адрес может увеличить его и прочитать результат.
+[Count.lean](../examples/fixed/Count.lean) stores a single number. Any address can increment it and read the result.
 
 ```lean
 import Hence.DSL.Fixed.Contract
@@ -28,7 +28,7 @@ contract Count (s, _msg) {
 }
 ```
 
-Запускайте команды из корня репозитория. Для `build` выберите пустой или ещё не существующий каталог. **Используйте только доверенные исходники Lean**. При загрузке `.lean` могут выполняться команды, в том числе в `explain` и `verify`.
+Run these commands at the repository root. Choose a fresh build directory. **Only load Lean source files you trust.** Lean can execute commands in a `.lean` file even during `explain` and `verify`.
 
 ```sh
 python3 scripts/hence.py explain examples/fixed/Count.lean --engine fixed
@@ -36,16 +36,16 @@ python3 scripts/hence.py build examples/fixed/Count.lean .work/Count --engine fi
 python3 scripts/hence.py verify examples/fixed/Count.lean .work/Count --engine fixed --trust native
 ```
 
-`explain` показывает распознанные методы, в этом примере `count()` и `increase(uint256)`. `build` создаёт пакет. `verify` заново получает проверяемое утверждение из локального исходника, сверяет файлы пакета и повторяет проверку. При `--trust native` в доверенную базу входят нативные вычисления Lean.
+`explain` identifies `count()` and `increase(uint256)`. The `build` command creates a package. The `verify` command reconstructs the claim from your local source, checks the files in the package and replays verification. With `--trust native`, you also trust Lean's native evaluation.
 
-- `state` объявляет хранимое поле. У `total` начальное значение 0. Внешний доступ к чтению задаёт `view`.
-- `external` задаёт метод с возможностью изменения состояния. Имена и типы параметров пишутся один раз. В `increase` нет возвращаемого значения.
-- `s` обозначает состояние на входе. Второй параметр контракта даёт контекст текущего вызова. В счётчике он не используется, поэтому назван `_msg`.
-- `uint256` описывает слово ABI. В модели `Nat` хранит целые неотрицательные числа. Если результат увеличения не помещается в слово хранилища, вызов откатывается. Переполнения с переходом через ноль нет.
+- `state` declares a stored field. The initial value of `total` is zero. A `view` declaration exposes a read through the ABI.
+- `external` declares a method that can change state. Write each parameter name and type once. Here `increase` has no return value.
+- `s` is the state at entry. The second parameter holds the current call context. The counter leaves it unused, hence the name `_msg`.
+- `uint256` specifies an ABI word. The mathematical type `Nat` contains all nonnegative integers. If the result cannot fit in a storage word, the call reverts instead of wrapping around.
 
-## Переход и инвариант
+## Transition and invariant
 
-В [SpendingLimit.lean](../examples/fixed/SpendingLimit.lean) конструктор задаёт доступную и общую суммы. Для `spent` действует начальный ноль.
+The constructor in [SpendingLimit.lean](../examples/fixed/SpendingLimit.lean) initializes `available` and `total`. The remaining field, `spent`, defaults to zero.
 
 ```lean
 import Hence.DSL.Fixed.Contract
@@ -69,15 +69,15 @@ contract SpendingLimit (s, msg) {
 }
 ```
 
-`update` описывает одно согласованное изменение. Справа доступны значения на входе, поэтому `update s { left = s.right, right = s.left }` меняет два значения местами. Пропущенные поля сохраняются. Для промежуточных величин можно использовать `let`, как в [Buckets.lean](../examples/fixed/Buckets.lean).
+`update` describes one simultaneous change. Each right-hand side can use the values at entry. For example, `update s { left = s.right, right = s.left }` swaps the two fields. Unmentioned fields retain their values. Use `let` for intermediate results, as in [Buckets.lean](../examples/fixed/Buckets.lean).
 
-Здесь `available -= n` задаёт точную разницу. `spent = ?` просит вывести значение из инварианта. Для остатка 12, прежнего расхода 3 и вызова `spend(5)` получаем остаток 7 и расход 8. Вывод работает для поддержанных форм уравнений. Произвольное нелинейное ограничение может потребовать другой записи или оказаться вне профиля.
+The expression `available -= n` requires exact subtraction. The placeholder in `spent = ?` asks Hence to infer the new value from the invariant. If 12 units are available and 3 have been spent, `spend(5)` leaves 7 available and 8 spent. The compiler recognizes specific equation forms. A nonlinear constraint may need reformulation or fall outside the profile.
 
-Порядок `require` определяет, какие данные вернёт `REVERT` при достаточном газе. Для `spend(11)` с остатком 5 сработает `Insufficient(msg.sender, 5, 11)`, с остатком 12 сработает `AboveLimit(11)`. Если убрать проверку остатка, встроенная проверка `-=` всё равно запретит перерасход, но при срабатывании вернёт пустые данные. Дополнительные проверяемые свойства можно вынести в [SpendingLimit.rules](../examples/fixed/SpendingLimit.rules).
+The order of `require` checks determines the revert data when gas is sufficient. With 5 units left, `spend(11)` returns `Insufficient(msg.sender, 5, 11)`. With 12 left, it returns `AboveLimit(11)`. Removing the balance check still leaves the built-in underflow check in `-=`, which reverts with empty data. Put additional properties in [SpendingLimit.rules](../examples/fixed/SpendingLimit.rules).
 
-## Адреса, таблицы и события
+## Addresses, tables and events
 
-В [Token.lean](../examples/fixed/Token.lean) баланс задаётся полем `Nat[address]`, разрешение на расходование задаётся полем `Nat[address, address]`. Конструктор выдаёт начальную сумму создателю через `singleBalance msg.sender initial`. Остальные балансы и разрешения нулевые. Инвариант `sumsTo s.balances s.supply` связывает сумму балансов с выпуском.
+[Token.lean](../examples/fixed/Token.lean) stores balances in `Nat[address]` and allowances in `Nat[address, address]`. The constructor allocates the initial supply to the deployer with `singleBalance msg.sender initial`. All other balances and allowances start at zero. The invariant `sumsTo s.balances s.supply` equates the sum of balances with the supply.
 
 ```lean
   external transferFrom(owner : address, dst : address, n : uint256) : bool =>
@@ -85,13 +85,13 @@ contract SpendingLimit (s, msg) {
     emit Transfer(owner, dst, n)
 ```
 
-`msg.sender` — непосредственный вызывающий в данном кадре. Вложенный вызов получает своего отправителя. В прямом `transfer` отправитель определяет счёт списания, в `transferFrom` он расходует разрешение владельца. При `owner = dst` требуется достаточный баланс, а итоговый баланс сохраняется. Конечное разрешение уменьшается, `unless max` оставляет без изменения разрешение `2^256 - 1`. В этой форме `: bool` успешный переход возвращает `true`. Объявление `event Transfer(indexed address, indexed address, uint256)` задаёт темы и данные для `emit`.
+`msg.sender` identifies the immediate caller of this frame. Each nested call has its own sender. In `transfer` the sender owns the debited account. In `transferFrom` the sender spends the owner's allowance. When `owner = dst`, the owner must still have sufficient funds and the balance stays unchanged. Finite allowances decrease. The `unless max` clause preserves an allowance of `2^256 - 1`. The `: bool` form returns `true` on success. The declaration `event Transfer(indexed address, indexed address, uint256)` specifies the topics and data for `emit`.
 
-Для таблицы разрешений проверьте условие `LP.Separate` на используемых парах ключей. Оно требует разных слотов у разных пар. Область ключей, проверенную для конкретной истории, нельзя автоматически распространить на любые будущие обращения.
+Check `LP.Separate` for the pairs used in the allowance table. Distinct pairs must occupy distinct slots. A separation check for the keys used in a particular history covers only those keys.
 
-## Внешний вызов и доверие
+## External calls and trust
 
-[Collection.lean](../examples/fixed/Collection.lean) читает баланс коллектора и запрашивает перевод со счёта вызывающего. Адрес токена приходит в конструктор.
+[Collection.lean](../examples/fixed/Collection.lean) reads its own token balance and requests a transfer from the caller's account. The constructor receives the token address.
 
 ```lean
 import Hence.DSL.Fixed.Contract
@@ -115,21 +115,21 @@ contract Collection (s, msg) {
 }
 ```
 
-`readFrom` выполняет статическое чтение. `msg.self` обозначает адрес коллектора. `requireTrue` требует положительный ответ на `transferFrom` перед обновлением `last`. В токене отправителем этого вызова будет коллектор, поэтому разрешение должно быть выдано ему.
+`readFrom` performs a static call. The expression `msg.self` refers to the collection contract. Before updating `last`, `requireTrue` checks that `transferFrom` returns `true`. The token sees the collection contract as its caller, so the user must approve that contract.
 
-Различайте три основания для вывода о внешнем контракте.
+There are three ways to reason about an external contract.
 
-1. **Интерфейс** определяет форму запроса и проверяемый ответ. Произвольный токен может вернуть `true` без перевода средств.
-2. **Предположение** позволяет опереться на явно заданное свойство успешного ответа `view` длиной в одно слово. См. [Assumed.lean](../Hence/DSL/Fixed/Assumed.lean). Вывод зависит от истинности предположения.
-3. **Проверенный код** можно связать с вызывающим через `link-roles --peer` или проект. В [Pool.json](../examples/fixed/Pool.json) указаны клиент [SharePool](../examples/fixed/SharePool.lean) и провайдеры. Проверьте привязку адресов к коду, область запросов и условия истории в отчёте. Опция `--token` использует специальную модель `Token.code` и отличается от привязки пакета `Token.lean` через `--peer`.
+1. **Interface** specifies the request and the response format. An arbitrary token could return `true` without moving any funds.
+2. **Assumption** lets you rely on an explicit property of a successful single-word `view` response. See [Assumed.lean](../Hence/DSL/Fixed/Assumed.lean). The conclusion depends on that assumption.
+3. **Verified bytecode** can be linked to the caller with `link-roles --peer` or a project. [Pool.json](../examples/fixed/Pool.json) names the [SharePool](../examples/fixed/SharePool.lean) client and its providers. Check the report for code at each address, the request scope and the history assumptions. The `--token` flag selects the specialized `Token.code` model. Use `--peer` to link a `Token.lean` package.
 
-В профилях Fixed с блокировкой повторный вход во время защищённого участка отклоняется, в том числе для `view`. Оптимизация `--direct-entry` предназначена для проверенных локальных методов без внешних обращений. Успех проверки интерфейса сам по себе не даёт гарантии безопасности произвольного callback или флеш-займа.
+A fully guarded Fixed contract rejects reentrant calls, including `view` calls, while the lock is held. The `--direct-entry` optimization is available for proven local methods with no external calls. An ABI check alone gives no safety guarantee for arbitrary callbacks or flash loans.
 
-В [режиме CEI](reentrancy.md) для подходящих `requireTrue` компилятор публикует состояние из `update` до вызова. Адресат может прочитать его и выполнить вложенный переход. Применяйте режим, если этот порядок соответствует протоколу. В случае отказа восстанавливается журнал входа. Для явно ограниченной фазы, в которой нужен доступ только к одному методу, см. [обработчик возврата займа](flash-policy.md).
+For eligible `requireTrue` calls the compiler can [publish the completed update](reentrancy.md) before the external call. The callee can read the new state and perform a nested transition. Check that your protocol allows this order. A failed call restores the journal at entry. The [flash loan example](flash-policy.md) permits a single callback during a named phase.
 
-## Текстовый DSL Auto
+## The Auto DSL
 
-Тот же счётчик в [Count.hence](../examples/auto/Count.hence) обходится без импорта Lean. В этом синтаксисе `external view` объявляет чтение, поля доступны по имени, тип `uint256` задаёт диапазон.
+[Count.hence](../examples/auto/Count.hence) defines the same counter in a standalone file. Refer to fields by name, declare getters with `external view` and specify the range of `total` with `uint256`.
 
 ```text
 contract Count {
@@ -145,11 +145,11 @@ python3 scripts/hence.py build examples/auto/Count.hence .work/CountAuto --engin
 python3 scripts/hence.py verify examples/auto/Count.hence .work/CountAuto --engine auto
 ```
 
-В [FixedUnits.hence](../examples/auto/FixedUnits.hence) запись `entity Wallet(owner: address) { units: Nat }` задаёт семейство счетов. Выражение `Wallet(msg.sender)` выбирает счёт, а параметр `to: Wallet` кодируется в ABI адресом. Инвариант `sum(Wallet.units)` позволяет вывести `to.units = ?` после списания. Профиль `auto` проверяет локальные операции. Для вызовов по интерфейсу используйте соответствующий профиль из справочника CLI.
+In [FixedUnits.hence](../examples/auto/FixedUnits.hence), `entity Wallet(owner: address) { units: Nat }` declares a family of accounts. The expression `Wallet(msg.sender)` selects the caller's account. The ABI encodes `to: Wallet` as an address. After a debit, the `sum(Wallet.units)` invariant determines `to.units = ?`. Auto checks these local operations. See the CLI reference for profiles that support interface calls.
 
-## DSL.Service и обменник
+## DSL.Service and Exchange
 
-В [Exchange.hence](../examples/historical/Exchange.hence) описаны связи с другими контрактами и расчёт цены. Пул наследует доли из [LiquidityToken.hence](../examples/historical/LiquidityToken.hence). В [ExchangeActions.hence](../examples/historical/ExchangeActions.hence) внутренний `transition` используют и при получении ETH, и при вызове метода ABI.
+[Exchange.hence](../examples/historical/Exchange.hence) describes pricing and relationships with other contracts. The pool inherits share accounting from [LiquidityToken.hence](../examples/historical/LiquidityToken.hence). In [ExchangeActions.hence](../examples/historical/ExchangeActions.hence), the ETH receiver and an ABI method share an internal `transition`.
 
 ```text
   transition ethInput(minTokens: Nat, deadline: Nat, recipient: address) {
@@ -170,11 +170,11 @@ python3 scripts/hence.py verify examples/auto/Count.hence .work/CountAuto --engi
     ethInput(minTokens, deadline, msg.sender)
 ```
 
-`self.balance` при входе уже учитывает платёж. Вычитая `msg.value`, получаем резерв до этого платежа. `call` задаёт запрос к связанному контракту, `require call` проверяет положительный ответ. `receive()` принимает пустые входные данные, `payable` разрешает передавать ETH методу. В соседнем `ethOutput` операция `send` возвращает сдачу.
+At entry, `self.balance` already includes the payment. Subtract `msg.value` to recover the previous reserve. Use `call` to query the linked contract and `require call` to require success. The `receive()` entry handles empty calldata. The `payable` modifier allows an ETH payment. The adjacent `ethOutput` transition returns change with `send`.
 
 ```sh
 python3 scripts/hence.py build examples/historical .work/MarketSlices --engine market-slices --trust native
 python3 scripts/hence.py verify examples/historical .work/MarketSlices --engine market-slices --trust native
 ```
 
-`market-slices` поддерживает изменения в пределах распознаваемых схем Exchange. Проверка **частичная**. [Правило для конечных историй](../Hence/Market/Universal.lean) требует условий на установленный код, исходное состояние, участников и средства. Соответствие хранилища модели зависит от разделения затронутых ключей. Условия перечислены в `coverage.networks`. Опция `--replay` проверяет конкретную историю. Её успешное прохождение не доказывает свойства всех возможных сетей. Для [ThreePool](../examples/historical/ThreePool.md) действуют отдельные модели и условия.
+The `market-slices` profile supports edits within recognized Exchange patterns. Coverage is **partial**. The [finite history theorem](../Hence/Market/Universal.lean) has premises about code, initial state, participants and funds. The storage representation depends on separation of the affected keys. See `coverage.networks` for the exact conditions. A `--replay` run checks one history. [ThreePool](../examples/historical/ThreePool.md) has its own models and assumptions.

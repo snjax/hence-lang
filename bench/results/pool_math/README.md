@@ -1,120 +1,120 @@
 # PoolMath
 
-[Стенд](../../pool_math.py) развёртывает один контракт с четырьмя методами. У каждой конфигурации отдельный снимок одной локальной сети Anvil 1.4.4 Cancun. [Solidity](../../PoolMath.sol) и [Lithe](../../PoolMath.lithe) реализуют те же операции с пустым откатом при ошибке. Среднее вычисляется без переполнения даже при двух максимальных аргументах. Ожидаемые результаты дают целые числа Python произвольной точности.
+[Stand.](../../pool_math.py) deploys one contract with four methods. Each configuration has a separate snapshot of one local network Anvil 1.4.4 Cancun. [Solidity](../../PoolMath.sol) and [Lithe](../../PoolMath.lithe) perform the same operations with an empty revert in case of error. The average is calculated without overflowing even with two maximum arguments. The expected results yield integers Python of arbitrary accuracy.
 
-Используются 17 [настроек компиляторов](../../toolchain.py). У solc 0.9.0 включены legacy и viaIR, у Solar 0.3.1 режимы gas и size. Для обоих runs равны 1, 200, 10 000 и 1 000 000. У Lithe 0.7.0 цель Prague. Тесты исполняют его код на Cancun в пределах перечисленных историй. Идентичные пары байткодов создания и исполнения запускаются один раз.
+The 17 [compiler](../../toolchain.py) is being used. The solc 0.9.0 includes legacy and viaIR, while the Solar has 0.3.1 gas and size modes. For both runs are 1, 200, 10 000 and 1 000 000. The Lithe has a 0.7.0 target Prague. Tests run its code on Cancun within the listed histories. Identical pairs of bytecodes for creation and execution are run once.
 
-Каждая пара проходит создание с ненулевым ETH и без него, затем 488 транзакций.
+Each pair is created with and without nonzero ETH, followed by 488 transactions.
 
-- 32 успешных расчёта проверяют в том числе нули, границы слова и перенос при сложении в числителе среднего. Ещё 16 вызовов имеют лишние байты после аргументов.
-- 24 арифметических отказа проверяют отрицательную разность, переполнение суммы и деление на ноль, с хвостом и без него.
-- 272 усечения охватывают длины 0–67 для каждого метода. Ещё 8 вызовов передают ETH, в 136 случаях используется неизвестный селектор, включая все однобитовые изменения каждого селектора.
+- 32's successful calculations include zeros, word boundaries, and translation when added to the middle numerator, and 16's calls have extra bytes after arguments.
+- 24 arithmetic failures check for negative difference, sum overflow and dividing by zero, with and without tail.
+- 272 truncations cover lengths 0-67 for each method. 8 more calls pass ETH, in 136 cases an unknown selector is used, including all single-bit changes to each selector.
 
-Стенд сравнивает ABI, селекторы, исходник и литералы байткода из сертификата, проверяет ответы `eth_call` и результат трассировки каждой транзакции. Ожидаются отсутствие логов и вложенных вызовов, точный результат либо пустой `REVERT`. У пакета Hence сверяются затраты с `meter.json`. Для первого запроса каждой из 26 групп стенд отдельно проверяет точный лимит газа и остановку с нехваткой газа при уменьшении лимита на единицу. Эти 52 пробы исключены из сравнений. Проверку доказательств Lean выполняет сборщик пакета.
+The stand compares ABI, selectors, source and bytecode literatures from the certificate, checks `eth_call` responses and the tracing result of each transaction. There are no logs and nested calls, an exact result or an empty `REVERT`. The Hence package compares costs with `meter.json`. For the first query of each of the 26 groups, the stand separately checks the exact limit of gas and the stop with a shortage of gas while reducing the limit per unit. These 52 samples are excluded from the comparisons. The Lean proof check is performed by the package assembler.
 
-В строках `.frame` показан газ исполнения при аргументах `(7, 3)` без базовой цены транзакции и calldata. Этот вызов входит в `.ok`. Для групп приведена сумма `gasUsed` и минимальная сумма среди конфигураций каждого компилятора. Столбцы `wins`, `ties`, `losses` сравнивают каждую транзакцию с лучшей альтернативой на том же входе. Столбец `max_delta` показывает наибольшую разницу «кандидат минус лучший конкурент» внутри группы. JSON содержит расходы каждого вызова в порядке генератора `vectors`.
+`.frame` shows the execution gas under `(7, 3)` arguments without the base transaction price and calldata. That call is in the `.ok`. For groups, the sum of `gasUsed` and the minimum sum among the configurations of each compiler are given. Columns `wins`, `ties`, `losses` compare each transaction to the best alternative at the same input. Column `max_delta` shows the biggest difference between candidate minus best competitor within the group. JSON contains the costs of each call in the order of the `vectors` generator.
 
-## Последовательный поиск по четырём селекторам
+## Consistent search by four selectors
 
-[Сводка](linear/pool_math.tsv) · [Все настройки](linear/pool_math.json)
+[Summary](linear/pool_math.tsv) · [All settings](linear/pool_math.json)
 
-| Показатель | Hence | solc | Solar | Lithe |
+| Indicator | Hence | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
-| Код исполнения, байт | 130 | 207 | 117 | 201 |
-| Создание, газ | 81 423 | 98 211 | 78 609 | 96 897 |
+| Code of execution, byte. | 130 | 207 | 117 | 201 |
+| Creation, gas | 81 423 | 98 211 | 78 609 | 96 897 |
 | average | 111 | 209 | 114 | 122 |
 | difference | 140 | 287 | 154 | 148 |
 | total | 159 | 268 | 142 | 167 |
 | ratio | 183 | 245 | 148 | 205 |
 
-Создание дороже минимума Solar на 2 814 газа. Два первых метода дешевле лучших альтернатив на 3 и 8 газа, два последних дороже на 17 и 35. При усечении аргументов и передаче ETH затраты совпадают с лучшей альтернативой. При неизвестном селекторе и арифметических ошибках цена выше на 6–52 газа.
+Creating more expensive than the Solar minimum by the 2 814 gas. The first two methods are cheaper than the best 3 and 8 gas alternatives, the last two are more expensive on the 17 and 35. In truncating arguments and handing over the ETH, the costs match with the better alternative. With an unknown selector and arithmetic errors, the price is higher by 6–52 gas.
 
-## Вычисляемый переход
+## Calculated transition
 
-[Умножение](multiply/pool_math.tsv) · [Все настройки](multiply/pool_math.json) · [Сдвиг](shift/pool_math.tsv) · [Все настройки](shift/pool_math.json)
+[Multiplication.](multiply/pool_math.tsv) · [All settings](multiply/pool_math.json) · [Shift.](shift/pool_math.tsv) · [All settings](shift/pool_math.json)
 
-Первая версия вычисляет адрес перехода как `28 + ((selector * 31) & 48)`, вторая как `76 - ((selector >> 7) & 48)`. Обе проверяют селектор целиком. Цена любого отказа зависит от двух битов маршрута. При длине меньше четырёх байт стенд дополняет селектор нулями справа, как делает `CALLDATALOAD`.
+The first version calculates the transition address as `28 + ((selector * 31) & 48)`, the second as `76 - ((selector >> 7) & 48)`. Both check the selector as a whole. The price of any failure depends on two bits of the route. With a length of less than four bytes, the stand complements the selector with zeros on the right, as does the `CALLDATALOAD`.
 
-| Показатель | Умножение | Сдвиг | solc | Solar | Lithe |
+| Indicator | Multiplication. | Shift. | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Код исполнения, байт | 111 | 111 | 207 | 117 | 201 |
-| Создание, газ | 77 311 | 77 311 | 98 211 | 78 609 | 96 897 |
+| Code of execution, byte. | 111 | 111 | 207 | 117 | 201 |
+| Creation, gas | 77 311 | 77 311 | 98 211 | 78 609 | 96 897 |
 | average | 141 | 139 | 209 | 114 | 122 |
 | difference | 141 | 139 | 287 | 154 | 148 |
 | total | 141 | 139 | 268 | 142 | 167 |
 | ratio | 143 | 141 | 245 | 148 | 205 |
 
-Создание дешевле на 1 298 газа относительно Solar. У версии со сдвигом успешные вызовы `difference`, `total`, `ratio` выигрывают 9, 3 и 7 газа у ближайшего конкурента. `average` дороже на 25. При переполнении суммы сдвиг экономит 2 газа. В остальных отказах проигрыш достигает 103 газа из-за отложенной проверки входа.
+Creating is cheaper on 1 298 gas relative to Solar. In the shifted version, successful `difference`, `total`, `ratio` calls win 9, 3 and 7 gas from the nearest competitor. `average` is more expensive on 25. When the amount is overflowed, the shift saves 2 gases. In the remaining failures, the loss reaches 103 gas due to a delayed entry check.
 
-## Перестановка аргументов на стеке
+## Shifting the arguments on the stack
 
-[Сводка](fast/pool_math.tsv) · [Все настройки](fast/pool_math.json)
+[Summary](fast/pool_math.tsv) · [All settings](fast/pool_math.json)
 
-При прежнем выборе перехода со сдвигом входные параметры разделены флагом некорректного вызова. В конце каждой операции три причины отказа занимают соседние позиции на стеке. В общем блоке двух операций `OR` достаточно, чтобы объединить признаки отказа. Самостоятельно встраиваемые арифметические фрагменты сохранили исходное соглашение о порядке аргументов. Lean проверяет соответствие обеих реализаций одному выражению.
+With the previous choice of shift transition, the input parameters are separated by the flag of the incorrect call. At the end of each operation, the three causes of failure occupy adjacent positions on the stack. In a common block of two operations, `OR` is enough to combine the signs of failure. Self-embedded arithmetic fragments have retained the original agreement on the order of arguments. Lean verifies that both implementations correspond to the same expression.
 
-| Показатель | Новый вариант | Прежний сдвиг | solc | Solar | Lithe |
+| Indicator | New version | Previous shift | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Код исполнения, байт | 110 | 111 | 207 | 117 | 201 |
-| Создание, газ | 77 095 | 77 311 | 98 211 | 78 609 | 96 897 |
+| Code of execution, byte. | 110 | 111 | 207 | 117 | 201 |
+| Creation, gas | 77 095 | 77 311 | 98 211 | 78 609 | 96 897 |
 | average | 136 | 139 | 209 | 114 | 122 |
 | difference | 133 | 139 | 287 | 154 | 148 |
 | total | 133 | 139 | 268 | 142 | 167 |
 | ratio | 135 | 141 | 245 | 148 | 205 |
 
-Развёртывание экономит 1 514 газа относительно Solar. По сравнению с лучшей альтернативой для каждого входа `difference`, `total` и `ratio` экономят 15, 9 и 13 газа. `average` дороже на 22. Экономия при переполнении суммы составляет 8 газа, отказ при отрицательной разности стоит столько же, а при делении на ноль дороже на 5 газа. При неизвестном селекторе проигрыш достигает 10 газа, при усечении или передаче ETH до 98.
+The deployment saves 1 514 gas relative to Solar. Compared to the best alternative for each input, the `difference`, `total`, and `ratio` save 15, 9, and 13 gas. `average` is more expensive on 22. Savings when overflowing the amount is 8 gas, failure with a negative difference costs the same, and when dividing by zero is more expensive by 5 gas. With an unknown selector, the loss reaches 10 gas, when the ETH is truncated or transmitted to 98.
 
-Отдельная команда `python3 scripts/test_library_fast.py` проверяет библиотеку с другими сигнатурами и умножением в вычислении перехода. Затем тест поочерёдно изменяет пять инструкций кода исполнения, сохраняя длины и цены. Для каждой замены Lean вычисляет ожидаемый результат исходной программы и доказывает, что изменённая программа на том же входе выдаёт другой результат.
+A separate `python3 scripts/test_library_fast.py` command verifies the library with other signatures and multiplication in the transition calculation. The test then alters the five instructions of the execution code in turn, preserving the lengths and prices. For each substitution, Lean calculates the expected result of the original program and proves that the modified program at the same input produces a different result.
 
-## Прямая ветвь для среднего
+## Straight branch for the middle
 
-[Сводка](branch/pool_math.tsv) · [Все настройки](branch/pool_math.json)
+[Summary](branch/pool_math.tsv) · [All settings](branch/pool_math.json)
 
-Сборщик проверяет, что среди четырёх методов один вычисляет среднее с ненулевым селектором, а остальные реализуют сложение, вычитание или деление с проверкой. Для этих трёх методов выражение `selector & 48` должно принимать три разных ненулевых значения. Имена и порядок методов произвольны. Если условия не выполнены, сборщик пробует предыдущие варианты размещения.
+The builder checks that among the four methods, one calculates the average with a non-zero selector, and the rest implement addition, subtraction or division with verification. For these three methods, the expression `selector & 48` must have three different non-zero values. The names and order of the methods are arbitrary. If conditions are not met, the compiler will try previous accommodation options.
 
-При коротких данных или передаче ETH байткод заменяет селектор нулём. Если полный селектор равен селектору среднего, `JUMPI` пропускает переход и исполнение продолжается с вычисления среднего. Иначе адрес перехода равен `95 - (selector & 48)`. Ноль попадает на откат, каждая из трёх арифметических ветвей сравнивает все четыре байта селектора до возврата. У PoolMath селекторы `average` и `total` дают одинаковые биты маски. Полная проверка остаётся необходимой.
+For short data or ETH transmission, bytecode replaces the selector with zero. If the full selector is equal to the average selector, `JUMPI` skips the transition and the execution continues with the calculation of the average. Otherwise, the transition address is `95 - (selector & 48)`. Zero hits the revert, each of the three arithmetic branches compares all four bytes of the selector before the return. The PoolMath selectors `average` and `total` give the same mask bits. A full check remains necessary.
 
-| Показатель | `--branch` | `--fast` | solc | Solar | Lithe |
+| Indicator | `--branch` | `--fast` | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Код исполнения, байт | 109 | 110 | 207 | 117 | 201 |
-| Создание, газ | 76 867 | 77 095 | 98 211 | 78 609 | 96 897 |
+| Code of execution, byte. | 109 | 110 | 207 | 117 | 201 |
+| Creation, gas | 76 867 | 77 095 | 98 211 | 78 609 | 96 897 |
 | average | 111 | 136 | 209 | 114 | 122 |
 | difference | 140 | 133 | 287 | 154 | 148 |
 | total | 140 | 133 | 268 | 142 | 167 |
 | ratio | 139 | 135 | 245 | 148 | 205 |
 
-В этой серии развёртывание дешевле лучшей из 17 настроек на 1 742 газа. Все 48 успешных вызовов, в том числе 16 с дополнительными байтами, дешевле ближайшего конкурента на 2–9 газа. По сравнению с `--fast` экономия при создании составляет 228 газа и при вычислении среднего 25 газа. Успешные `difference`, `total` и `ratio` дороже на 7, 7 и 4 газа соответственно.
+In this series, the deployment is cheaper than the best of the 17 settings on the 1 742 gas. All 48 successful calls, including the 16 with additional bytes, are cheaper than the nearest competitor by 2-9 gas. Compared to `--fast`, the savings in creation are 228 gases and in calculating the average 25 gases. Successful `difference`, `total` and `ratio` are more expensive by 7, 7 and 4 gases, respectively.
 
-При переполнении суммы выигрыш у ближайшего конкурента составляет 1 газ, при отрицательной разности и нулевом делителе проигрыш равен 7 и 9 газа. С неизвестными селекторами 7 транзакций из 136 дешевле лучшей альтернативы, остальные 129 дороже на величину до 14 газа. Усечённые аргументы и передача ETH стоят 80 газа исполнения, на 49 выше минимума.
+When the amount is overflowed, the gain from the nearest competitor is 1 gas, with a negative difference and a zero divisor, the loss is 7 and 9 gas. With unknown selectors, 7 transactions from 136 are cheaper than the best alternative, the rest of 129 are more expensive by up to 14 gas. The truncated arguments and transmission of ETH cost 80 the execution gas, on 49 above the minimum.
 
-Команда `scripts/library.py` по умолчанию выбирает `--branch`, а `--fast`, `--shift` и `--standard` позволяют проверить прежние варианты. Для библиотеки клиента `ratio` в примере ниже сохранён вариант `--fast`.
+The `scripts/library.py` command chooses `--branch` by default, and the `--fast`, `--shift`, and `--standard` allow you to check the previous versions. For the `ratio` client library, the `--fast` option is saved in the example below.
 
-## Относительная маска селектора
+## Relative selector mask
 
-[Сводка](relative/pool_math.tsv) · [Все настройки](relative/pool_math.json)
+[Summary](relative/pool_math.tsv) · [All settings](relative/pool_math.json)
 
-Флаг `--relative` позволяет сэкономить на вычитании и делении ценой восьми дополнительных байтов кода. Он применим, когда условия `--branch` выполнены, а выражение `selector & 48` даёт 32 для среднего и суммы, 48 для разности и 16 для частного. При других сигнатурах сборщик пробует обычный `--branch` и его запасные варианты.
+The `--relative` flag saves on subtracting and dividing the price of eight additional bytes of code. It is applicable when the conditions `--branch` are met and the expression `selector & 48` gives 32 for the mean and the sum, 48 for the difference and 16 for the particular. With other signatures, the compiler tries out the regular `--branch` and its spare versions.
 
-Новый адрес перехода равен `47 + ((selector XOR averageSelector) & 48)`. Расположение ветвей позволяет сразу перейти к откату при отрицательной разности и завершить деление без отдельного прыжка. В каждой ветви по-прежнему сравниваются полные селекторы. Доказательство Lean проверяет точные команды, стоимость пути и результат для произвольного входа.
+The new transition address is `47 + ((selector XOR averageSelector) & 48)`. The location of the branches allows you to immediately go to the revert with a negative difference and complete the division without a separate jump. Full selectors are still compared in each branch. The Lean proof verifies the exact commands, the cost of the path, and the result for arbitrary entry.
 
-| Показатель | `--relative` | `--branch` | solc | Solar | Lithe |
+| Indicator | `--relative` | `--branch` | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Код исполнения, байт | 117 | 109 | 207 | 117 | 201 |
-| Создание, газ | 78 561 | 76 867 | 98 211 | 78 609 | 96 897 |
+| Code of execution, byte. | 117 | 109 | 207 | 117 | 201 |
+| Creation, gas | 78 561 | 76 867 | 98 211 | 78 609 | 96 897 |
 | average | 111 | 111 | 209 | 114 | 122 |
 | difference | 132 | 140 | 287 | 154 | 148 |
 | total | 140 | 140 | 268 | 142 | 167 |
 | ratio | 128 | 139 | 245 | 148 | 205 |
-| Отрицательная разность | 118 | 133 | 263 | 143 | 126 |
-| Переполнение суммы | 133 | 133 | 247 | 134 | 160 |
-| Деление на ноль | 121 | 132 | 219 | 123 | 164 |
+| Negative difference | 118 | 133 | 263 | 143 | 126 |
+| Overloading | 133 | 133 | 247 | 134 | 160 |
+| Dividing by zero | 121 | 132 | 219 | 123 | 164 |
 
-При одинаковом с Solar размере кода развёртывание дешевле на 48 газа за счёт четырёх нулевых байтов в данных создания. Компактный `--branch` по умолчанию экономит ещё 1 694 газа. Если использовать только успешные деления, цена перехода на `--relative` окупается за 154 вызова.
+With the same code size as Solar, deployment is cheaper on 48 gas due to the four zero bytes in the creation data. The compact `--branch` saves 1 694 gas by default. If you only use successful splits, the price of moving to `--relative` pays off for the 154 call.
 
-В этой серии `--relative` дешевле лучшей альтернативы на всех 48 успешных вызовах и 24 арифметических отказах. Из 136 неизвестных селекторов 44 дешевле, 92 дороже на величину до 14 газа. Все 280 вызовов с короткими данными или ETH дороже на 49 газа. Итого 116 выигрышей и 372 проигрыша. Их доля зависит от выбранного набора тестов, в котором преобладают ошибки ABI.
+In this series, the `--relative` is cheaper than the best alternative on all 48 successful calls and 24 arithmetic failures. Of the 136 unknown selectors, the 44 is cheaper, the 92 is more expensive by up to 14 gas. All 280 short data calls or ETH are more expensive on 49 gas. A total of 116 wins and 372 losses. Their share depends on the chosen set of tests, which is dominated by ABI errors.
 
-## Повторить из корня проекта
+## Repeat from the root of the project
 
-При проверке сравнивается и хеш сертификата. Для каждой версии сборщик запускается в отдельном рабочем дереве, стенд в текущей ревизии.
+The hash of the certificate is also compared, and for each version, the compiler runs in a separate working tree, a stand in the current revision.
 
 ```sh
 python3 bench/toolchain.py
@@ -129,7 +129,7 @@ for version in linear:a9729c5 multiply:c16783e shift:39b98af fast:0739de8 branch
 done
 ```
 
-Обе версии с прямой ветвью можно сравнить в одной ревизии `797d898`. Команда `--check` сверяет все индивидуальные измерения и итоговые таблицы.
+Both straight-branch versions can be compared in one revision of the `797d898`. The `--check` command compares all individual measurements and final tables.
 
 ```sh
 for layout in branch relative; do
@@ -140,25 +140,25 @@ for layout in branch relative; do
 done
 ```
 
-Для нового пакета используйте `python3 bench/pool_math.py .work/PoolMath --write .work/math-measured`.
+For the new package, use `python3 bench/pool_math.py .work/PoolMath --write .work/math-measured`.
 
-## Встроенная функция и отдельная библиотека
+## Built-in function and separate library
 
-[Стенд размещения](../../placement.py) создаёт в Anvil три контракта с помощью обычных транзакций от одного отправителя с nonce 0, 1 и 2. Первой развёртывается библиотека PoolMath. Затем два клиента с одинаковым ABI предоставляют единственный метод `ratio(uint256,uint256)`. Первый вычисляет частное сам, второй вызывает библиотеку через `STATICCALL`.
+[Location stand](../../placement.py) creates three contracts in Anvil using ordinary transactions from a single sender with nonce 0, 1 and 2. The first is the PoolMath library. Two clients with the same ABI then provide a single `ratio(uint256,uint256)` method. The first computes the private itself, the second calls the library through `STATICCALL`.
 
-[Полные результаты](../placement.tsv) содержат хеши байткодов и газ по группам. Минимум успешной транзакции взят по семи парам аргументов. Цена исполнения включает вложенный вызов, когда он есть.
+[Full results](../placement.tsv) contains hashes of bytecodes and gas in groups. The minimum successful transaction is taken from seven pairs of arguments. The execution price includes the nested call when there is one.
 
-| Вариант | Код клиента, байт | Создание клиента | Успех | Деление на ноль | Ошибка ABI или ETH | Минимум успешной транзакции |
+| Option | Client code, byte. | Creation of a client | Success. | Dividing by zero | Error ABI or ETH | Minimum successful transaction |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Встраивание | 42 | 62 391 | 88 | 80 | 80 | 21 420 |
-| Отдельная библиотека, холодный адрес | 67 | 67 799 | 2 843 | 2 835 | 51 | 24 175 |
-| Отдельная библиотека, адрес в access list | 67 | 67 799 | 343 | 335 | 51 | 24 075 |
+| Embedding | 42 | 62 391 | 88 | 80 | 80 | 21 420 |
+| Separate library, cold address | 67 | 67 799 | 2 843 | 2 835 | 51 | 24 175 |
+| Separate library, address in access list | 67 | 67 799 | 343 | 335 | 51 | 24 075 |
 
-Развёртывание библиотеки стоит ещё 77 095 газа, вместе с клиентом получается 144 894. Для холодного успешного вызова 89 газа уходит на подготовку, 2 600 на доступ к адресу, 135 на выполнение в библиотеке и 19 на возврат. Список доступа уменьшает цену обращения на 2 500, добавляя 2 400 к базовой цене транзакции. В этом примере встраивание дешевле при создании и успешных вызовах даже при уже развёрнутой библиотеке.
+Deploying the library costs 77 095 gas, together with the client is 144 894. For a cold, successful call, 89 gas goes to preparation, 2 600 to access the address, 135 to run in the library, and 19 to return. The access list reduces the call price on 2 500 by adding 2 400 to the base transaction price. In this example, embedding is cheaper when creating and successfully calling, even with an already deployed library.
 
-Для каждого варианта стенд проверяет 123 входа с точным лимитом газа и повторяет их с лимитом на единицу меньше. Сверяются байты ответа или отката, отсутствие логов, исходы трассировки и газ. Внешний клиент вызывает библиотеку ровно один раз на каждом из 16 корректно закодированных запросов, в том числе пяти с нулевым делителем. Он передаёт только начальные 68 байт. Остальные 107 входов отвергаются до вызова библиотеки, включая три допустимых у неё метода `average`, `difference` и `total`. Для каждого из трёх контрактов создание с ненулевым ETH и с недостаточным газом дополнительно проверяется в отдельных снимках.
+For each variant, the stand checks the 123 input with the exact gas limit and repeats them with a limit of one less. Bytes of response or revert, absence of logs, trace outcomes and gas are checked. The external client calls the library exactly once on each of 16's correctly encoded queries, including five with zero divisor. It only transmits the initial 68 bytes. The remaining 107 inputs are rejected before the library is called, including three valid `average`, `difference`, and `total` methods. For each of the three contracts, creation with non-zero ETH and insufficient gas is further verified in separate images.
 
-После установки инструментов из раздела выше сборка и проверка выполняются из корня проекта.
+After installing the tools from the section above, the build and verification are done from the root of the project.
 
 ```sh
 python3 scripts/place.py examples/libraries/PoolMath.hence --method ratio \
@@ -166,9 +166,9 @@ python3 scripts/place.py examples/libraries/PoolMath.hence --method ratio \
 python3 bench/placement.py .work/Ratio --check bench/results/placement.tsv
 ```
 
-## Развёртывание PoolMath и Pricing
+## PoolMath deployment and Pricing deployment
 
-[Проверка Pricing](../../pricing.py) развёртывает компактный PoolMath и клиент с единственным `view`-методом `ratio`. Этот вариант проверяет длину ответа библиотеки и использует обычные адреса CREATE с nonce 0 и 1. Суммарная цена развёртывания составляет 145 746 газа. Для запуска нужен отдельный пакет Pricing.
+[Pricing inspection](../../pricing.py) deploys a compact PoolMath and a client with a single `view` `ratio` method. This option checks the length of the library response and uses normal CREATE addresses with nonce 0 and 1. The total cost of deployment is 145 746 gas. You need a separate Pricing package to run.
 
 ```sh
 python3 scripts/oracle.py examples/oracle/Pricing.hence \
@@ -177,4 +177,4 @@ python3 scripts/oracle.py examples/oracle/Pricing.hence \
 python3 bench/pricing.py .work/Pricing
 ```
 
-Стенд сверяет адреса из `plan.json`, код, ABI, возвраты и газ. В 24 транзакциях стенд вызывает четыре метода библиотеки в порядке объявления и в обратном порядке. Для каждого из 123 входов клиента он проверяет исполнение с точным лимитом газа и с лимитом на единицу ниже, сначала с холодным адресом, затем со списком доступа. Успешный ответ и откат при делении на ноль стоят соответственно 2 858 и 2 850 газа исполнения с холодным адресом или 358 и 350 при включении библиотеки в список доступа. При ошибке ABI или ненулевом ETH клиент расходует 51 газ и не вызывает библиотеку.
+The booth checks addresses from `plan.json`, code, ABI, returns and gas. In 24 transactions, the booth calls four library methods in order of announcement and in reverse order. For each of the client's 123 inputs, it checks execution with an exact gas limit and a unit limit below, first with a cold address, then with an access list. A successful response and a revert at dividing by zero are worth 2 858 and 2 850 of the cold address execution gas, respectively, or 358 and 350 when the library is included in the access list. In case of an ABI error or a non-zero ETH, the client consumes 51 gas and does not call the library.

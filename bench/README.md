@@ -1,6 +1,6 @@
-# Сравнение байткода на Cancun
+# Comparison of bytecode on Cancun
 
-В [сводке измерений](results/README.md) приведены таблицы по десяти профилям, SHA-256 байткода и версии инструментов. Измерения используют транзакции в локальном Anvil. На Linux x86-64 для загрузки инструментов нужны Python 3.10+, curl и GNU tar. Для генерации арифметических контрактов нужен также Lean из `lean-toolchain`. Команды выполняются из корня репозитория.
+[measurement-book](results/README.md) contains tables on ten profiles, SHA-256 bytecode, and tool versions. Measurements use transactions in local Anvil. On Linux x86-64, Python 3.10+, curl and GNU tar are needed to download tools. Lean from `lean-toolchain` is also needed to generate arithmetic contracts. Commands are executed from the root of the repository.
 
 ```sh
 python3 bench/toolchain.py
@@ -9,51 +9,51 @@ lake env lean --run scripts/Emit.lean
 python3 bench/run.py --operation all --output .work/arithmetic.json --require-win
 ```
 
-Первая команда загружает выпуски компиляторов и Anvil в `.work/bench`. SHA-256 архивов проверяются до извлечения, программ при установке и каждом запуске. Повторный запуск измерений возможен без сети. [Emit.lean](../scripts/Emit.lean) генерирует по два файла на контракт, например `.work/add.creation.hex` и `.work/add.runtime.hex`. Для одной операции укажите `--operation add` (по умолчанию), `sub`, `mul` или `div`. В этом режиме можно передать другую пару через `--creation` и `--runtime`. Формат обоих файлов — hex, префикс `0x` необязателен. Флаг `--check .work/arithmetic.json` с `--operation all` сравнивает все результаты с предыдущим отчётом.
+The first command downloads the compiler and Anvil editions to `.work/bench`. SHA-256 archives are checked prior to retrieval, programs during installation and each run. Re-start measurements are possible without a network. [Emit.lean](../scripts/Emit.lean) generates two files per contract, such as `.work/add.creation.hex` and `.work/add.runtime.hex`. For one operation, specify `--operation add` (by default), `sub`, `mul` or `div`. In this mode, you can transfer another pair via `--creation` and `--runtime`. The format of both files is hex, the `0x` prefix is optional. The `--check .work/arithmetic.json` flag with the `--operation all` compares all the results with the previous report.
 
-## Сравнение программ на DSL
+## Comparison of programs on DSL
 
-Запустите `python3 bench/hence.py`. По каждой из трёх [формул](../examples) команда запускает [компилятор с проверкой Lean](../scripts/formula.py), читает полученные `creation.hex` и `runtime.hex` и выполняет тот же тест для 17 настроек остальных компиляторов. Флаг `--check` требует точного совпадения уже существующих файлов с заново проверенными результатами компиляции.
+Launch the `python3 bench/hence.py`. For each of the three [formulas](../examples), the command runs [compiler with Lean verification](../scripts/formula.py), reads the resulting `creation.hex` and `runtime.hex`, and performs the same test for 17 settings of the other compilers. The `--check` flag requires the exact matching of existing files with newly verified compilation results.
 
-Для `ProRata` при больших аргументах результат умещается в слово, а промежуточное произведение может потребовать больше 256 бит. Все реализации делят аргумент на частное и остаток до умножения. Эталон на Python умножает целые числа без ограничения разрядности и проверяет два соседних входа на границе переполнения. В `Weighted` деление с округлением вниз предшествует умножению, поэтому проверяются обе стороны перехода между соседними целыми частными. В `Surcharge` проверяются точное достижение максимального результата и выход за пределы слова с пустым revert. У каждого метода 10 входов, четыре варианта дополнительных данных, два вызова с ETH, 68 усечений и 34 неизвестных селектора. У `Surcharge` ещё четыре случая переполнения.
+For `ProRata`, the result fits into a word with large arguments, and the intermediate product may require more than 256 bits. All implementations divide the argument into the particular and the remainder to multiplication. The Python standard multiplies integers without bit limit and checks two adjacent inputs at the overflow boundary. In `Weighted`, division with rounding down precedes multiplication, so both sides of the transition between neighboring integer privates are checked. In `Surcharge`, the exact achievement of the maximum result and going beyond the word with an empty revert are checked. Each 10 method has four variants of additional data, two calls with ETH, 68 truncations and 34 unknown selectors. The `Surcharge` has four more overflow cases.
 
-## Котировки и сделки в одном контракте
+## Quotes and transactions in one contract
 
-В режиме `--quoted` [стенд](measured_compilers.py) собирает `QuotedMarket` и сравнивает его с [Solidity](fixed_profile/QuotedMarket.sol) и [Lithe](fixed_profile/QuotedMarket.lithe). Каждый вариант получает два заново развёрнутых ERC-20, начальные резервы 1000 и 2000 и разрешения по 500 единиц. До пополнения стенд проверяет скрытый селектор и отказ котировки и сделки при пустом первом резерве. Всего в истории 19 транзакций. Перед каждой из девяти попыток обмена отдельная транзакция вызывает `quoteX` или `quoteY` с той же суммой. Такой замер включает базовую стоимость транзакции и холодные чтения. Развёртывание токенов, пополнения и разрешения исключены из суммы.
+In `--quoted` mode, [stand](measured_compilers.py) collects `QuotedMarket` and compares it to [Solidity](fixed_profile/QuotedMarket.sol) and [Lithe](fixed_profile/QuotedMarket.lithe). Each variant receives two newly deployed ERC-20, initial reserves 1000 and 2000 and allowances on 500 units. Before replenishment, the stand checks the hidden selector and the revert of quotation and transaction with an empty first reserve. In the history of 19 transactions. Before each of the nine exchange attempts, a separate transaction calls `quoteX` or `quoteY` with the same amount. This includes the base transaction cost and cold reads. Token deployment, replenishments and permissions are excluded from the amount.
 
-Стенд проверяет максимум выплаты перебором допустимых целых значений, сверяет ответы токенов и проверяет по трассе, что котировка только читает блокировку сделки. После измерений отдельные контракты проверяют отказ обеих котировок во время сделки, переполнения и ответы неверной длины.
+The stand checks the maximum payment by brute force of permissible integer values, compares the answers of tokens and checks on the track that the quote only reads the transaction lock. After the measurements, individual contracts check for both quotes to fail during the trade, overflows, and wrong length responses.
 
 ```sh
 python3 bench/measured_compilers.py --quoted --check
 python3 bench/measured_compilers.py --quoted --package .work/MarketFlow/package --check
 ```
 
-Первая команда собирает пакет из DSL с прогнозом 100 вызовов поровну на четыре метода. Вторая проверяет [готовый пакет с сертификатом для двух токенов](../examples/fixed/README.md#котировки-и-сделки). Замените `--check` на `--write`, чтобы записать результаты в `bench/results/quoted_compilers`. В `settings.tsv` одна строка соответствует одной настройке компилятора. В `minima.tsv` каждая суммарная строка выбирает одну лучшую сборку для всей указанной группы транзакций. Строки `quotes` и `sells` учитывают успешные и отклонённые вызовы. В `calls` добавлен вызов скрытого селектора. Режимы `--distinct` и без выбора контракта по-прежнему измеряют десять вызовов `DistinctMarket` и `MeasuredMarket`.
+The first command assembles a package of DSL with 100 call predictions equally across four methods. The second checks the [ready-made package with a certificate for two tokens](../examples/fixed/README.md#quotes-and-transactions). Replace `--check` with `--write` to write the results in `bench/results/quoted_compilers`. In `settings.tsv`, one line corresponds to one compiler setting. In `minima.tsv`, each row selects the best build for the entire group of transactions. Lines `quotes` and `sells` take into account successful and rejected calls. In `calls`, a hidden selector call is added. `--distinct` modes and no contract selection still measure ten `DistinctMarket` and `MeasuredMarket` calls.
 
-## Контроль условий
+## Conditionalities
 
-* На [solc](https://docs.soliditylang.org/en/latest/using-the-compiler.html) 0.9.0 включена оптимизация с `viaIR` и без неё, отключены CBOR и хеш метаданных. [Solar](https://github.com/paradigmxyz/solar/releases/tag/v0.3.1) 0.3.1 работает в режимах `gas` и `size`. Компилятор предупреждает, что генерация кода экспериментальная. Оба получают один Solidity-файл, цель Cancun и значения runs 1, 200, 10 000, 1 000 000.
-* Для [Lithe](https://github.com/celestiaorg/lithe/releases/tag/v0.7.0) 0.7.0 применена самая ранняя доступная цель Prague. Установленный код без ручных правок исполняется в том же Cancun, что и остальные варианты. Совместимость проверяется на конкретных путях примера.
-* [Anvil](https://github.com/foundry-rs/foundry/releases/tag/v1.4.4) 1.4.4 запускается на loopback. Все варианты начинают с одного снимка. В контрольной транзакции на адрес без кода стоимость должна составить 21 000 плюс [4 за нулевой и 16 за ненулевой байт](https://eips.ethereum.org/EIPS/eip-2028). Это важно для коротких функций. В локальном Anvil 1.8.1 с именем форка Cancun расход на коротких функциях совпал с [минимумом Prague](https://eips.ethereum.org/EIPS/eip-7623), из-за чего исчезала разница между реализациями.
-* В отчёте `deploy` и `gas` равны полному `gasUsed` из квитанции. `execution` для вызова получается вычитанием 21 000 и цены calldata. Все разные пары байткодов измеряются отдельно. Для одинаковых пар отчёт сохраняет список всех настроек. В таблице видна первая из них.
-* Эти измерения проверяют конкретные транзакции. Обобщение на произвольные входы требует отдельной теоремы.
+* On [solc](https://docs.soliditylang.org/en/latest/using-the-compiler.html) 0.9.0, optimization with and without `viaIR` is enabled, CBOR and metadata hash are disabled. [Solar](https://github.com/paradigmxyz/solar/releases/tag/v0.3.1) 0.3.1 operates in `gas` and `size` modes. The compiler warns that code generation is experimental. Both receive one Solidity file, Cancun target and runs 1, 200, 10 000, 1 000 000 values.
+* The [Lithe](https://github.com/celestiaorg/lithe/releases/tag/v0.7.0) 0.7.0 uses the earliest available Prague target. The manually edited code installed runs on the same Cancun as the other variants. Compatibility is tested on specific example paths.
+* The [Anvil](https://github.com/foundry-rs/foundry/releases/tag/v1.4.4) 1.4.4 starts on the loopback. All options start with a single picture. In a control transaction to an address without a code, the value should be 21 000 plus [4 for zero and 16 for non-zero bytes](https://eips.ethereum.org/EIPS/eip-2028). This is important for short functions. In the local Anvil 1.8.1 with the name of the fork Cancun, the consumption on short functions coincided with the [Prague-minimal](https://eips.ethereum.org/EIPS/eip-7623), which eliminated the difference between implementations.
+* In the report, `deploy` and `gas` are equal to the full `gasUsed` of the receipt. `execution` to call is obtained by subtracting 21 000 and the calldata price. All different bytecode pairs are measured separately. For the same pairs, the report stores a list of all settings. You can see the first one in the table.
+* These measurements verify specific transactions. Generalizing to arbitrary inputs requires a separate theorem.
 
-## Арифметика uint256
+## Arithmetic uint256
 
-В каждом контракте одна внешняя чистая функция от двух `uint256`, возвращающая `uint256`. Парные реализации на Solidity и Lithe явно проверяют ошибки арифметики, чтобы вернуть `REVERT` без данных. В Lithe пустой `deploy()` обеспечивает отказ при получении ETH во время создания.
+In each contract, one external pure function from two `uint256` returns `uint256`. Pair implementations on Solidity and Lithe explicitly check for arithmetic errors to return `REVERT` without data. In Lithe, an empty `deploy()` provides a failure when receiving ETH at the time of creation.
 
-Для каждой пары проверяются установка точного runtime, отказ при создании с 1 wei и 119 вызовов. Набор включает 7 допустимых входов, 4 допустимых хвоста, 4 ошибки арифметики, 2 вызова с ETH, все длины от 0 до 67 байт и 34 неизвестных селектора. Ожидаемые результаты вычисляются независимо над целыми Python. Сверяются `eth_call`, квитанция, данные ответа или ошибки из `callTracer`, пустота логов и отсутствие вложенных вызовов.
+For each pair, the setup of the exact runtime, failure when creating with 1 wei and 119 calls are checked. The set includes 7 valid inputs, 4 valid tails, 4 arithmetic errors, 2 ETH calls, all lengths from 0 to 67 bytes and 34 unknown selectors. Expected results are calculated independently over integers Python. `eth_call`, receipt, response or error data from `callTracer`, void logs and no enclosed calls are checked.
 
-В ячейках приведён минимум для каждой метрики по всем настройкам соответствующего компилятора. Порядок значений — байты runtime, полный газ создания, полный газ указанного вызова.
+The cells have a minimum for each metric for all the settings of the compiler, and the order of values is runtime bytes, full creation gas, full gas of that call.
 
-| Вызов | Lean IR | solc | Solar | Lithe |
+| A call | Lean IR | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
 | `add(1, 2)` [Solidity](Add.sol), [Lithe](Add.lithe) | 43 / 62 607 / 21 433 | 75 / 69 667 / 21 521 | 48 / 63 689 / 21 456 | 58 / 65 970 / 21 467 |
 | `sub(2, 1)` [Solidity](Sub.sol), [Lithe](Sub.lithe) | 45 / 63 039 / 21 439 | 74 / 69 451 / 21 518 | 51 / 64 337 / 21 459 | 60 / 66 402 / 21 470 |
 | `mul(2, 3)` [Solidity](Mul.sol), [Lithe](Mul.lithe) | 50 / 64 121 / 21 460 | 126 / 80 691 / 21 619 | 58 / 65 849 / 21 496 | 75 / 69 650 / 21 504 |
 | `div(7, 3)` [Solidity](Div.sol), [Lithe](Div.lithe) | 42 / 62 391 / 21 432 | 73 / 69 235 / 21 517 | 48 / 63 689 / 21 462 | 78 / 70 298 / 21 481 |
 
-`--require-win` проверяет строго меньший расход при успешном создании и на каждом из 11 успешных входов против каждой из 17 настроек. В консоли `call` показывает полный расход первого успешного вызова, `exec` — его часть после вычитания базовой стоимости и calldata. Колонки `value exec` и `unknown exec` содержат ту же величину для первого отказа в каждой группе. На этих входах Solar дешевле. Например, для сложения выполнение с ETH и с неизвестным селектором стоит 20 и 53 у Solar против 81 и 81 у Lean IR. Все измерения в JSON упорядочены по [cases](run.py).
+The `--require-win` checks for strictly lower consumption on successful creation and on each of 11 successful inputs against each of 17 settings. In the console, the `call` shows the total expense of the first successful call, the `exec` shows a portion of it after subtracting the base cost and the calldata. Columns `value exec` and `unknown exec` contain the same value for the first failure in each group. The Solar is cheaper at these inlets. For example, to add, performing with ETH and with an unknown selector costs 20 and 53 for Solar versus 81 and 81 for Lean IR. All measurements in JSON are ordered by [cases](run.py).
 
 ## FixedToken
 
@@ -65,15 +65,15 @@ python3 bench/erc20.py --output .work/token.original.json
 python3 bench/erc20.py --check .work/token.original.json
 ```
 
-[Генератор](../backend/generate.py) проверяет совпадение новых байтов с файлами в `backend/`. Для перезаписи служит `--write`. У новой реализации девять селекторов имеют разные старшие пять бит. Диспетчер берёт эти биты как индекс таблицы на 32 ячейки и сверяет селектор целиком в выбранной ветви. Без явных путей тест сравнивает SHA-256 [кода создания](../experiment/token/creation.hex) и [runtime](../experiment/dispatch/erc20.runtime.hex) с [описанием сертификата](../experiment/token/README.md). Признак `matches_fixed_digests` относится только к исходной паре. Сертификат исходной пары не распространяется на новые байты.
+[Generator](../backend/generate.py) checks for new bytes to match files in `backend/`. The `--write` is used to re-record. In the new implementation, nine selectors have different senior five bits. The manager takes these bits as a table index on the 32 cell and compares the entire selector in the selected branch. Without explicit paths, the test compares the SHA-256 [creation-code](../experiment/token/creation.hex) and [runtime](../experiment/dispatch/erc20.runtime.hex) to the [certificate](../experiment/token/README.md). `matches_fixed_digests` refers only to the original pair. The original pair certificate does not apply to new bytes.
 
-[Solidity](FixedToken.sol) и [Lithe](FixedToken.lithe) реализуют одинаковый набор из девяти методов. В обеих версиях разрешены быстрые пути для нулевого перевода и перевода себе. Сохранены проверки исходного баланса, бесконечного разрешения и приоритет ошибок. Участник по нулевому адресу всегда имеет нулевое разрешение, поэтому при положительной сумме сначала срабатывает проверка лимита. Эмиссия 10²⁴ ограничивает сумму балансов и позволяет применять unchecked и Uint.wrappingAdd.
+[Solidity](FixedToken.sol) and [Lithe](FixedToken.lithe) implement the same set of nine methods. Both versions allow fast paths for zero translation and self-translation. Checks of the initial balance, infinite allowance and error priority are saved. The participant at zero address always has zero allowance, so with a positive amount, the limit check first works. Issue 10²⁴ limits the amount of balances and allows you to use unchecked and Uint.wrappingAdd.
 
-В [двух последовательностях](../experiment/erc20/scenario.py) от свежего состояния сверяются код после установки, ответы, ошибки, логи и слоты после каждого действия в [локальной сети](../experiment/erc20/chain.py). В таблице отдельно суммируется gasUsed 28 успешных вызовов методов записи, 12 чтений и 47 отказов. Все 87 транзакций равновесны внутри своей группы. Ещё 4 вызова от нулевого адреса проверяются через eth_call без измерения газа. Нулевой создатель с ETH и без него проверяется через eth_call на отдельном снимке с пополнением до 1 wei. От обычного создателя с ETH проверяется реальный отказ с пустыми данными.
+In [two-sequence](../experiment/erc20/scenario.py), code after installation, answers, errors, logs and slots are checked from the fresh state after each action in [local network](../experiment/erc20/chain.py). The table separately summarizes gasUsed 28 successful write method calls, 12 reads, and 47 failures. All 87 transactions are in equilibrium within their group. Another 4 calls from zero address are checked through eth_call without gas measurement. Zero creator with and without ETH is verified via eth_call on a separate snapshot with a top-up of up to 1 wei. From a conventional creator with ETH, a real failure with empty data is checked.
 
-На отдельном снимке добавлено 694 проверки ABI через `eth_call`, без включения в суммы газа. Для всех девяти методов проверяются обычный вызов и вызов с хвостом, каждая длина короче минимальной, замена каждого бита селектора по одному. Ещё 32 обращения с неизвестным селектором и полными аргументами покрывают все индексы таблицы.
+In a separate image, 694 checks ABI through `eth_call` are added, without being included in the gas sums. For all nine methods, the usual call and tail call are checked, each length is shorter than the minimum, replacing each selector bit one by one. Another 32 treatments with an unknown selector and full arguments cover all indices of the table.
 
-| Источник | Runtime, байт | Создание | 28 записей | 12 чтений | 47 отказов |
+| Source | Runtime, byte | Creation | 28 records | 12 reads | 47 failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | backend | 709 | 231 713 | 1 026 171 | 276 750 | 1 069 593 |
 | experiment | 999 | 293 955 | 1 028 508 | 277 508 | 1 071 388 |
@@ -81,15 +81,15 @@ python3 bench/erc20.py --check .work/token.original.json
 | Solar | 737 | 238 113 | 1 027 870 | 277 056 | 1 070 789 |
 | Lithe | 765 | 244 172 | 1 027 055 | 278 426 | 1 071 602 |
 
-Минимумы взяты отдельно по каждому столбцу. `--require-group-win` требует строго меньшего расхода на создание и по сумме каждой группы относительно всех настроек solc, Solar и Lithe. Все 40 успешных транзакций у новой реализации дешевле каждой настройки. Минимальная разница составила единицу газа у `name()`, где расход 21 159 против 21 160 у Solar. Среди отказов у новой версии дешевле 29 из 47, наибольшее отставание 61 газ. В JSON видны результаты каждой конфигурации и каждой транзакции.
+Minimums are taken separately for each column. `--require-group-win` requires a strictly lower creation cost and the sum of each group relative to all settings solc, Solar, and Lithe. All 40 successful transactions in a new implementation are cheaper than each setup. The minimum difference was a unit of gas for `name()`, where the flow rate of 21 159 versus 21 160 for Solar. Among the failures of the new version is cheaper than 29 from 47, the largest lag of 61 gas. In JSON, you can see the results of every configuration and transaction.
 
-## Общие проверки пулов
+## General checks of pools
 
-Перед серией замеров [стенд Anvil](v1.py) сверяет байты кода по каждому адресу через `eth_getCode`, начальный баланс токена через `eth_getStorageAt` и разрешения через `allowance`. После отказа вложенного перевода трасса должна содержать точные байты `ERC20InsufficientAllowance` или `ERC20InsufficientBalance` с фактическими аргументами, а внешний вызов должен завершаться пустым `REVERT`. Состояние и адреса берутся из того же прогона. В обоих пулах за одну операцию с каждого токена списывают не более одного раза, поэтому баланс и разрешение после отката позволяют восстановить входные данные неудачного перевода.
+Before a series of measurements, [stand Anvil](v1.py) compares bytes of code for each address through `eth_getCode`, the initial balance of the token through `eth_getStorageAt`, and allowances through `allowance`. After a nested transfer fails, the track must contain exact `ERC20InsufficientAllowance` or `ERC20InsufficientBalance` bytes with actual arguments, and the external call must end with an empty `REVERT`. Status and addresses are taken from the same run. In both pools, for one operation, each token is debited no more than once, so the balance and allowance after the revert allow you to recover the input data of the unsuccessful transfer.
 
-Отдельный снимок проверяет блокировку чтения во время `seed` и обмена. На этом снимке вместо токенов работают локальные заглушки, вызывающие `totalShares()` через `STATICCALL` при каждом обращении пула. Каждый такой вызов должен вернуть пустой `REVERT`, а чтение после завершения операции должно вернуть точное число долей. Заглушки всегда подтверждают перевод. После проверки стенд восстанавливает снимок и измеряет газ с настоящими токенами. Этот отдельный тест проверяет один метод чтения в двух сценариях. Универсальное утверждение обо всех входных данных проверяется в Lean.
+A separate snapshot checks for reading block during `seed` and sharing. In this image, instead of tokens, local stubs are running, calling `totalShares()` through `STATICCALL` each time the pool is rotated. Each such call should return an empty `REVERT`, and reading after the operation is completed should return the exact number of shares. The stubs always confirm the translation. After checking, the stand restores the picture and measures the gas with real tokens. This separate test tests one reading method in two scenarios. The universal statement of all input data is verified in Lean.
 
-## Два токена и один поставщик ликвидности V1
+## Two tokens and one V1 liquidity provider
 
 ```sh
 python3 backend/v1.py
@@ -97,24 +97,24 @@ python3 bench/v1.py --require-group-win --require-call-win --output .work/v1.jso
 python3 bench/v1.py --check .work/v1.json
 ```
 
-[Профиль DSL](../Hence/DSL/Contracts/V1.lean) определяет девять методов. Обе стороны обмена используют [FixedToken](../backend/token.runtime.hex). Поставщик может открыть пул один раз. Маршрутизации, дополнительных депозитов, вывода и перевода долей нет. Три реализации используют один и тот же профиль и размеры хранимых чисел. [Бэкенд](../backend/v1.py) генерирует байткод и список байтов [для Lean](../Hence/V1/Code.lean). [Solidity](V1.sol) применяет ручные вызовы через assembly, [Lithe](V1.lithe) использует [продолжения](https://lithe-lang.org/language/continuations) с явной обработкой неудачных вызовов. Проверяется отказ при создании с ETH. Измеряется реальный deploy. Для дальнейших вызовов тот же runtime устанавливается на локальной сети по адресу 256, а два токена по адресам 30 и 40 с начальным балансом создателя 10²⁴. Эти адреса заданы в профиле DSL.
+[Profile DSL](../Hence/DSL/Contracts/V1.lean) defines nine methods. Both sides of the exchange use [FixedToken](../backend/token.runtime.hex). The provider can open the pool once. There are no routing, additional deposits, withdrawal and transfer of shares. The three implementations use the same profile and storage sizes. [Beckend](../backend/v1.py) generates bytecode and [Lean](../Hence/V1/Code.lean) byte list. [Solidity](V1.sol) uses manual calls via assembly, [Lithe](V1.lithe) uses [continuation](https://lithe-lang.org/language/continuations) with explicit handling of unsuccessful calls. Failure is checked when creating with ETH. The actual deploy is measured. For further calls, the same runtime is installed on the local network at 256, and two tokens at 30 and 40 with an initial balance of the creator 10²⁴. These addresses are given in the DSL profile.
 
-Код рассчитан на токены с фиксированным предложением 10²⁴ и полным обеспечением резервов. Два резерва занимают по 128 бит в слоте 0, начальные суммы хранятся в слоте 1, адрес единственного поставщика в слоте 2. Для входа от 2¹⁶¹ и положительных резервов котировка фиксированного входа равна выходному резерву минус один. Код ограничивает только аргумент формулы. В `transferFrom` передаётся вся запрошенная сумма. Такие переводы неуспешны при указанном предложении и их расход газа исключён из сумм. Блокировка в transient storage проверяется и при чтении. Она устанавливается перед первым внешним вызовом, сохраняется при втором и снимается при успешном выходе. В случае отката отменяются также эффекты вложенных вызовов.
+The code is designed for tokens with a fixed offer of 10²⁴ and full provision of reserves. Two reserves take up 128 bits in slot 0, the initial amounts are stored in slot 1, the address of the sole provider in slot 2. For inputs from 2¹⁶¹ and positive reserves, the fixed input quotation is equal to the output reserve minus one. The code limits only the argument of the formula. The entire amount requested is transferred to `transferFrom`. Such transfers are unsuccessful with the said offer and their gas cost is excluded from the amounts. Transient storage locks are also checked when reading. It is installed before the first external call, stored at the second and removed at a successful exit. In the case of revert, the effects of nested calls are also canceled.
 
-[Сценарий](v1.py) открывает пул с резервами 20·10¹⁸ и 37·10¹⁸, затем выполняет четыре обмена в обе стороны с фиксированным входом и выходом. Ограничения цены совпадают с котировками, вычисленными независимо в Python над целыми числами. У каждого вызова проверяются возврат, состав и порядок вложенных вызовов с ABI-данными, логи и состояние. Проверен откат первого перевода и расхода разрешения при неудаче второго. Отдельно проверяются все усечения calldata, неизвестные селекторы, хвосты, значение ETH, старшие биты адреса, точное деление при фиксированном выходе и граница 2¹⁶¹.
+[Script](v1.py) opens a pool with reserves 20×10¹⁸ and 37×10¹⁸, then performs four exchanges in both directions with fixed input and output. The price limits match with the quotations calculated independently in Python over integers. Each call is checked for return, composition and order of ABI-data enclosed calls, logs and status. Checked revert of the first transfer and allowance expense in case of failure of the second. Separately, all calldata truncations, unknown selectors, tails, ETH value, senior address bits, exact division at fixed output and boundary 2¹⁶¹ are checked.
 
-| Источник | Runtime, байт | Создание | 5 записей | 5 чтений | 11 отказов |
+| Source | Runtime, byte | Creation | 5 records | 5 reads | 11 failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | backend | 767 | 219 114 | 403 246 | 119 848 | 305 373 |
 | solc | 1 369 | 349 226 | 404 886 | 120 565 | 307 504 |
 | Solar | 803 | 226 952 | 404 541 | 119 998 | 306 362 |
 | Lithe | 1 159 | 303 981 | 406 957 | 120 631 | 307 038 |
 
-Указан минимум каждого столбца по настройкам. Все десять успешных транзакций и одиннадцать отказов у бэкенда дешевле каждой из 17 конфигураций. Минимальный отрыв составил 6 газа при повторном `seed`. Измерения охватывают конкретную последовательность и сами по себе не подтверждают эквивалентность для произвольного состояния.
+The minimum of each column is indicated by settings. All ten successful transactions and eleven backend failures are cheaper than each of the 17 configurations. The minimum gap was 6 gases with the repeated `seed`. Measurements cover a particular sequence and do not in themselves confirm equivalence for an arbitrary state.
 
-Для контекста [исторический Uniswap V1](../experiment/uniswap/README.md) развёрнут из опубликованного кода создания, проверен SHA-256. Фабрику имитирует [локальный реестр](V1Registry.sol). На тех же численных резервах и объёмах четыре котировки совпали и после каждого шага проверены резервы. У исторического контракта другая ABI и одна сторона расчётов использует ETH. Его runtime занимает 12 440 байт, развёртывание стоит 2 734 471, регистрация и настройка отдельно 158 049. Начальный депозит и четыре обмена расходуют 115 007, 43 674, 53 047, 44 123 и 53 402 газа. Эти значения исключены из проверки `--require-group-win`.
+For context, [historic Uniswap V1](../experiment/uniswap/README.md) is deployed from published creation code, verified by SHA-256. The factory mimics the [local register](V1Registry.sol). On the same numerical reserves and volumes, the four quotes coincided and after each step the reserves were checked. The historical contract has another ABI and one side of the settlement uses ETH. Its runtime takes 12 440 bytes, deployment costs 2 734 471, registration and configuration separately 158 049. The initial deposit and four exchanges consume 115 007, 43 674, 53 047, 44 123 and 53 402 gas. These values are excluded from the `--require-group-win` test.
 
-## StableSwap с тремя токенами
+## StableSwap with three tokens
 
 ```sh
 python3 backend/stable.py
@@ -123,33 +123,33 @@ python3 bench/stable.py --check .work/stable.json
 python3 bench/stable_stress.py
 ```
 
-[Профиль Stable](../Hence/DSL/Contracts/Stable.lean) охватывает начальное пополнение одним поставщиком, шесть направлений обмена с фиксированным входом и три метода чтения. Вывода ликвидности, передачи долей, административного сбора комиссий и дедлайна в профиле нет. [Генератор](../backend/stable.py), [Solidity](Stable.sol) и [Lithe](Stable.lithe) используют один набор токенов с эмиссией 10²⁴ и точностью 18, 6 и 6 знаков. После проверки развёртывания тот же runtime устанавливается в Anvil на адрес 257, токены на 30, 40 и 50. В слоте по адресу монеты лежат приведённый резерв в младших 128 битах и накопленная комиссия в исходных единицах в старших 128 битах. Остальные адресные слоты пусты. Последний слот хранит количество долей и адрес поставщика.
+[Stable profile](../Hence/DSL/Contracts/Stable.lean) covers one-supplier initial replenishment, six fixed-input exchanges, and three reading methods. There is no withdrawal of liquidity, transfer of shares, administrative fee of fees and deadline in the profile. [Generator](../backend/stable.py), [Solidity](Stable.sol), and [Lithe](Stable.lithe) use a single set of tokens with 10²⁴ emission and 18, 6, and 6 digit accuracy. Once the deployment is verified, the same runtime is installed in Anvil at 257, tokens at 30, 40, and 50. In the slot at the coin address lie the reserve in the lower 128 bits and the accumulated fee in the initial units in the higher 128 bits. The other address slots are empty. The last slot stores the number of shares and the address of the supplier.
 
-Предложения метода Ньютона ускоряют поиск минимальных целых D и Y. При каждом обновлении границы поиска пересчитывается точное неравенство из [модели](../Hence/DSL/Examples/StableMath.lean). Для этого используются два 256-битных слова и при необходимости перенос в третье. При недостаточной точности подсказок поиск продолжается делением интервала пополам. Если приведённая входная сумма достигает 2²⁴¹, достаточно подставить Y = 1. Вызов токена сохраняет исходную сумму. [Проверка без подсказок](stable_stress.py) повторяет стандартный сценарий и ещё 100 обменов на двух версиях кода с одинаковым начальным состоянием. В обеих версиях 98 обменов завершились успешно и два дали ожидаемый отказ из-за округления. Для каждого шага состояние проверяется по независимой целочисленной реализации на Python.
+Newton’s method offers a faster search for minimum integers D and Y. With each update, the exact inequality from [model](../Hence/DSL/Examples/StableMath.lean) is recalculated. Two 256-bit words are used for this purpose, and if necessary, transfer to a third. With insufficient accuracy of prompts, the search continues by dividing the interval in half. If the given input sum reaches 2²⁴¹, it is enough to substitute Y = 1. Calling the token retains the original amount. [Checking with no clues](stable_stress.py) repeats the standard script and 100 exchanges on two versions of code with the same initial state. In both versions of the 98, the exchanges ended successfully and two gave the expected failure due to rounding. For each step, the state is verified by an independent integer implementation on Python.
 
-[Сценарий замеров](stable.py) сравнивает ABI, результаты, вызовы токенов, события и конечное состояние. Проверяется откат при неудаче третьего перевода, цена на границе допустимой и на единицу выше, чтение незадействованных адресов, отказ для некорректного кодирования адреса и усечённых запросов. Для нереализуемых сумм около порогов 2¹²¹ и 2²⁴¹ и при максимальном uint256 проверяется, в каких случаях пул доходит до transferFrom. В сумму газа эти пробы не входят. Последняя колонка охватывает три реально исполнившихся обмена на отдельном снимке, первый из них вносит 10²⁴ − 10¹² единиц токена B.
+[Measurement scenario](stable.py) compares ABI, results, token calls, events, and final state. Checked revert in case of failure of the third transfer, the price at the border of permissible and one unit higher, reading unused addresses, revert for incorrect encoding of the address and truncated requests. For unrealizable amounts near the thresholds 2¹²¹ and 2²⁴¹ and at a maximum of uint256, it is checked in which cases the pool reaches transferFrom. These samples are not included in the amount of gas. The last column covers three actual executable exchanges in a separate image, the first of which contributes 10²⁴ - 10¹² units of the B token.
 
-| Источник | Runtime, байт | Создание | 7 записей | 3 чтения | 13 отказов | 3 крупных обмена |
+| Source | Runtime, byte | Creation | 7 records | 3 reads | 13 failures | 3 major exchanges |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | backend | 1 667 | 413 592 | 648 990 | 70 489 | 434 361 | 331 263 |
 | solc | 2 545 | 603 559 | 664 283 | 70 974 | 495 851 | 427 021 |
 | Solar | 1 722 | 425 650 | 651 835 | 70 521 | 465 118 | 342 675 |
 | Lithe | 2 240 | 537 704 | 660 731 | 71 162 | 482 590 | 370 729 |
 
-Минимумы считаются отдельно по столбцам. Все 26 замеренных вызовов бэкенда дешевле каждой из 17 настроек, в том числе все 13 успешных. На трёх крупных обменах расход составил 71 954, 112 972 и 146 337. Выигрыш на крупном `swapAB` составил 2 498 относительно лучшей настройки Solar. Эти цифры относятся к указанному профилю и сценарию. Другой состав транзакций или исторический контракт Curve требуют отдельных замеров.
+Minimums are counted separately by columns. All 26 measured backend calls are cheaper than each of the 17 settings, including all 13 successful. On three major exchanges, the cost was 71 954, 112 972 and 146 337. The gain on the big `swapAB` was the 2 498 relative to the better setup of the Solar. These figures refer to the profile and scenario indicated. A different set of transactions, or a historical Curve contract, requires separate measurements.
 
-## Несколько поставщиков ликвидности
+## Several liquidity providers
 
 ```sh
 python3 bench/liquidity.py --output .work/liquidity.gas.json
 python3 bench/liquidity.py --check .work/liquidity.gas.json
 ```
 
-[Сценарий](liquidity.py) использует те же два токена и четыре направления сделок, что и V1. Два поставщика пополняют пул, переводят доли друг другу и себе, погашают доли и повторно создают пул после полного выхода. Проверяются обе границы проскальзывания, округление взносов вверх и выплат вниз, отказ при нулевой суммарной выплате, допустимая односторонняя выплата, прямое пожертвование и откат при отказе второго токена. Отдельные проверки включают лимит выпуска 10³⁶ долей и отказ при обратном входе в чтение и в перевод долей.
+[Script](liquidity.py) uses the same two tokens and four trade directions as V1. Two suppliers replenish the pool, transfer shares to each other and to themselves, repay the shares and re-create the pool after full exit. Both slippage boundaries, rounding up contributions and down payments, zero total payout revert, allowable one-way payout, direct donation and revert when the second token fails are checked. Separate checks include a 10³⁶ share issue limit and a revocation when entering back into reading and transferring shares.
 
-[Solidity](Liquidity.sol) и проверяемый байткод адресуют баланс долей как `2 + uint160(lp)`. [Lithe](Liquidity.lithe) использует встроенную карту адресов. Сравнение основано на наблюдаемых ответах, вложенных вызовах, событиях и балансах. Успешных транзакций в [таблице](results/calls.tsv) 20, отказов 27. Вспомогательные проверки состояния и граничных условий идут отдельно от измеряемых транзакций. Флаг `--candidate-only` выполняет только проверяемый байткод.
+[Solidity](Liquidity.sol) and bytecode address the balance of shares as `2 + uint160(lp)`. [Lithe](Liquidity.lithe) uses a built-in address map. The comparison is based on observed responses, embedded calls, events, and balances. Successful transactions in [table](results/calls.tsv) 20, failures in 27. Assisted status and boundary conditions checks are separate from the transactions being measured. The `--candidate-only` flag is only validated bytecode.
 
-## Отдельный эксперимент с порядком опкодов
+## Separate experiment with the order of opcodes
 
 ```sh
 python3 bench/variants.py --profile stable --output .work/stable-variants.json
@@ -157,16 +157,16 @@ python3 bench/variants.py --output .work/variants.json
 python3 bench/variants.py --check .work/variants.json
 ```
 
-[Сценарий](variants.py) собирает альтернативы в памяти и оставляет файлы `backend/` и доказательства без изменений. **Сертификаты этого релиза относятся только к строкам `candidate`.** Для каждого профиля скрипт заново компилирует все 17 настроек, измеряет обычный и изменённый код в тех же условиях и сохраняет хеши обеих пар байткода. В экспериментах с пулами всегда используется `backend/token.runtime.hex`, чтобы выделить эффект изменений самого пула. Для всех трёх профилей ускоренный код включён в `candidate`. Строки `experimental` восстанавливают предыдущие версии для сравнения.
+[Script](variants.py) collects alternatives in memory and leaves `backend/` files and proofs intact. **Certificates of this release apply only to `candidate` strings.** For each profile, the script recompiles all 17 settings, measures the normal and modified code under the same conditions, and stores hashes of both bytecode pairs. In pool experiments, `backend/token.runtime.hex` is always used to highlight the effect of changes in the pool itself. For all three profiles, the accelerated code is included in `candidate`. The `experimental` lines restore previous versions for comparison.
 
-| Профиль experimental | Runtime, байт | Создание | Записи | Чтения | Отказы | Крупные обмены |
+| Profile of experimental | Runtime, byte | Creation | Records. | Reads | Revert | Major exchanges |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| FixedToken, прежний код | 725 | 235 169 | 1 026 171 | 276 782 | 1 069 593 | — |
-| V1, прежний код | 765 | 218 670 | 403 236 | 119 848 | 305 387 | — |
-| Stable, прежний цикл | 1 679 | 416 186 | 649 389 | 70 489 | 434 849 | 342 650 |
+| FixedToken, former code | 725 | 235 169 | 1 026 171 | 276 782 | 1 069 593 | — |
+| V1, former code | 765 | 218 670 | 403 236 | 119 848 | 305 387 | — |
+| Stable, old cycle | 1 679 | 416 186 | 649 389 | 70 489 | 434 849 | 342 650 |
 
-* В текущем FixedToken один `MSTORE` записывает длину и данные коротких строк `name` и `symbol` со смещением 32 + длина. После записи `MSIZE` равен 96. Расход `name()` снизился с 21 175 до 21 159, на единицу ниже лучшей настройки Solar.
-* В текущем V1 отдельная проверка занятого слота после проверки ABI даёт более ранний отказ при повторном `seed`. Стоимость снизилась до 23 650 против 23 656 у Solar. Первый `seed` подорожал на 10 относительно предыдущего кода, создание на 444.
-* В текущем Stable сокращены перестановки стека при 512-битном умножении и сравнении. Когда подсказки заканчиваются, цикл сразу переходит к делению интервала пополам. Восстановленная для сравнения предыдущая версия тратила 116 921 на крупный `swapAB`, на 1 451 больше Solar. Отдельно на 100 шагах сверены результаты прежней версии с моделью Python и вариантом без подсказок. В газовые итоги эти шаги не входят.
+* In the current FixedToken, one `MSTORE` records the length and data of the short strings `name` and `symbol` with a shift of 32 + length. After writing, `MSIZE` is 96. `name()`'s flow rate dropped from 21 175 to 21 159, one below the best setting of the Solar.
+* In the current V1, a separate check of the occupied slot after checking the ABI gives an earlier failure when the `seed` is repeated. The price dropped to 23 650 against 23 656 from Solar. The first `seed` went up on the 10 over the previous code, creating on the 444.
+* In the current Stable, stack permutations are reduced during 512-bit multiplication and comparison. When the clues end, the cycle immediately goes to divide the interval in half. Restored for comparison, the previous version spent 116 921 on a large `swapAB`, 1 451 more Solar. Separately, on the 100 steps, the results of the previous version are checked with the Python model and the option without prompts. These steps are not included in the gas results.
 
-[Проверка](compare.py) требует строгого выигрыша относительно каждого компилятора при создании и по сумме каждой группы для обеих версий. У текущих версий дополнительно проверена каждая из 63 успешных транзакций трёх сценариев по отдельности. Эту проверку можно включить флагом `--require-call-win` в `erc20.py`, `v1.py` и `stable.py`. У токена 18 из 47 отказов обходятся дороже лучшего конкурента. Другие последовательности вызовов, версии компиляторов и форки могут изменить результат.
+[Verification](compare.py) requires a strict payoff relative to each compiler when creating and by the sum of each group for both versions. The current versions further validated each of 63’s successful transactions in the three scenarios separately. This check can be enabled by the `--require-call-win` flag in the `erc20.py`, `v1.py` and `stable.py`. The 18 token of 47 fails more expensive than the best competitor. Other call sequences, compiler versions, and forks can change the result.

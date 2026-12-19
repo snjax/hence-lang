@@ -18,7 +18,7 @@ iterate(d, 255, {
 })
 ```
 
-The bindings are pure. Each name must be fresh and used, so an unused failing operation cannot disappear. Up to 16 bindings can refer to parameters and earlier bindings. Substitution stops if a step would expand beyond 2,048 expression nodes. The compiler chooses which values to keep on the stack. See the [pool package commands](../../../scripts/hence.md#протоколы-из-нескольких-файлов) to check the whole contract with these files.
+The bindings are pure. Each name must be fresh and used, so an unused failing operation cannot disappear. Up to 16 bindings can refer to parameters and earlier bindings. Substitution stops if a step would expand beyond 2,048 expression nodes. The compiler chooses which values to keep on the stack. See the [pool package commands](../../../scripts/hence.md#multi-file-protocols) to check the whole contract with these files.
 
 The optional fourth argument sets the absolute tolerance in units of the result. The default is 1. Use any decimal constant from 0 through 2²⁵⁶−1. For example, `iterate(x, 255, x / 2, 0)` waits for equality. The method returns the **new** value when the absolute difference between successive values is at most the tolerance. It also returns the last new value at the decimal iteration limit (1 through 255). The ABI returns one word without indicating which stopping rule applied.
 
@@ -34,7 +34,7 @@ python3 scripts/checked.py examples/checked/solvers/Root.hence --solver --verify
 python3 scripts/test_solver.py
 ```
 
-[`IR.Checked.Solver.Certified`](../../../Hence/IR/Checked/Solver.lean) binds the source bytes, limit, tolerance, schedule, selector, creation and runtime bytecode. It covers constructor value refusal, deployment costs, all calldata and all gas budgets. The exact price in `IR.Checked.Solver.bill` depends on the steps taken and any first failing operation. The meter in the package records the limit. The verifier checks the package against an independent request reconstructed from the source and supplied data. The tests include changing the countdown, branch target, hidden counter and method body.
+[`IR.Checked.Solver.Certified`](../../../Hence/IR/Checked/Solver.lean) binds the source bytes, limit, tolerance, schedule, selector, creation and runtime bytecode. It covers constructor value revert, deployment costs, all calldata and all gas budgets. The exact price in `IR.Checked.Solver.bill` depends on the steps taken and any first failing operation. The meter in the package records the limit. The verifier checks the package against an independent request reconstructed from the source and supplied data. The tests include changing the countdown, branch target, hidden counter and method body.
 
 ## Embed a loop
 
@@ -64,7 +64,7 @@ python3 bench/toolchain.py
 python3 bench/checked_solver.py --check
 ```
 
-The [measurements](../../../bench/results/solvers.tsv) compare the direct and optimized schedules on Cancun. Deployment includes transaction intrinsic gas. Call prices exclude it. Each case number indexes the vectors in [the benchmark](../../../bench/checked_solver.py) starting at one. A separate integer implementation computes the expected result, number of attempted updates and reason for stopping. The harness compares results and exact frame prices with Lean and transaction receipts. It also tests deployment with value, trailing calldata, five ABI refusals and the exact gas cutoff for the first successful call. By default both schedules undergo fresh kernel verification and replay. `--packages DIR` uses existing `DIR/{base,opt}/NAME` packages and skips replay.
+The [measurements](../../../bench/results/solvers.tsv) compare the direct and optimized schedules on Cancun. Deployment includes transaction intrinsic gas. Call prices exclude it. Each case number indexes the vectors in [the benchmark](../../../bench/checked_solver.py) starting at one. A separate integer implementation computes the expected result, number of attempted updates and reason for stopping. The harness compares results and exact frame prices with Lean and transaction receipts. It also tests deployment with value, trailing calldata, five ABI reverts and the exact gas cutoff for the first successful call. By default both schedules undergo fresh kernel verification and replay. `--packages DIR` uses existing `DIR/{base,opt}/NAME` packages and skips replay.
 
 | Example | Case | Runtime bytes | Deployment gas | Call frame gas |
 | --- | --- | --- | --- | --- |

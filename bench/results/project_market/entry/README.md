@@ -1,26 +1,12 @@
-# Цена входа в метод
+# Method entry costs
 
-[MarketEntry](../../../../examples/fixed/MarketEntry.json) включает
-`"optimization": "auto-entry"`. Веса взяты из первой истории, включая
-вложенные и откатившиеся вызовы. Во второй серии исполняются те же байты.
-Обе истории были доступны при разработке оптимизатора.
+[MarketEntry](../../../../examples/fixed/MarketEntry.json) includes `"optimization": "auto-entry"`. Weights are taken from the first history, including nested and rolled back calls. The second series executes the same bytes. Both histories were available in the development of the optimizer.
 
-Для клиента минимизируется максимальный расход от извлечения селектора
-до конца проверки длины и CALLVALUE, а для промаха до общего отказа.
-При одинаковом максимуме сравниваются deploy и прогноз расходов на поиск.
-Заголовок стоит 18 газа для метода без аргументов и 29 для остальных.
-При нулевом младшем байте селектора проверка длины до четырёх байтов
-обязательна и стоит ещё 22 газа. Именно поэтому у этого API можно
-допустить второе сравнение в части ячеек без увеличения максимума в 108
-газа. Выбран верхний индекс с прямыми адресами переходов. В каждой цепочке
-компилятор ставит на последнее свободное место самый редкий селектор,
-помещающийся в этот предел. Для токена учитывается средняя стоимость.
-При равной частоте раньше ставится метод с более дорогим заголовком.
-Веса и порядок поиска не являются предпосылками доказательства.
+For the client, the maximum cost from the selector extraction to the end of the length check and CALLVALUE is minimized, and for a miss to a general failure. At the same maximum, deploy and search cost forecast are compared. The header costs 18 gas for the no-argument method and 29 for the rest. With a zero junior selector byte, checking the length of up to four bytes is mandatory and costs another 22 gas. That is why this API can be allowed a second comparison in terms of cells without increasing the maximum in 108 gas. The top index with the direct addresses of transitions is selected. In each chain, the compiler puts the rarest selector within this limit on the last free place. For the token, the average cost is taken into account. At equal frequency, a method with a more expensive header is put earlier. Weights and search order are not prerequisites of proof.
 
 ## Cancun
 
-| Образ | Deploy четырёх ролей | Вызовы первой серии | Сумма | Вызовы второй серии | Сумма |
+| Image | Deploy's four-star roles | Calls of the first series | Sum | Calls of the second series | Sum |
 |---|---:|---:|---:|---:|---:|
 | MarketTopic | 899189 | 2832689 | 3731878 | 5387435 | 6286624 |
 | MarketEntry | 914313 | 2831639 | 3745952 | 5380830 | 6295143 |
@@ -28,23 +14,11 @@
 | solc m29-t53 | 1549830 | 2869059 | 4418889 | 5471677 | 7021507 |
 | Lithe m01-t01 | 1144345 | 2867241 | 4011586 | 5486162 | 6630507 |
 
-На коротких сериях [Topic](../topic/README.md) всё ещё дешевле с учётом
-создания. Новый клиент вырос с 916 до 986 байт, токен остался 438 байт.
-За сокращение расходов на вызовы на 1050 и 6605 приходится заплатить 15124
-газа при создании. В [таблице методов](by_method.tsv) выбран лучший
-по сумме вызовов вариант каждого компилятора в [полном наборе](../frontier/README.md)
-первой серии и в [измеренном наборе](../holdout/README.md) второй серии.
-Образы клиента и токена закреплены для всех методов данной серии.
+On the shorter series, the [Topic](../topic/README.md) is still cheaper considering the creation. The new client grew from 916 to 986 bytes, the token remained 438 bytes. To reduce the costs of 1050 and 6605 calls, 15124 gas is required to be paid for when it is created. [method-book](by_method.tsv) selects the best sum of calls for each compiler in the [full-length](../frontier/README.md) first series and [measured](../holdout/README.md) second series. The client and token images are fixed for all methods of this series.
 
-[Трассировка](routing.tsv) включает кадры верхнего уровня и дочерние
-вызовы, 41+130 и 99+327. В столбце route суммируется газ от PUSH0 перед
-CALLDATALOAD до JUMPI с совпадением селектора включительно. Проверки ABI
-могут идти до или после этого участка и в него не входят. lockRead включает
-PUSH0 TLOAD PUSH1 JUMPI. transientWrites учитывает оба PUSH и TSTORE, в том
-числе отказ от записи в статическом контексте. Расходы приведены до возвратов
-газа и уже входят в квитанции.
+[Tracing](routing.tsv) includes top-level frames and child calls, 41+130 and 99+327. The route column sums the gas from PUSH0 before CALLDATALOAD to JUMPI with the match of the selector inclusive. ABI checks can go before or after this section and are not included. lockRead includes PUSH0 TLOAD PUSH1 JUMPI. transientWrites takes into account both PUSH and TSTORE, including opting out of writing in a static context. Expenses are given before gas returns and are already included in receipts.
 
-| Серия и образ | Поиск клиента | Поиск токена | Проверка блокировки | Записи TSTORE с аргументами |
+| Series and image | Searching for a client | Search for a token | Checking lockdown | TSTORE notes with arguments |
 |---|---:|---:|---:|---:|
 | 1 Topic | 3487 | 6820 | 4715 | 9497 |
 | 1 Entry | 2447 | 6820 | 4715 | 9497 |
@@ -53,16 +27,11 @@ PUSH0 TLOAD PUSH1 JUMPI. transientWrites учитывает оба PUSH и TSTOR
 | 2 Entry | 6303 | 14487 | 11385 | 16991 |
 | 2 Solar | 6666 | 21007 | 11385 | 16991 |
 
-Обе котировки теперь дешевле Solar на 14 и 25 газа за квитанцию.
-На первой серии Entry дороже Solar в 18 из 63 квитанций, на второй
-в 13 из 117. У approve 43 из 62 лишних единиц газа приходятся на поиск,
-у allowance 22 из 30. На transfer поиск равен, но квитанция дороже на 14.
-На totalShares поиск дороже на 13, квитанция на 3. Прямые approve дороже
-Lithe на 18. В этих сериях отдельных проигрышей solc нет.
+Both quotes are now cheaper than Solar on 14 and 25 gas per receipt. On the first series, Entry is more expensive than Solar in 18 from 63 receipts, on the second in 13 from 117. Approval 43 of 62 has extra units of gas for the search, allowance 22 of 30. On transfer search is equal, but the receipt is more expensive on 14. On totalShares search is more expensive on 13, receipt on 3. Direct approve is more expensive than Lithe on 18. There are no separate solc losses in these series.
 
-## Проверка
+## Verification
 
-В окружении [базового сравнения](../README.md) из корня проекта выполните
+In the [baseline](../README.md) environment from the root of the project
 
 ```sh
 python3 -B scripts/hence.py build examples/fixed/MarketEntry.json .work/MarketEntry --engine project --trust native
@@ -72,10 +41,4 @@ python3 -B bench/project_entry.py MarketEntry .work/MarketEntry | diff bench/res
 python3 -B bench/project_entry.py MarketTopic .work/MarketTopic
 ```
 
-Для последней команды нужна [сборка Topic](../topic/README.md). Трассировщик
-пересобирает Solar и сверяет каждую квитанцию с сохранёнными данными.
-Lean в режиме native проверяет доставку двух образов Entry и точный газ
-двух конечных серий. Для общей теоремы сохраняются условия Linked.lean
-о развёртывании, активации, локальности прямых входов, покрытии и
-разделении ключей. Диагностика отдельных инструкций и сравнение остальных
-образов выполняются отдельно от этой теоремы.
+The last command needs an [Topic assembly](../topic/README.md). The tracer reassembles the Solar and checks each receipt against the stored data. Lean in native mode checks the delivery of two Entry images and the exact gas of the two end series. For the general theorem, Linked.lean’s conditions for deploying, activating, localizing direct inputs, covering and splitting keys are retained. Diagnosis of individual instructions and comparison of other images are performed separately from this theorem.

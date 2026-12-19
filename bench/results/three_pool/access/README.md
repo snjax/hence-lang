@@ -1,28 +1,28 @@
-# ThreePool с accessList на Cancun
+# ThreePool with accessList on Cancun
 
-В [повторе истории](history.jsonl) списки доступа заданы для 4 из 5 развёртываний и 9 из 59 вызовов. На тех же байтах и с теми же бюджетами начальных кадров получилось на **26 800 газа больше**. На пяти вызовах прогрев окупился, включая `add_liquidity` с семью вложенными обращениями (−900) и откат `exchange` после успешного `transferFrom` (−400).
+[history-running](history.jsonl) has access lists for 4 of 5 deployments and 9 of 59 calls. On the same bytes and with the same initial frame budgets, it turned out on **26 800 gas is larger**. On five calls, the warm-up paid off, including the `add_liquidity` with seven nested calls (−900) and the revert `exchange` after the successful `transferFrom` (−400).
 
-| Этап | [Обычный сценарий](../gas.tsv) | [Со списками](gas.tsv) | Разница |
+| Phase | [Normal scenario](../gas.tsv) | [With lists.](gas.tsv) | Difference |
 |---|---:|---:|---:|
-| Развёртывание пяти контрактов | 3 203 809 | 3 218 009 | +14 200 |
-| Назначение эмитента и выдача разрешений | 164 858 | 169 358 | +4 500 |
-| 55 вызовов пула | 2 748 518 | 2 756 618 | +8 100 |
-| **Всего** | **6 117 185** | **6 143 985** | **+26 800** |
+| Deployment of five contracts | 3 203 809 | 3 218 009 | +14 200 |
+| Appointment of issuer and issuance of permits | 164 858 | 169 358 | +4 500 |
+| 55 pool calls | 2 748 518 | 2 756 618 | +8 100 |
+| **Totally.** | **6 117 185** | **6 143 985** | **+26 800** |
 
-[Генератор](../../../three_pool_history.py) воспроизводит [исходный сценарий](../README.md), возвращает Anvil к снимку до первого развёртывания и повторяет те же операции. Он вычисляет слоты балансов и разрешений по адресам из первого прогона. На шаге 13 перечислены только адреса двух монет, на шаге 15 добавлены ключи их хранилищ. В шагах 2 и 63 повторяются и адрес, и ключ. Порядок и повторы сверяются со списками из блоков. В этих двух транзакциях два адреса и три вхождения ключа оплачены полностью, по 10 500 газа на транзакцию. Прогрев единственного слота дал экономию 2 100 при создании монеты и 2 000 при чтении владельца.
+[Generator](../../../three_pool_history.py) reproduces [baseline](../README.md), returns Anvil to the image before the first deployment, and repeats the same operations. It calculates slots balances and permissions to addresses from the first run. In step 13, only the addresses of the two coins are listed, in step 15, the keys of their storage are added. Steps 2 and 63 repeat both the address and the key. The order and repetitions are checked against the lists of blocks. In these two transactions, two addresses and three key inputs are paid in full, 10 500 gas per transaction. Warming up the single slot saved 2 100 when creating the coin and 2 000 when reading the owner.
 
-Лимит транзакции увеличен на 2 400 за каждое вхождение адреса и 1 900 за каждый ключ. [Манифест](inputs.json) показывает эту надбавку и разницу в квитанциях по каждому изменённому шагу. На всех 64 шагах сверяются бюджеты начальных кадров, результаты, ошибки, вложенные вызовы и события. После каждого развёртывания и прямого обращения к токену проверяется корень хранилища затронутого контракта, после каждого вызова пула — корни всех пяти. В трассе один уровень вложенных вызовов, включая CALL и STATICCALL. Расход вложенного вызова уже входит в квитанцию. Сравнение эффектов не включает комиссию отправителя и не обобщается на другие сценарии.
+The transaction limit is increased by 2 400 for each entry of the address and 1 900 for each key. [manifesto](inputs.json) shows this surcharge and the difference in receipts for each modified step. On all 64 steps, initial frame budgets, results, errors, embedded calls and events are checked. After each deployment and direct access to the token, the root of the depository of the affected contract is checked, after each pool call, the roots of all five are checked. The track has one level of nested calls, including CALL and STATICCALL. The cost of the summons is already included in the receipt. The effect comparison does not include the sender’s fee and is not generalized to other scenarios.
 
-## Как повторить
+## How to repeat
 
-Для запуска из корня репозитория достаточно сохранённых байтов и отчёта. Первая команда устанавливает закреплённые версии инструментов, если их ещё нет.
+To run from the root of the repository, you have enough saved bytes and a report, and the first command installs fixed versions of the tools if they don't already exist.
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/three_pool_history.py --access-list --check
 ```
 
-Флаг `--write` вместо `--check` обновляет только файлы в этом каталоге. Для проверки истории в Lean передайте этот же каталог в `--replay`. При наличии готового пакета `three-pool-linked` укажите его путь в `package` и пропустите сборку.
+The `--write` flag instead of `--check` updates only the files in this directory. To check the history in Lean, transfer the same directory to `--replay`. If you have a ready-made `three-pool-linked` package, specify its path to `package` and skip the build.
 
 ```sh
 history=bench/results/three_pool/access

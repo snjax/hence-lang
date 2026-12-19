@@ -1,17 +1,10 @@
-# Повторное использование аргументов и памяти в локальном токене
+# Reuse of arguments and memory in a local token
 
-[MarketStack](../../../../examples/fixed/MarketStack.json) включает
-`"optimization": "auto-stack"`. [MarketStackTopic](../../../../examples/fixed/MarketStackTopic.json)
-использует более компактный клиент и параметр `providers.stackWindows`.
-Для каждой пары со [старыми профилями](../packed/README.md) сохранены
-байты клиента и прогноз вызовов. В обеих новых сборках у поставщика
-одинаковые байты. Прогноз составлен по первой истории с учётом вложенных
-вызовов. Вторая история исполняется на тех же образах. Обе истории
-были известны при разработке.
+[MarketStack](../../../../examples/fixed/MarketStack.json) includes `"optimization": "auto-stack"`. The [MarketStackTopic](../../../../examples/fixed/MarketStackTopic.json) uses a more compact client and `providers.stackWindows` option. For each pair with [old profiles](../packed/README.md), client bytes and call forecast are saved. In both new builds, the supplier has the same bytes. The forecast is based on the first history, taking into account the calls involved. The second history is played on the same images. Both histories were known in development.
 
-## Сравнение на Cancun
+## Comparison on Cancun
 
-| Проект | Deploy четырёх ролей | Вызовы 1 | Сумма 1 | Вызовы 2 | Сумма 2 |
+| Project | Deploy's four-star roles | Calls 1 | Amount 1 | Calls 2 | Amount 2 |
 |---|---:|---:|---:|---:|---:|
 | MarketMemory | 911067 | 2831441 | 3742508 | 5380554 | 6291621 |
 | MarketPacked | 907827 | 2831594 | 3739421 | 5383734 | 6291561 |
@@ -22,70 +15,32 @@
 | solc m29-t53 | 1549830 | 2869059 | 4418889 | 5471677 | 7021507 |
 | Lithe m01-t01 | 1144345 | 2867241 | 4011586 | 5486162 | 6630507 |
 
-Код создания токена сократился с 474 до 473 байт, runtime с 430 до 429.
-Экономия на трёх развёртываниях составила 648 газа. В сравнении с Packed
-стоимость вызовов снизилась на 412 газа в [первой истории](gas.tsv)
-и на 927 [во второй](../holdout/stack/gas.tsv). Дешевле стали 50 из 63
-и 114 из 117 квитанций, остальные не изменились. В [StackTopic](../stack-topic/gas.tsv)
-и [его второй истории](../holdout/stack-topic/gas.tsv) та же экономия
-относительно PackedTopic. Для уже развёрнутого проекта вызовы во второй
-истории всё ещё дешевле на 2253 газа у MarketMemory.
+The token creation code has shrunk from 474 to 473 bytes, runtime from 430 to 429. The savings on three deployments amounted to 648 gas. Compared to Packed, the cost of calls decreased by 412 gas in [first](gas.tsv) and 927 [second](../holdout/stack/gas.tsv). Cheaper became 50 63 and 114 117 receipts, the rest have not changed. In [StackTopic](../stack-topic/gas.tsv) and [second-story](../holdout/stack-topic/gas.tsv) the same savings relative to PackedTopic. For the already deployed project, the calls in the second history are still cheaper on 2253 gas from MarketMemory.
 
-В [разбивке по методам](by_method.tsv) для каждого внешнего компилятора
-выбрана пара с наименьшей суммарной стоимостью вызовов в соответствующей
-[серии](../entry/README.md). У MarketStack остались проигрыши Solar
-на котировках `quoteX` и `quoteY` в 22 и 11 газа на вызов соответственно
-и на `totalShares` в 3 газа. Всего 8 из 63 и 60 из 117 квитанций.
-У solc и Lithe более дешёвых квитанций в этих парах нет.
-[Трассировка](routing.tsv) показывает затраты на выбор метода и защиту
-от повторного входа. Диспетчер у Stack и Packed одинаковый.
+In [methodization](by_method.tsv), a pair with the lowest total cost of calls in the corresponding [series](../entry/README.md) is selected for each external compiler. MarketStack had Solar losses on `quoteX` and `quoteY` quotations in 22 and 11 gas on call, respectively, and on `totalShares` in 3 gases. Only 8 of the 63 and 60 of the 117 receipts. The solc and Lithe don’t have cheaper receipts in these pairs. [Tracing](routing.tsv) shows the cost of method selection and reentrancy protection. Stack and Packed are the same.
 
-## Отдельная проверка поставщика
+## Separate verification of the supplier
 
-[47 прямых запросов](../../token_compilers/strict/requests.json) к токену
-включают нулевые переводы, совпадение адресов, отказы и неограниченные
-разрешения. [Газ по каждому запросу](provider.tsv) измерен в Anvil.
-Здесь используются поставщики из пар первой истории, без повторного выбора
-настроек по этим 47 операциям. К цене проекта этот газ не прибавляется.
+[47 Direct Requests](../../token_compilers/strict/requests.json) to the token includes zero transfers, matching addresses, bounces, and unlimited permissions. [Gas on every request](provider.tsv) is measured in Anvil. It uses suppliers from the first history pairs, without re-selecting the settings for these 47 operations. This gas is not added to the price of the project.
 
-| Метод | Изменение от Packed на вызов | Изменение от Solar t13 на вызов |
+| Method | Change from Packed to call | Change from Solar t13 to call |
 |---|---:|---:|
 | approve | −14 | −1 |
 | balanceOf | −3 | −1 |
 | allowance | 0 | −40 |
 | totalSupply | 0 | −10 |
 
-У Stack развёртывание стоит 190958, вызовы 1458426 газа. У Solar
-соответственно 198709 и 1459773. Все четыре случая, где вызов дороже Solar,
-приходятся на `transferFrom` с неограниченным разрешением. Три успешных
-вызова стоят на 52 газа больше, отказ из-за нехватки средств на 44.
-Проверяются статические вызовы, ответы, события и состояние. Вход
-конструктора содержит ровно один аргумент у всех реализаций. При наличии
-лишнего суффикса возможны различия. Для дополнительных прямых запросов
-отдельная проверка точной стоимости в Lean не выполнялась.
+Stack has 190958 deployments, 1458426 gas calls. Solar has 198709 and 1459773, respectively. All four cases where the call is more expensive than Solar, fall on `transferFrom` with unlimited allowance. Three successful calls cost the 52 more gas, a failure due to a lack of funds on the 44. Static calls, responses, events and status are checked. The constructor input contains exactly one argument for all implementations. In the presence of an extra suffix, differences are possible. For additional direct requests, a separate check of the exact value in Lean was not performed.
 
-## Что изменилось в компиляторе
+## What has changed in the compiler
 
-После выбора раскладки [проход оптимизатора](../../../../backend/fixed_stack.py)
-сохраняет аргумент индексного чтения на стеке через DUP1, повторно
-использует размеры двух записанных слов памяти при вычислении ключей
-и пробует встроить выдачу события и булева ответа вместо перехода
-к общему коду. Рассматриваются только локальные входы. Сохраняются
-режим маршрутизации и порядок селекторов. При увеличении расчётной
-стоимости развёртывания сохраняется исходный вариант. Для ошибочного
-индекса с ненулевыми старшими битами отказ после DUP1 стоит на 3 газа
-больше. Такой запрос проверяется в регрессионном тесте отдельно.
+After selecting the layout, [optimizer](../../../../backend/fixed_stack.py) saves the index reading argument on the stack through DUP1, reuses the sizes of the two recorded memory words when calculating the keys, and tries to embed the output of the event and Boolean response instead of moving to a common code. Only local entry points are considered. Routing mode and selector order are maintained. As the estimated cost of deployment increases, the original option is retained. For an erroneous index with non-zero high bits, a failure after DUP1 costs 3 more gases. Such a request is checked separately in the regression test.
 
-Lean проверяет байты и точную стоимость двух историй на каждом профиле
-в режиме native. В первой 63 квитанции и 112 вложенных вызовов, во второй
-117 и 313. Для этих историй проверены условия допуска и разделения
-ключей. Общая теорема сохраняет предпосылки Linked.lean о локальности,
-активации, допуске запросов и разделении ключей. Все измерения выполнены
-на Cancun. Lithe компилирует для Prague.
+Lean checks the bytes and exact value of two histories on each profile in native mode. In the first 63 receipt and 112 nested calls, in the second 117 and 313. For these histories, the conditions for admission and separation of keys have been verified. The general theorem retains Linked.lean’s premises about locality, activation, query tolerance, and key sharing. All measurements were made on Cancun. Lithe compiles for Prague.
 
-## Воспроизведение
+## Reproduction
 
-В окружении [базового сравнения](../README.md) из корня проекта выполните
+In the [baseline](../README.md) environment from the root of the project
 
 ```sh
 for image in MarketPacked MarketStack MarketStackTopic
@@ -100,7 +55,4 @@ python3 -B bench/project_entry.py MarketStack .work/MarketStack --provider-basel
 PATH="$PWD/.work/bench:$PATH" FIXED_LEAN=1 FIXED_ANVIL=1 python3 -B scripts/test_fixed_packed.py
 ```
 
-Тест проверяет ещё один контракт с методом send и обычным списанием
-разрешения даже при максимальном значении. Проверяются также разные
-смещения хранилища, прямой возврат из метода и отказ при подмене DUP1.
-Точные замеры требуют указанной в репозитории версии Anvil с ценами Cancun.
+The test tests another contract with the send method and the usual debiting of the allowance even at the maximum value. Various storage biases, direct returns from the method and failures when replacing DUP1 are also checked. Accurate measurements require a repository-listed version of Anvil with Cancun prices.

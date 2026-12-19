@@ -1,25 +1,25 @@
-# Что Lean проверил для Uniswap V1 и Curve 3pool
+# What Lean tested for the Uniswap V1 and Curve 3pool
 
-В [следующем эксперименте](../ir/README.md) обе программы пересобраны через промежуточный слой. Там приведены дополнительные доказательства для V1 и два конкретных исполнения `get_dy` от PC 0 до возврата. Таблица ниже описывает исходный этап.
+In [next experiment](../ir/README.md), both programs are reassembled through an intermediate layer, which provides additional proof for V1 and two specific `get_dy` executions from PC 0 to return. The table below describes the initial stage.
 
-**Полная теорема для обоих контрактов остаётся открытой.** Самый важный результат для спецификации — [контрпример](Precision.lean) к допуску в одну единицу для Curve. Для V1 [доказан инвариант](Direct.lean) произвольной конечной последовательности успешных прямых обменов при явных условиях на внешнюю среду.
+**The full theorem for both contracts remains open.** The most important result for the specification is [counterexample](Precision.lean) to a one-unit tolerance for Curve. For V1 [proven invariant](Direct.lean) of an arbitrary finite sequence of successful direct exchanges under explicit environmental conditions.
 
-Проверялись уже полученные сборки со строгим декодером ABI, [V1](../dispatch/uniswap.runtime.hex) в 4 568 байт и [3pool](../dispatch/curve.runtime.hex) в 19 173 байта. Исторические контракты использовались как эталоны в [предыдущих измерениях](../README.md). Сборки и газ в этом опыте не менялись.
+The builds were tested with the ABI, [V1](../dispatch/uniswap.runtime.hex) in 4 568 bytes, and [3pool](../dispatch/curve.runtime.hex) in 19 173 bytes, and the historical contracts were used as benchmarks in [previous measurements](../README.md), and the builds and gas remained the same.
 
-| Объект доказательства | Uniswap V1 | Curve 3pool |
+| Object of proof | Uniswap V1 | Curve 3pool |
 |---|---|---|
-| Классификация входа от PC 0 | 34 из 34 и пустой вызов | 38 из 38 |
-| Равенство исполнения локальному описанию тела | 34 из 34 и пустой вызов | 22 из 38, в том числе 14 чтений и 8 административных действий |
-| Соответствие математике | Все четыре котировки, восемь прямых обменов при успешном расчёте, свойства LP-токена | Два цикла Ньютона с подготовленной памятью, критерий точности, комиссии и изменения резервов |
-| Конструктор и произвольная история всех действий | Открыто | Открыто |
+| Classification of entry from PC 0 | 34 from 34 and an empty call | 38 from 38 |
+| Equality of execution to the local description of the body | 34 from 34 and an empty call | 22 of 38, including 14 reads and 8 administrative actions |
+| Mathematical compliance | All four quotes, eight direct exchanges in successful calculation, properties of LP-token | Two Newton cycles with prepared memory, criterion of accuracy, fee and change of reserves |
+| Constructor and arbitrary history of all actions | Open. | Open. |
 
-Подробный [перечень методов](coverage.json) относится ко второй строке. В нём `pending` перечисляет методы без уравнения от входа до локального результата. Пустой список у V1 не означает, что все действия уже связаны с математической моделью.
+The detailed [method](coverage.json) refers to the second line, in which `pending` lists methods without an equation from input to local result. A blank list of V1 does not mean that all actions are already connected to a mathematical model.
 
-## Где читать спецификацию
+## Where to read the specification
 
-* [UniswapV1.lean](../UniswapV1.lean) задаёт цены, произведение резервов, выпуск и погашение долей, переводы и разрешения.
-* [Curve3Pool.lean](../Curve3Pool.lean) задаёт поверхность, допуск, изменение резервов, комиссии и котировку.
-* [Relations.lean](Relations.lean) раскрывает `effects` в [одновременные уравнения](../ProtocolCore.lean). Дебет требует достаточного баланса даже при переводе себе. Нетронутые поля сохраняются. В числе этих полей при обмене остаётся выпуск LP-долей.
+* [UniswapV1.lean](../UniswapV1.lean) specifies the prices, the production of reserves, the issuance and redemption of shares, transfers and permits.
+* [Curve3Pool.lean](../Curve3Pool.lean) specifies the surface, tolerance, change in reserves, fees, and quotation.
+* [Relations.lean](Relations.lean) reveals `effects` in [parallelism](../ProtocolCore.lean). Debit requires a sufficient balance even when translated to itself. The intact fields are saved. Among these fields, the exchange remains the release of LP shares.
 
 ```lean
 transition swap (dx dy : Nat) := effects { input += dx, output -= dy }
@@ -28,62 +28,62 @@ invariant product (p : Pool) (dx dy : Nat) :=
   dy ≤ p output ∧ p input * p output ≤ (p input + dx) * (p output - dy)
 ```
 
-Эти два файла описывают математическое ядро. До уровня единого описания [FixedToken](../FixedToken.lean) ещё есть работа. ABI берётся из [общих определений](../generated/ABI.lean). Связь с телами в [Verified.lean](Verified.lean) генерируется по именам и проверяется Lean. Условия на окружение, вызовы, события и часть внешних действий пока написаны отдельно. Изменение условий не порождает автоматически новую реализацию.
+These two files describe the mathematical core. There's still work to be done up to the level of the [FixedToken](../FixedToken.lean) unified description. The ABI comes from the [generalism](../generated/ABI.lean). Bodies in [Verified.lean](Verified.lean) are generated by name and verified by Lean. Conditions for environment, calls, events and some external actions are written separately. A change in conditions does not automatically give rise to a new implementation.
 
-## Как читать доказательства V1
+## How to Read V1 Proof
 
-1. [Binding.lean](Binding.lean) связывает сертифицированный [диспетчер](../dispatch/Classification.lean) и тело по селектору и проверке calldata. [Verified.lean](Verified.lean) содержит теоремы `pc0_*`. Например, `pc0_ethToTokenSwapInput` возвращает описание `buy` из [Trades.lean](Trades.lean) с получателем `e.caller`. Предыдущий диспетчер отдельно проверяет отклонение неизвестных непустых вызовов.
-2. [Total.lean](Total.lean), теорема `allQuotes`, характеризует результат всех четырёх котировок. При принятых данных и резервах, представимых словом EVM, учитываются ETH при неплатёжном вызове, нулевая сумма, отказ `balanceOf`, недопустимые резервы и переполнение. Результат успешного вызова удовлетворяет `exactInput` или `exactOutput`. Для заданного выхода V1 прибавляет единицу даже при точном делении.
-3. [EndToEnd.lean](EndToEnd.lean) связывает покупку за заданную сумму ETH с требуемым вызовом `transfer`, минимальной выдачей и ответом при разных результатах внешнего вызова. [History.lean](History.lean) проверяет также событие и возвращаемую сумму для этого пути.
-4. [Direct.lean](Direct.lean), теоремы `purchase`, `sale` и `history`, рассматривает восемь прямых обменов. Модель принимает фактически запрошенные переводы, включая возврат переплаты. Для успешных шагов доказаны условия цены и конечные резервы. Для их произвольной смеси доказаны постоянство числа долей и неубывание произведения резервов. Внешний токен полностью переводит запрошенное количество без комиссии, плательщик обеспечен средствами и разрешением, ETH принимается, обратных вызовов нет. История связывает резервы и выпуск, без полного состояния внешних участников. Из этой теоремы не следует успешность каждого допустимого заказа.
-5. [LP.lean](LP.lean) проверяет `transfer`, `approve` и `transferFrom` при заданных условиях на баланс, доступный лимит, раздельность ключей и размер слова. Дополнительно доказаны отказы при недостаточном балансе и недостаточном разрешении. Максимальный лимит у V1 тоже расходуется. Свойство для пар владельца и получателя разрешения ограничено явно наблюдаемыми парами. Глобальная инъекция всех 320-битных пар в 256-битные ключи невозможна.
+1. [Binding.lean](Binding.lean) connects a certified [dispatcher](../dispatch/Classification.lean) and a body by selector and calldata verification. [Verified.lean](Verified.lean) contains theorems `pc0_*`. For example, `pc0_ethToTokenSwapInput` returns the description of `buy` from [Trades.lean](Trades.lean) with the receiver `e.caller`. The previous dispatcher separately checks for the rejection of unknown non-empty calls.
+2. [Total.lean](Total.lean), theorem `allQuotes`, characterizes the result of all four quotes. The data received and the reserves represented by the word EVM take into account ETH in case of non-payment call, zero amount, failure `balanceOf`, impermissible reserves and overflow. The result of a successful call satisfies `exactInput` or `exactOutput`. For a given output, V1 adds a unit even at a precise division.
+3. [EndToEnd.lean](EndToEnd.lean) associates a purchase for a given amount of ETH with the required `transfer` call, minimum issue and response for different external call results. [History.lean](History.lean) also checks the event and the return amount for that path.
+4. [Direct.lean](Direct.lean), theorems `purchase`, `sale`, and `history`, deals with eight direct exchanges. The model accepts actually requested transfers, including overpayment refunds. For successful steps, the price conditions and final reserves are proved. For their arbitrary mixture, the constancy of the number of shares and the non-decreasing of the production of reserves have been proved. The external token completely transfers the requested amount without fee, the payer is provided with funds and permission, ETH is accepted, there are no return calls. History links reserves and output, without the full state of external participants. This theorem does not imply the success of every valid order.
+5. [LP.lean](LP.lean) checks `transfer`, `approve`, and `transferFrom` for balance, available limit, key separation, and word size. In addition, failures with insufficient balance and insufficient allowance are proved. The maximum limit of the V1 is also used. The property for the owner and the recipient of the permission pairs is limited to the clearly observed pairs. Global injection of all 320-bit pairs into 256-bit keys is not possible.
 
-Для [маршрутов](Routes.lean) и [добавления и снятия ликвидности](Liquidity.lean) есть уравнения локальных вызовов. Формулы выпуска и погашения для действующего пула проверены в [Market.lean](Market.lean). Открыта их совместная проверка с движением активов, состоянием второго пула, первым взносом и произвольной историей.
+[route](Routes.lean) and [adding and withdrawing liquidity](Liquidity.lean) have local call equations. Issue and redemption formulas for the current pool are tested in [Market.lean](Market.lean). Their joint verification with the movement of assets, the state of the second pool, the first installment and arbitrary history is open.
 
-## Почему для Curve недостаточно условия остановки
+## Why Curve is not a stoppage condition
 
-В [Precision.lean](Precision.lean) все три начальных резерва равны миллиону токенов. При `A = 2000`, `Ann = 6000` пользователь меняет 9 190 токенов монеты 1 на монету 0. Нормализованные резервы до обмена равны `10^24`. Для фиксированных двух координат и `D = 3 × 10^24` целочисленная итерация возвращает `990810042210314007019906`. Следующая итерация возвращает то же число.
+In [Precision.lean](Precision.lean), all three initial reserves are equal to a million tokens. In `A = 2000`, `Ann = 6000`, the user exchanges the 9 190 tokens of coin 1 for coin 0. Normalized reserves prior to exchange are equal to `10^24`. For fixed two coordinates and `D = 3 × 10^24`, the integer iteration returns `990810042210314007019906`. The next iteration returns the same number.
 
-Lean доказал, что в пределах одной нормализованной единицы от этого числа вещественного корня нет. Для данного обмена подходят абсолютный допуск 2 или относительный допуск 1 ppm по отдельности. Обе петли завершаются успешно из подготовленной памяти. Универсальная достаточность двух единиц отсюда не следует. Это свойство выбранного способа сравнения с поверхностью. Оно само по себе не устанавливает ошибку выплаты пользователю.
+Lean proved that within one normalized unit of this number there is no real root. For this exchange, an absolute tolerance of 2 or a relative tolerance of 1 ppm are suitable separately. Both loops are completed successfully from prepared memory. The universal sufficiency of two units does not follow from this. This is the property of the chosen method of comparison with the surface. It does not in itself establish a payment error to the user.
 
-[Критерий](Criterion.lean) для положительного `D` и `0 ≤ ppm < 1 000 000` проверяет именно
+[Criteria](Criterion.lean) for positive `D` and `0 ≤ ppm < 1 000 000` checks exactly
 
 ```text
 |y − r| ≤ δ + ppm × |r| / 1 000 000
 ```
 
-При `r ≥ 0` это интервал от `max(0, y − δ) × 10⁶ / (10⁶ + ppm)` до `(y + δ) × 10⁶ / (10⁶ − ppm)`. Lean доказывает единственность неотрицательного корня при его существовании и эквивалентность допуска проверке знаков полинома на концах. Знаменатели устраняются точно. Проверка вычислима на `Nat`. [Acceptance.lean](Acceptance.lean) связывает критерий с условиями обмена для любого заказа с указанными предпосылками. Этот тест выполняется в доказательстве и не добавляет кода в EVM.
+At `r ≥ 0`, this is the range from `max(0, y − δ) × 10⁶ / (10⁶ + ppm)` to `(y + δ) × 10⁶ / (10⁶ − ppm)`. Lean proves the uniqueness of the non-negative root in its existence and the equivalence of allowing the polynomial signs to be checked at the ends. The denominators are eliminated precisely. Verification is computable on `Nat`. [Acceptance.lean](Acceptance.lean) relates the criterion to the terms of exchange for any order with the stated premises. This test is performed in proof and does not add code to EVM.
 
-* [Newton](Newton.lean), [Arithmetic](Arithmetic.lean), [Loop](Loop.lean) и [Iteration](Iteration.lean) проверяют участки байткода с PC 1912 и 6980. Проверяются арифметические отказы, условие выхода по изменению не более единицы, счётчик и предел в 255 шагов. По достижении предела возвращается последнее приближение. Связь результата с итерацией доказана при условиях на начальную память. Успешность следует из `validD` и `validY`.
-* [Validated.lean](Validated.lean) и [CurveExchange.lean](CurveExchange.lean) проверяют 72 заказа из двух наборов резервов, шести направлений и шести сумм. Обе точки сравниваются с одной поверхностью при одном `D`. Менять в пределах допуска разрешено только выходную координату. Все 72 заказа проходят с абсолютной ошибкой до одной нормализованной единицы и нулевым относительным допуском. Выпуск долей в этих примерах задан синтетически и сохраняется. Это конечный набор, проверенный ядром Lean.
-* [Settlement.lean](Settlement.lean) проверяет комиссии, сохранение третьего резерва и числа долей, положительный остаток при достаточном покрытии и единственность состояния. При одинаковой сумме до комиссии разность между котировкой и выплатой лежит от нуля до одной **минимальной единицы выходного токена**. У токена с шестью знаками в такой единице `10^12` нормализованных единиц. Это отдельная граница ошибки.
-* [Guard.lean](Guard.lean) проверяет начало пяти методов с `TLOAD` и `TSTORE`. Занятая блокировка приводит к откату, а при свободной блокировке обычный вызов записывает единицу и статический завершается ошибкой. Это локальное утверждение до первой записи. Ещё нужны доказательства снятия блокировки и согласованности доступных во время обмена чтений.
+* [Newton](Newton.lean), [Arithmetic](Arithmetic.lean), [Loop](Loop.lean), and [Iteration](Iteration.lean) check bytecode portions with PC 1912 and 6980. Checked arithmetic failures, the condition of output on the change of no more than one, the counter and the limit in 255 steps. When the limit is reached, the last approximation returns. The connection of the result with iteration is proved under conditions for initial memory. Success follows from `validD` and `validY`.
+* [Validated.lean](Validated.lean) and [CurveExchange.lean](CurveExchange.lean) check 72 orders from two sets of reserves, six directions and six sums. Both points are compared to the same surface at one `D`. Only the output coordinate is allowed to change within the tolerance. All 72 orders pass with an absolute error of one normalized unit and zero relative tolerance. The issue of shares in these examples is set synthetically and stored. This is the finite set verified by the Lean core.
+* [Settlement.lean](Settlement.lean) checks fees, retention of the third reserve and number of shares, positive balance with sufficient coverage and uniqueness of the condition. With the same amount before the fee, the difference between the quote and the payment is from zero to one **minimum unit of output token**. A six-character token in such `10^12` unit has normalized units. This is a separate margin of error.
+* [Guard.lean](Guard.lean) checks the beginning of five methods with `TLOAD` and `TSTORE`. A busy lock leads to a revert, and with a free lock, a normal call records a unit and a static one ends with an error. This is a local statement prior to the first entry. There is also a need for proof of the unblocking and consistency of the reads available during the exchange.
 
-В частности, `exchange` и `get_dy` пока не прослежены от PC 0 до возврата. Подготовка параметров, переходы между циклами, фактически полученное количество монет, записи в хранилище и внешние переводы требуют отдельных доказательств. Все [16 открытых методов](coverage.json) перечислены в `Pool.pending`.
+In particular, `exchange` and `get_dy` have not yet been traced back to PC 0. Preparation of parameters, transitions between cycles, the actual amount of coins received, entries in the vault and external transfers require separate proofs. All [16 Open Methodss](coverage.json) are listed in `Pool.pending`.
 
-## Граница модели и стоимость проверки
+## Model Boundary and Cost of Verification
 
-[Machine.lean](Machine.lean) моделирует используемый фрагмент EVM с выровненными словами и достаточным газом. Точки входа и диапазоны считываются из hex. Диспетчер абстрагирует записи в память, поэтому память на входе в тело — параметр. Для проверки адреса владельца Curve важно значение `m 32 = 2^160`. Недостающий блок, исчерпание лимита интерпретатора в 512 шагов и неизвестная операция дают `unsupported` отдельно от `revert`. Циклы Curve имеют собственный индуктивный интерпретатор.
+The [Machine.lean](Machine.lean) simulates the EVM fragment used with aligned words and sufficient gas. Entry points and ranges are read from hex. The dispatcher abstracts the records into memory, so the memory at entry to the body is a parameter. To verify the address of the owner of Curve, the value of `m 32 = 2^160` is important. The missing block, the exhaustion of the interpreter limit in 512 steps, and the unknown operation give `unsupported` a separate `revert`. Curve cycles have their own inductive interpreter.
 
-Окружение задаёт хеши, сведения о коде, ETH и ответы на чтения. Для `CALL` фиксируются аргументы и видимое хранилище. Продолжение получает признак успеха, первое слово ответа и хранилище после возможного вложенного вызова. Модель не выводит из этого полную историю вложенных кадров, откат всех изменений мира и журналы других контрактов. Нет доказательства эквивалентности интерпретатора полной EVM. Проверки через Jaune из основного отчёта остаются отдельными конечными тестами.
+The environment sets hashes, code details, ETH and read responses. For the `CALL`, arguments and visible storage are captured. Continuation receives a sign of success, the first word of response and storage after a possible nested call. The model does not infer from this the complete history of the invested personnel, the revert of all the changes in the world and the logs of other contracts. There is no proof of the equivalence of the full EVM interpreter. Checks through Jaune from the main report remain separate final tests.
 
-В одном прогоне проверка [Admin.lean](Admin.lean) заняла 153 с, [Routes.lean](Routes.lean) — 97 с, [Market.lean](Market.lean) — 5 с. Прямая развёртка арифметического блока `D` потребляла свыше 13 ГБ и была остановлена. Разбиение на пять подблоков с переменным оставшимся числом шагов позволило проверить [Newton.lean](Newton.lean) за 7 с. Для этого опыта особенно важны повторное использование доказательств блоков и явная модель внешних вызовов.
+In one run, [Admin.lean](Admin.lean) took 153 s, [Routes.lean](Routes.lean) - 97 s, [Market.lean](Market.lean) - 5 s. The direct scan of the `D` arithmetic unit consumed more than 13 GB and was stopped. Dividing into five sub-blocks with a variable number of steps left over allowed the [Newton.lean](Newton.lean) to be tested in 7 seconds. For this experience, reuse of block proofs and a clear model of external calls are particularly important.
 
-## Что дали Z3 и cvc5
+## What did Z3 and cvc5 give?
 
-[smt.py](smt.py) независимо ищет в обоих решателях неотрицательные коэффициенты для двух линейных следствий. [Certificates.lean](Certificates.lean) проверяет комбинации неравенств средствами Lean. Они используются в доказательствах произведения резервов и платёжеспособности. Отдельно сохранены собственные журналы UNSAT обоих решателей в `.work/amm-proofs`. Эти журналы не импортируются как доказательства. [Lean-SMT](https://github.com/ufmg-smite/lean-smt) умеет воспроизводить поддерживаемые шаги cvc5 в Lean. Пробелы возвращаются как открытые цели. Эту интеграцию в эксперименте не запускали. Дополнительные сведения есть в документации [cvc5 CPC](https://cvc5.github.io/docs/latest/proofs/output_cpc.html) и [Z3 Proof Logs](https://microsoft.github.io/z3guide/programming/Proof%20Logs/).
+[smt.py](smt.py) independently looks for non-negative coefficients for two linear consequences in both solvers. [Certificates.lean](Certificates.lean) checks combinations of inequalities with Lean. They are used in proof of the production of reserves and solvency. Separately stored own UNSAT logs of both solvers in `.work/amm-proofs`. These journals are not imported as proof. The [Lean-SMT](https://github.com/ufmg-smite/lean-smt) is able to reproduce supported cvc5 steps in Lean. The gaps come back as open targets. This integration was not started in the experiment. More information is available in the [cvc5 CPC](https://cvc5.github.io/docs/latest/proofs/output_cpc.html) and [Z3 Proof Logs](https://microsoft.github.io/z3guide/programming/Proof%20Logs/) documentation.
 
-[compare.py](compare.py) измеряет работу Lean на одинаковых формулировках в одной сессии. Единица измерения — heartbeats Lean, без времени запуска внешнего решателя.
+[compare.py](compare.py) measures Lean in the same language in the same session, the unit of measurement is heartbeats Lean, with no external solver start time.
 
-| Следствие | Сертификат SMT | `omega` |
+| Inquest | SMT certificate | `omega` |
 |---|---:|---:|
-| Коэффициент комиссии V1 | 291 | 149 |
-| Бюджет выплаты и комиссии Curve | 372 | 153 |
+| Fee coefficient V1 | 291 | 149 |
+| Payment budget and fee Curve | 372 | 153 |
 
-На этих двух задачах ускорения нет. Результат нельзя обобщать на другие теории или способы реконструкции.
+There's no acceleration on these two problems. The result can't be generalized to other theories or reconstructions.
 
-## Воспроизведение
+## Reproduction
 
-Из каталога `experiment` полная сборка базовых модулей и проверка AMM запускаются через `./verify.sh --amm`. Если база уже собрана и не менялась, достаточно `./amm/verify.sh`. С ключом `./amm/verify.sh --smt` дополнительно нужны `uv` и доступ к пакетам Python. Этот вариант заново находит коэффициенты, сверяет их с исходным файлом и повторяет измерение.
+From the `experiment` directory, a complete assembly of the base modules and AMM validation are run through `./verify.sh --amm`. If the base is already assembled and has not changed, `./amm/verify.sh` is enough. With the `./amm/verify.sh --smt` key, `uv` and access to Python packages are also required. This option re-finds the coefficients, compares them with the original file and repeats the measurement.
 
-[audit.py](audit.py) вызывает `#print axioms` для публичных теорем этого каталога и обеих спецификаций. В проведённой проверке все 210 публичных теорем прошли аудит. Допустимы только `propext`, `Classical.choice` и `Quot.sound`. [mutation.py](mutation.py) проверяет, что корректные примеры проходят, а замена слота комиссии с 2 на 3 или веса сертификата с 3 на 4 ломает доказательство. Подробные журналы находятся в `.work/amm*.log`.
+[audit.py](audit.py) invokes `#print axioms` for the public theorems of this directory and both specifications. All 210 public theorems were audited. Only `propext`, `Classical.choice` and `Quot.sound` are allowed. [mutation.py](mutation.py) checks that the correct examples pass, and replacing the slot fee from 2 to 3 or the certificate weight from 3 to 4 breaks the proof. Detailed journals are available in `.work/amm*.log`.

@@ -1,73 +1,37 @@
-# Когда выгоден пропуск записи неограниченного разрешения
+# When to skip writes for unlimited allowances
 
-На [57 запросах SharePool](../strict/requests.json) дешевле всего развернуть
-сборку с прогнозом 100 вызовов без `--skip-unlimited`. Флаг убирает две
-повторные записи максимального лимита. Экономия 226 газа на вызовах
-покрывает лишь часть дополнительных 1 728 газа за развёртывание.
+On the [57 SharePool requests](../strict/requests.json), the cheapest thing to deploy is an 100 call prediction assembly without the `--skip-unlimited`. The flag removes two maximum limit repeat entries. The 226 gas saving on calls only covers a fraction of the additional 1 728 gas per deployment.
 
-| Прогноз | Пропуск | Байт исполнения | Развёртывание | 57 вызовов | Всего |
+| Forecast | Passage | Byte of execution | Deployment | 57 calls | Totally. |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 100 | Нет | 1 378 | 397 225 | 2 409 350 | 2 806 575 |
-| 100 | Да | 1 386 | 398 953 | 2 409 124 | 2 808 077 |
-| 100 000 | Нет | 2 044 | 540 503 | 2 406 912 | 2 947 415 |
-| 100 000 | Да | 2 053 | 542 453 | 2 406 714 | 2 949 167 |
+| 100 | No. | 1 378 | 397 225 | 2 409 350 | 2 806 575 |
+| 100 | Yes. | 1 386 | 398 953 | 2 409 124 | 2 808 077 |
+| 100 000 | No. | 2 044 | 540 503 | 2 406 912 | 2 947 415 |
+| 100 000 | Yes. | 2 053 | 542 453 | 2 406 714 | 2 949 167 |
 
-## Какие вызовы меняют стоимость
+## What calls change the cost
 
-Из девяти `transferFrom` вызовы 52 и 53 исполняются с неограниченным
-разрешением. Первый откатывается из-за недостатка долей, второй проходит.
-В [таблице газа](gas.tsv) столбец `allowance` показывает разрешение на входе
-по паре из владельца и вызывающего. Порядковый номер отсчитывается от первого
-запроса после создания пула.
+Of the nine `transferFrom` calls, 52 and 53 are executed with unlimited allowance. The first one reverts due to lack of shares, the second passes. In [gas-table](gas.tsv), column `allowance` shows the permission at the input pair from the owner and the caller. The serial number is counted from the first request after the pool is created.
 
-* При прогнозе 100 оба вызова экономят по 127 газа. Семь операций с конечным
-  лимитом дорожают на 4 каждая.
-* При прогнозе 100 000 оба экономят по 115 газа. Три ранних отказа
-  из-за лимита дорожают на 4, остальные четыре операции с конечным лимитом
-  дорожают на 5. При обоих прогнозах цена 48 прочих запросов не меняется.
+* In 100 forecast, both calls save 127 gas, and seven operations with a finite limit go up by 4 each.
+* In 100 000 forecast, both save 115 gas. Three early failures from the limit go up by 4, the other four operations with the final limit go up by 5. Both forecasts the price of 48 other requests does not change.
 
-У каждой из [трёх эталонных сборок](../profiles/competitors.tsv) минимальна
-сумма вызовов своего компилятора в серии `strict`. Fixed с пропуском при
-обоих прогнозах дешевле solc `v92` и Lithe `v22` в каждом вызове. Относительно
-Solar `v91` при прогнозе 100 экономия на двух неограниченных разрешениях
-составляет 45 и 36 газа. Fixed дороже на трёх ранних отказах на 14 газа и
-на одном `quoteX` на 2 газа. При прогнозе 100 000 экономия на двух
-неограниченных разрешениях составляет 56 и 45 газа. Три ранних отказа
-дороже Solar на 3 газа каждый. По общей цене за развёртывание и все запросы
-обе сборки с прогнозом 100 000 уступают Solar `v86` с его 2 822 235 газа.
+Each [three-reference builds](../profiles/competitors.tsv) has a minimum sum of calls to its compiler in the `strict` series. The Fixed skip in both forecasts is cheaper than the solc `v92` and Lithe `v22` in each call. Relative to Solar `v91` in the 100 forecast, the savings on the two unlimited allowances are 45 and 36 gas. Fixed is more expensive on three early failures on 14 gas and on one `quoteX` on 2 gas. In 100 000 forecast, the savings on the two unlimited allowances are 56 and 45 gas. Three early failures are more expensive than the Solar by 3 gases each. At the total cost of deployment and all requests, both builds with the 100 000 forecast are inferior to the Solar `v86` with its 2 822 235 gas.
 
-## Окупаемость
+## Payback
 
-При неизменной средней цене запросов оцениваем затраты для каждого образа
-как `deploy + N × calls / 57`. При равном прогнозе пропуск [становится
-дешевле](payback.tsv) с 436 запросов для прогноза 100 и с 562 для 100 000.
-Это соответственно 8 и 10 целых серий с теми же расходами. Если выбирать
-из всех четырёх образов по этой оценке, минимум до 435 вызовов даёт
-`uniform100`, от 436 до 3 393 — `unlimited100`, с 3 394 — `unlimited100000`.
+At the same average query price, we estimate the costs for each image as `deploy + N × calls / 57`. With an equal forecast, the [becomes cheaper](payback.tsv) pass with 436 requests for 100 forecast and with 562 for 100 000. This is respectively 8 and 10 whole series with the same costs. If you choose from all four images according to this assessment, at least 435 calls give `uniform100`, from 436 to 3 393 - `unlimited100`, from 3 394 - `unlimited100000`.
 
-Это экстраполяция одной серии. Расход зависит от доли разрешений, отказов
-и состояния хранилища. При отсутствии неограниченных разрешений на
-измеренных путях дополнительная ветка не окупается.
+This is an extrapolation of a single series. The cost depends on the percentage of permissions, failures and storage status. In the absence of unlimited allowances on the measured paths, the additional branch does not pay off.
 
-## Воспроизведение
+## Reproduction
 
-Из корня проекта с установленным окружением [основного стенда](../README.md)
-выполните команду
+From the root of the project with the [mainstand](../README.md) environment installed, execute the command
 
 ```sh
 python3 -B bench/share_pool_unlimited.py --check
 ```
 
-[Скрипт](../../../share_pool_unlimited.py) запускает `hence.py certify` для
-двух новых сборок с `--engine fixed --trust native --optimize --skip-unlimited
---allow-constructor-suffix --pair-scope` и равными весами методов.
-На Anvil Cancun он проверяет те же запросы, хеш наблюдаемой истории,
-условия конструктора и статических вызовов. В [манифесте](inputs.json)
-закреплены образы и отчёты. Сертификаты касаются поддержанных прямых
-историй после успешного создания. Разделение ключей проверено для пар
-из этих запросов. Внешние токены заданы через ABI с предпосылками
-о поддержанных дочерних вызовах. Расход газа измеряет Anvil.
+The [Script](../../../share_pool_unlimited.py) runs the `hence.py certify` for two new builds with `--engine fixed --trust native --optimize --skip-unlimited --allow-constructor-suffix --pair-scope` and equal weight methods. On the Anvil Cancun, it checks for the same queries, observed history hash, constructor conditions, and static calls. The [manifesto](inputs.json) contains images and reports. Certificates refer to supported direct histories after successful creation. Key separation is verified for pairs of these queries. External tokens are set via ABI with assumptions about supported child calls. Gas cost measures Anvil.
 
-Цены сборок без пропуска и эталонов читаются из [профилей](../profiles/README.md)
-и [основной серии](../README.md), где приведены команды их пересчёта.
-Режим `--write` обновляет только файлы этой директории.
+Prices for builds without a pass and benchmarks are read from [profile](../profiles/README.md) and [mainline](../README.md), where the commands for counting them are given. `--write` mode only updates the files in this directory.

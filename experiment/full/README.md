@@ -1,73 +1,73 @@
-# Точность Curve 3pool и проверка обменников
+# Curve 3pool accuracy and exchange check
 
-В [Spec.lean](Spec.lean) заданы требования к результату обмена Curve. [Код создания](curve.creation.hex) и [runtime](curve.runtime.hex) собраны с дополнительной проверкой. Успешная проверка гарантирует заданную точность для обеих виртуальных точек. Отдельный [модуль поиска](search.runtime.hex) показывает, как гарантированно получить допустимые точки на EVM в указанной ниже области. **Сквозное доказательство всех методов Curve и Uniswap V1 пока не получено.** Границы доказательств перечислены ниже.
+[Spec.lean](Spec.lean) specifies the exchange result of Curve. The [Creation code](curve.creation.hex) and [runtime](curve.runtime.hex) are assembled with additional verification. Successful verification ensures accuracy for both virtual points. A separate [searcher](search.runtime.hex) shows how it is guaranteed to get valid points on EVM in the area below. **End-to-end proof of all Curve and Uniswap V1 methods has not yet been obtained.** The boundaries of proof are listed below.
 
-## Что именно приближаем
+## What exactly are we approaching?
 
-Берём фактически полученное количество входного токена. Приводим все резервы к 18 десятичным знакам. Для каждой из шести пар фиксируем входную координату `x` и оставшийся резерв `z`. В выходной координате ищем неотрицательный вещественный корень `r` при общем положительном целом `D`. При `a = 3A` уравнение и допуск имеют вид
+Take the actual amount of input token. We bring all reserves to 18 decimal places. For each of the six pairs, we fix the input coordinate `x` and the remaining reserve `z`. In the output coordinate, we look for the non-negative real root `r` with the overall positive whole `D`. For `a = 3A`, the equation and tolerance are
 
 ```text
 27 x r z · (a · (x + r + z) + D − a · D) = D⁴
 |y − r| ≤ 4 + |r| / 10¹⁸
 ```
 
-Требование действует дважды. Сначала берём исходные `x, y, z`. Затем увеличиваем `x` на нормализованный вход и заменяем `y` виртуальным остатком `v`, сохраняя `D` и `z`. Из `gross + v + 1 = y` получаем сумму до комиссии. Единица округления учитывается отдельно. Фактический резерв после комиссии и виртуальная точка различаются. Уравнения выплат и долей импортируются из [Curve3Pool.lean](../Curve3Pool.lean).
+The requirement is valid twice. We'll take the original `x, y, z` first. Then enlarge `x` by normalized input and replace `y` with virtual `v` remainder, keeping `D` and `z`. From `gross + v + 1 = y` we get the amount before the fee. The unit of rounding shall be counted separately. The actual reserve after the fee and the virtual point are different. Payment and share equations are imported from [Curve3Pool.lean](../Curve3Pool.lean).
 
-Одна нормализованная единица равна 10⁻¹⁸ токена. При `r = 10²⁴`, то есть миллионе токенов, допуск составляет 1 000 004 таких единицы или 0,000000000001000004 токена. У USDC и USDT наименьшая выплата равна 10⁻⁶ токена. Для DAI это 10⁻¹⁸. Допуск относится к координате резерва, поэтому относительная ошибка очень маленькой выплаты может быть больше 10⁻¹⁸.
+One normalized unit is equal to 10⁻¹⁸ token. With `r = 10²⁴`, that is, a million tokens, the tolerance is 1 000 004 of such units or 0.000000000001000004 of the token. USDC and USDT have the lowest payout equal to 10⁻⁶ tokens. For the DAI, it's 10⁻¹⁸. The tolerance refers to the reserve coordinate, so the relative error of a very small payout may be greater than 10⁻¹⁸.
 
-[Теоремы fillEstimate и quoteEstimate](Error.lean) связывают выплату и котировку с корнями до и после обмена. Для этого достаточно условий DSL и допустимой комиссии. Для итерационного алгоритма есть также [отдельное доказательство twoRoots](Payout.lean). Если `u` равно числу нормализованных единиц в минимальной единице выходного токена, то для выплаты выполняется
+[Theorems fillEstimate and quoteEstimate](Error.lean) relates the payout and quote to the roots before and after the exchange. For this, the conditions of DSL and the permissible fee are sufficient. For an iterative algorithm, there is also [separate proof of twoRoots](Payout.lean). If `u` is equal to the number of normalized units in the minimum unit of the output token, then the payment is executed.
 
 ```text
 |paid · u − (1 − fee / 10¹⁰) · (r − s)| ≤ u + 9 + (r + s) / 10¹⁸
 ```
 
-Здесь `u = 1` для DAI и `10¹²` для USDC и USDT. Девять единиц складываются из двух абсолютных допусков и единицы округления. Такая же граница действует для котировки, хотя порядок округления комиссии отличается. `returnedEstimate` применяет её к успешному возврату при предпосылках `totalQuote`. В [Settlement.lean](Settlement.lean) отдельно доказано `paid ≤ quote ≤ paid + 1` для одного расчёта в минимальных единицах выходного токена.
+Here `u = 1` for DAI and `10¹²` for USDC and USDT. Nine units are composed of two absolute tolerances and a rounding unit. The same boundary applies to the quotation, although the order of rounding the fee is different. `returnedEstimate` applies it to a successful return under `totalQuote`'s premises. In [Settlement.lean](Settlement.lean), `paid ≤ quote ≤ paid + 1` is separately proven for a single settlement in the minimum units of the output token.
 
-Границу можно вычислить до обмена, зная исходный выходной резерв `y`. В [Budget.lean](Budget.lean) для тех же `D` и `v` доказана оценка `u + 9 + (2y + 7)/(10¹⁸ − 1)`. Для резерва до миллиона токенов ошибка выплаты и котировки относительно идеальной суммы после комиссии меньше `u + 2 000 010` нормализованных единиц. Это меньше 0,000000000002000011 DAI или 0,000001000002000010 USDC. В оценке сравниваются корни при одном принятом `D`. Из неё не следует эквивалентность другому алгоритму выбора `D`.
+The boundary can be calculated before the exchange, knowing the original output reserve `y`. In [Budget.lean](Budget.lean) for the same `D` and `v` proved the evaluation of `u + 9 + (2y + 7)/(10¹⁸ − 1)`. For a reserve of up to a million tokens, the payout error and quote relative to the ideal amount after the fee is less than `u + 2 000 010` normalized units. This is less than 0.000000000002000011 DAI or 0.000001000002000010 USDC. The evaluation compares the roots with one accepted `D`. It does not imply equivalence to another `D` selection algorithm.
 
-## Как проверка работает в EVM
+## How Testing Works in EVM
 
-[Сборщик](build.py) меняет выход `get_y` на PC 7190. Для `get_dy`, `get_dy_underlying` и `exchange` на этом пути выполняется один общий блок. Он вычисляет `R = 4 + floor(y / 2⁶⁰)` для каждой проверяемой координаты и проверяет знаки многочлена на концах отрезка от `max(0, y − R)` до `y + R`. Вещественные корни и дробная арифметика в EVM не нужны.
+[Builder.](build.py) changes the output of `get_y` to PC 7190. For `get_dy`, `get_dy_underlying`, and `exchange`, one common block is executed along the way. It calculates `R = 4 + floor(y / 2⁶⁰)` for each coordinate being checked and checks the polynomial signs at the ends of the segment from `max(0, y − R)` to `y + R`. No material roots or fractional arithmetic are needed in EVM.
 
-- [Precision.lean](Precision.lean) доказывает, что прохождение проверки влечёт существование корня в требуемом допуске. В [Acceptance.lean](Acceptance.lean) доказано достаточное условие прохождения для обеих точек, если `|y − r| ≤ 3 + r / (2 · 10¹⁸)` и выполнены ограничения на диапазон. Между двумя оценками возможны отказы.
-- [Wide.lean](Wide.lean), [Guard.lean](Guard.lean) и [Bounds.lean](Bounds.lean) проверяют сравнение 512-битных произведений с помощью `MULMOD`. Для него требуются `0 < D < 2¹⁰⁸`, `3A < 2²⁴` и все проверяемые нормализованные координаты, включая увеличенный входной резерв и `v`, меньше 2¹⁰⁸. Это около 324,5 трлн токенов. Блок отклоняет значения вне диапазона. Предшествующая арифметика исходного пула может завершиться раньше.
-- [Program.lean](Program.lean), [Bytes.lean](Bytes.lean) и [Artifact.lean](Artifact.lean) связывают эти утверждения с байтами. `executed` для любой памяти и стека доказывает результат выполнения 454 байтов проверки. `linked` сверяет полный runtime, декодирование, адрес отказа и участок кода создания. В [CurveProtocol.lean](CurveProtocol.lean) теорема `anySolver` не требует заранее доказывать точность кандидатов `D` и `v`.
-- [Return.lean](Return.lean), [Quote.lean](Quote.lean), [Link.lean](Link.lean) и [Path.lean](Path.lean) связывают выход цикла с возвратом котировки. Теорема `totalQuote` охватывает произвольные `D, v` и все разные `i, j` от PC 7190 при `QuoteFrame`, сохранённом стеке и допустимой комиссии. Если проверка проходит и `v + 1 ≤ y`, ответ удовлетворяет `quote`. Иначе доказан откат.
-- [Settlement.lean](Settlement.lean) доказывает `fill`, неизменность числа долей и сохранение состояния при отказе для последовательностей математических операций обмена и чтения. Успех внешней выплаты здесь задаётся булевым входом.
+- [Precision.lean](Precision.lean) proves that passing the test entails the existence of a root in the required tolerance. In [Acceptance.lean](Acceptance.lean), a sufficient pass condition is proved for both points if `|y − r| ≤ 3 + r / (2 · 10¹⁸)` and the range limits are met. Between the two assessments, there may be failures.
+- [Wide.lean](Wide.lean), [Guard.lean](Guard.lean), and [Bounds.lean](Bounds.lean) check the comparison of 512-bit works with `MULMOD`. It requires `0 < D < 2¹⁰⁸`, `3A < 2²⁴` and all validated normalized coordinates, including increased input reserve and `v`, less than 2¹⁰⁸. That’s about 324,5 trillion tokens. The block rejects values outside the range. The previous arithmetic of the initial pool may be completed earlier.
+- [Program.lean](Program.lean), [Bytes.lean](Bytes.lean), and [Artifact.lean](Artifact.lean) associate these statements with bytes. `executed` for any memory and stack proves the result of 454 bytes of verification. `linked` verifies the full runtime, decoding, fault address, and creation code portion. In [CurveProtocol.lean](CurveProtocol.lean), `anySolver`’s theorem does not require proof of the accuracy of `D` and `v`.
+- [Return.lean](Return.lean), [Quote.lean](Quote.lean), [Link.lean](Link.lean), and [Path.lean](Path.lean) link the output of the cycle to the return of the quote. The `totalQuote` theorem covers arbitrary `D, v` and all different `i, j`s from PC 7190 at `QuoteFrame`, stored stack and allowable fee. If `v + 1 ≤ y` passes the test, the answer will satisfy `quote`. Otherwise proven revert.
+- [Settlement.lean](Settlement.lean) proves `fill`, that the number of shares is fixed, and that the failure state is maintained for the sequences of mathematical exchange and reading operations, and the success of the external payment is determined by the Boolean input.
 
-## Как калибровали допуск
+## How the tolerance was calibrated
 
-[Наблюдения Anvil](quote.json) получены [после развёртывания и обычного первого взноса](observe.py) при `A = 2000`. Числа в таблице округлены вверх до миллионной доли нормализованной единицы. Ошибки вычислены с целочисленным квадратным корнем и проверкой знаков на концах интервала. В JSON поля `errorMicroUnits` и `maxErrorMicroUnits` хранят эти величины, умноженные на 10⁶.
+[Observations Anvil](quote.json) obtained [post-deployment and the usual first installment](observe.py) at `A = 2000`. The numbers in the table are rounded up to a millionth of a normalized unit. Errors are calculated with an integer square root and check signs at the ends of the interval. In JSON, the fields `errorMicroUnits` and `maxErrorMicroUnits` store these values multiplied by 10⁶.
 
-| Резервы в целых токенах DAI, USDC, USDT | Вход USDC → DAI | До | После | Итог |
+| Reserves in whole tokens DAI, USDC, USDT | Entry USDC → DAI | Do. | After | Outcome |
 |---|---:|---:|---:|---|
-| 1 000 000, 1 000 000, 1 000 000 | 9 190 | 0 | 1,000005 | Совпало с оригиналом |
-| 1 000 467, 1 000 000, 1 000 000 | 11 994 | 0,885060 | 1,000076 | Совпало с оригиналом |
-| 1 000 000, 100 000, 1 | 10 000 | 8,957713 | 0,926589 | Совпало с оригиналом |
-| 1, 100 000, 0,000001 | 10 000 | 0,088466 | 7,269345 | Откат в новой версии |
+| 1 000 000, 1 000 000, 1 000 000 | 9 190 | 0 | 1,000005 | Coincided with the original. |
+| 1 000 467, 1 000 000, 1 000 000 | 11 994 | 0,885060 | 1,000076 | Coincided with the original. |
+| 1 000 000, 100 000, 1 | 10 000 | 8,957713 | 0,926589 | Coincided with the original. |
+| 1, 100 000, 0,000001 | 10 000 | 0,088466 | 7,269345 | revert in the new version |
 
-В [Relative.lean](Relative.lean) для третьей строки Lean доказал ошибку между 8 и 9 для фактически вычисленного `D`. Одного абсолютного допуска 4 здесь мало. В [Reject.lean](Reject.lean) доказано, что в последней строке при вычисленном `D` конечная точка вне допуска, хотя величины укладываются в разрядность. Предыдущая сборка возвращает `173633081791397513`, новая отклоняет котировку. Откат `exchange` и неизменность наблюдаемого состояния подтверждены на Anvil. Это **изменение поведения**. Вывод об отсутствии других подходящих `D` из этого примера не следует.
+In [Relative.lean](Relative.lean), for the third line, Lean proved an error between 8 and 9 for the actually calculated `D`. One absolute tolerance of 4 is not enough. In [Reject.lean](Reject.lean), it is proved that in the last row, when `D` is calculated, the endpoint is out of tolerance, although the values are included in the bit value. The previous build returns the `173633081791397513`, the new one rejects the quote. Revert `exchange` and the observable state are confirmed on Anvil. It's **change**. The conclusion that there are no other suitable `D` from this example does not follow.
 
-[Examples.lean](Examples.lean) связывает результат от PC 0 в первых двух случаях с `price` и `quote`. Ещё 186 котировок на пяти конфигурациях резервов по шести направлениям совпали с расчётом на целых числах произвольной длины. Максимальная ошибка координаты на этой отдельной выборке не превысила 0,974338. В Lean `allPairs` проверяет отдельную сетку из 72 примеров. Эти выборки не дают универсальной гарантии сходимости.
+[Examples.lean](Examples.lean) associates the result from PC 0 in the first two cases with `price` and `quote`. Another 186 quotes on five reserve configurations in six directions coincided with the calculation of integers of arbitrary length. The maximum coordinate error in this individual sample did not exceed 0.974338. In Lean, `allPairs` checks a separate grid of 72 examples. These samples do not provide a universal guarantee of convergence.
 
-## Достижимость допуска на EVM
+## Achievability of tolerance on EVM
 
-Есть и конструктивное доказательство. [Второй алгоритм](Search.lean) дважды делит целочисленный интервал пополам. За 108 шагов он выбирает `D` между 0 и 2¹⁰⁸, затем за 108 шагов находит виртуальный остаток `v` между 0 и `y`. Для второй точки корень заключён между `v` и `v+1`. Для первой нужно учесть округление `D`. Множитель 4 в достаточном условии `4y ≤ R(y) · (D+1)` возникает при оценке разницы четвёртых степеней соседних чисел. Этим объясняется выбор `R(y) = 4 + floor(y / 2⁶⁰)`. Оптимальность констант не доказана.
+There is also constructive proof. [Second algorithm](Search.lean) divides the integer interval twice. For 108 steps, he selects `D` between 0 and 2¹⁰⁸, then for 108 steps he finds the virtual remainder of `v` between 0 and `y`. For the second point, the root is between `v` and `v+1`. For the first, you need to take into account the rounding of `D`. The multiplier 4 in sufficient condition `4y ≤ R(y) · (D+1)` arises when estimating the difference of the fourth powers of neighboring numbers. This explains the choice of `R(y) = 4 + floor(y / 2⁶⁰)`. Optimality of constants has not been proven.
 
-В [Reachable.lean](Reachable.lean) теоремы `oneToken` и `complete` гарантируют подходящие `D` и `v` сразу для всех входов следующего класса.
+In [Reachable.lean](Reachable.lean), theorems `oneToken` and `complete` guarantee suitable `D` and `v` for all inputs of the next class.
 
-- Входной и третий резерв содержат хотя бы по одному целому токену. Для выходного достаточно положительного остатка. В нормализованных единицах каждый из трёх резервов строго меньше 2¹⁰⁸/3, то есть примерно 108 трлн токенов.
-- Входной резерв после поступления не уменьшается и остаётся строго ниже 2¹⁰⁸. Усиление удовлетворяет `0 < 3A < 2²⁴`.
+- Input and third reserves contain at least one whole token. A positive balance is enough for the weekend. In normalized units, each of the three reserves is strictly less than 2¹⁰⁸/3, that is, about 108 trillion tokens.
+- The input reserve does not decrease after intake and remains strictly below 2¹⁰⁸. The gain satisfies `0 < 3A < 2²⁴`.
 
-Это достаточное условие для доказательства. У самого пула нет такого минимума. Теорема `reserveProduct` ослабляет требование к двум резервам до `min(y, 4·2⁶⁰)² ≤ 27xz`. Более общая область `Domain` допускает другие резервы, если существует подходящая нижняя граница `b` для `D`. Для примера с 1 DAI, 100 000 USDC и 0,000001 USDT [теорема extreme](Solution.lean) доказывает это при `b = 10¹⁸`. Выбор `D = 200521962036052966565` даёт котировку `173633081791397506`, на 7 минимальных единиц DAI меньше исторической. Допуск остаётся тем же.
+This is a sufficient condition for proof. The pool itself doesn't have that minimum. Theorem `reserveProduct` weakens the requirement for two reserves to `min(y, 4·2⁶⁰)² ≤ 27xz`. A more general area of `Domain` allows for other reserves if there is a suitable lower bound of `b` for `D`. For example, 1 DAI, 100 000 USDC, and 0.000001 USDT [extremeorem](Solution.lean) prove this at `b = 10¹⁸`. The choice of `D = 200521962036052966565` gives the quotation of `173633081791397506`, 7 minimum units of DAI less than the historical one. The clearance remains the same.
 
-[Модуль на 366 байт](search.runtime.hex) принимает пять слов `3A, x, y, z, x + dx` и возвращает два слова `D, v`. Порядок координат задаёт [привязка args](Solution.lean). [SearchVM.lean](SearchVM.lean) и [SearchLoop.lean](SearchLoop.lean) проверяют переходы, вычисления и обе петли по байтам. [SearchEntry.lean](SearchEntry.lean) и [SearchProof.lean](SearchProof.lean) связывают их с PC 0 и возвратом. `badABI` доказывает откат при неправильной длине, приложенном ETH и выходе слов за разрядность. `fromPC0` доказывает получение допустимой пары за 22 657 шагов модели при выполнении `Domain`. Сам модуль проверяет формат и разрядность. Для входов вне `Domain` с корректным форматом гарантия точности отсутствует.
+[366 byte module](search.runtime.hex) takes the five words `3A, x, y, z, x + dx` and returns the two words `D, v`. The coordinate order is [binding](Solution.lean). [SearchVM.lean](SearchVM.lean) and [SearchLoop.lean](SearchLoop.lean) check transitions, calculations and both loops bytes. [SearchEntry.lean](SearchEntry.lean) and [SearchProof.lean](SearchProof.lean) associate them with PC 0 and return. `badABI` proves revert when the wrong length is attached to ETH and the word is out of bit. `fromPC0` proves that the 22 657 steps of the model are a valid pair when `Domain` is executed. The module itself checks the format and bit. For inputs outside `Domain` with the correct format, there is no guarantee of accuracy.
 
-В [Solution.lean](Solution.lean) `solves` и `realizable` связывают возвращённую пару с `price`, `quote` и существованием допустимого состояния `fill` при достижении минимальной выплаты. Сам модуль только вычисляет числа. На [восьми вызовах Anvil](search.json) вычисления стоили 73 923–74 697 газа без базовой стоимости транзакции и calldata. Это самостоятельный эксперимент. Он не добавляет газ в приведённую ниже таблицу и не вызывается автоматически при отказе основной сборки. Поэтому на экстремальном примере основная сборка по-прежнему откатывается.
+In [Solution.lean](Solution.lean), `solves` and `realizable` associate the returned pair with `price`, `quote` and the existence of an acceptable state `fill` when the minimum payout is reached. The module itself only calculates the numbers. On [eight Anvil calls](search.json), the calculations cost 73 923–74 697 gas without the base transaction cost and calldata. It's a stand-alone experiment. It does not add gas to the table below and is not called automatically when the main assembly fails. Therefore, in an extreme example, the main assembly still reverts.
 
-### Сравнение с точной кривой
+### Comparison with the exact curve
 
-Для двоичного поиска можно устранить погрешность в самой точке отсчёта. В [Ideal.lean](Ideal.lean) теорема `idealFromBytes` берёт фактические входные слова и пару `d, v`, возвращённую байткодом. Существуют вещественные `D` и `s`, для которых **исходные резервы** и резервы после обмена лежат точно на одной поверхности до вычета комиссии. Доказано
+For binary search, you can eliminate the error at the very point of reference. In [Ideal.lean](Ideal.lean), theorem `idealFromBytes` takes the actual input words and the `d, v` pair returned bytecode. There are real `D` and `s`, for which **reserve** and reserves after exchange lie exactly on the same surface until the fee is deducted. Proved.
 
 ```text
 d ≤ D ≤ d + 1
@@ -76,39 +76,39 @@ v ≤ s ≤ min(y, v + 1 + R(y))
 |amount · u − (1 − fee / 10¹⁰) · (y − s)| ≤ u + R(y)
 ```
 
-Здесь `F` задаётся уравнением 3pool в начале документа. Теорема `uniqueIdeal` доказывает единственность положительного `D` и неотрицательного `s` для этих резервов. Оценка действует для котировки и выплаты при применении соответствующих формул к `y − v − 1`. При резерве до миллиона токенов `millionExact` даёт `R(y) ≤ 867 365`. Ошибка составляет максимум 0,000000000000867366 DAI или 0,000001000000867365 USDC. Эта более строгая оценка зависит от способа выбора `d` и `v` в отдельном модуле. Для основной сборки с методом Ньютона действует приведённая выше условная оценка при одном принятом целом `D`.
+`F` is defined by the 3pool equation at the beginning of the document. Theorem `uniqueIdeal` proves the uniqueness of positive `D` and non-negative `s` for these reserves. The valuation is valid for quotation and payment when applying the corresponding formulas to `y − v − 1`. With a reserve of up to a million tokens, `millionExact` gives `R(y) ≤ 867 365`. The error is 0.000000000000867366 DAI or 0.000001000000867365 USDC. This more stringent assessment depends on how `d` and `v` are selected in a separate module. For the basic assembly with the Newton method, the above conditional estimate applies for one accepted whole `D`.
 
-В [восьми измерениях](search.json) к возвращённым числам отдельно применили формулу выплаты для 18 знаков и комиссии 0,04%. Для сравнения [скрипт](search.py) заключает вещественные корни в интервалы на сетке с шагом 2⁻¹⁹² нормализованной единицы. Верхняя оценка ошибки, округлённая вверх до миллионной доли единицы, записана в `idealErrorMicroUnits`. Во всех восьми случаях она не превысила 2,842409 нормализованной единицы, в том числе 0,157430 в примере с отказом основной сборки. Это наблюдения на выбранных входах.
+In [eight-dimensional](search.json), the payout formula for 18 characters and the fee of 0.04% were separately applied to the returned numbers. For comparison, [script](search.py) encloses real roots in grid intervals in increments of 2⁻¹⁹² of the normalized unit. The top error score, rounded up to a millionth of a unit, is recorded in `idealErrorMicroUnits`. In all eight cases, it did not exceed 2,842409 normalized units, including 0,157430 in the example with the failure of the main assembly. These are observations at selected entry points.
 
-## Покрытие и ограничения
+## Coverage and limitations
 
-Для [конструктора 3pool](Constructor.lean) теорема [installed](Init.lean) связывает запуск от PC 0 с проверками аргументов, хранилищем и возвратом всех 19 641 байта нового runtime либо откатом. Начальное хранилище пусто, аргументы заданы восемью словами ABI. Для `CODECOPY` используется специальная семантика копирования этих слов и возврата среза кода создания. Проверки конструктора повторяют исходный контракт и сами по себе не гарантируют допустимость комиссии и усиления.
+For [3pool constructor](Constructor.lean), the [installed](Init.lean) theorem links running from PC 0 to validating arguments, storing and returning all 19 641 bytes of a new runtime or revert. The initial vault is empty, the arguments are set with eight ABI words. For `CODECOPY`, a special semantics is used to copy these words and return a slice of the creation code. Constructor checks repeat the original contract and do not in themselves guarantee the admissibility of fee and amplification.
 
-**Curve.** [Dispatch.lean](Dispatch.lean) проверяет классификацию вызовов всех 38 методов по обновлённому образу и переносит прежние доказательства для 22 тел. См. [список обязательств предыдущей сборки](../ir/README.md). Для остальных 16 пока нет общего доказательства от PC 0 до результата. В частности, для произвольного входа не выведены предпосылки `QuoteFrame` из состояния пула и калькуляции до PC 7190. Для `exchange` ещё нужны соответствие реальных вызовов токенов и изменений хранилища отношению `fill`, события и все ветви отказа. Ввод и вывод ликвидности также требуют сквозного доказательства. Воспроизведение четырёх конкретных запросов от PC 0 в модели `IR.View` не закрывает эти обязательства.
+**Curve.** [Dispatch.lean](Dispatch.lean) checks the classification of calls of all 38 methods on the updated image and transfers the previous proof for 22 bodies. See [list of obligations of the previous assembly](../ir/README.md). For the rest of the 16, there is no overall proof from PC 0 to the result. In particular, for arbitrary input, the `QuoteFrame` preconditions are not derived from the pool state and calculation to PC 7190. For `exchange`, you still need to match real token calls and vault changes to the `fill` ratio, events, and all failure branches. Input and withdrawal of liquidity also require end-to-end proof. Playing four specific PC 0 queries in the `IR.View` does not cover these obligations.
 
-**Uniswap V1.** Использован [прежний runtime](../ir/uniswap.runtime.hex). [Interface.lean](Interface.lean), [Total.lean](Total.lean) и [V1.lean](V1.lean) связывают 34 метода и пустой вызов с таблицей операций. `protocolAtPC0` доказывает результат исполнения в модели AMM для любого входа и отсутствие `unsupported` во всех продолжениях. Условия на математические эффекты отдельных операций указаны в `obligation`. Они включают допущения о внешних переводах, финансировании и размещении LP-балансов. [History.lean](History.lean) сопоставляет истории исполнения с деревом ответов `reaction`, включая вложенные вызовы, откат, статический режим и отдельный исход исчерпания лимита шагов. Внешние программы должны иметь полные деревья ответов. Синхронные чтения используют оракул. Экономические инварианты при произвольных обратных вызовах, согласованность цен при чтении во время обмена и межконтрактный порядок событий остаются за пределами этих теорем.
+**Uniswap V1.** Used by [runtime](../ir/uniswap.runtime.hex). [Interface.lean](Interface.lean), [Total.lean](Total.lean), and [V1.lean](V1.lean) associate the 34 method and empty call with the operations table. `protocolAtPC0` proves the performance result in the AMM model for any input and the absence of `unsupported` in all extensions. The conditions for the mathematical effects of individual operations are given in `obligation`. These include assumptions about external transfers, financing, and placement of LP balance sheets. [History.lean](History.lean) matches execution histories with the `reaction` response tree, including nested calls, revert, static mode, and a separate step limit exhaustion outcome. External programs must have complete answer trees. Synchronous reads use an oracle. Economic invariants in arbitrary callbacks, price consistency in reading during an exchange, and intercontract order of events remain outside these theorems.
 
-Обе модели предполагают достаточный газ и используют собственную семантику части EVM с памятью из выровненных слов. Газ, лимит стека, эквивалентность интерпретаторов консенсусной EVM и корректность произвольного генератора байткода не доказаны. Изменения байтов требуют новой проверки. Название папки отражает цель эксперимента.
+Both models assume sufficient gas and use the EVM’s own part semantics with aligned word memory. Gas, stack limit, the equivalence of consensus EVM interpreters and the correctness of an arbitrary bytecode generator have not been proven. Changes to bytes require a new check. The folder name reflects the purpose of the experiment.
 
-## Измерения и запуск
+## Measurement and launch
 
-Газ получен из квитанций Anvil Cancun. В [34 вызовах Curve](curve.gas.json) сравнивались результаты и наблюдаемое состояние, включая четыре ожидаемых отката. В [основной серии V1](../ir/uniswap.gas.json) 23 вызова. Дополнительные эксперименты с точностью в таблицу не входят.
+The gas is derived from Anvil Cancun receipts. [34 Curve calls](curve.gas.json) compared results and observed state, including four expected reverts. [main series V1](../ir/uniswap.gas.json) 23 calls. Additional experiments with accuracy are not included in the table.
 
-| Версия | Runtime, байт | Развёртывание | Успешные вызовы | Все вызовы |
+| Version. | Runtime, byte | Deployment | Successful calls | All calls |
 |---|---:|---:|---:|---:|
-| 3pool, историческая | 21 199 | 4 853 946 | 2 418 528 | 2 632 674 |
-| 3pool, прежняя IR | 19 173 | 4 422 487 | 2 322 194 | 2 486 460 |
-| 3pool, проверка двух точек | 19 641 | 4 523 708 | 2 331 483 | 2 497 076 |
-| V1, историческая | 12 440 | 2 734 471 | 1 618 712 | 1 618 712 |
-| V1, текущая | 4 568 | 1 037 337 | 1 557 698 | 1 557 698 |
+| 3pool, historical | 21 199 | 4 853 946 | 2 418 528 | 2 632 674 |
+| 3pool, former IR | 19 173 | 4 422 487 | 2 322 194 | 2 486 460 |
+| 3pool, two-point check | 19 641 | 4 523 708 | 2 331 483 | 2 497 076 |
+| V1, historical | 12 440 | 2 734 471 | 1 618 712 | 1 618 712 |
+| V1, current | 4 568 | 1 037 337 | 1 557 698 | 1 557 698 |
 
-Проверка добавила 468 байт и по 1 327 газа на восьми вызовах, включая один откат по минимальной выплате. Для остальных 26 разница с предыдущей сборкой нулевая. Снижение относительно исторического 3pool по сумме успешных вызовов составило 3,60%. Это результат на конкретной нагрузке.
+Verification added 468 bytes and 1 327 gas on eight calls, including one revert at the minimum payout. For the rest of the 26, the difference from the previous build is zero. The decrease in the number of successful calls compared to the historical 3pool was 3,60%. This is a result on a specific load.
 
-Запуск из корня проекта с [зависимостями эксперимента](../README.md) выполняется так
+Starting from the root of the project with [experimentation](../README.md) is done like this.
 
 ```sh
 cd experiment
 ./full/verify.sh
 ```
 
-Если зависимости IR уже пересобраны и актуальны, доступен `./full/verify.sh --reuse-ir`. Скрипт заново собирает Curve с проверкой, выполняет замеры и компилирует все файлы Lean в этой папке. [Аудит](../amm/audit.py) через `#print axioms` допускает только `propext`, `Classical.choice` и `Quot.sound` в зависимостях публичных теорем. В этой версии проверены зависимости 157 публичных теорем из 36 файлов Lean. Успех скрипта относится к перечисленным утверждениям.
+If IR dependencies are already reassembled and current, `./full/verify.sh --reuse-ir` is available. The script reassembles Curve with verification, performs measurements, and compiles all Lean files in that folder. [Audit.](../amm/audit.py) via `#print axioms` allows only `propext`, `Classical.choice`, and `Quot.sound` in the dependencies of public theorems. In this version, 157 public theorems dependencies from 36 Lean files are tested. The success of the script refers to the listed statements.

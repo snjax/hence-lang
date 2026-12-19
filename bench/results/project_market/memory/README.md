@@ -1,32 +1,14 @@
-# Размер памяти при работе с парой адресов
+# Memory size when working with a pair of addresses
 
-[MarketMemory](../../../../examples/fixed/MarketMemory.json) включает
-`"optimization": "auto-memory"`. Это профиль [Guard](../guard/README.md)
-с новой оптимизацией токена. [MarketMemoryTopic](../../../../examples/fixed/MarketMemoryTopic.json)
-включает тот же приём в более компактной раскладке через `providers.sizeKeys`.
-Прогноз учитывает вызовы первой истории, включая вложенные. Во второй
-истории используются те же байты. Обе истории были доступны при разработке.
+[MarketMemory](../../../../examples/fixed/MarketMemory.json) includes `"optimization": "auto-memory"`. This is an [Guard](../guard/README.md) profile with a new token optimization. The [MarketMemoryTopic](../../../../examples/fixed/MarketMemoryTopic.json) includes the same reception in a more compact layout through the `providers.sizeKeys`. The forecast takes into account the calls of the first history, including the invested ones. The second history uses the same bytes. Both histories were available during development.
 
-Компилятор использует тот факт, что два слова ключа записываются подряд
-с нулевого смещения. После первого MSTORE инструкция MSIZE даёт 32
-для записи второго адреса, после второго даёт 64 для KECCAK256.
-Из того же числа получается метка ключа `64 << 155 = 1 << 161`.
-При записи события MSIZE возвращает 64 после хеширования и 0 в ветке
-без хеширования, в том числе при нулевом переводе с пропуском списания.
-Поэтому один и тот же код подходит для общего конца двух путей.
-В особо частых методах оптимизатор по-прежнему может выбрать PUSH21
-с готовой меткой вместо сдвига. При оценке этого выбора он учитывает,
-что MSIZE со сдвигом стоит 8 газа и занимает 4 байта.
+The compiler uses the fact that two words of the key are written in a row from zero bias. After the first MSTORE, the MSIZE instruction gives 32 to write the second address, after the second gives 64 to KECCAK256. From the same number, the `64 << 155 = 1 << 161` key tag is obtained. When recording an event, MSIZE returns 64 after hashing and 0 in the hashless branch, including zero translation with a debit skip. Therefore, the same code is suitable for the common end of the two paths. In particularly frequent methods, the optimizer can still choose an PUSH21 with a ready-made tag instead of a shift. When evaluating this choice, he takes into account that the shifted MSIZE costs 8 gas and takes 4 bytes.
 
-Lean проверяет байт 0x59 и получает размер из записанных в память слов.
-Проверяются также предельная глубина стека и цена инструкции в 2 газа.
-Для чтения разрешается только проверенный набор операций. В тесте на
-SharePool и Tickets подмена сдвига 155 на 154 приводит к отказу проверки
-соответствия DSL, даже когда весь остальной код хеширования прежний.
+The Lean checks the 0x59 byte and gets the size from the words recorded in memory. The maximum depth of the stack and the price of the instruction in 2 gases are also checked. Only a verified set of operations is allowed for reading. In the SharePool and Tickets test, swapping the 155 shift to 154 results in a failure to verify DSL compliance, even when all other hash code is the same.
 
 ## Cancun
 
-| Образ | Deploy четырёх ролей | Вызовы 1 | Сумма 1 | Вызовы 2 | Сумма 2 |
+| Image | Deploy's four-star roles | Calls 1 | Amount 1 | Calls 2 | Amount 2 |
 |---|---:|---:|---:|---:|---:|
 | MarketGuardTopic | 897893 | 2832657 | 3730550 | 5387411 | 6285304 |
 | MarketMemoryTopic | 895943 | 2832490 | 3728433 | 5387158 | 6283101 |
@@ -36,45 +18,24 @@ SharePool и Tickets подмена сдвига 155 на 154 приводит �
 | solc m29-t53 | 1549830 | 2869059 | 4418889 | 5471677 | 7021507 |
 | Lithe m01-t01 | 1144345 | 2867241 | 4011586 | 5486162 | 6630507 |
 
-В каждой паре Fixed байты клиента совпадают, код токена сократился с 438
-до 435 байт. Три развёртывания токена сэкономили по 650 газа. Новая
-раскладка сократила расход для 41 из 63 квитанций первой серии и 56 из
-117 второй. Остальные квитанции не изменились. Сумма вызовов стала
-меньше на 166 и 252 газа в Memory и на 167 и 253 в MemoryTopic.
-Сравнить [Memory](gas.tsv), [Memory во второй серии](../holdout/memory/gas.tsv),
-[MemoryTopic](../memory-topic/gas.tsv) и
-[MemoryTopic во второй серии](../holdout/memory-topic/gas.tsv).
+In each Fixed pair, the client’s bytes match, the token code has shrunk from 438 to 435 bytes. Three deployments of the token saved 650 gas. The new layout cut costs for the 41 of the 63 receipts of the first series and the 56 of the 117 of the second. The rest of the receipts haven't changed. The sum of calls was reduced by 166 and 252 gas in Memory and 167 and 253 in MemoryTopic. Compare [Memory](gas.tsv), [Memory in the second series](../holdout/memory/gas.tsv), [MemoryTopic](../memory-topic/gas.tsv) and [MemoryTopic in the second series](../holdout/memory-topic/gas.tsv).
 
-### Где ещё дороже Solar
+### Where is the Solar more expensive?
 
-Для каждой пары из [базового сравнения](../entry/README.md) взяты
-одинаковые образы компилятора в [первой](../frontier/receipts.tsv) и
-[второй](../holdout/gas.tsv) серии. В колонках разницы положительное число
-означает дополнительный расход на один прямой вызов.
+For each pair of [baseline](../entry/README.md), the same compiler images are taken in the [first](../frontier/receipts.tsv) and [second](../holdout/gas.tsv) series. In the difference columns, a positive number means an additional expense per direct call.
 
-| Метод | Вызовы 1 и 2 | Memory минус Guard | Memory минус Solar m08-t13 | Из них поиск метода |
+| Method | Calls 1 and 2 | Memory minus Guard | Memory minus Solar m08-t13 | Of these, the search for a method |
 |---|---:|---:|---:|---:|
-| approve | 10 и 8 | −4 | +58 | +43 |
-| allowance | 2 и 2 | −3 | +27 | +22 |
-| transfer | 4 и 3 | −1 | +13 | 0 |
-| totalShares у клиента | 2 и 0 | 0 | +3 | +13 |
+| approve | 10 and 8 | −4 | +58 | +43 |
+| allowance | 2 and 2 | −3 | +27 | +22 |
+| transfer | 4 and 3 | −1 | +13 | 0 |
+| TotalShares from the client | 2 and 0 | 0 | +3 | +13 |
 
-[Трассировка](routing.tsv) подтвердила ту же стоимость поиска метода, что в
-[Entry](../entry/routing.tsv). Порядок сравнений учитывает вложенные вызовы.
-В первой серии из 130 обращений к токену 69 пришлись на `balanceOf`
-и 27 на `transferFrom`. Для них поиск дешевле Solar соответственно на 22
-и 45 газа. Во второй серии при том же порядке сравнений таких обращений
-было 229 и 43 из 327. [Сводка по методам](by_method.tsv) показывает
-отдельно успешные вызовы и откаты.
-У Memory против Solar дороже 18 и 13 квитанций соответственно. Против
-Lithe дороже только approve на 14 газа, против solc более дорогих
-квитанций в этой выборке нет. У MemoryTopic общая сумма ниже за счёт
-цены развёртывания, при этом дороже Solar 24 и 73 квитанции, в том числе
-обе котировки. Эти числа относятся к выбранным образам и сериям.
+The [Tracing](routing.tsv) confirmed the same cost of finding the method as the [Entry](../entry/routing.tsv). The order of comparisons takes into account the summoned calls. In the first series of 130, 69 token calls fell on `balanceOf` and 27 on `transferFrom`. For them, the search is cheaper than Solar, respectively, on 22 and 45 gas. In the second series, in the same order of comparisons, 229 and 43 from 327 were used. [Summary of methods](by_method.tsv) shows separately successful calls and reverts. Memory vs. Solar is more expensive than 18 and 13 receipts, respectively. Against the Lithe it is more expensive only to approve on the 14 gas, against the solc there are no more expensive receipts in this sample. The MemoryTopic has a lower total due to the deployment price, while the Solar 24 and 73 receipts, including both quotes, are more expensive. These numbers refer to the selected images and series.
 
-## Воспроизведение
+## Reproduction
 
-В окружении [базового сравнения](../README.md) из корня проекта выполните
+In the [baseline](../README.md) environment from the root of the project
 
 ```sh
 for image in MarketMemory MarketMemoryTopic
@@ -88,7 +49,4 @@ python3 -B scripts/test_pair_replay.py
 FIXED_ANVIL=1 python3 -B scripts/test_fixed_move_layout.py
 ```
 
-В режиме native Lean проверяет клиент, токен и точный газ двух конечных
-историй. Anvil воспроизводит обе истории с проверкой наблюдений и
-измерений. Для общей теоремы сохраняются условия Linked.lean о создании,
-активации, локальности прямых входов, покрытии и разделении ключей.
+In native mode, Lean checks the client, token and exact gas of the two finite histories. Anvil reproduces both histories with observational and measurement verification. For the general theorem, Linked.lean’s conditions for creating, activating, localizing direct inputs, covering and separating keys are retained.

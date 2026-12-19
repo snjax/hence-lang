@@ -1,6 +1,6 @@
-# ERC-20 с фиксированной эмиссией
+# Fixed-supply ERC-20
 
-[OpenToken.hence](OpenToken.hence) задаёт весь контракт в одном файле. В заголовке `implements TokenABI` проверяет интерфейс девяти методов и задаёт типы событий и ошибок. Публичные методы помечены `external`. Внутренний `transition move` описывает общий переход для `transfer` и `transferFrom`.
+[OpenToken.hence](OpenToken.hence) specifies the entire contract in a single file. In the header, `implements TokenABI` checks the interface of nine methods and specifies the types of events and errors. Public methods are labeled `external`. Internal `transition move` describes the common transition for `transfer` and `transferFrom`.
 
 ```lean
 transition move(src: Account, dst: Account, value: Nat) {
@@ -13,9 +13,9 @@ transition move(src: Account, dst: Account, value: Nat) {
 }
 ```
 
-`let` обозначает значение при входе в метод. `?` оставляет изменение баланса отправителя для вывода из инварианта `sum(Account.balance) = supply`. При переводе на тот же аккаунт его итоговый баланс сохраняется. В `transfer` отправитель получается из `Account(msg.sender)`. В `transferFrom` метод проверяет разрешение владельца для вызывающего и уменьшает конечное разрешение при ненулевой сумме.
+`let` indicates the value when entering the method. `?` leaves a change in the sender balance for output from invariant `sum(Account.balance) = supply`. When transferred to the same account, the balance is maintained. In `transfer`, the sender is derived from `Account(msg.sender)`. In `transferFrom`, the method checks the owner's allowance for the caller and reduces the final allowance at a non-zero sum.
 
-[StableB.hence](StableB.hence) показывает сокращённую форму с четырьмя параметрами библиотечного контракта.
+[StableB.hence](StableB.hence) shows a shortened form with four parameters of the library contract.
 
 ```lean
 contract StableB is FixedToken {
@@ -26,50 +26,50 @@ contract StableB is FixedToken {
 }
 ```
 
-`supply` измеряется в минимальных единицах. Параметр `decimals` влияет на отображение суммы. Здесь при выпуске создателю начисляется 10²⁴ минимальных единиц, то есть 10¹⁸ целых токенов. Обе формы проходят через [парсер](../../Hence/DSL/TokenSource.lean). Для полного контракта он строит дерево объявленных операций, для сокращённой формы раскрывает [библиотечное определение](../../Hence/DSL/TokenSource/Model.lean). В [тесте](../../tests/TokenSource.lean) Lean проверяет совпадение библиотечной модели с [исходным токеном](../../Hence/DSL/Examples/Token.lean) при его параметрах.
+`supply` is measured in minimum units. The `decimals` parameter affects the display of the amount. Here, when released, the creator is assigned 10²⁴ minimum units, that is, 10¹⁸ whole tokens. Both forms pass through the [parser](../../Hence/DSL/TokenSource.lean). For a full contract, he builds a tree of announced operations, for a shortened form, he opens [library-definition](../../Hence/DSL/TokenSource/Model.lean). In [testament](../../tests/TokenSource.lean), Lean checks the match of the library model with [source-token](../../Hence/DSL/Examples/Token.lean) in its parameters.
 
-## Сборка
+## Assembly
 
-Выполните из корня проекта. Нужны Python 3.11+ и Lean с Lake из `lean-toolchain`.
+Do it from the root of the project. You need Python 3.11+ and Lean with Lake from `lean-toolchain`.
 
 ```sh
 python3 scripts/fixed.py examples/tokens/OpenToken.hence
 python3 scripts/verify_fixed.py examples/tokens/OpenToken.hence .work/FixedOpenToken
 ```
 
-Для примера со Stable выполните тот же цикл с флагом проверки пула.
+For example, with Stable, run the same cycle with a pool check flag.
 
 ```sh
 python3 scripts/fixed.py examples/tokens/StableB.hence --stable
 python3 scripts/verify_fixed.py examples/tokens/StableB.hence .work/FixedStableB
 ```
 
-`fixed.py` собирает отдельный пакет Lake, проверяет аксиомы итоговых теорем и запускает `leanchecker` для всех его модулей. Успешный запуск оставляет каталог пакета, например `.work/FixedOpenToken/`, с файлами `creation.hex`, `runtime.hex`, `abi.json`, `manifest.json` и исходниками доказательств. Манифест содержит SHA-256 исходного файла и обеих последовательностей байтов. Для другого каталога задайте `--output`. При наличии прежней сборки программа сравнивает результаты. Для обязательной проверки воспроизводимости добавьте `--check`.
+`fixed.py` assembles a separate Lake package, checks the axioms of the final theorems, and runs `leanchecker` for all its modules. A successful launch leaves a package directory, such as `.work/FixedOpenToken/`, with `creation.hex`, `runtime.hex`, `abi.json`, `manifest.json` files and proof sources. The manifest contains SHA-256 of the source file and both byte sequences. For another directory, specify `--output`. If there is a previous build, the program compares the results. For mandatory reproducibility checks, add `--check`.
 
-Команда `verify_fixed.py` проверяет **токен** с нуля. Она использует локальную библиотеку и отдельно указанную декларацию. Сначала Lean вычисляет её ABI, затем проверяются JSON и доказательство для двух литералов байтов с диска. Команда не запускает компилятор токенов, игнорирует манифест, конфигурацию Lake, точку входа пакета и кэш. Она заново собирает модули доказательства токена и повторяет их проверку. Обе программы читают `.hence` как данные. Lean получает список байтов без исполнения команд из этого файла. Отдельно представленные модули доказательств `.lean` по-прежнему компилируются, поэтому для чужих пакетов нужна изолированная среда.
+The `verify_fixed.py` command checks the **token** from scratch. It uses a local library and a separate declaration. First, Lean computes it ABI, then JSON and the proof for two byte literals from the disk are checked. The command does not run the token compiler, ignores the manifest, Lake configuration, package entry point, and cache. It reassembles the token proof modules and repeats their verification. Both programs read `.hence` as data. Lean receives a list of bytes without executing commands from that file. Separately presented, `.lean` proof modules are still compiled, so someone else’s packages need an isolated environment.
 
-[Silver.hence](Silver.hence) показывает другой размер эмиссии, ноль десятичных знаков и короткие строки. Для такого токена флаг пула не требуется.
+[Silver.hence](Silver.hence) shows a different emission size, zero decimal places, and short strings. A pool flag is not required for such a token.
 
 ```sh
 python3 scripts/fixed.py examples/tokens/Silver.hence
 python3 scripts/verify_fixed.py examples/tokens/Silver.hence .work/FixedSilver
 ```
 
-## Что установлено
+## What's established
 
-Главная теорема `Hence.Request.OpenToken.delivered` содержит два утверждения. Первое, `TokenSource.Translation`, связывает полный исходный файл с моделью. Lean проверяет успешный разбор и совпадение модели с той, для которой выдан сертификат. Даже перевод строки меняет исходный файл и требует нового пакета. Второе, [`Token.Fixed.Conforms`](../../Hence/Token/Fixed.lean), связывает полученную спецификацию с точными байтами создания и исполнения. Оно охватывает установку при различных бюджетах газа, исполнение всех девяти методов, обработку произвольных входных байтов, режим чтения, отказы, ABI ответов и событий. Для вызова требуется достижимое состояние DSL, корректное представление интересующих ячеек и разделение адресов хранения при записи. Глобальная инъективность Keccak не предполагается.
+Theorem `Hence.Request.OpenToken.delivered` contains two statements. The first, `TokenSource.Translation`, links the full source file to the model. Lean checks the successful parsing and matching of the model with the one for which the certificate was issued. Even a line translation changes the original file and requires a new package. The second, [`Token.Fixed.Conforms`](../../Hence/Token/Fixed.lean), connects the resulting specification with precise creation and execution bytes. It covers installation under different gas budgets, execution of all nine methods, processing of arbitrary input bytes, read mode, failures, ABI responses and events. Calling requires an achievable DSL state, correct representation of the cells of interest, and separation of storage addresses when writing. Global injection of Keccak is not expected.
 
-При `--stable` сборка дополнительно проверяет теорему `Hence.Stable.Creation.checkedStableB` для установки пула и трёх токенов с точностью 18/6/6. Активы B и C получают одинаковый код и разные состояния. Используются [предпосылки checkedWith](../../Hence/Stable/Scope.lean) о создателях, газе развёртывания, целях вызовов и вычислимой проверке разделения ключей для заданной истории. Общий интерфейс пула сохраняет точные балансы, разрешения и эмиссию. Точный ответ метаданных каждого профиля проверяется в сертификате токена. Для повторной проверки композиции выполните `python3 scripts/fixed.py examples/tokens/StableB.hence --stable --check`.
+With `--stable`, the build further tests the `Hence.Stable.Creation.checkedStableB` theorem for setting a pool and three tokens with 18/6/6 accuracy. Assets B and C receive the same code and different states. [preconditions checked with](../../Hence/Stable/Scope.lean) is used about creators, deployment gas, call targets, and computable key sharing validation for a given history. The common pool interface retains accurate balances, allowances, and emissions. The exact metadata response of each profile is verified in the token certificate. To re-check the composition, perform `python3 scripts/fixed.py examples/tokens/StableB.hence --stable --check`.
 
-## Границы профиля
+## Profile boundaries
 
-* Входной файл ограничен 4096 байтами ASCII. Используйте форму и порядок объявлений из соответствующего примера. Локальные переменные, аргументы и внутренний переход можно переименовать. Допускается, например, записать `value <= available` вместо `available >= value`. Компилятор требует равенства дерева операций проверенной реализации после разрешения имён и раскрытия перехода. Для комиссий с переводов или изменения порядка проверок потребуется другой сертификат.
-* Имя контракта начинается с заглавной латинской буквы, далее допускаются латинские буквы, цифры и подчёркивание. Используйте свободное имя в пространстве имён библиотеки.
-* `name` занимает 1–12 символов из латинских букв, цифр, пробела, точки, дефиса и подчёркивания. `symbol` содержит 1–3 латинские буквы или цифры. `decimals` находится в диапазоне 0–255.
-* Для эмиссии допустимо десятичное число или степень вида `10^24`. В сокращённой форме основание может содержать до 25 цифр, показатель до 2 цифр. Результат строго между нулём и 2⁸⁰. Интеграция с текущим Stable требует 10²⁴ и 6 знаков.
-* Фиксированная ширина PUSH сохраняет адреса переходов. Компилятор специализирует существующие доказательства под новые константы и цену установки. Это даёт одинаковые размеры кода для коротких и длинных значений. Для меньших констант ещё можно сократить PUSH. Проверка каждого пакета повторно собирает специализированные модули. Для изменения самих переходов потребуется расширение профиля.
+* The input file is limited to 4096 bytes of ASCII. Use the form and order of the ads from the corresponding example. Local variables, arguments, and internal transitions can be renamed. For example, write `value <= available` instead of `available >= value`. The compiler requires equality of the operation tree of the verified implementation after name allowance and transition disclosure. For fees from transfers or changes in the order of inspections, another certificate will be required.
+* The contract name starts with a capital Latin letter, then Latin letters, numbers and accents are allowed, use the free name in the library namespace.
+* `name` takes 1–12 characters from Latin letters, numbers, space, dot, hyphen, and underline. `symbol` contains 1–3 Latin letters or numbers. `decimals` is in the 0–255 range.
+* A decimal number or degree of `10^24` is permissible for emission. In abbreviated form, the base can contain up to 25 digits, an indicator up to 2 digits. The result is strictly between zero and 2⁸⁰. Integration with the current Stable requires 10²⁴ and 6 characters.
+* The fixed width of PUSH stores the transition addresses. The compiler specializes existing proofs for new constants and installation price. This gives the same code sizes for short and long values. For smaller constants, PUSH can still be shortened. Verification of each package reassembles specialized modules. Changing the transitions themselves will require an expansion of the profile.
 
-## Тесты
+## Tests
 
 ```sh
 python3 scripts/test_fixed.py --sources
@@ -79,12 +79,12 @@ python3 bench/fixed_token.py .work/FixedStableB
 python3 bench/fixed_token.py .work/FixedSilver --token-only
 ```
 
-Первый тест сравнивает исходные байты, проверяет границы и отклоняет изменённый перевод и посторонние команды в декларации. Второй требует отказа при подмене любого из двух образов, эмиссии, числа десятичных знаков, пробельных символов и ABI. Для локального интеграционного теста нужны [инструменты стенда](../../bench/README.md). Этот запуск вынесен из основного сравнения газа. На Anvil Cancun создание StableB занимает 231 665 газа, код создания 806 байт, runtime 709 байт. У Silver создание занимает 231 449 газа. Для каждого токена выполнен 91 сценарий. Флаг `--token-only` подходит для эмиссий от 1000 минимальных единиц, поскольку тестовая серия выполняет несколько переводов фиксированных сумм. Для проверки пула стенд исполняет три конструктора и переносит их код и начисленный баланс на адреса 30, 40, 50, закреплённые в спецификации. Он сверяет точность через `decimals()` и расход газа всей серии Stable с контрольным прогоном на трёх исходных токенах.
+The first test compares the original bytes, checks the boundaries, and rejects the modified translation and extraneous commands in the declaration. The second requires revert when replacing any of the two images, emission, number of decimal places, space characters and ABI. For the local integration test, [stand-up](../../bench/README.md) is required. This launch is derived from a basic gas comparison. On the Anvil Cancun, StableB creation takes 231 665 gas, 806 byte creation code, runtime 709 bytes. Silver's creation takes up 231 449 gas. For each token, an 91 scenario is executed. The `--token-only` flag is suitable for 1000 emissions of minimum units, as the test series performs multiple fixed-sum transfers. To check the pool, the stand executes three constructors and transfers their code and accrued balance to the addresses 30, 40, 50, fixed in the specification. It checks the accuracy through `decimals()` and gas cost of the entire Stable series with a test run on the three original tokens.
 
 <a id="proxy"></a>
-## Обновление ERC-20
+## Update ERC-20
 
-Для [OpenToken](OpenToken.hence) и [OpenTwo](OpenTwo.hence) можно собрать две реализации и прокси. Укажите отправителя первого CREATE и его начальный nonce. По умолчанию nonce равен нулю, право на однократный вызов `upgrade()` получает отправитель. Параметры `--nonce` и `--admin` одинаковы у обеих команд.
+For [OpenToken](OpenToken.hence) and [OpenTwo](OpenTwo.hence), two implementations and a proxy can be assembled. Specify the sender of the first CREATE and its initial nonce. By default, nonce is zero, the sender receives the right to a single `upgrade()` call. The `--nonce` and `--admin` parameters are the same for both teams.
 
 ```sh
 sender=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
@@ -92,13 +92,13 @@ python3 scripts/token_proxy.py examples/tokens/OpenToken.hence examples/tokens/O
 python3 scripts/verify_token_proxy.py examples/tokens/OpenToken.hence examples/tokens/OpenTwo.hence --sender "$sender" .work/LinkedTokenProxy
 ```
 
-Первая команда создаёт пакет. Вторая восстанавливает утверждение из исходников и шести массивов байтов, сверяет ABI, план размещения и шаблоны доказательств. Она собирает доверенные локальные шаблоны в новом каталоге, вызывает `lean --trust=0` и `leanchecker` и требует, чтобы каждая из девяти подмен изменила тип сертификата. Проверка не запускает код из переданного пакета.
+The first command creates the package. The second restores the statement from the source and six byte arrays, compares ABI, placement plan and proof templates. It collects trusted local templates in a new directory, calls `lean --trust=0` and `leanchecker`, and requires each of the nine swaps to change the certificate type. Verification does not run the code from the transmitted package.
 
-[Сертификат](../../Hence/Token/ProxyCertificate.lean) связывает три создания и произвольную конечную историю прямых вызовов прокси. Адреса до размещения должны быть свободны. Эмиссия единственная, обе реализации стартуют с пустым хранилищем. Балансы и разрешения сохраняются при переключении. Адреса реализаций фиксированы. Допустима смена названия и символа при сохранении эмиссии и точности. [Условия по слотам](../../Hence/Token/ProxyScope.lean) проверяются для затронутых ключей и дополнительных наблюдаемых ячеек. Истории с произвольной заменой кода извне находятся за пределами этого доказательства.
+[Certificate](../../Hence/Token/ProxyCertificate.lean) connects three creations and an arbitrary finite history of direct proxy calls. Addresses before placement should be free. Emission is the only one, both implementations start with empty storage. Balances and permissions are saved when switching. Implementation addresses are fixed. It is permissible to change the name and symbol while maintaining emission and accuracy. [Slot conditions](../../Hence/Token/ProxyScope.lean) is checked for affected keys and additional observed cells. Histories with arbitrary code substitution from the outside are beyond the scope of this proof.
 
 ```sh
 python3 scripts/check_linked.py --linked --only TokenProxy --anvil
 python3 bench/token_proxy_compare.py --offline
 ```
 
-[Сравнение](../../bench/TokenProxy.md) отдельно учитывает стоимость всех трёх созданий, успешных запросов и отказов.
+[Comparison](../../bench/TokenProxy.md) separately considers the cost of all three creations, successful requests and failures.

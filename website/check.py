@@ -3,6 +3,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 import json
+import re
 import xml.etree.ElementTree as ET
 
 SITE = Path(__file__).resolve().parents[1] / "dist/site"
@@ -15,11 +16,22 @@ class Page(HTMLParser):
         self.links, self.ids, self.meta = [], set(), {}
         self.title = self.canonical = ""
         self.in_title = False
-        self.feed(path.read_text())
+        self.lang = None
+        self.dialog = self.search = False
+        source = path.read_text()
+        if re.search("[А-Яа-яЁё]", source):
+            raise ValueError(f"Untranslated text in {path}")
+        self.feed(source)
         self.close()
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag == "html":
+            self.lang = a.get("lang")
+        if tag == "dialog":
+            self.dialog = True
+        if tag == "input" and a.get("type") == "search":
+            self.search = True
         if tag == "title" and not self.title:
             self.in_title = True
         if tag == "meta":
@@ -71,6 +83,12 @@ def check():
     titles = set()
     for route, page in pages.items():
         meta = page.meta
+        if page.lang != "en" or meta.get("og:locale") != "en_US":
+            raise ValueError(f"Incorrect language at {route}")
+        docs_controls = (page.dialog, page.search, "find" in page.ids, "hence-results" in page.ids,
+                         any(ref.endswith("assets/site.js") for ref in page.links))
+        if any(present != bool(route) for present in docs_controls):
+            raise ValueError(f"Search must appear only in documentation at /{route}")
         if page.canonical != base + quote(route) or meta.get("og:url") != page.canonical:
             raise ValueError(f"Inconsistent canonical at {route}")
         if (not page.title or page.title in titles or not meta.get("description")

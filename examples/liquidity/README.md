@@ -1,58 +1,58 @@
-# Проверка истории пула
+# Pool history check
 
-В [traders.json](traders.json) поставщик ликвидности 301 создаёт пул и оба токена. Он вносит 1000 A и 2000 B. Затем он вносит ещё 100 A и 200 B за 100 долей, погашает эти доли и передаёт токены двум трейдерам. Адрес 302 обменивает 30 A на 58 B, адрес 303 обменивает 50 B на 25 A. Затем идут четыре неудачных вызова и чтение резервов и балансов.
+In [traders.json](traders.json), the liquidity provider 301 creates a pool and both tokens. He contributes 1000 A and 2000 B. He then deposits another 100 A and 200 B for 100 shares, redeems those shares and transfers the tokens to two traders. 302 exchanges 30 A for 58 B, 303 exchanges 50 B for 25 A. Then there are four failed calls and reading reserves and balance sheets.
 
-Из корня репозитория выполните
+From the root of the repository perform
 
 ```sh
 python3 scripts/test_liquidity_trace.py
 python3 scripts/liquidity_trace.py examples/liquidity/traders.json
 ```
 
-Первая команда запускает быстрые тесты формата. Вторая собирает зависимости, создаёт и проверяет модуль Lean, повторяет проверку этого модуля через `leanchecker`, затем исполняет байткод в интерпретаторе проекта. Результаты записываются в `.work/LiquidityTrace`. Каталог можно изменить через `--output`.
+The first command runs quick format tests. The second collects dependencies, creates and validates the Lean module, repeats the `leanchecker` test module, then executes bytecode in the project interpreter. The results are recorded in `.work/LiquidityTrace`. The directory can be changed via `--output`.
 
-## Что проверено
+## What's tested
 
-* В `LiquidityTrace.lean` перечислены конкретные вызовы, включая отправителя и газ. Лемма `ready` доказывает `preflight = true` через `decide +kernel`. В частности, ядро вычисляет Keccak для затронутых ячеек и проверяет отсутствие коллизий на этой истории. Время и память зависят от количества вызовов и адресов.
-* Теорема `checked` специализирует [preflight_sound](../../Hence/Liquidity/HistoryWorld.lean) для трёх развёртываний и списка вызовов. Теорема `replay` гарантирует существование результата `Creation.execute`, соответствие шагов спецификации и связь конечного состояния с математической моделью. Допускаются только стандартные аксиомы Lean `propext`, `Classical.choice`, `Quot.sound`.
-* В `receipts.json` находятся результаты отдельного исполнения `Creation.execute`. Скрипт сверяет адреса, режим, газ, calldata и указанные в JSON ожидания. Точные числа в этом отчёте получены интерпретатором. В тип теоремы `replay` сами числа из отчёта не входят.
+* `LiquidityTrace.lean` lists specific calls, including sender and gas. Lemma `ready` proves `preflight = true` through `decide +kernel`. Specifically, the kernel calculates Keccak for the affected cells and checks for no collisions on that history. Time and memory depend on the number of calls and addresses.
+* The `checked` theorem specializes [preflight_sound](../../Hence/Liquidity/HistoryWorld.lean) for three deployments and a call list. The `replay` theorem guarantees the existence of the result `Creation.execute`, the correspondence of the steps of the specification and the relationship of the final state with the mathematical model. Only standard axioms Lean `propext`, `Classical.choice`, `Quot.sound` are allowed.
+* In `receipts.json` are the results of a separate execution of `Creation.execute`. The script compares addresses, mode, gas, calldata and the expectations specified in JSON. The exact numbers in this report are obtained by the interpreter. In the type of theorem `replay`, the numbers themselves are not included in the report.
 
-Пример содержит 19 верхнеуровневых вызовов и 11 вложенных. При завышенном минимуме обмен отклоняется без вызова токена. После исчерпания разрешения токен A отклоняет `transferFrom`, пул откатывает родительский вызов. Попытка статического обмена и чтение с 100 единицами газа дают исключения. Последние запросы возвращают резервы 1005 A и 1992 B и полученные трейдерами 58 B и 25 A.
+The example includes 19 top-level calls and 11 nested calls. At an inflated minimum, the exchange is rejected without calling the token. After the allowance is exhausted, the A token rejects `transferFrom`, the pool reverts the parental call. Attempting static exchange and reading with 100 units of gas give exceptions. The latest requests return the reserves of 1005 A and 1992 B and received by traders 58 B and 25 A.
 
-## Доказательство точных результатов
+## Proof of accurate results
 
-Чтобы включить числа и исходы из отчёта в теорему, запустите
+To include numbers and outcomes from the report in the theorem, run
 
 ```sh
 python3 scripts/liquidity_trace.py examples/liquidity/traders.json --receipts
 ```
 
-В каталоге `.work/LiquidityReceipts` появятся оба модуля Lean и `receipts.json`. Скрипт проверяет каждый модуль через `lean --trust=0` и `leanchecker`. Для второго модуля он преобразует отчёт в список `reported`, а исходные ожидания пользователя в отдельный список `requested`.
+The `.work/LiquidityReceipts` directory will include both Lean and `receipts.json` modules. The script checks each module through `lean --trust=0` and `leanchecker`. For the second module, it converts the report into an `reported` list, and the user's initial expectations into a separate `requested` list.
 
-Для 19 вызовов из примера второй модуль потребовал около 5 ГиБ памяти и 77 секунд процессорного времени, повторная проверка ещё 70 секунд. Это замер с `LEAN_NUM_THREADS=1` сверх базовой проверки `LiquidityTrace`.
+For the 19 calls, the second module required about 5 GB of memory and 77 seconds of CPU time, rechecking another 70 seconds. This is measured from the `LEAN_NUM_THREADS=1` beyond the baseline `LiquidityTrace` check.
 
-При `python3 scripts/check.py --bundle` точная проверка обязательна. В готовом релизе оба файла Lean и отчёт лежат в `artifacts/LiquidityTrace`. Поле `traces.LiquidityTrace` в манифесте указывает на проверенный корень и файлы. При экспорте скрипт сравнивает SHA-256 этих файлов с хешами из прогона. Независимая проверка релиза заново вычисляет результаты по выбранной локальной Git-ревизии и сравнивает все файлы, включая оба доказательства.
+At `python3 scripts/check.py --bundle`, an accurate check is required. In the finished release, both Lean files and the report are in `artifacts/LiquidityTrace`. The `traces.LiquidityTrace` field in the manifest indicates the root and files that have been verified. When exported, the script compares SHA-256 of these files to hashes from the run. An independent release check recalculates the results of the selected local Git audit and compares all files, including both proof.
 
-В [LiquidityReceipts.lean](../../scripts/LiquidityReceipts.lean.in) есть три утверждения.
+There are three statements in [LiquidityReceipts.lean](../../scripts/LiquidityReceipts.lean.in).
 
-* `meets` проверяет длины списков, ожидаемые результаты `expect` и порядок `children`. Пропуск поля оставляет его свободным только в этой проверке. Явное `"children": []` требует отсутствия вложенных вызовов.
-* `concrete` доказывает вычислением в ядре, что развёртывания и все вызовы в `Creation.execute` дают именно `reported`. Для каждого входа фиксируются вид завершения, байты ответа или отката, остаток газа и число записей журнала. Для каждого вложенного вызова фиксируются весь кадр, включая calldata и газ, его исход и остаток газа. Сами байты событий в этот список не включены.
-* `Hence.Liquidity.Trace.receipts` связывает оба равенства с `replay` для одного и того же исполнения. Например, в `reported` есть `.returned (EVM.write 32 58)` для первого обмена, оба `.reverted []` и два исхода `.exception`. Конечные чтения резервов и балансов входят в тот же список.
+* `meets` checks list lengths, expected `expect` results, and `children` order. The field skip leaves it free only in this check. The explicit `"children": []` requires no nested calls.
+* `concrete` proves by kernel computing that the deployments and all calls in `Creation.execute` give `reported`. For each input, the type of completion, bytes of response or revert, the remaining gas, and the number of log entries are recorded. For each enclosed call, the entire frame is recorded, including the calldata and gas, its outcome and the remaining gas. Events themselves are not included in this list.
+* `Hence.Liquidity.Trace.receipts` associates both equations with `replay` for the same execution. For example, `reported` has `.returned (EVM.write 32 58)` for the first exchange, both `.reverted []` and two `.exception` outcomes. End reads of reserves and balances are on the same list.
 
-Для ускорения вычислений [вспомогательный модуль](../../scripts/LiquidityCache.lean.in) упаковывает байткод в число и вычисляет опкод и аргумент PUSH без обхода списка до текущего PC. Скрипт извлекает обработчики инструкций из `EVM.step`. Равенство `decoded_is` проверяется через `rfl`, затем `series_is` доказывает совпадение с исходным интерпретатором для любой истории. Проверка остаётся в ядре Lean без `native_decide`. Это доказательство относится к конкретным вызовам из `LiquidityTrace.lean`. Чтение JSON и перевод его полей в исходный текст Lean выполняет Python.
+To speed up calculations, [sub-module](../../scripts/LiquidityCache.lean.in) packs bytecode into a number and computes the opcode and the PUSH argument without bypassing the list to the current PC. The script extracts instruction handlers from `EVM.step`. The `decoded_is` equality is verified through `rfl`, then `series_is` proves a match with the original interpreter for any history. Verification remains in the Lean core without `native_decide`. This proof applies to specific calls from `LiquidityTrace.lean`. Reading JSON and translating its fields into Lean source code is done by Python.
 
-## Формат
+## Format
 
-Укажите числовые `creator` и при необходимости `deployGas` (по умолчанию 1000000 для каждого из трёх развёртываний). В `calls` каждый элемент описывает отдельный вход с нулевым `msg.value`, новым списком прогретых адресов и слотов и сохранённым постоянным состоянием. Это газ кадра без базовой цены транзакции. Адреса заданы профилем. Вычисление адресов через CREATE в пример не входит.
+Specify the numerical `creator` and, if necessary, `deployGas` (by default, 1000000 for each of the three deployments). In `calls`, each element describes a separate input with zero `msg.value`, a new list of hot addresses and slots, and a stored constant state. This is a frame gas without a base transaction price. Addresses are profiled. Address calculation via CREATE is not included in the example.
 
 ```json
 {"sender": 302, "target": "pool", "method": "swapA", "args": [30, 1], "expect": 58, "children": ["A", "B"]}
 ```
 
-* Обязательны `sender`, `target` и `method`. Цели `pool`, `A`, `B` имеют адреса 256, 30 и 40. Допустимы методы [пула](../../Hence/DSL/Contracts/Liquidity.lean) и [токена](../../Hence/DSL/Examples/Token.lean). Аргументы `args` идут в порядке ABI. Адреса должны помещаться в 160 бит, суммы в 256 бит.
-* По умолчанию `args` равен `[]`, `gas` равен 300000, `static` равен `false`.
-* Необязательное `expect` принимает число для одного 32-байтного слова, строку `0x…` для произвольных байтов успешного ответа, `empty` для пустого успеха, `revert` для пустого отката или `exception` для исключения. Поле `children` задаёт ожидаемый порядок целей вложенных вызовов.
+* `sender`, `target`, and `method` are mandatory. Targets `pool`, `A`, `B` have addresses 256, 30, and 40. Methods [pool](../../Hence/DSL/Contracts/Liquidity.lean) and [token](../../Hence/DSL/Examples/Token.lean) are acceptable. Arguments `args` are in the order of ABI. Addresses should be placed in 160 bits, sums in 256 bits.
+* By default, `args` is `[]`, `gas` is 300000, `static` is `false`.
+* The optional `expect` takes a number for one 32-byte word, a string `0x…` for arbitrary bytes of a successful answer, `empty` for empty success, `revert` for empty revert or `exception` for exclusion. The `children` field specifies the expected order of the objectives of the nested calls.
 
-Для отрицательного теста замените в первом вызове `sender` на 256. Прямой вход в токен от имени пула запрещён этим профилем. Проверка `ready` обязана завершиться ошибкой. Замена 58 на 59 в `expect` оставляет входные данные в `replay` прежними. Скрипт отклонит такой запрос уже при сравнении в Python. В режиме `--receipts` даже при обходе сравнения ядро отвергнет изменённое ожидание в `meets`. Если одновременно подделать отчёт, ложное равенство в `concrete` тоже не пройдёт.
+For a negative test, replace `sender` with 256 in the first call. Direct entry into the token on behalf of the pool is prohibited by this profile. The `ready` test must end in error. Replacing 58 with 59 in `expect` leaves the input in `replay` the same. The script will reject such a request when compared to Python. In `--receipts` mode, even bypassing the comparison, the kernel will reject the changed expectation in `meets`. If you fake the report at the same time, the false equality in `concrete` will not pass either.
 
-Отдельный тест `python3 scripts/test_liquidity_receipts.py` проверяет оба случая подмены непосредственно в Lean на коротком примере с недостаточным газом.
+A separate `python3 scripts/test_liquidity_receipts.py` test examines both cases of substitution directly in Lean on a short example of insufficient gas.

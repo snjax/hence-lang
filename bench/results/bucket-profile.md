@@ -1,32 +1,32 @@
-# Настройка таблиц селекторов по частоте вызовов
+# Configuring selector tables by call frequency
 
-Сравнение начинается с [компактной компоновки](bucket-tail.md) и сохраняет все позиции тел методов. На Anvil Cancun цена развёртывания осталась той же. Стоимость вызовов снизилась на 88 газа в истории Market и на 308 в обеих историях ThreePool. [Снимок](bucket-profile.json) содержит хеши байткода, выбор индекса, числа входов и изменения стоимости переходов по методам.
+The comparison starts with [compaction](bucket-tail.md) and retains all the positions of the method bodies. On the Anvil Cancun, the deployment price remained the same. Call costs dropped by 88 gas in Market history and by 308 in both ThreePool histories. [Picture.](bucket-profile.json) contains bytecode hashes, index selection, number of inputs, and changes in method conversion costs.
 
-| История | Байт | Газ создания | Число транзакций | Газ вызовов до → после | Экономия на успехах | Экономия на отказах | Дешевле / дороже |
+| History. | byte | gas | Number of transactions | Gas calls before the after | Saving on success | Savings on rejections | Cheaper/more expensive |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Market | 3188 | 742300 | 163 | 5764968 → 5764880 | 22 | 66 | 14 / 10 |
-| ThreePool, исторические токены | 8553 | 2125867 | 34 | 2265820 → 2265512 | 264 | 44 | 14 / 3 |
-| ThreePool, токены проекта | 8553 | 2125867 | 34 | 2248919 → 2248611 | 264 | 44 | 14 / 3 |
+| ThreePool, historical tokens | 8553 | 2125867 | 34 | 2265820 → 2265512 | 264 | 44 | 14 / 3 |
+| ThreePool, project tokens | 8553 | 2125867 | 34 | 2248919 → 2248611 | 264 | 44 | 14 / 3 |
 
-У Market сохранился индекс по остатку от деления на 31. Изменился порядок сравнений в трёх группах. Например, `getTokenToEthInputPrice` стал на 22 газа дешевле, `ethToTokenSwapInput` на 22 дороже. В ThreePool оптимизатор перешёл с младших пяти битов селектора на старшие. Шесть вызовов `exchange` сэкономили по 22 газа, один `get_dy_underlying` сэкономил 66. Три вызова `commit_new_fee` и `apply_transfer_ownership` суммарно подорожали на 66 газа.
+Market has retained the index for the remainder of the division by 31. The order of comparisons in the three groups has changed. For example, `getTokenToEthInputPrice` became cheaper on 22 gas, `ethToTokenSwapInput` on 22 more expensive. In ThreePool, the optimizer moved from the lower five bits of the selector to the higher. Six `exchange` calls saved 22 gas, one `get_dy_underlying` saved 66. Three `commit_new_fee` and `apply_transfer_ownership` calls have increased in price for 66 gas.
 
-## Методика
+## Methods
 
-Опциональный `backend.bucket.tune` принимает готовый образ с блокировкой и выровненной таблицей, адреса переходов, адрес обработчика пустого ввода или `None`, режим индекса и частоты четырёхбайтных селекторов. Короткие входы дополняются справа нулевыми байтами как при `CALLDATALOAD`. Для метода с нулевым младшим байтом нужен адрес начала проверки длины. Диспетчер по умолчанию не менялся.
+Optional `backend.bucket.tune` receives the finished image with a lock and aligned table, transition addresses, empty input handler address or `None`, index mode and frequency of four-byte selectors. Short inputs are supplemented on the right with zero bytes as in `CALLDATALOAD`. For the zero-lower byte method, you need a length test start address. The default dispatcher hasn't changed.
 
-Проход рассматривает 34 режима индекса и упорядочивает сравнения в каждой группе по убыванию частоты. Неизвестные селекторы учитываются по цене полного перебора соответствующей группы. Фильтры ограничивают максимальную длину цепочки, размер префикса и число ненулевых байтов. Свободное пространство перед телами заполняется нулевыми байтами. При одинаковой цене вызовов предпочтение получает вариант с меньшим числом ненулевых байтов.
+The pass looks at 34 index mode and organizes comparisons in each frequency decreasing group. Unknown selectors are counted at the price of a complete search of the corresponding group. Filters limit the maximum chain length, prefix size, and number of non-zero bytes. The free space in front of the bodies is filled with zero bytes. At the same price of calls, the option with a smaller number of non-zero bytes receives preference.
 
-Для выбора и проверки использованы одни и те же истории. Результат зависит от нагрузки. Цена измерена по `gasUsed` квитанций, включая вход и базовую стоимость транзакции. У Market в таблице приведена цена создания одной биржи. В профиль вошло 189 входов в обе биржи с учётом вложенных обращений. Две транзакции настройки через фабрику учтены отдельно в JSON, их общая цена сохранилась на уровне 137450. Шесть служебных транзакций к токенам исключены. У ThreePool приведена цена создания самого пула. На токенах проекта повторно использован режим, подобранный с историческими токенами.
+The same histories are used for selection and verification. The result depends on the load. The price is measured by `gasUsed` receipts, including entry and base transaction value. Market shows the price of creating one exchange. The profile included 189 entries to both exchanges, taking into account the enclosed calls. The two factory setup transactions are accounted for separately in JSON, with the total price remaining at 137450. Six service transactions to tokens are excluded. The ThreePool has the price of creating the pool itself. On the tokens of the project, a mode selected with historical tokens was reused.
 
-Для каждой транзакции сверены результаты, журналы, состояние, вложенные вызовы и изменение цены по сумме всех входов. Lean проверяет `IR.GatedBucket.check` на полных байтах и отклоняет подмену адреса группы. Отдельно проверяются стоимость по `IR.GatedBucket.cost` для наблюдавшихся селекторов, перестановка пар селектор и адрес, сохранение обработчика пустого ввода и побайтовое совпадение всего кода за таблицей. Проверка доверяет `native_decide`. Полный сертификат протокола для этих образов не перевыпускался.
+For each transaction, results, logs, status, enclosed calls, and price changes are verified by the sum of all inputs. Lean checks `IR.GatedBucket.check` on full bytes and rejects group address swapping. Separately, the cost of `IR.GatedBucket.cost` for the observed selectors, the reshuffling of selector and address pairs, the preservation of the empty input handler and the byte match of all code after the table are checked. Verification trusts the `native_decide`. The full protocol certificate for these images was not reissued.
 
-## Воспроизведение
+## Reproduction
 
-Из корня проекта с установленными Lean и инструментами `python3 bench/toolchain.py` выполните
+From the root of the project with Lean installed and `python3 bench/toolchain.py` tools run
 
 ```sh
 python3 -B scripts/test_bucket_profile.py
 python3 -B bench/bucket_profile.py --check
 ```
 
-Первый тест сверяет выбор с полным перебором порядков и режимов на девяти небольших таблицах. Второй заново измеряет обе версии реальных контрактов на закреплённом Anvil 1.4.4+05794498 и выполняет проверки Lean.
+The first test checks the selection with a complete search of orders and modes on nine small tables. The second re-measures both versions of real contracts on a fixed Anvil 1.4.4+05794498 and performs Lean checks.

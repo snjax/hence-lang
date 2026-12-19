@@ -1,10 +1,10 @@
-# Статический сайт Hence
+# Hence static site
 
-Сайт собирается из исходников проекта и Markdown. Для сборки достаточно Git, Python 3.11+ и двух пакетов из `website/requirements.txt`. В браузере работают обычные HTML, CSS и JavaScript. Шрифт Manrope поставляется локально вместе с лицензией. Для сайта не нужны Lean, Node.js, CDN и серверный поиск.
+The generator turns the repository's English Markdown and contract examples into static HTML, CSS and JavaScript. You need Git, Python 3.11+ and the packages in `website/requirements.txt`. The site serves Manrope locally with its license. The build runs without Lean or Node.js.
 
-## Локальный просмотр
+## Local preview
 
-Выполните из корня рабочей копии Git или распакованной альфы с манифестом `alpha.json`
+Run these commands from the root of a Git checkout or an unpacked alpha release containing `alpha.json`.
 
 ```sh
 python3 -m venv .work/site-env
@@ -15,22 +15,26 @@ python3 website/check.py
 python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/site
 ```
 
-Откройте `http://localhost:8000/` или `http://localhost:8000/docs/`. Через `file://` браузер может блокировать загрузку индекса. Для проверки другого адреса передайте генератору `--base-url` с полным URL, включая путь проекта.
+Open `http://localhost:8000/` or `http://localhost:8000/docs/`. Use HTTP because browsers can block the search index over `file://`. To test a different deployment URL, pass the full public URL including any repository prefix to `--base-url`.
 
-Результат сборки находится в `dist/site/`. При успешной пересборке этот каталог заменяется целиком. Проверка сверяет внутренние ссылки, якоря, заголовки, метаданные, адреса из карты сайта и переходы из индекса поиска. Она не проверяет доступность внешних сайтов и не запускает верификатор контрактов.
+A successful build replaces `dist/site/`. The checker validates language metadata, internal links, anchors, titles, sitemap coverage, search controls and index entries. External sites and contract verification have separate checks.
 
-## Публикация на GitHub Pages
+## GitHub Pages
 
-В настройках репозитория в **Settings → Pages → Build and deployment → Source** выберите **GitHub Actions**. [Рабочий процесс](../.github/workflows/pages.yml) проверяет сборку при открытии pull request и публикует сайт при обновлении `main` или ручном запуске на `main`. Он получает базовый адрес Pages из настроек, включая префикс репозитория и настроенный домен. В артефакт попадает только `dist/site/`.
+Under **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. The [workflow](../.github/workflows/pages.yml) tests pull requests and publishes from `main` on push or manual dispatch. It reads the Pages URL, including the repository prefix or custom domain, and uploads only `dist/site/`.
 
-Ссылки на исходники в Actions ведут на конкретный коммит. Для такой сборки локально передайте `--repository` с HTTPS-адресом репозитория на GitHub и `--revision` со значением `git rev-parse HEAD`. При сборке без репозитория генератор создаёт локальные текстовые копии файлов, на которые ссылаются документы.
+To reproduce the workflow's commit-specific source links locally, set `--repository` to the HTTPS repository URL and `--revision` to the output of `git rev-parse HEAD`. Without a repository URL the generator includes local text copies of linked sources.
 
-Канонический адрес, Open Graph и `sitemap.xml` зависят от `--base-url`. Сайт в подкаталоге не может управлять корневым `robots.txt` всего хоста. Для такого размещения можно передать адрес `sitemap.xml` проекта непосредственно поисковику.
+Canonical links, Open Graph metadata and `sitemap.xml` use `--base-url`. Sites under a repository prefix cannot set the host's root `robots.txt`. You can submit the sitemap URL directly to search engines.
 
-## Как добавить страницу
+## Adding a page
 
-Создайте Markdown-файл с заголовком первого уровня и кратким вводным абзацем в `docs/`. Подкаталоги сохраняются. Например, `docs/guides/pools.md` попадёт в `docs/guides/pools/`. Для ссылок указывайте относительный путь к Markdown или к файлу из Git. Включите новые исходники в индекс Git до сборки. Дополнительно обрабатываются документы в `scripts/`, `examples/`, `bench/`, `experiment/` и страницы, на которые указывают ссылки. Для заголовков второго и третьего уровней создаётся оглавление справа. Порядок основных разделов настраивается в `SECTIONS` файла `website/build.py`. Новые страницы без явной позиции появляются в меню автоматически.
+Start a Markdown file under `docs/` with a level-one heading and a short introduction. The generator preserves subdirectories, so `docs/guides/pools.md` becomes `docs/guides/pools/`. Use relative links to Markdown pages and tracked files. Stage new sources in Git before building. The generator also includes documentation under `scripts/`, `examples/`, `bench/` and `experiment/`, and follows links to other Markdown pages.
 
-Лендинг находится в `website/home.html`, общий шаблон в `website/layout.html`. Разметка статей использует CommonMark с таблицами и зачёркиванием. Вставленный HTML экранируется. Поддерживаются явные якоря на отдельной строке. Поиск открывается по кнопке, клавишей `/` или сочетанием `Ctrl K` (`⌘ K` на Mac). Поиск загружает `search.json` один раз при первом открытии. Запросы и сортировка результатов остаются в браузере.
+Second- and third-level headings populate the table of contents. Set the order of the main sections in `SECTIONS` in `website/build.py`. The sidebar picks up unlisted pages automatically. The renderer supports CommonMark, tables, strikethrough and standalone anchors. It escapes other embedded HTML.
 
-Генератор извлекает пример для лендинга из `examples/auto/curves/ProductBand.hence` и сверяет с фрагментом в [статье об AMM](../docs/amm.md). После изменения контракта повторите команды проверки из статьи. Сама сборка сайта сверяет текст и не запускает Lean.
+## Landing page and search
+
+Edit `website/home.html` for the landing page and `website/layout.html` for shared markup. The landing page loads only the interactive rounding example in `assets/quote.js`. In the documentation, click Search or press `/`, `Ctrl K` or `⌘ K`. The browser loads `search.json` on first use and ranks results locally.
+
+The generator extracts the example from `examples/auto/curves/ExactOut.hence` and checks it against the [Balancer walkthrough](../docs/amm.md). After changing the example, run the verification commands in the walkthrough.

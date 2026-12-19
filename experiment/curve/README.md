@@ -1,52 +1,52 @@
 # Curve StableSwap 3pool, 2020
 
-Локальный эксперимент с полным пулом DAI, USDC и USDT. Сравниваются четыре сборки одного контракта. Во всех сборках 38 внешних функций, 11 событий и один конструктор. Проверки `build.py` требуют совпадения ABI без оценок газа компилятора. Байткод для сравнения собран из исходника. Совпадение с кодом по адресу в Ethereum не проверялось.
+Local experiment with full pool DAI, USDC and USDT. Four builds of one contract are compared. In all builds, 38 has external functions, 11 events, and one constructor. `build.py` checks require ABI to match without compiler gas estimates. Bytecode for comparison is collected from the source. The code match at Ethereum was not verified.
 
-## Как воспроизвести
+## How to reproduce
 
-Из каталога `experiment` запустите `./curve/run.sh`. Понадобятся Bash, uv, Anvil и Lean из `lean-toolchain`. Замеры получены с uv 0.11.28, Anvil 1.8.1 (982849d3) и Lean 4.35.0. Для загрузки Python и библиотек нужен интернет. Эксперимент использует только локальный RPC на временном порту 127.0.0.1.
+From the `experiment` directory, launch `./curve/run.sh`. You will need Bash, uv, Anvil and Lean from `lean-toolchain`. Measurements were obtained from uv 0.11.28, Anvil 1.8.1 (982849d3) and Lean 4.35.0. You need the Internet to download Python and libraries. The experiment uses only the local RPC on the 127.0.0.1 temporary port.
 
-Сценарий создаёт временную среду с CPython 3.8.20 и пакетами из `requirements.txt`, повторяет сборку и измерения в отдельном каталоге и побайтно сравнивает все файлы `.hex` и `.json` с сохранёнными. Затем выполняется `lean -j 2 curve/Lowering.lean`. Временная среда удаляется. Для одной проверки доказательств достаточно последней команды из каталога `experiment`.
+The script creates a temporary environment with CPython 3.8.20 and packages from `requirements.txt`, repeats the build and measurements in a separate directory, and compares all `.hex` and `.json` files by byte with the saved ones. Then `lean -j 2 curve/Lowering.lean` is executed. The temporal environment is removed. For one proof check, the last command from the `experiment` catalog is sufficient.
 
-## Что меняется
+## What's changing?
 
-1. **baseline**. Исходный [StableSwap3Pool.vy](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/pools/3pool/StableSwap3Pool.vy) собран [Vyper 0.2.4](https://docs.vyperlang.org/en/v0.2.4/compiling-a-contract.html) с целью Istanbul. Скрипт сверяет оба вида байткода с результатами штатного CLI.
-2. **math**. Функция `specialize` в `build.py` разворачивает вычисления нормализованных резервов и внутреннее произведение для трёх монет. Множители, постоянные в цикле Ньютона, вычисляются один раз. Порядок целочисленных делений сохранён. Параметры масштаба, знаменателя комиссии и предела итераций читаются из `../generated/curve.json`. Проверка требует исторических значений. Этот эксперимент использует исходный Vyper как основу. Полное поведение пула не синтезируется из трёх параметров.
-3. **stack**. До разрешения символических меток линкер заменяет шаблоны проверяемых ADD, SUB, MUL и DIV, направляет арифметические ошибки на общий пустой REVERT и использует PUSH0. Проверка границ инструкций находит 26, 57, 65 и 51 вхождение соответственно. Позиции сохранены в `build.json`.
-4. **candidate**. Для пяти функций с общей блокировкой применены [TLOAD и TSTORE](https://eips.ethereum.org/EIPS/eip-1153) из Cancun. Блокировка по-прежнему освобождается на выходе из каждого успешного вызова. Подразумевается отдельный деплой пула без прокси и чужого кода, меняющего его transient storage.
+1. **baseline**.The original [StableSwap3Pool.vy](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/pools/3pool/StableSwap3Pool.vy) is assembled by [Vyper 0.2.4](https://docs.vyperlang.org/en/v0.2.4/compiling-a-contract.html) for the purpose of Istanbul. The script checks both bytecode types against the results of the regular CLI.
+2. **math**. The `specialize` function in `build.py` deploys the normalized reserve calculation and the internal product for the three coins. Multipliers constant in the Newton cycle are calculated once. The order of integer divisions is preserved. The parameters of scale, denominator fee and iteration limit are read from `../generated/curve.json`. Verification requires historical significance. This experiment uses the original Vyper as the basis. The total behavior of the pool is not synthesized from three parameters.
+3. **stack**. Prior to the allowance of the symbolic marks, the linker replaces the templates of the ADD, SUB, MUL and DIV being checked, directs arithmetic errors to the total empty REVERT, and uses PUSH0. Instruction boundaries check finds 26, 57, 65 and 51 entry respectively. Positions saved in `build.json`.
+4. **candidate**. For five functions with a common lock, [TLOAD and TSTORE](https://eips.ethereum.org/EIPS/eip-1153) of Cancun is applied. The lock is still released at the exit of each successful call. This means a separate pool depot without a proxy and someone else’s code that changes its transient storage.
 
-Итоговый байткод для развёртывания хранится в `init.hex`, исполняемый код в `runtime.hex`. Остальные три варианта используют префиксы `baseline.`, `math.` и `stack.`. Файлы содержат строку hex с 0x. Все хеши источников SHA-256, хеши байткода Keccak-256, параметры и версии указаны в `build.json`.
+The final bytecode for deployment is stored in `init.hex`, the executable code in `runtime.hex`. The other three variants use the prefixes `baseline.`, `math.` and `stack.`. Files contain the hex string with 0x. All SHA-256 source hashes, bytecode Keccak-256 hashes, parameters and versions are listed in `build.json`.
 
-## Измерения
+## Measurements
 
-Каждая сборка разворачивается в собственном чистом [Anvil](https://getfoundry.sh/anvil/reference/) с `--hardfork cancun`. Порядок транзакций, временные метки, адреса и входы вызовов совпадают. Начальное состояние содержит миллион единиц каждой монеты, разрядность 18/6/6, A = 2000, fee = 4 000 000 и admin_fee = 5 000 000 000 при знаменателе 10¹⁰. Это параметры стенда.
+Each build unfolds in its own pure [Anvil](https://getfoundry.sh/anvil/reference/) with the `--hardfork cancun`. The order of transactions, timestamps, addresses and call inputs are the same. The initial state contains a million units of each coin, the bits 18/6/6, A = 2000, fee = 4 000 000 and admin_fee = 5 000 000 000 at the denominator 10¹⁰. These are the parameters of the stand.
 
-Во всех строках указан расход газа из квитанции, включая базовую стоимость транзакции и calldata, с учётом возвратов. Для `get_dy` отправлена транзакция, хотя обычно котировку получают бесплатным RPC-запросом.
+All lines contain the gas cost from the receipt, including the base transaction cost and calldata, including returns. `get_dy` is the transaction sent, although usually the quote is received with a free RPC request.
 
-| Операция | baseline | math | stack | candidate | Экономия |
+| Operation. | baseline | math | stack | candidate | Savings |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Деплой пула | 4 853 946 | 4 893 862 | 4 372 112 | 4 362 370 | 10,13 % |
-| Первый депозит | 299 966 | 298 856 | 298 326 | 296 323 | 1,21 % |
-| Котировка 1000 DAI → USDC | 49 629 | 48 555 | 46 893 | 46 893 | 5,51 % |
-| Обмен 1000 DAI → USDC | 111 940 | 110 830 | 109 054 | 107 051 | 4,37 % |
-| Обмен 75 000 USDT → DAI | 117 025 | 114 717 | 112 582 | 110 579 | 5,51 % |
-| Депозит одной монеты | 163 630 | 156 706 | 154 122 | 152 119 | 7,04 % |
-| Несбалансированный вывод | 146 120 | 139 196 | 136 610 | 134 607 | 7,88 % |
-| Вывод в одну монету | 124 562 | 122 290 | 119 020 | 117 017 | 6,06 % |
-| Размер исполняемого кода, байт | 21 199 | 21 384 | 18 933 | 18 888 | 10,90 % |
+| Deplete pool | 4 853 946 | 4 893 862 | 4 372 112 | 4 362 370 | 10,13 % |
+| First deposit | 299 966 | 298 856 | 298 326 | 296 323 | 1,21 % |
+| Quote 1000 DAI → USDC | 49 629 | 48 555 | 46 893 | 46 893 | 5,51 % |
+| Exchange 1000 DAI → USDC | 111 940 | 110 830 | 109 054 | 107 051 | 4,37 % |
+| Exchange 75 000 USDT → DAI | 117 025 | 114 717 | 112 582 | 110 579 | 5,51 % |
+| Deposit of one coin | 163 630 | 156 706 | 154 122 | 152 119 | 7,04 % |
+| Unbalanced withdrawal | 146 120 | 139 196 | 136 610 | 134 607 | 7,88 % |
+| Single coin output | 124 562 | 122 290 | 119 020 | 117 017 | 6,06 % |
+| Executable code size, byte | 21 199 | 21 384 | 18 933 | 18 888 | 10,90 % |
 
-В первом обмене `get_dy` возвращает 999 599 501, а покупатель получает 999 599 500 минимальных единиц USDC. Обе величины совпадают с оригиналом и независимым целочисленным расчётом `quote` в `bench.py`. В исходнике котировка удерживает комиссию после перехода к точности USDC, обмен удерживает её до этого перехода.
+In the first exchange, `get_dy` returns 999 599 501, and the buyer receives 999 599 500 of the minimum USDC units. Both values match with the original and independent integer calculation `quote` in `bench.py`. In the source, the quotation holds the fee after the transition to USDC accuracy, the exchange holds it until this transition.
 
-## Что проверено
+## What's tested
 
-На каждую сборку приходится 34 транзакции к пулу после деплоя, включая четыре ожидаемых отката. После каждого шага сравниваются статус, данные результата или ошибки, дерево внешних вызовов без газовых полей, порядок и содержимое логов, резервы, балансы пользователя и пула, выпуск LP, а также корни хранилищ всех пяти контрактов. Дополнительно проверены 144 котировки по шести направлениям в двух состояниях и 23 вызова функций чтения. Данные сохранены в `results.json` и `observations.json`.
+Each build accounts for 34 transactions to the post-deploy pool, including four expected reverts. After each step, the status, result or error data, the external call tree without gas fields, the order and contents of the logs, reserves, user and pool balances, the LP release, and the roots of the repositories of all five contracts are compared. 144 quotes in six directions in two states and 23 call read functions are further verified. The data is stored in `results.json` and `observations.json`.
 
-В `fixture.json` сохранён контекст для воспроизведения котировки. В `swap.json` сохранены данные первого обмена, включая байткод двух участвующих токенов, затронутые слоты до и после вызова и логи квитанции. Набор слотов токенов получен через prestateTracer и рассчитан на конкретный вызов.
+`fixture.json` saves the context for replaying the quote. `swap.json` stores data from the first exchange, including bytecode of the two participating tokens affected by slots before and after the call and receipt logs. A set of slots tokens is obtained through prestateTracer and is designed for a specific call.
 
-Файл `Lowering.lean` читает из `runtime.hex` по одному образцу четырёх шаблонов и общий обработчик ошибки. При разборе строятся списки байтов. Ядро Lean проверяет равенство явным спискам и доказывает для всех пар входных слов корректность проверяемой арифметики, включая сохранение хвоста стека или откат. Модель охватывает инструкции этих фрагментов, предполагает корректный вход, достаточный газ и свободное место в стеке. Связь байтов с файлом опирается на его чтение при элаборации. Позиции остальных вхождений проверяет Python. Общая эквивалентность сборок, корректность компилятора и перенос блокировки в transient storage этими теоремами не доказаны.
+The `Lowering.lean` file reads from `runtime.hex` on one sample of four templates and a common error handler. In the analysis, lists of bytes are built. The Lean kernel checks the equality of explicit lists and proves for all input word pairs the correctness of the arithmetic being checked, including the preservation of the stack tail or revert. The model covers the instructions of these fragments, assumes correct input, sufficient gas and free space in the stack. The connection of bytes to a file is based on its reading during elaboration. The positions of the remaining entry points are checked by Python. The general equivalence of the builds, the correctness of the compiler, and the transfer of locks to transient storage are not proved by these theorems.
 
-В соответствии с [конфигурацией пула](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/pools/3pool/pooldata.json) LP-токеном служит [CurveTokenV2](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/tokens/CurveTokenV2.vy). Три копии этого же контракта моделируют базовые монеты. Их approve равен максимуму. Ветка измерения фактического поступления USDT выполняется, но комиссия самого токена равна нулю. Иные реализации монет, callbacks, повторный вход и зависимость внешнего контракта от доступного газа здесь не исследовались.
+According to [pool-configure](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/pools/3pool/pooldata.json), the LP token is [CurveTokenV2](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/contracts/tokens/CurveTokenV2.vy). Three copies of the same contract model the base coins. Their approval is the maximum. The branch measuring the actual receipt of USDT is executed, but the fee of the token itself is zero. Other coin implementations, callbacks, reentrancy, and dependence of an external contract on available gas have not been investigated here.
 
-Источники Curve.Fi сопровождаются [условиями правообладателя](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/LICENSE), копия в `LICENSE.3pool`. Материалы собраны для локального эксперимента. Права на распространение исходников не предоставлены.
+Curve.Fi sources are accompanied by [terms and conditions](https://github.com/curvefi/curve-contract/blob/574f44027d089de0eac765f5a74ea5ae96aba968/LICENSE), a copy in `LICENSE.3pool`. Materials collected for a local experiment. No distribution rights are granted.
 
-Сценарий также проверяет отрицательный пример. Временная копия исполняемого кода в позиции 308 получает LT вместо GT в проверке сложения. Lean отклоняет и ожидаемый список байтов, и сам вывод теоремы `add_checked`. Сохранённые артефакты при этом не меняются.
+The script also checks for a negative example. A temporary copy of the executable code at 308 gets LT instead of GT in addition check. Lean rejects both the expected list of bytes and the derivation of the `add_checked` theorem itself. The preserved artifacts do not change.

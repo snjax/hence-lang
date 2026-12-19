@@ -1,33 +1,33 @@
-# Выравнивание таблиц Market и ThreePool
+# Alignment of tables Market and ThreePool
 
-Параметр Python `compact_tail=True` у `market.link_runtime` и `three_pool.runtime` меняет физический порядок групп селекторов. В ThreePool компактная раскладка включена по умолчанию. В Market она включается явно. Для воспроизведения предыдущего порядка обе функции принимают `compact_tail=False`. В снимке ключ `default` обозначает именно предыдущий порядок, `compact` — компактный. [Снимок](bucket-tail.json) содержит SHA-256 четырёх образов, цену развёртывания и суммы по вызовам.
+The Python `compact_tail=True` parameter of `market.link_runtime` and `three_pool.runtime` changes the physical order of selector groups. In ThreePool, the compact layout is enabled by default. In Market, it is explicitly included. To reproduce the previous order, both functions take `compact_tail=False`. In the picture, the `default` key indicates the previous order, `compact` is compact. [Picture.](bucket-tail.json) contains SHA-256 four images, the deployment price and sums on calls.
 
-| История | Байт до → после | Газ создания до → после | Экономия | Вызовы | Газ вызовов в обоих вариантах |
+| History. | Byte to the after | Gas Creation Before and After | Savings | Calls | Gas calls in both variants |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Market | 3190 → 3188 | 742708 → 742300 | 408 | 163 | 5764968 |
-| ThreePool, исторические токены | 8555 → 8553 | 2126311 → 2125867 | 444 | 34 | 2265820 |
-| ThreePool, токены проекта | 8555 → 8553 | 2126311 → 2125867 | 444 | 34 | 2248919 |
+| ThreePool, historical tokens | 8555 → 8553 | 2126311 → 2125867 | 444 | 34 | 2265820 |
+| ThreePool, project tokens | 8555 → 8553 | 2126311 → 2125867 | 444 | 34 | 2248919 |
 
-Измерен `gasUsed` квитанции на Cancun, включая базовую цену транзакции и входные данные. В строке Market указана цена одной биржи, две биржи созданы по одной цене. Сумма охватывает прямые вызовы обеих бирж, включая отказы. Тест дополнительно сверяет восемь транзакций к токенам. В строках ThreePool указана цена самого пула без создания трёх монет и токена ликвидности.
+`gasUsed` receipts on Cancun are measured, including the base transaction price and input data. In line Market, the price of one exchange is indicated, two exchanges are created at the same price. The amount covers direct calls from both exchanges, including rejections. The test additionally compares eight transactions to the tokens. In the ThreePool lines, the price of the pool itself is indicated without creating three coins and a liquidity token.
 
-Группа из `n` сравнений занимает `4 + 11n` байт. Начало каждой группы выровнено по четырём байтам. После последней группы выравнивание не требуется. Компоновщик переносит в конец группу, у которой получится убрать максимум заполнения, и проверяет, что адрес начала помещается в байт в единицах выравнивания. Последовательность сравнений каждого селектора сохраняется. В обеих программах убраны два байта. На итоговую цену создания влияют и байты переместившихся адресов в коде.
+A group of `n` comparisons occupies `4 + 11n` bytes. The beginning of each group is aligned with four bytes. After the last group, alignment is not required. The builder transfers to the end of the group, which will be able to remove the maximum filling, and checks that the address of the beginning is placed in bytes in units of alignment. The sequence of comparisons of each selector is maintained. In both programs, two bytes are removed. The final creation price is also influenced by bytes of moved addresses in the code.
 
-## Воспроизведение
+## Reproduction
 
-Из корня проекта с установленным Lean и инструментами `python3 bench/toolchain.py` выполните
+From the root of the project with Lean installed and `python3 bench/toolchain.py` tools run
 
 ```sh
 python3 -B scripts/test_bucket_tail.py
 python3 -B bench/bucket_tail.py --check
 ```
 
-Первый тест сравнивает размер с полным перебором перестановок на 510 синтетических таблицах. Второй собирает оба варианта из одних источников и запускает проверки на Anvil 1.4.4+05794498 из набора инструментов. В обеих историях сверяются результаты, события, вложенные вызовы, состояние и газ каждой транзакции. Использованы существующие сценарии [Market](../v1_market.py) и [ThreePool](../three_pool_runtime.py).
+The first test compares the size to a complete brute force permutation on the 510 synthetic tables. The second collects both variants from the same sources and runs Anvil 1.4.4+05794498 checks from the toolkit. Both histories compare the results, events, attached calls, status and gas of each transaction. Existing [Market](../v1_market.py) and [ThreePool](../three_pool_runtime.py) scenarios are used.
 
-Версия Anvil существенна для сравнения со [снимком исторических вызовов ThreePool](history/three-pool-runtime.json). При запуске с системным Anvil 1.8.1 те же отказы `same_index_revert` и `overflow_revert` стоят 22270 и 23110 газа. На закреплённой версии получаем 21804 и 22165 газа соответственно. Разница 1411 газа в сумме с исторической серией не входит в экономию от компоновки.
+The Anvil version is significant in comparison to the [A snapshot of ThreePool's historic calls](history/three-pool-runtime.json). When launched with the system Anvil 1.8.1, the same `same_index_revert` and `overflow_revert` failures cost 22270 and 23110 gas. On the fixed version, we get 21804 and 22165 gases, respectively. The difference between 1411 gas and the historical series is not included in the savings from the layout.
 
-Lean через `native_decide` проверяет `IR.GatedBucket.check` для каждой таблицы на полном образе и отклоняет изменение адреса непустой группы на ноль. Здесь доверены нативные вычисления Lean. Проверка покрывает диспетчер с блокировкой, селекторы и точки перехода. Для компактного Market полный сертификат этим тестом не проверяется.
+Lean, through `native_decide`, checks `IR.GatedBucket.check` for each table on the full image and rejects the change of the address of the non-empty group to zero. Here, native Lean computations are entrusted. The check covers the lock dispatcher, selectors and transition points. For the compact Market, the full certificate is not verified by this test.
 
-### Проверка ThreePool
+### Verification of ThreePool
 
 ```sh
 python3 -B backend/three_pool.py --legacy-tail
@@ -35,6 +35,6 @@ python3 -B backend/three_pool.py --check
 python3 -B scripts/test_three_pool_compact.py
 ```
 
-Первая команда показывает размеры старой раскладки, вторая проверяет совпадение штатной генерации с файлами Lean. Для сравнения двух раскладок третий тест в изолированной копии пересобирает прежнюю таблицу и убеждается, что проверка текущего профиля отклоняет её. Затем он восстанавливает компактную версию, сверяет хеши обоих runtime со снимком и запускает экспорт пакета через `verify_three_pool.py --export --link-peers`. Проверяются выбранная `ThreePool.hence`, байты создания и исполнения, образ LP и образ трёх токенов в `ThreePool.Linked`.
+The first command shows the dimensions of the old layout, the second checks the match of the standard generation with the Lean files. To compare the two layouts, the third test in an isolated copy reassembles the previous table and makes sure that checking the current profile rejects it. It then restores the compact version, checks the hashes of both runtime with the snapshot, and starts exporting the package via `verify_three_pool.py --export --link-peers`. The selected `ThreePool.hence`, bytes of creation and execution, the image of LP and the image of the three tokens in `ThreePool.Linked` are checked.
 
-В отчёте итоговой теоремы проверка `Remote.networkChecks` использует `native_decide`. По умолчанию четыре равенства образов проверяет ядро Lean. С опцией `--native-images` тест разрешает и сверяет четыре дополнительных нативных проверки. [Границы сертификата](../../examples/historical/ThreePool.md) остаются прежними.
+In the report of the final theorem, the `Remote.networkChecks` test uses `native_decide`. By default, the Lean kernel checks the four image equalitys. With the `--native-images` option, the test allows and reconciles four additional native tests. [Boundaries of the certificate](../../examples/historical/ThreePool.md) stays the same.

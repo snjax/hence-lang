@@ -1,22 +1,12 @@
-# Token при большом числе вызовов
+# Token with a large number of calls
 
-Для прогноза на 100 000 вызовов компилятор выбрал отдельные обработчики
-переводов и готовые константы для доступа к таблице разрешений.
-Экономия газа на вызовах относительно Solar v56 составила 281 единицу
-в [первой серии](strict.tsv) для hot20 и 98 единиц во
-[второй серии](positive.tsv) для hot0. В обеих сериях развёртывание и 47
-вызовов вместе дешевле у [прежних коротких сборок](../indexed/README.md).
+To predict 100 000 calls, the compiler selected individual translation handlers and ready-made constants to access the permission table. Gas savings on calls relative to Solar v56 were 281 units in [first-line](strict.tsv) for hot20 and 98 units in [second](positive.tsv) for hot0. In both series, deployment and 47 calls together are cheaper than the [past-short assembly](../indexed/README.md).
 
-## Измерения Anvil Cancun
+## Measurements Anvil Cancun
 
-На одном и том же Token измерены по 47 транзакций в каждой серии.
-Прогноз 100 000 относится только к оптимизации. В первой серии семь
-нулевых переводов, во второй для тех же запросов сумма заменена на
-единицу. Числа 0 и 20 обозначают прогноз доли нулевых переводов в
-процентах. Веса методов получены из первой серии, а выгодный прогноз
-для каждой серии выбран после измерения.
+On the same Token, 47 transactions in each series are measured. The 100 000 forecast is only about optimization. In the first series, seven zero transfers, in the second for the same queries, the amount is replaced by one. The numbers 0 and 20 represent the forecast of the percentage of zero transfers. The weights of the methods are derived from the first series, and a favorable prognosis for each series is selected after the measurement.
 
-| Сборка | Создание / исполнение, байт | Развёртывание | Первая, вызовы | Первая, всего | Вторая, вызовы | Вторая, всего |
+| Assembly | Creation/execution, byte | Deployment | One, calls. | The first one. | Two, calls. | The second one. |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | indexed0 | 487 / 443 | 193 984 | 1 458 990 | 1 652 974 | 1 476 490 | 1 670 474 |
 | shift0 | 641 / 597 | 227 240 | 1 458 380 | 1 685 620 | 1 475 924 | 1 703 164 |
@@ -25,60 +15,26 @@
 | shift20 | 657 / 613 | 230 702 | 1 418 414 | 1 649 116 | 1 476 785 | 1 707 487 |
 | hot20 | 703 / 659 | 239 926 | 1 418 009 | 1 657 935 | 1 476 304 | 1 716 230 |
 
-У [сравниваемых компиляторов](../mixed/totals.tsv) самые дешёвые вызовы
-у Solar v56. Развёртывание стоит 205 629, вызовы 1 418 290 и 1 475 808.
-Лучшие суммы за развёртывание и 47 вызовов показали Solar v50 в первой
-серии (1 619 267) и Solar v21 во второй (1 670 892). Профиль hot20
-уступает по сумме первому на 38 668 газа, hot0 второму на 41 936.
-При одном фиксированном прогнозе мы также уступаем Solar v56 по вызовам
-одной из двух серий.
+The [compiler](../mixed/totals.tsv) has the cheapest calls on the Solar v56. Deployment costs 205 629, 1 418 290 and 1 475 808 calls. The best sums for deployment and 47 calls showed Solar v50 in the first series (1 619 267) and Solar v21 in the second (1 670 892). The profile of hot20 is inferior in sum to the first on 38 668 gas, hot0 to the second on 41 936. With one fixed forecast, we are also inferior to the Solar v56 on calls from one of the two series.
 
-Если средняя экономия на вызов сохранится, дополнительные 42 696 газа
-на развёртывание hot20 относительно indexed20 окупятся примерно за
-2 235 вызовов первой серии. Для hot0 относительно indexed0 на второй
-серии это 43 134 газа и 2 600 вызовов. Это линейная экстраполяция.
-Повторение тех же транзакций на изменившемся состоянии может дать
-другие результаты.
+If the average call savings continue, the additional 42 696 hot20 deployment gas relative to indexed20 will pay off for about 2 235 calls from the first series. For hot0 versus indexed0 in the second series, it is 43 134 gas and 2 600 calls. It's linear extrapolation. Repeating the same transactions in the changed state can give different results.
 
-## Что изменилось в коде
+## What's changed in the code?
 
-Профиль indexed использует 100 ожидаемых вызовов, shift и hot используют
-100 000. В shift выключен `--compact-indexed`. В hot он включён,
-как и в indexed. Разницу **hot минус shift** при одинаковой частоте
-показывают последние столбцы таблиц. В неё входят следующие изменения.
+Indexed profile uses 100 expected calls, shift and hot use 100 000. The shift is off `--compact-indexed`. In hot, it is included, as in indexed. The difference **hot minus shift** at the same frequency shows the last columns of the tables. It includes the following changes.
 
-* Для каждого обращения к упорядоченной паре компилятор оценивает
-  замену `PUSH1 1 PUSH1 161 SHL` на `PUSH21`. Это 17 дополнительных
-  байт и экономия 6 единиц газа при исполнении. В данных сборках замена
-  окупается по прогнозу в трёх методах. Затем компилятор сравнивает
-  стоимость полных вариантов байткода с учётом перемещения блоков.
-* Проверка максимального разрешения использует
-  [деление с нулевым делителем](../indexed/README.md), что сокращает
-  код на 2 байта и экономит ещё 2 единицы газа при расчёте списания.
-* В hot20 нулевой `transferFrom` переходит к записи события `transfer`
-  до использования памяти под хеширование. Ненулевой путь больше
-  не хранит на стеке параметры двух разных окон данных события.
-  Это сокращает код на 3 байта и экономит 4 газа на нулевом и 14 на
-  успешном ненулевом переводе по разрешению, включая перевод себе.
-  Проверка баланса и оба изменения балансов сохраняются у ненулевых
-  переводов. Расходы на отдельные вызовы учитывают возвраты газа.
+* For each reference to an ordered pair, the compiler evaluates the replacement of `PUSH1 1 PUSH1 161 SHL` by `PUSH21`. This is 17 extra bytes and saving 6 units of gas in execution. In these builds, the replacement pays off according to the forecast in three methods. The compiler then compares the cost of the full bytecode variants with the movement of the blocks.
+* The maximum allowance check uses [divisor](../indexed/README.md), which reduces the code by 2 bytes and saves another 2 units of gas when calculating the debit.
+* In hot20, the zero `transferFrom` goes to record the `transfer` event before using the hash memory. The non-zero path no longer stores the parameters of two different event data windows on the stack. This reduces the code by 3 bytes and saves 4 gases on zero and 14 on successful non-zero allowance translation, including self-translation. Balance checks and both balance changes are retained for non-zero transfers. The costs of individual calls take into account the returns of gas.
 
-## Проверка и воспроизведение
+## Verification and reproduction
 
-`certify` с `--trust native` проверяет код и прямые истории от успешного
-создания. Разделение ключей обосновано для пар из 54 запросов двух
-серий. Для иных пар нужно отдельное доказательство. Команда `verify`
-проверяет основной пакет без прогноза. Затраты газа получены из
-квитанций. События, отказы, возвращаемые данные и состояние сверяются
-с прежними историями. Дополнительные проверки ABI и статических
-вызовов не входят в 47 транзакций.
+`certify` with `--trust native` verifies code and direct histories from successful creation. Key separation is justified for pairs of 54 queries of two series. For other couples, you need a separate proof. The `verify` command checks the main package without a prediction. Gas costs are derived from receipts. Events, bounces, returns, and status are checked against previous histories. Additional ABI checks and static calls are not included in 47 transactions.
 
-После [проверки предыдущих серий](../indexed/README.md) из корня
-проекта выполните
+After [check-ups of previous series](../indexed/README.md) from the root of the project
 
 ```sh
 python3 -B bench/token_debits.py --hot-indexed --check
 ```
 
-Команда повторяет четыре сборки и сверяет [хеши пакетов](inputs.json)
-и измерения. С `--write` вместо `--check` обновляется только эта папка.
+The command repeats the four builds and checks the [hashes](inputs.json) and the measurements, and `--write` instead of `--check`, only this folder updates.

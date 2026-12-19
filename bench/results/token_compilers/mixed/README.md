@@ -1,114 +1,56 @@
-# Разная ширина адресов перехода в Token
+# Jump destination widths in Token
 
-На обеих сериях Anvil Cancun флаг `--mixed-jumps` экономит **816 газа
-при развёртывании Token**. У всех 47 вызовов в каждой серии стоимость
-совпала с версией без флага. Диспетчер сохранил порядок селекторов.
-Он записал четыре адреса переходов через `PUSH1`, два через `PUSH2`.
-Четыре сэкономленных байта дают 800 газа при записи кода и 16 за данные
-транзакции. У обеих инструкций одинаковая цена исполнения.
+On both Anvil Cancun series, the `--mixed-jumps` flag saves the **816 gas during Token deployment**. All 47 calls in each series cost the same as the flagless version. The dispatcher kept the selectors order. He recorded four transition addresses through `PUSH1`, two through `PUSH2`. The four bytes saved give 800 gas when writing the code and 16 for the transaction data. Both instructions have the same execution price.
 
-## Две нагрузки
+## Two loads
 
-[Первая серия](../strict/requests.json) включает семь нулевых переводов
-из 31 попытки `transfer` и `transferFrom`. Во [второй серии](positive.json)
-в каждом из этих семи запросов сумма равна единице. Адреса, отправители,
-порядок операций, суммы разрешений и начальные условия совпадают.
-Из-за изменения балансов и разрешений шесть вызовов поменяли статус.
-В первой серии прошло 36 операций, во второй 34. Сопоставляйте сборки
-внутри одной серии. Разница между сериями включает изменения последующих
-операций.
+[First series](../strict/requests.json) includes seven zero translations from 31 attempts `transfer` and `transferFrom`. In [second](positive.json), the sum of each of these seven queries is one. Addresses, senders, order of operations, amounts of permits and initial conditions match. Due to changes in balances and permits, six calls have changed status. In the first series, 36 operations took place, in the second 34. Compare the builds within one series. The difference between series includes changes to subsequent operations.
 
-| Сборка Fixed | Создание / исполнение, байт | Развёртывание | Первая, вызовы | Первая, всего | Вторая, вызовы | Вторая, всего |
+| Assembly of Fixed | Creation/execution, byte | Deployment | One, calls. | The first one. | Two, calls. | The second one. |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | wide0 | 521 / 477 | 201 288 | 1 459 663 | 1 660 951 | 1 477 135 | 1 678 423 |
 | mixed0 | 517 / 473 | 200 472 | 1 459 663 | 1 660 135 | 1 477 135 | 1 677 607 |
 | wide20 | 536 / 492 | 204 534 | 1 419 473 | 1 624 007 | 1 477 916 | 1 682 450 |
 | mixed20 | 532 / 488 | 203 718 | 1 419 473 | 1 623 191 | 1 477 916 | 1 681 634 |
 
-Все четыре сборки используют [прямой вход](../direct/README.md),
-`--expected-calls 100` и [веса self1](../sweep/README.md) по частоте
-методов в этих 47 запросах. Число в названии задаёт прогноз доли нулевых
-переводов в процентах. Для первой серии выгоднее прогноз 20%, для второй
-0%. Этот выбор сделан после измерения.
+All four builds use [gateway](../direct/README.md), `--expected-calls 100`, and [self-weight](../sweep/README.md) on the frequency of methods in these 47 queries. The number in the title predicts the percentage of zero transfers. For the first series, the 20% forecast is more profitable, for the second 0%. This choice is made after the measurement.
 
-[Матрица профилей](profiles.tsv) охватывает восемь прогнозов числа
-вызовов, две доли нулевых переводов и четыре набора весов. Из 64 настроек
-42 дали выигрыш в четыре байта и 816 газа за развёртывание.
-Ещё 22 сохранили тот же байткод индексной таблицы. Сначала компилятор
-оценил разницу в цене развёртывания и выбора метода. Затем стенд заново
-сгенерировал без профиля все 16 различных вариантов кода исполнения
-и проверил обе истории в Anvil. Каждый замер подтвердил оценку экономии
-на развёртывании. Флаг не изменил стоимость ни одного вызова, поэтому
-для каждой серии в таблице хватает одного столбца стоимости вызовов.
+[Profile matrix](profiles.tsv) covers eight call number forecasts, two zero transfers and four weight sets. Of the 64 settings, 42 gave a gain of four bytes and 816 gas for deployment. 22 also retained the same index table bytecode. First, the compiler estimated the difference in the cost of deployment and method selection. The booth then re-generated all 16 of the different execution code variants without a profile and checked both histories in Anvil. Each measurement confirmed an estimate of deployment savings. The flag has not changed the cost of any call, so for each series in the table there is only one column of the cost of calls.
 
-Четыре варианта выше прошли дополнительную проверку Lean. Для остальных
-двенадцати измерения служат только для подбора профиля. В каждой серии
-минимальную сумму среди всех 16 дала одна из сертифицированных сборок.
-По цене вызовов нашлись более дешёвые
-индексные таблицы с результатами 1 419 115 и 1 476 693, но их развёртывание
-обошлось в 235 240 и 231 350 газа соответственно.
+The four variants above have passed Lean's additional validation. For the other twelve dimensions, they are used only to select a profile. In each series, one of the certified builds gave the minimum amount among all 16 variants. At the price of the calls, there were cheaper index tables with the results of 1 419 115 and 1 476 693, but their deployment cost 235 240 and 231 350 gas, respectively.
 
-## Сравнение с другими компиляторами
+## Comparison with other compilers
 
-Стенд повторно собирает [98 настроек](../strict/settings.tsv) solc, Solar
-и Lithe и исполняет 57 различных пар кода создания и исполнения на обеих
-нагрузках. Ниже для каждого компилятора выбрана сборка с минимальной
-суммой за развёртывание и вызовы в данной серии. У Fixed выбор ограничен
-четырьмя вариантами выше.
+The booth reassembles [98 settings](../strict/settings.tsv) solc, Solar and Lithe and executes 57 different pairs of creation and execution code on both loads. Below, for each compiler, a build with a minimum amount for deployment and calls in this series is selected. The Fixed is limited to the four options above.
 
-| Серия | Сборка | Развёртывание | Вызовы | Всего |
+| Series | Assembly | Deployment | Calls | Totally. |
 | --- | --- | ---: | ---: | ---: |
-| Первая | Solar v50 | 200 221 | 1 419 046 | 1 619 267 |
-| Первая | Fixed mixed20 | 203 718 | 1 419 473 | 1 623 191 |
-| Первая | Lithe v37 | 208 818 | 1 420 916 | 1 629 734 |
-| Первая | solc v48 | 274 314 | 1 430 509 | 1 704 823 |
-| Вторая | Solar v21 | 193 301 | 1 477 591 | 1 670 892 |
-| Вторая | Fixed mixed0 | 200 472 | 1 477 135 | 1 677 607 |
-| Вторая | Lithe v09 | 202 768 | 1 480 352 | 1 683 120 |
-| Вторая | solc v19 | 252 054 | 1 486 980 | 1 739 034 |
+| First first | Solar v50 | 200 221 | 1 419 046 | 1 619 267 |
+| First first | Fixed mixed20 | 203 718 | 1 419 473 | 1 623 191 |
+| First first | Lithe v37 | 208 818 | 1 420 916 | 1 629 734 |
+| First first | solc v48 | 274 314 | 1 430 509 | 1 704 823 |
+| Second | Solar v21 | 193 301 | 1 477 591 | 1 670 892 |
+| Second | Fixed mixed0 | 200 472 | 1 477 135 | 1 677 607 |
+| Second | Lithe v09 | 202 768 | 1 480 352 | 1 683 120 |
+| Second | solc v19 | 252 054 | 1 486 980 | 1 739 034 |
 
-Fixed уступает Solar по сумме на 3 924 и 6 715 газа. По цене одних
-вызовов у Solar в обеих сериях выигрывает v56 с результатами 1 418 290
-и 1 475 808. Эти результаты относятся к данному набору запросов и
-вариантов компиляции. См. [все суммы](totals.tsv), [первую серию](strict.tsv)
-и [вторую серию](positive.tsv) по транзакциям.
+Fixed is inferior to Solar in sum to 3 924 and 6 715 gas. For the price of one call, Solar wins v56 in both series with 1 418 290 and 1 475 808 results. These results relate to this set of queries and compilation options. See [sum](totals.tsv), [first-line](strict.tsv) and [second](positive.tsv) by transaction.
 
-## Границы проверки
+## Boundaries of verification
 
-Используется [строгая методика](../README.md). Все контракты локальны.
-Трасса каждой измеряемой транзакции проверяется на отсутствие вложенных
-вызовов. Все версии сохраняют раннее исключение STATICCALL на корректно
-декодированных изменяющих операциях, включая недостаток средств. Стенд
-сверяет статус, возвращаемые данные, события, балансы и разрешения.
-Произвольные контексты `DELEGATECALL` не проверяются.
-Дополнительные проверки конструктора, ABI и STATICCALL в цену не входят.
-Результаты включают базовую цену транзакций, данные и возвраты газа.
+[strictness](../README.md) is being used. All contracts are local. The track of each measured transaction is checked for no embedded calls. All versions retain the early STATICCALL exclusion on properly decoded modifying operations, including a lack of funds. The stand compares status, return data, events, balances and permissions. The arbitrary contexts of `DELEGATECALL` are not checked. Additional design checks, ABI and STATICCALL are not included in the price. Results include the base transaction price, data and gas returns.
 
-Для прямого входа Lean проверяет отсутствие внешних вызовов и свободную
-блокировку в достижимой истории. В этой области повторный вход через
-обратный вызов невозможен. Локальный токен с прямым входом можно
-[связать с пулом](../../../../examples/fixed/README.md#пул-и-два-токена-из-dsl)
-через `link-roles --peer`, когда клиент и все поставщики хранят балансы
-и разрешения. В такой истории Lean проверяет свободу блокировки токена
-с момента развёртывания клиента. Вызовы через пул в замеры не входят.
-Для клиента, `--token`, `upgrade` и `--gas` используйте обычный вход
-с проверкой блокировки.
+For direct entry, the Lean checks for no external calls and free locking in an achievable history. In this area, reentrancy through a callback is not possible. A local direct-entry token can be [pool](../../../../examples/fixed/README.md#pool-and-two-tokens-from-dsl) via `link-roles --peer`, where the client and all vendors store balances and permissions. In such a history, Lean tests the freedom to block the token from the moment the client is deployed. Calls through the pool are not included in the measurements. For the client, `--token`, `upgrade`, and `--gas`, use a regular lock-check input.
 
-Для четырёх пакетов Fixed скрипт запускает `certify` и независимый `verify`
-без профиля. Используются `--trust native` и `--allow-constructor-suffix`.
-PairScope проверяет разделение ключей адресных пар для 47 исходных
-запросов и семи изменённых вариантов. Утверждения об отсутствии коллизий
-для произвольных ключей нет. Цены газа получены из квитанций.
-[Хеши байткода и проверок](inputs.json) привязаны к входам обоих сценариев.
+For four Fixed packages, the script runs `certify` and independent `verify` without a profile. `--trust native` and `--allow-constructor-suffix` are used. PairScope verifies the separation of address-pair keys for 47 of the original queries and seven modified variants. There is no claim that there are no collisions for arbitrary keys. Gas prices are obtained from receipts. [bytecode hashes and checks](inputs.json) is tied to the inputs of both scenarios.
 
-## Повторение
+## Repetition
 
-Из корня репозитория с установленными Lean и Python выполните
+From the root of the repository with Lean and Python installed
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/token_mixed.py --check
 ```
 
-[Скрипт](../../../token_mixed.py) повторяет сборку и оба прогона. Опция
-`--write` обновляет файлы только этой серии.
+[Script](../../../token_mixed.py) repeats build and both runs. The `--write` option only updates files in this series.

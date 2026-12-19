@@ -1,39 +1,25 @@
-# Прямой вход в Token
+# Direct entry in Token
 
-Сравнение [профиля p03](../sweep/README.md) с тем же профилем и флагом
-`--direct-entry`. В обоих случаях оптимизатор получил частоты методов
-из тех же [47 запросов](../strict/requests.json), на которых измеряли газ,
-и прогноз 20% переводов с нулевой суммой. Результат относится к этой выборке.
+Comparing [p03](../sweep/README.md) to the same profile and `--direct-entry` flag. In both cases, the optimizer obtained method frequencies from the same [47 requests](../strict/requests.json) on which the gas was measured, and the 20% prediction of zero-sum transfers.
 
-| Anvil Cancun | p03 | Прямой вход | Экономия |
+| Anvil Cancun | p03 | Direct entry | Savings |
 | --- | ---: | ---: | ---: |
-| Байты кода создания | 543 | 536 | 7 |
-| Байты исполняемого кода | 499 | 492 | 7 |
-| Развёртывание | 206 046 | 204 534 | 1 512 |
-| 47 вызовов | 1 424 855 | 1 419 473 | 5 382 |
-| Всего | 1 630 901 | 1 624 007 | 6 894 |
+| Bytes of creation code | 543 | 536 | 7 |
+| Executable bytes | 499 | 492 | 7 |
+| Deployment | 206 046 | 204 534 | 1 512 |
+| 47 calls | 1 424 855 | 1 419 473 | 5 382 |
+| Totally. | 1 630 901 | 1 624 007 | 6 894 |
 
-Экономия за вызов составила 115 газа в 46 случаях и 92 в случае
-`transferFrom.allEqual`.
+Savings per call were 115 gas in 46 cases and 92 in `transferFrom.allEqual` cases.
 
-[Квитанции по каждому вызову](gas.tsv) учитывают стоимость самой транзакции.
-Проверка сравнивает статус, результат и события, проверяет состояние после
-каждой операции и поведение при STATICCALL. Дополнительные проверки ABI
-и конструктора в сумму не входят.
+[Receipts for each call](gas.tsv) takes into account the cost of the transaction itself. Verification compares status, outcome and events, checks the state after each operation and behavior at STATICCALL. Additional checks of ABI and the constructor are not included in the amount.
 
-Оба пакета проходят `hence.py certify` и `hence.py verify` с `--trust native`.
-В обоих проверяется разделение ключей для пар из списка запросов.
-В этой серии токен вызывается напрямую. Токен без внешних вызовов
-можно также использовать как [поставщика для пула](../../../../examples/fixed/README.md#пул-и-два-токена-из-dsl).
-Во втором случае Lean выводит свободу блокировки из истории вызовов пула.
-Расходы на вызовы через пул в таблицу не входят.
-По умолчанию остаётся вход с проверкой блокировки.
+Both packages pass `hence.py certify` and `hence.py verify` with `--trust native`. Both check the splitting of keys for pairs from the request list. In this series, the token is called directly. A token without external calls can also be used as [pooler](../../../../examples/fixed/README.md#pool-and-two-tokens-from-dsl). In the second case, Lean deduces the freedom of locking from the pool call history. The costs of calls through the pool are not included in the table. By default, the entry remains with a lock check.
 
-## Воспроизведение
+## Reproduction
 
 ```sh
 python3 -B bench/token_direct.py --check
 ```
 
-Скрипт пересобирает оба пакета, сверяет набор запросов и результаты со
-строгой серией и сравнивает газ и [хеши артефактов](inputs.json).
+The script reassembles both packages, compares the set of queries and results with a strict series, and compares gas and [artifact hashes](inputs.json).

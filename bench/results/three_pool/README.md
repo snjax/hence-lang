@@ -1,32 +1,32 @@
-# ThreePool на Cancun
+# ThreePool on Cancun
 
-[История](history.jsonl) охватывает все транзакции [теста лимитов](../../../scripts/test_three_pool_limits.py) на новой цепочке Anvil. Каждый из 38 методов пула успешно выполнен хотя бы один раз. В историю также вошли четыре отката. Например, в транзакции 17 вложенный `transferFrom` вернул успех, затем пул откатил обмен. Вызов виден в трассе, а квитанция не содержит событий.
+[History.](history.jsonl) covers all [limit-test](../../../scripts/test_three_pool_limits.py) transactions on the new Anvil chain. Each of the 38 pool methods has been successfully executed at least once. There are also four reverts in the history. For example, in an 17 transaction, an `transferFrom` invested returned success, then the pool rolled back the exchange. The call is visible on the track, and the receipt does not contain events.
 
-| Транзакции | Количество | Газ |
+| Transactions | Number of | gas |
 |---|---:|---:|
-| Развёртывание пяти контрактов | 5 | 3 203 809 |
-| Назначение пула эмитентом LP и три разрешения | 4 | 164 858 |
-| Вызовы пула | 55 | 2 748 518 |
-| Всего | 64 | 6 117 185 |
+| Deployment of five contracts | 5 | 3 203 809 |
+| Pool assignment by LP issuer and three permits | 4 | 164 858 |
+| Pool calls | 55 | 2 748 518 |
+| Totally. | 64 | 6 117 185 |
 
-[Расход газа](gas.tsv) взят из квитанций. 26 вложенных CALL и 21 STATICCALL уже входят в стоимость вызовов пула. Лимит каждой из 55 транзакций пула равен базовой стоимости транзакции с её calldata плюс `frame` из [отчёта](report.json). Условия применимости границ перечислены в отчёте. Повтор этой последовательности сам по себе не доказывает достаточность лимитов для всех состояний.
+[gas cost](gas.tsv) is taken from receipts. The 26 nested CALL and 21 STATICCALL are already included in the cost of pool calls. The limit of each of the 55 transactions pool is equal to the base value of the transaction with its calldata plus `frame` from [report](report.json). The terms of the boundaries are listed in the report. Repeating this sequence alone does not prove that limits are sufficient for all states.
 
-## Формат данных
+## Data format
 
-[Экспортёр](../../anvil_history.py) читает блоки по порядку с начала цепочки. В каждой строке есть время блока `timestamp` в секундах, лимит газа, сведения о вызове, квитанционные события `logs` и вложенные вызовы `children`. В этой истории один уровень вложенности. В строках CREATE поле `input` хранит только аргументы конструктора. Экспортёр сверяет начальный код и возвращённый образ перед записью метки `output: "runtime"`.
+[Exporter](../../anvil_history.py) reads blocks in order from the beginning of the chain. Each row has the `timestamp` block time in seconds, gas limit, call details, `logs` receipt events, and `children` nested calls. There's one level of nesting in this history. In CREATE lines, the `input` field stores only the constructor's arguments. The exporter checks the initial code and the returned image before writing the `output: "runtime"` label.
 
-[Манифест](inputs.json) задаёт пути от корня репозитория, размеры и SHA-256 декодированного байткода. Порядок развёртывания — `coin0`, `coin1`, `coin2`, `lp`, `pool`. Им соответствуют индексы образов `[1, 1, 1, 2, 0]`. Все три монеты используют один и тот же код Token. У первых четырёх конструкторов аргументов нет. Пул получает адрес владельца, адреса трёх монет и LP, затем 2000, 4000000 и 5000000000.
+[manifesto](inputs.json) specifies the paths from the root of the repository, the dimensions and SHA-256 of the decoded bytecode. Deployment order - `coin0`, `coin1`, `coin2`, `lp`, `pool`. They correspond to the image indexes `[1, 1, 1, 2, 0]`. All three coins use the same Token code. The first four designers have no arguments. The pool receives the address of the owner, the addresses of the three coins and LP, then 2000, 4000000 and 5000000000.
 
-## Повторный запуск
+## Re-launch
 
-Из корня репозитория на Linux x86-64 выполните следующие команды. Сохранённых байткодов и отчёта хватает для проверки на Anvil без сборки Lean.
+From the root of the repository on Linux x86-64, run the following commands: the saved bytecodes and report are enough to check on Anvil without building Lean.
 
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/three_pool_history.py --check
 ```
 
-Для проверки с независимо собранными образами используйте новые пути к пакету и отчёту. Если они уже созданы, пропустите первые две команды.
+To check for independently assembled images, use the new paths to the package and report. If they're already created, skip the first two commands.
 
 ```sh
 python3 -B scripts/verify_three_pool.py Hence/DSL/ThreePool .work/ThreePool --export
@@ -35,4 +35,4 @@ python3 -B bench/three_pool_history.py --package .work/ThreePool --report .work/
 python3 -B scripts/test_three_pool_limits.py
 ```
 
-[Сценарий](../../three_pool_history.py) с `--check` требует побайтового совпадения всех артефактов. Флаг `--write` записывает их из локальной сборки. Последняя команда отдельно сравнивает трассы, события и корни хранилищ при большом бюджете и при лимитах из отчёта.
+The [Script](../../three_pool_history.py) with the `--check` requires a byte match of all artifacts. The `--write` flag records them from a local build. The latter command separately compares trails, events and roots of storage facilities on a large budget and with limits from the report.

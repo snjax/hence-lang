@@ -1,6 +1,6 @@
-# Одно число на владельца
+# One value per owner
 
-[SampleAccount](SampleAccount.hence) обновляет скользящее среднее только для отправителя текущего вызова. Для чтения можно передать любой адрес.
+[SampleAccount](SampleAccount.hence) updates the moving average only for the sender of the current call. Any address can be sent to read.
 
 ```lean
 contract SampleAccount {
@@ -17,31 +17,31 @@ contract SampleAccount {
 }
 ```
 
-В ABI получаются `read(address)` и `update(uint256)`, оба возвращают `uint256`. Код читает владельца через `CALLER`. Промежуточная сумма в спецификации может занимать 257 бит. Вычисление среднего в EVM использует `AND`, `XOR`, `SHR` и `ADD`.
+In ABI you get `read(address)` and `update(uint256)`, both return `uint256`. The code reads the owner through `CALLER`. The intermediate sum in the specification can take 257 bits. Calculating the average in EVM uses `AND`, `XOR`, `SHR` and `ADD`.
 
 ```sh
 python3 scripts/cell.py examples/accounts/SampleAccount.hence --controls
 python3 scripts/verify_cell.py examples/accounts/SampleAccount.hence .work/SampleAccount
 ```
 
-Первый вызов создаёт байты, ABI, расчёт газа и сертификат. Второй независимо строит требуемую теорему из исходника и файлов пакета. Ядро Lean проверяет доказательство, а `leanchecker` повторяет проверку деклараций. При `--controls` среди прочего подменяются ключи `SLOAD` и `SSTORE` в образах создания и исполнения.
+The first call creates bytes, ABI, gas calculation and certificate. The second independently constructs the required theorem from the source and package files. The Lean kernel verifies the proof, and the `leanchecker` repeats the declaration check. In `--controls`, among other things, `SLOAD` and `SSTORE` keys are replaced in the creation and execution images.
 
-## Границы генератора
+## Generator boundaries
 
-Допускается одна сущность с полем `Nat` и два метода в указанном порядке. Методы и поле можно переименовать. Выражение выбирается из поддерживаемых [формул](../../Hence/IR/Formula.lean) над текущим числом и аргументом. Разрешена явная проверка `require n <= 2^256 - 1`. Если проверка отсутствует, недопустимый результат ABI приводит к откату. Пространство слотов от нуля до `2^160 - 1` отведено под это поле. Старшие слоты сохраняются при любом вызове.
+A single entity with an `Nat` field and two methods in the specified order are allowed. Methods and field can be renamed. The expression is selected from the supported [formula](../../Hence/IR/Formula.lean) over the current number and argument. Explicit verification of `require n <= 2^256 - 1` is permitted. If there is no verification, an invalid ABI result results in a revert. The slots space from zero to `2^160 - 1` is allotted to this field. Senior slots are saved on any call.
 
-| Исходник | Обновление | Runtime, байт | Развёртывание | Достаточный газ кадра |
+| Source | Update | Runtime, byte | Deployment | Sufficient frame gas |
 | --- | --- | ---: | ---: | ---: |
 | [SampleAccount](SampleAccount.hence) | `(x + y) / 2` | 77 | 69 959 | 22 207 |
 | [SumAccount](SumAccount.hence) | `x + y` | 76 | 69 743 | 22 211 |
-| [CheckedAccount](CheckedAccount.hence) | `x + y` с явной проверкой | 76 | 69 743 | 22 211 |
+| [CheckedAccount](CheckedAccount.hence) | `x + y` with explicit verification | 76 | 69 743 | 22 211 |
 | [MixedAccount](MixedAccount.hence) | `y + x / y` | 82 | 71 041 | 22 231 |
 
-Развёртывание указано для пустого списка доступа. Достаточный газ кадра покрывает наиболее дорогой переход. Точный расход для любого входа и бюджета задаёт [квитанция](../../Hence/Proof/Account/Receipt.lean). Например, при переполнении и `STATICCALL` явная проверка в `CheckedAccount` даёт `REVERT` до обращения к записи. В `SumAccount` попытка записи запрещена и кадр завершается исключением. Обе версии сохраняют состояние. В `MixedAccount` нулевой делитель проверяется до чтения хранилища.
+Deployment is indicated for an empty access list. Sufficient frame gas covers the most expensive crossing. The exact expense for any input and budget is set by [receipt](../../Hence/Proof/Account/Receipt.lean). For example, when overflowing and `STATICCALL`, an explicit check in `CheckedAccount` gives `REVERT` before accessing the record. In `SumAccount`, the recording attempt is prohibited and the frame ends with an exception. Both versions keep a fortune. In `MixedAccount`, the zero divisor is checked before reading the storage.
 
-Для такого переноса [оптимизатор](../../scripts/inline.py) должен построить [доказательство](../../Hence/Proof/Account/Early/Backend.lean) для любых двух слов `x` и `y`. Вычисление над `Nat` должно быть неопределённым ровно при `y = 0`. В этом случае проверку можно объединить с проверкой ABI и обойтись одним условным переходом. Проверка переполнения остаётся на исходном месте. Если делитель зависит от `x`, как в `x / y + y / x`, оптимизатор сохраняет чтение ячейки.
+For such a transfer, [optimizer](../../scripts/inline.py) must construct [proof](../../Hence/Proof/Account/Early/Backend.lean) for any two words `x` and `y`. Computation over `Nat` must be uncertain exactly at `y = 0`. In this case, the test can be combined with the ABI test and do with one conditional transition. Overflow checks remain at the starting point. If the divider is `x` dependent, as in `x / y + y / x`, the optimizer saves the reading of the cell.
 
-Флаг `--standard` оставляет отдельную проверку аргумента после проверки ABI. Для `MixedAccount` он экономит 9 газа при коротком вызове `update`, но добавляет 4 байта к коду, 8 газа при успешном обновлении и 4 газа при нулевом делителе. Оба варианта проверяются по одному исходнику.
+The `--standard` flag leaves a separate argument check after checking the ABI. For the `MixedAccount`, it saves 9 gases on a short `update` call, but adds 4 bytes to the code, 8 gases on a successful upgrade, and 4 gases at zero divisor. Both options are checked from one source.
 
 ```sh
 python3 scripts/cell.py examples/accounts/MixedAccount.hence --standard --output .work/MixedSeparate --controls
@@ -49,21 +49,21 @@ python3 scripts/verify_cell.py examples/accounts/MixedAccount.hence .work/MixedS
 python3 scripts/test_account_gate.py
 ```
 
-## Что доказано
+## What's proven
 
-[Диспетчер](../../Hence/Proof/Account/Dispatch.lean) проверяет селектор, нулевое значение вызова, минимальную длину и старшие биты адреса для чтения. Дополнительные байты допустимы. Отдельное [доказательство](../../Hence/Proof/Account/Certified.lean) закрывает все остальные запросы и связывает конкретные байты с декларацией.
+[Dispatcher](../../Hence/Proof/Account/Dispatch.lean) checks the selector, zero call value, minimum length, and higher bits of the address to read. Additional bytes are permissible. A separate [proof](../../Hence/Proof/Account/Certified.lean) closes all other requests and associates specific bytes with the declaration.
 
-После [развёртывания](../../Hence/Proof/Account/Launch.lean) все числа равны нулю. Для любой конечной истории прямых обращений к этому экземпляру прочитанные слова определяются подтверждёнными обновлениями их владельцев. Последовательность принятых входов восстанавливается из кадров и квитанций. Отклонённые вызовы в неё не попадают.
+After [deployment](../../Hence/Proof/Account/Launch.lean), all numbers are zero. For any finite history of direct references to this copy, the words read are determined by the confirmed updates of their owners. The sequence of received inputs is restored from personnel and receipts. Deflected calls don't get into it.
 
-[Обратная теорема](../../Hence/Proof/Account/Reachable.lean) реализует любую допустимую последовательность обновлений модели вызовами точных байтов с каноническим ABI и достаточным газом. В `SampleAccount` допустимы все последовательности адресов и аргументов ABI. Для обеих сумм достаточно и необходимо, чтобы сумма по каждому владельцу была меньше `2^256`.
+The [Reverse theorem](../../Hence/Proof/Account/Reachable.lean) implements any valid sequence of model updates with exact byte calls with canonical ABI and sufficient gas. In `SampleAccount`, all sequences of ABI addresses and arguments are permissible. For both amounts, it is sufficient and necessary that the amount for each owner is less than `2^256`.
 
-В [отдельной математической спецификации](../../Hence/DSL/Account/Properties.lean) для среднего доказана граница накопленного округления. У каждого владельца после `k` обновлений точное значение равно хранимому плюс `r / 2^k`, где `0 ≤ r < 2^k`. [Связь с байтами](../../Hence/Proof/Account/Properties.lean) переносит эту границу на возвращённые значения и итоговое хранилище. Для проверки всех четырёх примеров вместе с конкретными следствиями запустите `lake build`, затем `python3 scripts/check_cells.py`.
+In [separate mathematical specification](../../Hence/DSL/Account/Properties.lean) for the mean proved the limit of accumulated rounding. Each owner after `k` updates has the exact value equal to the stored plus `r / 2^k`, where `0 ≤ r < 2^k`. [Link to bytes](../../Hence/Proof/Account/Properties.lean) transfers this boundary to the returned values and the final storage. To test all four examples, run `lake build`, then `python3 scripts/check_cells.py`, along with specific consequences.
 
-[Измерения на Anvil](../../bench/accounts.md) охватывают четыре варианта. По сравнению с лучшим результатом для каждого вызова все 72 чтения дешевле на 19 газа. Среди успешных записей 10 вызовов `MixedAccount` дешевле на 16 газа, остальные 39 дешевле на 3 газа. При отказах выигрыш есть в 19 из 319 случаев. В `MixedAccount` отказ при нулевом делителе дешевле на 10 газа.
+The [Measurements on Anvil](../../bench/accounts.md) covers four options. Compared to the best result for each call, all 72 reads are cheaper on 19 gas. Among the successful 10 call records, `MixedAccount` is cheaper on 16 gas, the remaining 39 is cheaper on 3 gases. In case of failures, there is a win in 19 out of 319 cases. In `MixedAccount`, zero divisor failure is cheaper by 10 gas.
 
-## Совместимость двух реализаций
+## Compatibility of the two implementations
 
-`SumAccount` и `CheckedAccount` хранят сумму на адресе отправителя и предоставляют одинаковый ABI. Второй контракт явно проверяет переполнение суммы. [Сборщик доказательства](../../scripts/account_upgrade.py) читает обе спецификации и отдельно скомпилированные пакеты.
+`SumAccount` and `CheckedAccount` store the amount at the sender's address and provide the same ABI. The second contract explicitly checks for the amount overflow. [Proof builder](../../scripts/account_upgrade.py) reads both specifications and separately compiled packages.
 
 ```sh
 python3 scripts/cell.py examples/accounts/SumAccount.hence
@@ -72,17 +72,17 @@ python3 scripts/account_upgrade.py examples/accounts/SumAccount.hence examples/a
 python3 scripts/account_upgrade.py examples/accounts/SumAccount.hence examples/accounts/CheckedAccount.hence --check .work/Pair
 ```
 
-При одинаковых именах контрактов пути к разным пакетам можно указать через `--first` и `--second`. Оба исходника получают отдельные пространства имён. Для каждого заново строится утверждение о байтах, методах и стоимости исполнения. При `--check` файлы пары сравниваются с заново полученными доказательствами.
+With the same contract names, paths to different packages can be specified via `--first` and `--second`. Both sources receive separate namespaces. For each, the statement about bytes, methods, and execution cost is rebuilt. In `--check`, the pair’s files are compared to newly obtained proof.
 
-Теорема `Hence.upgradeChecked` требует [Pair](../../Hence/Proof/Account/Pair.lean). В неё входят оба сертификата, совпадение формулы, поля и имён методов, сохранение успешных вызовов и [перенос любой истории](../../Hence/Proof/Account/Migration.lean) в обоих направлениях. Например, после смены версии можно продолжить работу с ранее накопленными суммами, а все принятые обновления по-прежнему воспроизводятся на первой версии. Балансы всех владельцев сохраняются без перебора адресов. Расход газа и виды отказов могут различаться.
+Theorem `Hence.upgradeChecked` requires [Pair](../../Hence/Proof/Account/Pair.lean). It includes both certificates, matching formulas, field and method names, saving successful calls and [history](../../Hence/Proof/Account/Migration.lean) in both directions. For example, after a version change, you can continue working with previously accumulated amounts, and all accepted updates are still reproduced on the first version. The balances of all owners are saved without searching addresses. Gas cost and types of failures may vary.
 
-`SampleAccount` с тем же ABI обновляет среднее. При попытке связать его с `CheckedAccount` Lean отвергает доказательство общей формулы. Проверка требует совпадения выражений после раскрытия определений. Для иной формулы, смены единиц или расположения хранения потребуется отдельная теорема миграции.
+`SampleAccount` with the same ABI updates the average. When trying to link it to `CheckedAccount`, Lean rejects the proof of the general formula. Verification requires matching expressions after disclosure of definitions. A different formula, unit change, or storage arrangement would require a separate migration theorem.
 
-В этой паре версия меняется на границе вызовов через `rebind`. Разрешение на обновление и код прокси в `Pair` не входят. Пример исполнения смены кода через прокси есть в [Quota](../../Hence/Upgrade/README.md).
+In this pair, the version changes at the call border via `rebind`. Update permission and proxy code are not included in `Pair`. An example of executing a code change through a proxy is in [Quota](../../Hence/Upgrade/README.md).
 
-## Смена версии на развёрнутом прокси
+## Changing the version on the deployed proxy
 
-После сборки `SumAccount` и `CheckedAccount` сгенерируйте комплект из двух реализаций и прокси. В примере используется первый адрес локальной сети Anvil. Команда только пишет файлы.
+After you build the `SumAccount` and `CheckedAccount`, generate a set of two implementations and a proxy. The example uses the first address of the Anvil local area network.
 
 ```sh
 python3 scripts/account_proxy.py examples/accounts/SumAccount.hence examples/accounts/CheckedAccount.hence \
@@ -92,10 +92,10 @@ python3 scripts/account_proxy.py examples/accounts/SumAccount.hence examples/acc
 python3 bench/account_proxy.py --bundle .work/Proxy
 ```
 
-В `plan.json` указаны отправитель и три последовательных nonce, адреса, SHA-256 и бюджеты. Сначала создаются две реализации, затем прокси. Администратора можно задать через `--admin`, по умолчанию им будет отправитель. Адреса реализаций и администратора закреплены в 119 байтах исполняемого кода прокси. В хранилище прокси ключи размером с адрес отведены владельцам, а последний ключ `2^256 − 1` хранит версию. Вызов `upgrade()` включает вторую реализацию. Повторное включение допустимо. Вернуться к первой через этот ABI нельзя.
+`plan.json` lists the sender and three consecutive nonces, addresses, SHA-256, and budgets. First, two implementations are created, then a proxy. The administrator can be set via `--admin`, by default they will be the sender. Implementation and administrator addresses are fixed in 119 bytes of proxy executable code. In the proxy repository, address-sized keys are given to owners, and the last `2^256 − 1` key stores the version. The `upgrade()` call includes a second implementation. Re-energizing is permissible. You can't go back to the first one with this ABI.
 
-В `Plan.lean` теорема `Hence.AccountBundle.prepared` связывает точные байты, [вычисление адресов](../../Hence/EVM/CreateAddress.lean), сертификаты обеих версий, совместимость состояний и [исполнение прокси](../../Hence/Proof/Account/Proxy/Certified.lean). Для заданных бюджетов с пустыми списками доступа и свободных адресов (нулевой nonce, пустой код) она доказывает три успешных запуска и нулевое начальное хранилище. Входные условия уровня сети, включая валидность и порядок транзакций, доступность средств и актуальность nonce отправителя, остаются за рамками модели.
+In `Plan.lean`, `Hence.AccountBundle.prepared`'s theorem connects precise bytes, [address-calculation](../../Hence/EVM/CreateAddress.lean), certificates of both versions, state compatibility, and [proxying](../../Hence/Proof/Account/Proxy/Certified.lean). For given budgets with empty access lists and free addresses (zero nonce, empty code), it proves three successful runs and zero initial storage. Network-level inputs, including the validity and order of transactions, the availability of funds, and the relevance of the sender’s nonce, remain outside the model.
 
-[История](../../Hence/Proof/Account/Proxy/History.lean) охватывает любую конечную последовательность прямых вызовов прокси, в том числе с произвольным calldata и недостаточным газом. При успешной смене версии отправитель совпадает с администратором, значение вызова нулевое и статический режим выключен. Для [делегирования](../../Hence/Proof/Account/Proxy/Execute.lean) учитываются память, глубина, доступный дочернему кадру газ, результат и откат. Итог для каждого адреса вычисляется по принятым обновлениям и согласуется с обеими DSL-моделями. Сертификат не распространяется на произвольный код третьей реализации.
+[History.](../../Hence/Proof/Account/Proxy/History.lean) covers any finite sequence of direct proxy calls, including those with arbitrary calldata and insufficient gas. If the version is successfully changed, the sender matches the administrator, the call value is zero and the static mode is turned off. For [delegation](../../Hence/Proof/Account/Proxy/Execute.lean), memory, depth, gas available to the child frame, result and revert are taken into account. The result for each address is calculated from the received updates and is consistent with both DSL models. The certificate does not apply to arbitrary third implementation code.
 
-На локальном примере развёртывания стоили 69 743, 69 743 и 79 029 газа. Первое переключение стоило 43 264, повторное — 23 332. [Проверка в Anvil](../../bench/account_proxy.py) сравнивает пакет и установленные байты, 23 транзакции, 23 статических вызова и содержимое слотов всех трёх адресов. Для вызова `STATICCALL` используется временный вспомогательный код в `debug_traceCall`. Установленный код трёх контрактов остаётся неизменным.
+On the local example of deployment cost 69 743, 69 743 and 79 029 gas. The first switch cost 43 264, the second - 23 332. [Testing in Anvil](../../bench/account_proxy.py) compares package and installed bytes, 23 transactions, 23 static calls, and slots content of all three addresses. To call `STATICCALL`, a temporary auxiliary code in `debug_traceCall` is used. The code of the three contracts remains unchanged.

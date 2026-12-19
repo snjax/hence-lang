@@ -1,145 +1,69 @@
-# Токен с фиксированным выпуском
+# Fixed-issue token
 
-На развёртывании [Token](../../../examples/fixed/Token.lean) и 47 прямых вызовах
-**базовая сборка Fixed тратит на 50 572 газа больше Solar** и на 40 105
-больше Lithe. У solc тот же сценарий дороже Fixed на 34 984 газа.
-Семь нулевых переводов объясняют 41 534 газа разницы с Solar.
-Если при компиляции задать прогноз в 20% нулевых переводов, отставание
-Fixed от Solar на этом сценарии сокращается до 14 054 газа.
+[Token](../../../examples/fixed/Token.lean) and 47 direct calls **base assembly Fixed spends more gas on 50 572 than Solar** and 40 105 more Lithe. Solc has the same scenario more expensive than Fixed on 34 984 gas. Seven zero translations explain the 41 534 gas difference from Solar. When compiling a forecast in 20% zero translations, the backlog of Fixed from Solar in this scenario is reduced to 14 054 gas.
 
-## Измерения Anvil Cancun
+## Measurements Anvil Cancun
 
-Каждый столбец соответствует одной сборке с лучшим итогом среди проверенных
-настроек этого компилятора. Цена по квитанциям включает базовую стоимость
-транзакции, данные вызова и возвраты газа. Чтения тоже отправлены транзакциями.
+Each column corresponds to one assembly with the best result among the verified settings of this compiler. The receipt price includes the base transaction cost, call data and gas returns. Reads are also sent by transactions.
 
-| Показатель | Fixed v00 | solc v48 | Solar v50 | Lithe v37 |
+| Indicator | Fixed v00 | solc v48 | Solar v50 | Lithe v37 |
 | --- | ---: | ---: | ---: | ---: |
-| Код создания без аргумента, байт | 526 | 948 | 535 | 580 |
-| Исполняемый код, байт | 482 | 808 | 470 | 509 |
-| Развёртывание | 202 374 | 274 314 | 200 221 | 208 818 |
-| 9 чтений | 215 297 | 216 131 | 214 788 | 215 274 |
+| Creation code without argument, byte | 526 | 948 | 535 | 580 |
+| Executable code, byte | 482 | 808 | 470 | 509 |
+| Deployment | 202 374 | 274 314 | 200 221 | 208 818 |
+| 9 reads | 215 297 | 216 131 | 214 788 | 215 274 |
 | 13 transfer | 388 710 | 377 603 | 374 005 | 374 066 |
 | 7 approve | 282 049 | 281 524 | 280 663 | 281 048 |
 | 18 transferFrom | 581 409 | 555 251 | 549 590 | 550 528 |
-| 47 вызовов | 1 467 465 | 1 430 509 | 1 419 046 | 1 420 916 |
-| Развёртывание и вызовы | 1 669 839 | 1 704 823 | 1 619 267 | 1 629 734 |
+| 47 calls | 1 467 465 | 1 430 509 | 1 419 046 | 1 420 916 |
+| Deployment and calls | 1 669 839 | 1 704 823 | 1 619 267 | 1 629 734 |
 
-Solar v50 дешевле Fixed во всех 47 вызовах. На девяти успешных ненулевых
-переводах между разными адресами разница всего 799 газа, на четырёх переводах
-себе ещё 2 410. Вариант `-skip` при нулевой сумме сразу испускает событие.
-Для положительной суммы при совпадении адресов он проверяет баланс и тратит
-конечное разрешение, пропуская записи балансов. Без обеих оптимизаций лучший
-итог Solar равен 1 653 832 газа у v21. Эта сборка самая дешёвая при создании
-(193 301), а минимум за 47 вызовов даёт v56 (1 418 290).
+Solar v50 is cheaper than Fixed on all 47 calls. On nine successful non-zero transfers between different addresses, the difference is only 799 gas, on four transfers one more 2 410. Option `-skip` at zero sum immediately emits an event. For a positive amount when the addresses match, it checks the balance and spends the final allowance, skipping the balance records. Without both optimizations, the best result of Solar is 1 653 832 of the gas of v21. This build is the cheapest when creating (193 301), and at least for 47 calls gives v56 (1 418 290).
 
-[Газ по транзакциям](strict/gas.tsv), [настройки](strict/settings.tsv),
-[хеши и ABI](strict/inputs.json) и [минимумы](strict/minima.tsv) доступны
-отдельно. Минимумы разных строк могут относиться к разным сборкам.
+[Gas on transactions](strict/gas.tsv), [setup](strict/settings.tsv), [hashes and ABI](strict/inputs.json), and [lows](strict/minima.tsv) are available separately. Minimums of different rows can refer to different builds.
 
-## Как влияет прогноз нулевых переводов
+## How the Zero Transfer Forecast Affects
 
-Обе сборки Fixed используют `--expected-calls 100` и равные веса методов.
-Вторая дополнительно получает `--zero-transfer-percent 20`. В синтетической
-истории из 47 запросов семь нулевых переводов приходятся на 31 попытку
-`transfer` или `transferFrom` (22,6%). Такой состав известен до выбора
-профиля. Он не показывает частоту нулевых переводов в реальных сетях.
+Both Fixed builds use `--expected-calls 100` and equal weight methods. The second additionally receives `--zero-transfer-percent 20`. In the synthetic history of 47 queries, seven zero translations fall on the 31 attempt of `transfer` or `transferFrom` (22,6%). Such a composition is known before the profile is selected. It does not show the frequency of zero transfers in real networks.
 
-| Показатель | Базовая | Прогноз 20% | Разница |
+| Indicator | Basic | 20% forecast | Difference |
 | --- | ---: | ---: | ---: |
-| Код создания без аргумента, байт | 526 | 543 | +17 |
-| Исполняемый код, байт | 482 | 499 | +17 |
-| Развёртывание | 202 374 | 206 046 | +3 672 |
-| 9 чтений и 7 approve | 497 346 | 497 346 | 0 |
-| 7 нулевых переводов | 208 314 | 167 521 | −40 793 |
-| 9 успешных ненулевых переводов другому адресу | 365 462 | 365 682 | +220 |
-| 4 успешных ненулевых перевода себе | 114 858 | 114 962 | +104 |
-| 11 отказов | 281 485 | 281 764 | +279 |
-| 47 вызовов | 1 467 465 | 1 427 275 | −40 190 |
-| Развёртывание и вызовы | 1 669 839 | 1 633 321 | −36 518 |
+| Creation code without argument, byte | 526 | 543 | +17 |
+| Executable code, byte | 482 | 499 | +17 |
+| Deployment | 202 374 | 206 046 | +3 672 |
+| 9 reads and 7 approve | 497 346 | 497 346 | 0 |
+| 7 zero transfers | 208 314 | 167 521 | −40 793 |
+| 9 successful non-zero transfers to another address | 365 462 | 365 682 | +220 |
+| 4 Successful Non-Zero Self Translations | 114 858 | 114 962 | +104 |
+| 11 failures | 281 485 | 281 764 | +279 |
+| 47 calls | 1 467 465 | 1 427 275 | −40 190 |
+| Deployment and calls | 1 669 839 | 1 633 321 | −36 518 |
 
-Все семь нулевых переводов идут на другой адрес. Каждый из трёх прямых
-переводов дешевле на 4 479 газа, каждый из четырёх делегированных на 6 839.
-Быстрая ветвь сохраняет событие `Transfer` и пропускает обращения к постоянному
-хранилищу. Остальные 40 вызовов с развёртыванием в сумме дороже на 4 275 газа.
-Такую разницу покрывает уже один нулевой перевод между разными адресами.
-При положительной сумме каждый перевод в данной выборке дороже на 19–30 газа.
+All seven zero transfers go to a different address. Each of the three direct transfers is cheaper to 4 479 gas, each of the four delegated to 6 839. The fast branch saves the `Transfer` event and skips calls to the persistent storage. The remaining 40 deployment calls are more expensive by 4 275 gas. This difference is covered by one zero transfer between different addresses. At a positive sum, each transfer in this sample is more expensive for 19-30 gas.
 
-Вторая сборка всё ещё дороже Lithe v37 на 3 587 газа с развёртыванием.
-За одни вызовы она уступает лучшим по этой метрике сборкам Solar v56
-на 8 985 газа и Lithe v37 на 6 359, опережая solc v57 всего на 69 газа.
-[Разница по транзакциям](profiles/gas.tsv) рассчитана как стоимость второй
-сборки минус стоимость первой. [Хеши обеих сборок](profiles/inputs.json)
-привязаны к тем же [запросам](strict/requests.json) и истории ответов.
+The second build is still more expensive than the Lithe v37 on the 3 587 gas with deployment. For one call, it is inferior to the best in this metric builds Solar v56 on 8 985 gas and Lithe v37 on 6 359, ahead of solc v57 only on 69 gas. [Differences in transactions](profiles/gas.tsv) is calculated as the cost of the second assembly minus the cost of the first. [Hashes of both builds](profiles/inputs.json) is tied to the same [request](strict/requests.json) and response history.
 
-## Что сравнивается
+## What's the comparison
 
-[Стенд](../../token_compilers.py) запускает каждую из 58 уникальных пар кода
-создания и исполнения на свежей цепочке. Из 99 настроек одна приходится на
-Fixed с прогнозом 100 вызовов и равными весами. Для [Solidity](../../fixed_profile/Token.sol)
-проверяются solc 0.9.0 (viaIR и legacy) и Solar 0.3.1 (gas и size),
-`runs` 1, 200, 10 000 и 1 000 000. У каждого режима три схемы хранения
-с оптимизацией `-skip` и без неё. В `mapping` обе таблицы обычные,
-в `array` баланс лежит в прямом слоте, в `tag` для разрешения дополнительно
-используется [один хеш с установленным битом 161](../../fixed_profile/SharePool.pair.sol.part),
-как у Fixed. У [Lithe 0.7.0](../../fixed_profile/Token.lithe) две версии
-с обычными таблицами, цель компиляции Prague. Все исполнения проходят на Cancun.
+[Stand.](../../token_compilers.py) runs each of the 58 unique code pairs of creation and execution on a fresh chain. Of the 99 settings, one is on the Fixed with 100 call prediction and equal weights. For [Solidity](../../fixed_profile/Token.sol), solc 0.9.0 (viaIR and legacy) and Solar 0.3.1 (gas and size), `runs` 1, 200, 10 000 and 1 000 000 are checked. Each mode has three storage schemes with and without `-skip` optimization. In `mapping`, both tables are normal, in `array` the balance lies in a direct slot, in `tag` [one hash with the 161 bit installed](../../fixed_profile/SharePool.pair.sol.part) is additionally used for allowance, as in Fixed. [Lithe 0.7.0](../../fixed_profile/Token.lithe) has two versions with regular tables, the purpose of compiling Prague. All performances take place on Cancun.
 
-Конструктор выдаёт создателю 10²⁴ единиц без события. Нулевой адрес может
-хранить средства и получать разрешения. `transferFrom` требует разрешение
-даже у владельца, максимум uint256 сохраняется при списании. Каждая успешная
-запись возвращает `true` и одно событие. При недостатке баланса или разрешения
-отказ возвращает пустые данные. В этой версии нет метаданных и типизированных
-ошибок.
+The constructor gives the creator 10²⁴ units without an event. Zero address can store funds and obtain permissions. The `transferFrom` requires permission even from the owner, and a maximum of uint256 is retained when written off. Each successful record returns `true` and one event. If there is a lack of balance or allowance, the revert returns empty data. There are no metadata or typed errors in this version.
 
-[Сценарий](../../../experiment/erc20/scenario.py) адаптирован под эти правила.
-Во всех 36 успехах и 11 отказах проверяются данные ответа, события и отсутствие
-дочерних вызовов. После каждой транзакции стенд сверяет выпуск, четыре баланса
-и 16 разрешений с независимой моделью на целых числах. В конце у нулевого
-адреса 30 единиц и разрешение на одну единицу от создателя.
+[Script](../../../experiment/erc20/scenario.py) is adapted to these rules. In all 36 successes and 11 failures, response data, events and the absence of child calls are checked. After each transaction, the booth compares the release, four balances and 16 allowances with an independent model on integers. At the end, the zero address of 30 units and the allowance of one unit from the creator.
 
-Вне замера проверяются вызовы с нулевого адреса через `eth_call`, ошибки ABI,
-ненулевой ETH, короткие данные конструктора и развёртывания другими адресами
-с выпуском 0 и 2²⁵⁶ − 1. Опция Fixed `--allow-constructor-suffix` разрешает
-данные после аргумента, как у эталонов. Проверяются суффиксы длиной один
-и 32 байта. В основной серии передаётся ровно 32 байта аргумента.
+Outside of measurement, calls from zero address through `eth_call`, ABI errors, non-zero ETH, short constructor data, and deployments with other release addresses 0 and 2²⁵⁶-1 are checked. The Fixed `--allow-constructor-suffix` option resolves the data after the argument, like the references. Suffixes of one length and 32 bytes are checked. In the main series, exactly 32 bytes of the argument are transmitted.
 
-### Статические вызовы
+### Static calls
 
-В основной серии дополнительно проверяется `STATICCALL` с теми же отправителем
-и данными при нулевом ETH. После декодирования ABI в обоих переводах эталоны
-выполняют `TSTORE(0, 0)` до проверки средств, как Fixed. Даже при нехватке
-средств возникает `StateChangeDuringStaticCall`. В `approve` Fixed и эталоны
-сразу пишут через `SSTORE`. Удаление лишнего `TSTORE` из Fixed сэкономило
-104 газа на каждом из семи вызовов и 648 при развёртывании по сравнению
-с предыдущей сборкой. Внешних вызовов нет, поэтому эталоны
-пропускают чтение блокировки. Произвольные контексты `DELEGATECALL`,
-посторонние записи во временное хранилище и все границы газа не проверяются.
+In the main series, `STATICCALL` is further verified with the same sender and data at zero ETH. After decoding ABI in both translations, the benchmarks perform `TSTORE(0, 0)` until the means are verified as Fixed. Even when there is a shortage of funds, `StateChangeDuringStaticCall` occurs. In `approve` Fixed and standards are written directly through `SSTORE`. Removing the excess `TSTORE` from the Fixed saved the 104 gas on each of the seven calls and the 648 when deployed compared to the previous build. There are no external calls, so the benchmarks skip reading the lock. The arbitrary contexts of `DELEGATECALL`, the extraneous recordings in the transient storage, and all gas boundaries are not checked.
 
-Во [второй серии](call/settings.tsv) у эталонов убрана ранняя запись.
-При недостатке баланса статический перевод может завершиться `REVERT`
-и вернуть остаток газа. Обычные транзакции совпадают по результатам с первой
-серией. Лучший итог Solar составил 1 614 747 газа. У Fixed стоимость прежняя.
-Сохранены [квитанции](call/gas.tsv), [минимумы](call/minima.tsv),
-[манифест](call/inputs.json) и [запросы](call/requests.json).
+In [second](call/settings.tsv), the early entry has been removed from the standards. If there is a lack of balance, the static transfer can be completed by `REVERT` and return the remaining gas. Normal transactions match with the results of the first series. The best result of the Solar was 1 614 747 gas. The Fixed has the same price. [receipt](call/gas.tsv), [lows](call/minima.tsv), [manifesto](call/inputs.json) and [request](call/requests.json) are saved.
 
-## Сертификат и повторение
+## Certificate and repetition
 
-Проверяется сертификат Fixed с шестью дополнительными фактами Lean Native.
-[PairHistory.Total](../../../Hence/IR/Auto/Batch/PairHistory.lean)
-связывает исполнение после успешного создания с моделью для конечных
-последовательностей прямых вызовов. Для таблицы разрешений требуются
-различные ключи хранения разных пар адресов (`LP.Separate`) и покрытие
-всех обращений одной областью (`PairHistory.Covers`). Дополнительный
-[PairScope](../../../Hence/IR/Auto/Batch/PairScope.lean) проверяет эти
-условия для пар из [47 запросов](strict/requests.json) седьмым фактом
-Lean Native. Область не включает
-автоматически все адреса и дополнительные проверки стенда. Сопоставление
-с другими компиляторами и затраты газа проверены экспериментально.
+The Fixed certificate with six additional Lean Native facts is being verified. [PairHistory.Total](../../../Hence/IR/Auto/Batch/PairHistory.lean) links execution after successful creation to a model for finite sequences of direct calls. A permission table requires different keys to store different pairs of addresses (`LP.Separate`) and cover all calls with one area (`PairHistory.Covers`). The additional [PairScope](../../../Hence/IR/Auto/Batch/PairScope.lean) checks these conditions for pairs from [47 requests](strict/requests.json) with the seventh fact of Lean Native. The area does not automatically include all addresses and additional checks of the booth. Comparison with other compilers and gas costs have been tested experimentally.
 
-Из корня репозитория с установленным окружением Lean и Python выполните
-следующие команды. Для двух сборок нужны свободные пути `.work/Token47`
-и `.work/TokenZero47`.
+From the root of the Lean and Python environment-installed repository, run the following commands: For two builds, you need free paths `.work/Token47` and `.work/TokenZero47`.
 
 ```sh
 python3 -B bench/toolchain.py
@@ -158,10 +82,4 @@ python3 -B bench/token_compilers.py --package .work/Token47/package \
   --compare-package .work/TokenZero47/package --check
 ```
 
-Без `--package` стенд сам вызывает `hence.py build` без дополнительного PairScope.
-С готовыми пакетами он вызывает `hence.py verify` для каждого.
-Режим `--compare-package` повторяет строгий сценарий на двух сборках Fixed
-и проверяет совпадение запросов, ответов, событий и проверяемых состояний.
-Прогноз задаётся при сборке. Стенд сравнивает фактические байты и расход газа.
-Для записи таблиц замените `--check` на `--write`. Опция `--output КАТАЛОГ`
-позволяет сохранить их отдельно в подкаталогах `strict`, `call` и `profiles`.
+Without the `--package`, the stand itself calls `hence.py build` without the additional PairScope. With ready-made packages, it calls `hence.py verify` for everyone. The `--compare-package` mode repeats a strict script on two Fixed builds and checks for matching queries, responses, events and checked states. Prediction is given at assembly. The booth compares actual bytes and gas cost. To write tables, replace `--check` with `--write`. The `--output DIRECTORY` option allows you to save them separately in the `strict`, `call` and `profiles` subdirectories.

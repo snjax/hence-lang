@@ -1,47 +1,24 @@
-# Контрольная серия для SharePool и двух Token
+# Holdout benchmark for SharePool and two tokens
 
-[Сценарий](../../../project_pool_holdout.py) составлен после фиксации
-[12 пар программ](../compilers/settings.tsv) в коммите `f9d860aa`. Адреса всех
-пяти отправителей и трёх развёрнутых контрактов отличаются от адресов
-[исходной серии](../history.jsonl). Веса оптимизатора взяты только из неё.
-Стенд сверяет настройки, версии инструментов и хеши creation и runtime для
-обоих контрактов каждой пары. Взяты те же девять сочетаний solc, Solar
-и Lithe, выбранных по отдельным измерениям пула и токена. Остальные
-возможные сочетания не проверялись.
+[Script](../../../project_pool_holdout.py) is composed after [12 pairs of programs](../compilers/settings.tsv) is fixed in commit `f9d860aa`. The addresses of all five senders and three expanded contracts are different from those of [feed-in](../history.jsonl). The weights of the optimizer are taken only from it. The booth compares the settings, tool versions and hashes of creation and runtime for both contracts of each pair. The same nine combinations of solc, Solar and Lithe were taken, selected from separate pool and token measurements. Other possible combinations have not been tested.
 
-## Что проверено
+## What's tested
 
-В [истории](history.jsonl) три развёртывания, 12 прямых вызовов токенов
-и 50 вызовов всех 13 методов пула. Два разных эмитента выпускают 8 000 019 X
-и 5 000 041 Y. Три поставщика ликвидности делят пул с начальными резервами
-403 007 X и 97 019 Y. Пятый участник создаёт пул, четвёртый действует
-по разрешениям. Среди операций есть следующие случаи.
+The [history](history.jsonl) has three deployments, 12 direct token calls, and 50 calls of all 13 pool methods. Two different issuers issue 8 000 019 X and 5 000 041 Y. The three liquidity providers share a pool with initial 403 007 X and 97 019 Y reserves. The fifth participant creates a pool, the fourth operates under permits. Among the operations there are the following cases.
 
-- В транзакции 14 отказ второго токена откатывает первое списание и расход разрешения.
-- В 20–23 перевод себе через посредника расходует часть разрешения. Попытка
-  превысить остаток отклонена, остаток затем списан целиком.
-- В 32 обмен одной единицы X даёт дробный результат меньше единицы Y.
-  Пул откатывает списание. В 40 и 55 минимум на единицу выше котировки
-  также вызывает откат. Повторные попытки с точной котировкой проходят.
-- В 36 перевод по разрешению увеличивает резерв Y на 10 001 без выпуска долей.
-  Последующие цены и расчёты ликвидности используют выросший резерв.
-- В 59–65 участники забирают всё, один из них открывает пул заново с 113 X
-  и 8 129 Y. Посредник использует прежнее бессрочное разрешение на передачу
-  долей. Их новый владелец полностью выводит резервы.
+- In an 14 transaction, the failure of the second token reverts the first debit and permission expense.
+- In 20-23, a self-transfer through an intermediary consumes a portion of the permission. Attempt to exceed the remainder is rejected, the remainder is then written off in its entirety.
+- In 32, the exchange of one unit of X gives a fractional result less than one unit of Y. Poole reverts the debit. In 40 and 55, at least one unit above the quote also causes revert. Repeated attempts with an exact quote pass.
+- In 36, a allowance transfer increases the Y reserve by 10 001 without issuing shares. Subsequent prices and liquidity calculations use the increased reserve.
+- In 59-65, the participants take everything, one of them reopens the pool with 113 X and 8 129 Y. The intermediary uses the previous perpetual permission to transfer shares. Their new owner withdraws the reserves completely.
 
-На Anvil Cancun сравниваются статусы, ответы, 61 запись журнала событий,
-86 STATICCALL и 47 CALL. Python отдельно рассчитывает движения средств
-и разрешений. После развёртывания, записей и пяти отказов проверены
-1 007 значений через `eth_call`. Газ этих чтений не включён.
-[Квитанции](gas.tsv) учитывают конструкторы со всеми аргументами и газ
-вложенных вызовов внутри родительских транзакций.
+The Anvil Cancun compares statuses, responses, 61 event log entry, 86 STATICCALL and 47 CALL. Python separately calculates the movement of funds and permits. After deployment, recordings, and five failures, 1 007 values are verified through `eth_call`. The gas of these reads is off. [Receipts](gas.tsv) takes into account the constructors with all the arguments and gas of the embedded calls within the parent transactions.
 
-## Расход газа
+## gas cost
 
-[Все 12 вариантов](settings.tsv) измерены целиком. Здесь приведены три
-профиля Fixed и лидеры каждого другого компилятора по сумме и по вызовам.
+[All 12 variants](settings.tsv) is measured in its entirety. Here are the three Fixed profiles and the leaders of each other compiler by sum and call.
 
-| Образы | Развёртывание | Вызовы | Сумма |
+| Images. | Deployment | Calls | Sum |
 |---|---:|---:|---:|
 | PoolLeanOps | 768 646 | 3 160 676 | 3 929 322 |
 | PoolAuto | 774 054 | 3 161 089 | 3 935 143 |
@@ -52,18 +29,11 @@
 | solc-calls | 1 443 161 | 3 206 190 | 4 649 351 |
 | lithe-deploy | 977 075 | 3 198 726 | 4 175 801 |
 
-PoolLeanOps сэкономил 33 139 газа по сумме относительно solar-deploy.
-По вызовам PoolMinimax сэкономил 9 712 относительно solar-calls.
-При этом PoolLeanOps уступил solar-calls в 31 из 62 вызовов, до 193 газа
-на `quoteY`. Прямые вызовы токенов дешевле всего у solar-deploy,
-на 267 газа дешевле Fixed. По одной синтетической серии нельзя заключить,
-что эти результаты сохранятся при других распределениях нагрузки.
+PoolLeanOps saved 33 139 gas by the amount relative to solar-deploy. On calls, PoolMinimax saved 9 712 relative to solar-calls. PoolLeanOps lost solar-calls to 31 from 62 calls, to 193 gas to `quoteY`. Direct token calls are cheaper than solar-deploy, 267 gas is cheaper than Fixed. From one synthetic series, it cannot be concluded that these results will persist with other load distributions.
 
-## Повторная проверка
+## Re-checking
 
-Из корня репозитория в окружении [основного сравнения](../README.md)
-используйте свободные пути для сборок и вывода Lean. Цикл можно пропустить
-при наличии первых трёх пакетов.
+From the root of the repository in the [comparison](../README.md) environment, use free paths to build and output Lean. The cycle can be skipped if you have the first three packages.
 
 ```sh
 for name in PoolAuto PoolMinimax PoolLeanOps; do
@@ -73,18 +43,6 @@ python3 -B scripts/hence.py build bench/results/project_pool/holdout/PoolLeanOps
 python3 -B bench/project_pool_compilers.py .work --holdout --check --linked .work/PoolBoth --lean .work/PoolHeld.lean
 ```
 
-[Проект с двумя историями](PoolLeanOps.json) получает исходную серию для
-выбора частот. Для дополнительной серии он проверяет те же образы,
-развёртывания, допуск запросов, разделение ключей, переходы и квитанции
-с точным газом. В `Linked.lean` этим сериям соответствуют
-`trace0Checked`, `trace0Executed`, `trace1Checked` и `trace1Executed`.
-Число уникальных запросов для проверки ключей выросло с 49 до 99 у пула
-и с 23 до 79 у токена. Флаг `--linked` сверяет метаданные свежей сборки,
-оба набора квитанций, неизменность образов и прогноза частот.
+[A project with two histories](PoolLeanOps.json) receives the original series for frequency selection. For the additional series, it checks the same images, deployments, request tolerance, key sharing, transitions and precision gas receipts. In `Linked.lean`, these series correspond to `trace0Checked`, `trace0Executed`, `trace1Checked` and `trace1Executed`. The number of unique requests for key verification has grown from 49 to 99 at the pool and from 23 to 79 at the token. The `--linked` flag compares fresh build metadata, both sets of receipts, immutability of images and frequency forecast.
 
-Флаг `--lean` отдельно проверяет `ProjectReplay.firstFailure` по каждой
-из 12 пар байткода на 65 транзакциях и пересчитывает таблицу затрат.
-Проверка доверяет `native_decide`. Адреса CREATE заданы. Модель исключает
-подписи, nonce и оплату комиссии в ETH. Соответствие DSL для произвольных
-входов у конкурентов и общая устойчивость к манипуляциям резервами из
-этого эксперимента не следуют.
+The `--lean` flag separately checks `ProjectReplay.firstFailure` for each of 12 pairs of bytecode on 65 transactions and recalculates the cost table. Verification trusts the `native_decide`. CREATE addresses are set. The model excludes signatures, nonce and fee payments in ETH. Compatibility of DSL for arbitrary inputs from competitors and general resistance to manipulation of reserves from this experiment do not follow.

@@ -1,85 +1,44 @@
-# Влияние профиля на стоимость SharePool
+# Profile impact on SharePool cost
 
-При прогнозе 100 вызовов равные веса и веса по частоте дали одинаковый
-байткод. Развёртывание и 57 запросов обошлись в **2 806 575 газа**. Это на
-15 660 меньше, чем у лучшей сборки Solar по общей цене. При прогнозе
-100 000 стоимость тех же вызовов снижается на 2 438 газа, а цена
-развёртывания растёт на 143 278.
+When 100 calls were predicted, equal weights and frequency weights gave the same bytecode. Deployment and 57 requests cost **2 806 575**. That’s less by the 15 660 than the best build of the Solar at the overall price. In 100 000’s forecast, the cost of the same calls is reduced by 2 438 gas, and the deployment price rises by 143 278.
 
-В каждой строке один вариант Fixed проходит все 57 запросов. Прогноз числа
-вызовов используется только при компиляции. Столбцы затрат выражены в газе.
+In each row, one Fixed variant passes all 57 queries. Call forecast is used only in compilation. Cost columns are expressed in gas.
 
-| Прогноз | Веса | Байт исполнения | Развёртывание | 57 вызовов | Всего |
+| Forecast | Libra | Byte of execution | Deployment | 57 calls | Totally. |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 100 | Равные | 1 378 | 397 225 | 2 409 350 | 2 806 575 |
-| 100 | По частоте | 1 378 | 397 225 | 2 409 350 | 2 806 575 |
-| 100 000 | Равные | 2 044 | 540 503 | 2 406 912 | 2 947 415 |
-| 100 000 | По частоте | 2 044 | 540 503 | 2 406 912 | 2 947 415 |
+| 100 | Equals | 1 378 | 397 225 | 2 409 350 | 2 806 575 |
+| 100 | By frequency. | 1 378 | 397 225 | 2 409 350 | 2 806 575 |
+| 100 000 | Equals | 2 044 | 540 503 | 2 406 912 | 2 947 415 |
+| 100 000 | By frequency. | 2 044 | 540 503 | 2 406 912 | 2 947 415 |
 
-При прогнозе 100 вызовов компилятор сравнивает размещение общего блока чтения
-в `addLiquidity` и `removeLiquidity` после расчёта адресов переходов.
-Ранее он сразу выбирал более частый `removeLiquidity`. Вариант с входом
-в `addLiquidity` оказался на три байта короче. Это сэкономило 648 газа при
-развёртывании и ещё 5 на серии вызовов. Пять вызовов `addLiquidity`
-в сумме подешевели на 77 газа, семь `removeLiquidity` подорожали на 72.
-Веса учитывают число запросов к методу. Они не указывают, какие запросы
-завершатся откатом и какие дойдут до последней записи состояния.
+When predicting 100 calls, the compiler compares the placement of a common read block in `addLiquidity` and `removeLiquidity` after calculating the transition addresses. Previously, he had chosen the more frequent `removeLiquidity`. The version with the input to `addLiquidity` was three bytes shorter. This saved the 648 gas during deployment and another 5 on a series of calls. Five `addLiquidity` calls in total fell on the 77 gas, seven `removeLiquidity` went up in price on the 72. Weights take into account the number of requests to the method. They do not specify which requests will end in revert or which will reach the last state record.
 
-При прогнозе 100 000 обе сборки дали побайтно одинаковый код.
-Относительно варианта со 100 вызовами и равными весами экономия составила
-2 438 газа. Из них 1 334 приходятся на операции с ликвидностью, 614 на обмены,
-226 на чтения и 264 на переводы долей и разрешения.
+In the 100 000 forecast, both builds yielded the same bytecode. Regarding the option with 100 calls and equal weights, the savings were 2 438 gas. Of these, 1 334 accounts for liquidity transactions, 614 for exchanges, 226 for reads and 264 for transfers of shares and allowances.
 
-## Сравнение с другими компиляторами
+## Comparison with other compilers
 
-Для каждого критерия взята [лучшая сборка](competitors.tsv) на весь сценарий
-из [основной серии](../strict/settings.tsv) с одинаковой проверкой статического
-вызова. Разница равна стоимости эталона за вычетом стоимости Fixed
-с прогнозом 100 000. Положительное значение означает экономию у Fixed.
+For each criterion, [best-build](competitors.tsv) is taken for the entire scenario from [mainline](../strict/settings.tsv) with the same static call check. The difference is equal to the cost of the benchmark minus the cost of Fixed with the 100 000 forecast. A positive value means savings for Fixed.
 
-| Компилятор | Минимум за вызовы | Разница | Минимум с развёртыванием | Разница |
+| Compiler | Minimum calls. | Difference | Minimum deployment | Difference |
 | --- | ---: | ---: | ---: | ---: |
 | solc | 2 425 399 | +18 487 | 2 973 469 | +26 054 |
 | Solar | 2 415 106 | +8 194 | 2 822 235 | −125 180 |
 | Lithe | 2 427 898 | +20 986 | 3 001 463 | +54 048 |
 
-У Solar лучший по вызовам код `v91`, по общей цене `v86`. По сравнению
-с `v91` Fixed при прогнозе 100 000 дешевле в 55 вызовах из 57. Два вызова
-`transferFrom` с неограниченным разрешением дороже на 59 и 70 газа.
-При прогнозе 100 Fixed экономит 5 756 газа по сумме
-вызовов и выигрывает в 51 случае.
+The Solar has the best `v91` call code, at the total price of `v86`. Compared to the `v91` Fixed, the 100 000 forecast is cheaper in 55 calls from 57. Two `transferFrom` calls with unlimited allowance are more expensive on 59 and 70 gas. The 100 Fixed saves 5 756 gas on the sum of calls and wins in the 51 case.
 
-Во [второй серии](../call/settings.tsv) эталоны иначе ведут себя при
-некоторых статических вызовах. По сравнению с лучшими сборками этой серии
-Fixed при прогнозе 100 000 экономит 6 946 газа на вызовах и уступает
-127 724 газа по общей цене. При прогнозе 100 экономия составляет 4 508
-и 13 116 газа соответственно.
+In [second](../call/settings.tsv), standards behave differently for some static calls. Compared to the best builds of this series, the Fixed in the 100 000 forecast saves the 6 946 gas on calls and gives the 127 724 gas at the total price. In the 100 forecast, the savings are 4 508 and 13 116 gas, respectively.
 
-## Проверка и воспроизведение
+## Verification and reproduction
 
-[Стенд](../../../share_pool_profiles.py) получает [частоты](inputs.json) по
-селекторам [57 запросов](../strict/requests.json) с учётом 26 отказов.
-Те же запросы используются для измерения. Это проверка чувствительности
-на одной выборке, без независимой проверки прогноза на другой нагрузке.
+[Stand.](../../../share_pool_profiles.py) gets [frequency](inputs.json) over [57 requests](../strict/requests.json) selectors for 26 failures. The same queries are used to measure. This is a sensitivity test on one sample, without independently checking the forecast on another load.
 
-Стенд четыре раза вызывает `hence.py certify` с параметрами
-`--engine fixed --trust native --optimize --allow-constructor-suffix --pair-scope`,
-меняя `--expected-calls` и `--call-weight`. Веса по частоте передают только
-число вызовов каждого метода. Отдельный флаг `--call-history` также позволяет
-учесть долю [неограниченных разрешений](../unlimited/README.md), что может
-изменить байткод при длительном использовании. На чистом Anvil Cancun
-стенд сверяет ABI, допущения, запросы и хеш наблюдаемой истории с основной
-серией. У исходной сборки также проверяются побайтное совпадение кода
-и все [квитанции](gas.tsv). [Таблица настроек](settings.tsv) разделяет
-успехи и отказы. Сохраняются [ограничения сертификата](../README.md#проверка-и-границы-результата),
-включая `Coverage.SupportedSeries` для внешних вызовов.
+The stand calls `hence.py certify` four times with `--engine fixed --trust native --optimize --allow-constructor-suffix --pair-scope` parameters, changing `--expected-calls` and `--call-weight`. Weights in frequency pass only the number of calls of each method. The separate `--call-history` flag also allows for [license-free](../unlimited/README.md)’s share, which can change bytecode over long-term use. On a pure Anvil Cancun, the booth compares the ABI, assumptions, queries, and hash of the observed history with the main series. The original build also checks the bytecode match and all [receipt](gas.tsv). The [Settings table](settings.tsv) shares successes and failures. [limitations of the certificate](../README.md#verification-and-limits-of-the-result) is saved, including `Coverage.SupportedSeries` for external calls.
 
-Для пересборки четырёх профилей и сравнения с сохранёнными результатами
-эталонов выполните команду из корня проекта.
+To reassemble the four profiles and compare with the saved results of the standards, execute the command from the root of the project.
 
 ```sh
 python3 -B bench/share_pool_profiles.py --check
 ```
 
-Для независимого пересчёта эталонов выполните обе команды
-[основного стенда](../README.md#воспроизведение).
+For an independent recalculation of the standards, run both [mainstand](../README.md#reproduction) commands.

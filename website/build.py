@@ -18,18 +18,21 @@ ROOT = HERE.parent
 OUTPUT = ROOT / "dist/site"
 MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 SECTIONS = {
-    "Начало работы": {"docs/index.md": "Первые шаги", "docs/language.md": "Язык Hence",
-                      "docs/amm.md": "Инвариант AMM", "scripts/hence.md": "Справочник CLI"},
-    "Гарантии": {"docs/conformance.md": "Байткод и спецификация", "docs/reentrancy.md": "Повторный вход",
-                 "docs/flash-policy.md": "Мгновенные займы", "docs/network.md": "Группа контрактов",
-                 "docs/trust.md": "Границы доверия"},
-    "Разработка": {"docs/development.md": "Протокол разработки", "docs/status.md": "Охват и газ",
-                   "docs/alpha.md": "Сборка альфы", "ARCHITECTURE.md": "Архитектура"},
-    "Примеры": {"examples/auto/README.md": "Auto", "examples/fixed/README.md": "Fixed",
-                "examples/historical/Exchange.md": "Uniswap V1", "examples/historical/ThreePool.md": "Curve 3pool"},
+    "Get started": {"docs/index.md": "Quickstart", "docs/language.md": "The Hence language",
+                    "docs/amm.md": "Balancer and Bunny", "scripts/hence.md": "CLI reference"},
+    "Guarantees": {"docs/conformance.md": "Bytecode conformance", "docs/reentrancy.md": "Reentrancy",
+                   "docs/flash-policy.md": "Flash loans", "docs/network.md": "Contract networks",
+                   "docs/trust.md": "Trust assumptions"},
+    "Development": {"docs/development.md": "Development workflow", "docs/status.md": "Coverage and gas",
+                    "docs/alpha.md": "Alpha release", "ARCHITECTURE.md": "Architecture"},
+    "Examples": {"examples/auto/README.md": "Auto", "examples/fixed/README.md": "Fixed",
+                 "examples/historical/Exchange.md": "Uniswap V1", "examples/historical/ThreePool.md": "Curve 3pool"},
 }
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')
 LAYOUT = (HERE / "layout.html").read_text()
+DOCS_ONLY = re.compile(r"<!-- docs -->(.*?)<!-- /docs -->", re.S)
+DOC_LAYOUT = DOCS_ONLY.sub(r"\1", LAYOUT)
+HOME_LAYOUT = DOCS_ONLY.sub("", LAYOUT)
 
 
 def fill(template, **values):
@@ -65,13 +68,13 @@ def tracked():
             and (ROOT/f).resolve() == ROOT/f and (ROOT/f).is_file()}
 
 
-def product_example(docs):
-    source = (ROOT/"examples/auto/curves/ProductBand.hence").read_text()
-    snippet = dedent(source[source.index("  invariant k <="):source.index("  external view")]).strip()
+def quote_example(docs):
+    source = (ROOT/"examples/auto/curves/ExactOut.hence").read_text()
+    snippet = dedent(source[source.index("  external quote"):source.index("  external view")]).strip()
     if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
                for t in docs["docs/amm.md"].tokens):
-        raise ValueError("Update the example in docs/amm.md to match ProductBand.hence")
-    code = re.sub(r"\b(invariant|external|Nat|require)\b", r"<b>\1</b>", escape(snippet))
+        raise ValueError("Update the example in docs/amm.md to match ExactOut.hence")
+    code = re.sub(r"\b(external|Nat|require|let)\b", r"<b>\1</b>", escape(snippet))
     return code.replace("?", "<strong>?</strong>")
 
 
@@ -148,8 +151,8 @@ def navigation(docs):
     sections = {k:v.copy() for k,v in SECTIONS.items()}
     known = set().union(*sections.values())
     for f in sorted(docs.keys() - known):
-        group = {"docs": "Разработка", "examples": "Другие примеры", "bench": "Измерения",
-                 "experiment": "Эксперименты"}.get(f.split("/")[0], "Материалы")
+        group = {"docs": "Development", "examples": "More examples", "bench": "Benchmarks",
+                 "experiment": "Experiments"}.get(f.split("/")[0], "Reference")
         sections.setdefault(group, {})[f] = docs[f].title
     return sections
 
@@ -216,40 +219,39 @@ def build(out, base, repo, revision):
     urls, search = [], []
     shutil.copytree(HERE/"assets", out/"assets")
 
-    def write(path, title, description, body, kind, lang="ru"):
+    def write(path, title, description, body, kind):
         prefix = "../" * path.count("/") or "./"
         canonical = base + quote(path)
         urls.append(canonical)
         repo_link = f'<a class="repo" href="{repo}">GitHub ↗</a>' if repo else ""
         desc = description if len(description) <= 165 else description[:162].rsplit(" ",1)[0] + "…"
-        html = fill(LAYOUT, ROOT=prefix, TITLE=escape(title), DESCRIPTION=escape(desc), LANG=lang,
+        html = fill(DOC_LAYOUT if path else HOME_LAYOUT, ROOT=prefix,
+                    TITLE=escape(title), DESCRIPTION=escape(desc),
                     URL=escape(canonical), BASE=escape(base), BODY=body, KIND=kind, REPO=repo_link,
-                    LOCALE="ru_RU" if lang == "ru" else "en_US",
-                    ACTIVE=' aria-current="page"' if path else "",
-                    MENU='<button id="menu" aria-expanded="false" aria-controls="sidebar">Разделы</button>' if path else "")
+                    SCRIPT="site.js" if path else "quote.js",
+                    ACTIVE=' aria-current="page"' if path else "")
         folder = out / path
         folder.mkdir(parents=True, exist_ok=True)
         (folder/"index.html").write_text(html)
 
-    landing = fill((HERE/"home.html").read_text(), PRODUCT=product_example(docs))
-    write("", "Hence — смарт-контракты с доказательством",
-          "Декларативный язык для EVM. Задайте состояния и инварианты, соберите байткод и проверьте его в Lean. Пример с AMM, сравнение с Solidity и документация.",
+    landing = fill((HERE/"home.html").read_text(), QUOTE=quote_example(docs))
+    write("", "Hence — A declarative language for verified EVM contracts",
+          "Specify contract behavior in Hence and verify EVM bytecode in Lean. Explore Balancer V2 rounding and PancakeBunny rewards through two DeFi case studies.",
           landing, "home")
     for i, f in enumerate(order):
         d = docs[f]
         prefix = "../" * d.path.count("/")
-        lang = "ru" if re.search("[А-Яа-я]", d.title + d.description) else "en"
         left = sidebar(sections, f, prefix)
         right = "".join(f'<a href="#{anchor}" class="{tag}">{escape(s)}</a>' for anchor,s,tag in d.toc)
         content = render(d, docs, files, out, repo, revision, prefix)
         nav = "".join(f'<a href="{prefix}{quote(docs[order[j]].path)}"><small>{label}</small>{escape(docs[order[j]].title)}</a>'
-                      for j, label in ((i-1,"← Назад"),(i+1,"Дальше →")) if 0 <= j < len(order))
+                      for j, label in ((i-1,"← Previous"),(i+1,"Next →")) if 0 <= j < len(order))
         edit = f'<a class="source" href="{repo}/blob/{revision}/{quote(f)}">Markdown ↗</a>' if repo else ""
         body = f'''<main class="docs container" id="main">
-        <nav id="sidebar" aria-label="Документация">{left}</nav>
-        <article lang="{lang}">{content}{edit}<nav class="next">{nav}</nav></article>
-        <aside>{'<h3>На странице</h3>' if right else ''}{right}</aside></main>'''
-        write(d.path, d.title+" · Hence", d.description, body, "manual", lang)
+        <nav id="sidebar" aria-label="Documentation">{left}</nav>
+        <article>{content}{edit}<nav class="next">{nav}</nav></article>
+        <aside>{'<h3>On this page</h3>' if right else ''}{right}</aside></main>'''
+        write(d.path, d.title+" · Hence", d.description, body, "manual")
         for anchor, label, parts in d.parts:
             search.append([quote(d.path)+"#"+quote(anchor), d.title, label, " ".join(" ".join(parts).split())])
     (out/"search.json").write_text(json.dumps(search, ensure_ascii=False, separators=(",",":")))

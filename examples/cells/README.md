@@ -1,12 +1,12 @@
-# Контракт с одним полем
+# Single-field contract
 
-[Sample.hence](Sample.hence) хранит целое среднее текущего значения и нового аргумента. Вызовы `update(2)`, `update(7)`, `read()` вернут 1, 4, 4. Исходное значение равно нулю. Для двух максимальных `uint256` среднее по-прежнему представимо, хотя для их суммы нужен 257-й бит. Байткод использует тождество `(x & y) + ((x ^ y) >> 1)`. Lean доказывает его для всех входов.
+[Sample.hence](Sample.hence) stores a whole average of the current value and the new argument. `update(2)`, `update(7)`, `read()` calls will return 1, 4, 4. The reference value is zero. For the two maximum `uint256`s, the average is still imaginable, although the sum of the two requires an 257-bit. Bytecode uses the `(x & y) + ((x ^ y) >> 1)` identity. Lean proves it for all inputs.
 
-В [CheckedSum.hence](CheckedSum.hence) хранится сумма. Условие `require n <= 2^256 - 1` задаёт отказ до записи. Ошибка оставляет состояние без изменений. [Sum и Mixed](../deferred/README.md) показывают автоматическую защиту без явного условия и дают расчёт газа для этого случая.
+[CheckedSum.hence](CheckedSum.hence) stores the amount. `require n <= 2^256 - 1` sets the failure before writing. The error leaves the state unchanged. [Sum and Mixed](../deferred/README.md) shows automatic protection without an explicit condition and gives a calculation of the gas for this case.
 
-## Сборка и проверка
+## Assembly and inspection
 
-Из корня репозитория выполните
+From the root of the repository perform
 
 ```sh
 python3 scripts/cell.py examples/cells/Sample.hence --controls
@@ -14,20 +14,20 @@ python3 scripts/cell.py examples/cells/CheckedSum.hence --controls
 python3 scripts/verify_cell.py examples/cells/Sample.hence .work/Sample
 ```
 
-В `.work/Sample` и `.work/CheckedSum` появятся `creation.hex`, `runtime.hex`, отдельный арифметический фрагмент `inline.hex`, `meter.json`, `abi.json` и доказательство `Certificate.lean`. Каталог можно задать через `--output`. Флаг `--check` заново строит пакет и сверяет файлы без перезаписи. Флаг `--controls` проверяет отказ при изменениях исходной формулы, ABI, трёх фрагментов кода и каждого поля отчёта о газе.
+In `.work/Sample` and `.work/CheckedSum` will appear `creation.hex`, `runtime.hex`, a separate arithmetic fragment `inline.hex`, `meter.json`, `abi.json` and proof `Certificate.lean`. The directory can be set via `--output`. The `--check` flag re-builds the package and compares files without overwriting. The `--controls` flag checks for failure when changes are made to the original formula, ABI, three code fragments and each gas report field.
 
-Команда `verify_cell.py` принимает декларацию из независимого источника и проверяет готовый пакет без запуска компилятора. В чистом рабочем дереве сначала выполните `lake build`. Проверка строит теорему для этой декларации, точных байтов из пакета и чисел из `meter.json`, сверяет ABI из исходного текста и повторно проверяет три новых модуля через `leanchecker`. Допускаются `propext`, `Classical.choice` и `Quot.sound`. Lean выполняет команды исходного текста и сертификата. Для чужих исходников используйте изолированную среду.
+The `verify_cell.py` command receives the declaration from an independent source and checks the finished package without running the compiler. In a clean working tree, perform `lake build` first. Verification builds the theorem for this declaration, exact bytes from the package and numbers from `meter.json`, checks ABI from the source text, and re-checks three new modules through `leanchecker`. `propext`, `Classical.choice` and `Quot.sound` are allowed. Lean executes source code and certificate commands. Use an isolated environment for other people's sources.
 
-## Границы профиля
+## Profile boundaries
 
-* Один `state` типа `Nat`, затем метод чтения без аргументов и метод изменения с одним аргументом `Nat`. В изменении вычисляется `let n = …`, допускается указанная выше проверка верхней границы, затем идут присваивание и возврат результата. Точное условие задаёт [DSL.Cell.Shape](../../Hence/DSL/Cell.lean).
-* Числа в модели натуральные, на границе ABI используется `uint256`. Вычитание с отрицательным результатом, деление на ноль и непредставимый итог приводят к отказу. Поддерживаются константы и выражения с `+`, `-`, `*`, `/`, для которых [планировщик](../../Hence/IR/Formula.lean) нашёл способ обойтись доступными арифметическими блоками. Например, произвольная цепочка умножений с большим промежуточным числом может не скомпилироваться. Для короткого кода установки длина runtime должна быть меньше 256 байт.
-* По умолчанию компилятор выбирает компактный диспетчер. Для селектора чтения с последним байтом `00`, например `read89()`, используется общий вариант с явной проверкой длины. Иначе короткий запрос после дополнения нулями мог бы совпасть с полным селектором. Общий вариант можно включить через `--standard`. Коллизия селекторов останавливает сборку.
-* [Сертификат](../../Hence/Proof/Cell/Certified.lean) связывает развёртывание, классификацию входа и исполнение runtime с исходной декларацией. [Компактный вариант](../../Hence/Proof/Cell/Tight/Certified.lean) доказывает те же свойства при своих ценах. В область входят произвольные calldata, статический режим, нехватка газа и возврат состояния при отказе. Границы модели EVM и предположения о мире описаны в [основном документе](../../README.md).
+* One `state` type `Nat`, then a non-argument reading method and a one-argument modification method `Nat`. In the change, `let n = …` is calculated, the above upper limit check is allowed, then the assignation and return of the result are carried out. The exact condition is given by [DSL.Cell.Shape](../../Hence/DSL/Cell.lean).
+* The numbers in the model are natural, `uint256` is used on the ABI boundary. Subtraction with a negative result, dividing by zero and an unimaginable result lead to failure. Constants and expressions with `+`, `-`, `*`, `/` are supported, for which [planner](../../Hence/IR/Formula.lean) has found a way to get by with the available arithmetic blocks. For example, an arbitrary chain of multiplications with a large intermediate number may not compile. For a short installation code, the runtime length should be less than 256 bytes.
+* By default, the compiler selects a compact dispatcher. For a reading selector with the last byte of `00`, such as `read89()`, a general variant with an explicit length check is used. Otherwise, a short request after adding zeros could match with a full selector. The general version can be included via `--standard`. Collision selectors stop assembly.
+* [Certificate](../../Hence/Proof/Cell/Certified.lean) associates the deployment, entry classification, and runtime execution with the original declaration. The [Compact version](../../Hence/Proof/Cell/Tight/Certified.lean) proves the same properties at its prices. The area includes arbitrary calldata, static mode, lack of gas and state return in case of failure. The boundaries of the EVM model and the assumptions about the world are described in [main document](../../README.md).
 
-## Газ
+## gas
 
-Чтение компактной версии стоит `61 + SLOAD` газа кадра. До записи требуется `P = SLOAD + inlineGas + C`, где `C` равно 82 для `plain` и 95 для `checked`. Для успешной записи при допустимом результате и разрешённом изменении состояния нужно `P + max(2301, SSTORE + 13)` газа. Фактически до возврата средств списывается `P + SSTORE + 13`. Для общего варианта чтение стоит `83 + SLOAD`, а `C` равно 86. Цена `SSTORE` учитывает, что слот уже прогрет чтением. Расходы самой транзакции и ограничение возврата учитываются отдельно.
+Reading the compact version costs `61 + SLOAD` frame gas. Before writing, `P = SLOAD + inlineGas + C` is required, where `C` is equal to 82 for `plain` and 95 for `checked`. To successfully record at an acceptable result and allowed state change, `P + max(2301, SSTORE + 13)` gas is needed. In fact, before the refund, `P + SSTORE + 13` is debited. For the general variant, reading costs `83 + SLOAD`, and `C` equals 86. The price of the `SSTORE` takes into account that the slot is already warmed up by reading. The costs of the transaction itself and the refund limitation are accounted for separately.
 
 ```sh
 python3 bench/toolchain.py
@@ -36,10 +36,10 @@ python3 bench/report_cell.py
 python3 bench/report_cell.py --offline
 ```
 
-Последняя команда работает с уже собранными пакетами без Anvil и сетевых запросов. Она сверяет сохранённые результаты, хеши исходников и сертификатов, байты, цены, возвраты и таблицы. При проверке распакованного релиза добавьте `--artifacts <каталог-с-manifest.json>`.
+The last command works with packages already assembled without Anvil and network requests. It compares saved results, hashes of source and certificates, bytes, prices, returns and tables. When checking the unpacked release, add `--artifacts <directory-with-manifest.json>`.
 
-[Сводка](../../bench/results/cells.tsv) и [отдельные вызовы](../../bench/results/cells.calls.tsv) сравнивают 17 конфигураций из [списка инструментов](../../bench/toolchain.py). В сводке минимум суммы для каждого семейства берётся по одной конфигурации на группу. Выигрыши считаются относительно лучшей цены в каждом отдельном тесте. Примеры Solidity и Lithe используют те же арифметические тождества. Lithe компилируется для Prague, все сравнения исполняются в Anvil Cancun. Сначала идёт последовательность транзакций с исходным нулём, затем проверки явно выставленных значений слота, включая недостижимые для некоторых формул состояния.
+[Summary](../../bench/results/cells.tsv) and [singular calls](../../bench/results/cells.calls.tsv) compare 17 configurations from [toolkit](../../bench/toolchain.py). In the summary, the minimum amount for each family is taken one configuration per group. Winnings are considered relative to the best price in each individual test. Examples Solidity and Lithe use the same arithmetic identities. Lithe is compiled for Prague, all comparisons are executed in Anvil Cancun. First, there is a sequence of transactions with the original zero, then check the explicitly exposed values of the slot, including unattainable for some state formulas.
 
-[Пороговые тесты](../../bench/results/cells.admission.tsv) для кандидатов сравнивают холодный слот с предварительно прогретым через список доступа. Для каждого случая отправляются две транзакции. Первая получает на единицу газа меньше порога, вторая получает ровно порог. Проверяются причина отказа в трассе, значение слота, результат, логи и списание газа. Эти измерения относятся к двум примерам и выбранным сценариям.
+[Threshold tests](../../bench/results/cells.admission.tsv) candidates compare a cold slot to a preheated slot through the access list. Two transactions are sent for each case. The first receives less than the threshold per unit of gas, the second receives exactly the threshold. The reason for the failure in the track, the slot value, the result, the logs and the debit of gas are checked. These measurements refer to two examples and selected scenarios.
 
-На сохранённом прогоне развёртывание стоило 68 447 газа для Sample и 68 231 для CheckedSum, на 216 газа дешевле ближайшей конфигурации в обоих случаях. Чтение выиграло 3 газа, успешное обновление 4 и 1 соответственно. Из 84 отказов кандидат выиграл 72. Для обоих контрактов запросы из 0–3 байт стоили на 27 газа больше лучшего результата, чтение с ненулевым `msg.value` на 33, обновление с ненулевым `msg.value` на 54.
+On the saved run, the deployment cost 68 447 gas for Sample and 68 231 for CheckedSum, on 216 gas cheaper than the nearest configuration in both cases. Reading won 3 gases, successful upgrades of 4 and 1 respectively. Of the 84 rejections, the candidate won 72. For both contracts, requests from 0-3 bytes cost 27 gas more than the better result, reading from nonzero `msg.value` to 33, updating from nonzero `msg.value` to 54.

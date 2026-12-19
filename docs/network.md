@@ -1,17 +1,10 @@
-# Совместный сертификат группы контрактов
+# Verifying a network of contracts
 
-У [PublishBatch](../examples/fixed/PublishBatch.lean) два последовательных
-вызова. Если известен только ABI адресата, компилятор должен учитывать
-возможность обратного входа. При наличии точных байтов кода можно доказать
-изоляцию всей группы. Каталог задаёт входные данные проверки. Выбор защиты
-остаётся за компилятором.
+[PublishBatch](../examples/fixed/PublishBatch.lean) makes two consecutive calls. With only the callee's ABI, the compiler must allow for callbacks. With the exact runtime bytes of every participant, it can prove isolation for the entire group and omit the lock. The manifest supplies the evidence. The compiler chooses the protection.
 
-## Пример с тремя контрактами
+## A three-contract example
 
-[Каталог](../examples/fixed/PublishBatch.network.json) связывает слот 0 клиента
-с адресом 1024 и указывает исполняемый код по адресам 1024 и 512. Вызовы
-идут по цепочке `PublishBatch → 1024 → 512`. Адрес 1024 накапливает значения
-в слоте 0, адрес 512 увеличивает счётчик в слоте 2.
+The [manifest](../examples/fixed/PublishBatch.network.json) maps client slot 0 to address 1024 and specifies the runtime code at addresses 1024 and 512. Calls follow `PublishBatch → 1024 → 512`. Contract 1024 accumulates values in slot 0. Contract 512 increments a counter in slot 2.
 
 ```sh
 python3 scripts/hence.py build examples/fixed/PublishBatch.lean /tmp/publish-network \
@@ -20,52 +13,21 @@ python3 scripts/hence.py verify examples/fixed/PublishBatch.lean /tmp/publish-ne
   --closed-peers examples/fixed/PublishBatch.network.json --trust native
 ```
 
-В каталоге `targets` ключом служит номер слота клиента, значением служит
-адрес. В `code` ключом служит адрес, значением служат hex-байты runtime
-без `0x`. Все ключи записываются в десятичном виде. На этапе развёртывания
-нужно обеспечить точное совпадение кода с каталогом. Перед входом в клиент
-его адрес должен отличаться от всех перечисленных адресов. Подмена кода
-или апгрейд требуют нового сертификата. Автоматической проверки кода
-в сети при каждом вызове здесь нет.
+In `targets`, keys are client slot numbers and values are addresses. In `code`, keys are addresses and values are runtime bytes in hex without `0x`. All keys use decimal notation. Deployment must install exactly the listed code. The client must have a distinct address. A code replacement or upgrade requires a fresh certificate. The generated contract does not recheck the network's code on every call.
 
-## Что гарантирует проверка
+## What the certificate guarantees
 
-[NetworkFrame.Guarantee](../Hence/World/NetworkFrame.lean) входит в
-`Request.delivered`. Утверждение рассматривает вход в клиент и независимый
-вход в любой контракт из каталога. В обоих случаях кадр должен исполнять
-собственный код. Модель использует общий журнал EVM. Свойства проверяются
-при любом газе и calldata, на каждом достигнутом префиксе и при возврате.
+[NetworkFrame.Guarantee](../Hence/World/NetworkFrame.lean) is part of `Request.delivered`. It covers entry through the client and direct entry to any listed contract. Each root must execute its own code. All participants share an EVM journal. The following properties hold at every reachable execution prefix and on return for arbitrary gas and calldata.
 
-* Все вошедшие кадры принадлежат группе. При входе через адресата возможны
-  вызовы только внутри каталога. Сторонний контракт не получает управление
-  в середине операции.
-* Ранг каждого дочернего кадра строго больше ранга родителя. Пока владелец
-  активен, никто из потомков не может снова войти в его код, включая
-  `STATICCALL`. Два последовательных вызова после возврата допустимы.
-* Даже изменяемые слова и transient storage каждого приостановленного
-  предка совпадают с его состоянием в точке вызова. Для ETH сравниваем
-  баланс после предварительного перечисления value при входе в ребёнка.
-* При отказе кадра восстанавливается его входной журнал целиком. Отказ
-  корневого кадра откатывает даже успешно завершившиеся вложенные операции.
-  Уже состоявшиеся вызовы остаются в истории наблюдений.
-* Для постоянного хранилища установлена единая граница изменений по всем
-  адресам. В примере возможны записи только в пары
-  `(клиент, 1)`, `(1024, 0)` и `(512, 2)`. При отдельном входе в адресата
-  состояние клиента сохраняется целиком. Любое отношение над хранилищем,
-  независимое от записи разрешённых слов, сохраняется на всех префиксах.
+* Every frame belongs to the group. A call starting at a listed peer can reach only listed peers. No third party gains control during the operation.
+* Each child has strictly higher rank than its parent. Descendants cannot reenter an active owner, even through `STATICCALL`. Consecutive calls after return are allowed.
+* Each suspended ancestor retains its persistent and transient storage, including mutable fields. The reference ETH balance accounts for the value transferred on entry to the child.
+* A failed frame restores its entire input journal. Root failure rolls back even successful children. The observation history still records the calls.
+* One set of writable keys covers the group. Here only `(client, 1)`, `(1024, 0)` and `(512, 2)` can change. Direct entry to a peer preserves all client storage. Every storage relation independent of the writable keys holds throughout execution if it held initially.
 
-Для произвольной конечной последовательности вызовов
-`NetworkFrame.History` доказывает существование всех квитанций реальной
-`Execution.series`. Корневым адресом каждого вызова может быть любой
-участник группы. При смене транзакции `Opening.enter` сбрасывает временное
-хранилище, а при продолжении транзакции используется журнал предыдущего
-вызова. Установка кода проверяется как условие на начальное состояние.
-Результат каждого шага сохраняет карту кода и общую границу записей
-относительно первого состояния серии. Для каждого дерева вызовов отдельно
-действуют все свойства префиксов выше.
+For any finite sequence of calls, `NetworkFrame.History` proves that `Execution.series` produces all corresponding receipts. Any group member can be the root of each call. `Opening.enter` clears transient storage for a new transaction and reuses the previous journal within the same transaction. Code installation is a precondition on the initial state. Every step preserves the code map and the shared write boundary relative to that state. The prefix guarantees apply to each call tree.
 
-Точная форма последнего свойства для множества разрешённых ключей `W`
-и отображения `S[address, slot]` приведена ниже.
+Let `W` be the set of writable keys and `S[address, slot]` the storage map. The preservation property is
 
 ```text
 Independent(I, W) ≡ ∀ x y, (∀ k ∉ W, y[k] = x[k]) → I(x) → I(y)
@@ -73,30 +35,14 @@ Preserved(W, S₀, S) ≡ (∀ k ∉ W, S[k] = S₀[k])
                   ∧ (∀ I, Independent(I, W) → I(S₀) → I(S))
 ```
 
-Например, можно использовать равенство параметров двух контрактов,
-если оба параметра лежат вне разрешённых записей. Равенство общей суммы
-долга и изменяемого баланса требует отдельного доказательства перехода
-для обоих контрактов. Участники внутри группы могут видеть результаты
-предыдущих вызовов. Проверка не утверждает, что каждый такой результат
-удовлетворяет произвольному экономическому инварианту.
+For example, two configuration values in different contracts stay equal if both lie outside the write set and start equal. Equality between total debt and a mutable balance needs a separate proof of both contracts' transitions. Group members can observe the effects of earlier calls. Each economic invariant over mutable state needs its own argument.
 
-## Как повторить проверку
+## Reproduce the check
 
-[Генератор](../scripts/network_certificate.py) предлагает порядок вершин и
-списки записываемых слов. Lean проверяет фактические адресаты, пути исполнения
-и слоты. Списки можно посмотреть в `assumptions.json` в разделе `network`.
-При цикле, динамическом адресате, делегировании, неподдержанном коде или
-недоказанной области записей сборка с указанным каталогом завершается ошибкой.
-Эта консервативность распространяется и на недостижимые участки кода.
-Неизвестные цели и циклы нельзя скрывать удалением записей из каталога.
+The [generator](../scripts/network_certificate.py) proposes a vertex order and lists of writable words. Lean checks actual targets, execution paths and slots. Inspect `network` in `assumptions.json` to see the lists. The build rejects cycles, dynamic targets, delegation, unsupported code and unproved write sets. This conservative check can also reject unreachable code. Omitting manifest entries cannot hide a cycle or an unknown target.
 
 ```sh
 python3 scripts/test_network_certificate.py --anvil
 ```
 
-[Тест](../scripts/test_network_certificate.py) проверяет сборку, повторную
-верификацию и отказ при подмене области записи. На локальной EVM он проверяет
-успешную операцию, отказы на первом и втором вызовах, откат всех трёх
-контрактов и самостоятельный вход в конечный контракт.
-[Проверки Lean](../tests/NetworkFrame.lean) включают подмену направления
-рёбер, делегирование, запись перед откатом и циклы с чтением.
+The [test](../scripts/test_network_certificate.py) builds and reverifies the package, then checks rejection of a modified write set. On a local EVM it covers success, failures on the first and second calls, rollback across all three contracts and direct entry to the last contract. [Lean tests](../tests/NetworkFrame.lean) cover reversed edges, delegation, writes before revert and cycles involving reads.

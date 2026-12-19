@@ -1,15 +1,15 @@
-# Общая проверка ответа на платежи разной длины
+# General verification of response to payments of different lengths
 
-[MarketShared](../../../../examples/fixed/MarketShared.json) добавляет к [MarketCompact](../../../../examples/fixed/MarketCompact.json) одну опцию `sharePayments` у пула. Код токенов одинаков. Для `transfer` и `transferFrom` сохраняются собственные селекторы, аргументы и адреса возврата. Общий участок выполняет CALL и проверяет успех, длину и значение ответа. Оптимизатор оценивает дополнительные переходы с учётом прогноза числа вызовов. Lean проверяет трассы каждого метода на окончательных байтах.
+[MarketShared](../../../../examples/fixed/MarketShared.json) adds to [MarketCompact](../../../../examples/fixed/MarketCompact.json) one option `sharePayments` at the pool. The token code is the same. `transfer` and `transferFrom` retain their own selectors, arguments, and return addresses. The common section performs CALL and checks the success, length, and value of the response. The optimizer evaluates additional transitions taking into account the forecast of the number of calls. Lean checks the tracks of each method on the final bytes.
 
-| Сборка | Размер runtime пула | Развёртывание пула | Все четыре развёртывания | 59 вызовов | Итого |
+| Assembly | Runtime pool size | Pool deployment | All four deployments | 59 calls | Totally. |
 |---|---:|---:|---:|---:|---:|
 | MarketCompact | 995 | 337 611 | 919 515 | 2 838 568 | 3 758 083 |
 | MarketShared | 976 | 333 501 | 915 405 | 2 838 775 | 3 754 180 |
 
-На [общей истории](../history.jsonl) экономия при создании составила 4 110 газа, расходы на вызовы выросли на 207. [Таблица](settings.tsv) включает восемь пар настроек внешних компиляторов, выбранных по [правилам основного сравнения](../README.md). Профиль подобран с учётом этой нагрузки. [Расход по операциям](gas.tsv) измерен в Anvil. Хеши образов, условия и версии инструментов перечислены в [inputs.json](inputs.json).
+On the [history](../history.jsonl), the creation savings were 4 110 gas, while the call costs increased on the 207. [Table](settings.tsv) includes eight pairs of external compiler settings selected from [basic comparison rules](../README.md). The profile is selected taking into account this load. [Transaction costs](gas.tsv) is measured in Anvil. Image hashes, terms and versions of tools are listed in [inputs.json](inputs.json).
 
-Подготовь три базовых пакета по [инструкции](../README.md#воспроизведение) и выполни из корня репозитория
+Prepare three basic [instruction](../README.md#reproduction) packages and run from the root of the repository
 
 ```sh
 python3 -B scripts/hence.py build examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native

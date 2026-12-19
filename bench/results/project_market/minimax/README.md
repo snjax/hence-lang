@@ -1,63 +1,26 @@
-# Ограничение стоимости выбора метода
+# Limiting the cost of choosing a method
 
-[MarketMinimax](../../../../examples/fixed/MarketMinimax.json) и
-[PoolMinimax](../../../../examples/fixed/PoolMinimax.json) задают
-`"optimization": "auto-minimax"`. Для клиента компилятор сначала
-минимизирует самый дорогой путь диспетчера среди доступных раскладок,
-затем сравнивает развёртывание и вызовы по обычному прогнозу. При ручном
-выборе настроек тот же критерий включает `minimaxDispatch: true` в профиле
-`client` или `providers`. В автоматическом режиме для токенов действует
-прежний [auto](../auto/README.md). Их байты и частоты остались прежними.
+[MarketMinimax](../../../../examples/fixed/MarketMinimax.json) and [PoolMinimax](../../../../examples/fixed/PoolMinimax.json) define `"optimization": "auto-minimax"`. For the client, the compiler first minimizes the most expensive path of the dispatcher among the available layouts, then compares the deployment and calls according to the usual forecast. When manually selecting settings, the same criterion includes `minimaxDispatch: true` in the `client` or `providers` profile. In automatic mode for tokens, the former [auto](../auto/README.md) operates. Their bytes and frequencies remained the same.
 
-В оценку входит путь от извлечения селектора до входа в метод или в общий
-отказ. Проверка блокировки, проверка ABI и само тело учитываются отдельно
-в расходе транзакций. Учитываются все возможные селекторы, включая
-неизвестные. В обоих проектах выбран индекс `selector & 31`. Все
-используемые индексы различны, в каждом переходе есть проверка полного
-селектора. Самый длинный путь сократился со 187 газа у Market и 297 у Pool
-до 68 в обоих случаях. Известный селектор стоит 57, неизвестный в занятой
-ячейке 68, в пустой 34. Если таблица не помещается в однобайтовые адреса,
-компилятор также умеет выбирать масштабированные адреса. В маленьких ABI
-возможна линейная цепочка.
+The evaluation includes the path from selector extraction to entry into the method or to total failure. The lock check, ABI check and the body itself are counted separately in the transaction expense. All possible selectors, including unknowns, are considered. In both projects, the `selector & 31` index was chosen. All indexes used are different, in each transition there is a check of the full selector. The longest path was shortened from 187 gas at Market and 297 at Pool to 68 in both cases. A well-known selector stands for 57, unknown in the occupied 68 cell, in the empty 34. If the table does not fit into single-byte addresses, the compiler can also select scaled addresses. In small ABI, a linear chain is possible.
 
-## Измерения на Cancun
+## Measurements on Cancun
 
-| История | Транзакции | Вложенные вызовы | Развёртывание | Вызовы | Всего | Изменение суммы к auto |
+| History. | Transactions | Embedded calls | Deployment | Calls | Totally. | Change in amount to auto |
 |---|---:|---:|---:|---:|---:|---:|
 | [Market](gas.tsv) | 63 | 112 | 920 153 | 2 831 777 | 3 751 930 | +16 775 |
-| [Market, другая последовательность](../holdout/minimax/gas.tsv) | 117 | 313 | 920 153 | 5 380 627 | 6 300 780 | +10 692 |
+| [Market, other sequence](../holdout/minimax/gas.tsv) | 117 | 313 | 920 153 | 5 380 627 | 6 300 780 | +10 692 |
 | [Pool](../../project_pool/minimax/gas.tsv) | 66 | 67 | 796 657 | 2 690 436 | 3 487 093 | +19 534 |
 
-Исполняемый код Market вырос с 930 до 1 013 байт. Вызовы в двух сериях
-подешевели на 1 159 и 7 242 газа, развёртывание подорожало на 17 934.
-В Pool размер вырос с 1 337 до 1 441 байт, вызовы подешевели на 2 961,
-развёртывание подорожало на 22 495. На всех трёх коротких историях
-`auto` дешевле по сумме. Например, при прочих равных разница в цене
-развёртывания Market окупится после 209 котировок `quoteX` с экономией
-86 газа за вызов либо после 167 вызовов `quoteY` с экономией 108.
-Частый в первой серии отказ `removeLiquidity` подорожал на 24.
+Executable code Market has grown from 930 to 1 013 bytes. Calls in the two series fell in price on the 1 159 and 7 242 gas, the deployment rose in price on the 17 934. In Pool, the size grew from 1 337 to 1 441 bytes, calls fell in price on 2 961, deployment went up in price on 22 495. On all three short histories, the `auto` is cheaper in value. For example, all other things being equal, the difference in the Market deployment price will pay off after 209 quotations `quoteX` with saving 86 gas per call or after 167 `quoteY` calls with saving 108. The frequent failure of the `removeLiquidity` in the first series has risen in price on the 24.
 
-В [первой серии](../settings.tsv) минимальный расход на вызовы среди
-измеренных пар Solar составил 2 843 333, у Lithe 2 867 241.
-Во [второй серии](../holdout/settings.tsv) у Solar минимум по вызовам
-составил 5 395 088 (m08-t13), по сумме 6 340 487 (m14-t07).
-У Lithe (m01-t01) соответственно 5 486 162 и 6 630 507.
+In [first-line](../settings.tsv), the minimum call expense among the measured Solar pairs was 2 843 333, in Lithe 2 867 241. In [second](../holdout/settings.tsv), Solar had a minimum call rate of 5 395 088 (m08-t13), by the sum of 6 340 487 (m14-t07). Lithe (m01-t01) respectively 5 486 162 and 6 630 507.
 
-В [построчном сравнении](../holdout/gas.tsv) со сборкой Solar m08-t13
-новый режим выигрывает в 104 из 117 квитанций, включая развёртывания.
-У `auto` было 44 выигрыша. Все 30 вызовов `quoteX` и 30 вызовов `quoteY`
-стали дешевле Solar на 14 и 47 газа соответственно. Остаются проигрыши
-на прямых вызовах токена `approve` (8 × 65), `transfer` (3 × 14) и
-`allowance` (2 × 52). У Lithe выиграны 109 из 117 квитанций, проиграны
-8 прямых вызовов `approve` по 21 газу. Во второй серии используются те же
-байты, что в первой. Прогноз составлен по первой истории, но результаты
-второй уже были известны при разработке оптимизации.
-Для оценки на новых данных потребуется ещё одна независимая история.
+In the [linearly](../holdout/gas.tsv) with the Solar m08-t13 build, the new mode wins in the 104 from 117 receipts, including deployments. The `auto` had an 44 win. All 30 `quoteX` and 30 `quoteY` calls became cheaper than Solar on 14 and 47 gas, respectively. There are losses on direct calls of the token `approve` (8 × 65), `transfer` (3 × 14) and `allowance` (2 × 52). Lithe won 109 out of 117 receipts, lost 8 direct `approve` calls over 21 gas. The second series uses the same bytes as the first. The forecast is based on the first history, but the results of the second one were already known in the development of optimization. Another independent history will be needed to assess the new data.
 
-## Проверка
+## Verification
 
-Из корня проекта с [установленными инструментами](../README.md)
-можно заново собрать сертификаты Lean и повторить измерения на Anvil.
+From the root of the [tool-bound](../README.md) project, you can reassemble Lean certificates and repeat measurements on Anvil.
 
 ```sh
 for name in MarketMinimax PoolMinimax; do
@@ -66,16 +29,9 @@ for name in MarketMinimax PoolMinimax; do
 done
 ```
 
-Сертификат каждого проекта проверяет реальные байты и приложенные истории.
-Для произвольных серий действуют предпосылки из `Linked.lean`, включая
-разделение ключей парных таблиц и покрытие обращений к ним. Точные цифры
-газа относятся только к приложенным транзакциям. Выбор оптимальной
-раскладки остаётся эвристикой компилятора.
+Each project’s certificate verifies real bytes and attached histories. For arbitrary series, prerequisites from `Linked.lean` apply, including splitting the keys of paired tables and covering accesses to them. The exact gas figures refer only to the transactions attached. The choice of the optimal layout remains the heuristic of the compiler.
 
-Для проверки обеих серий Market вместе с опубликованными парами solc,
-Solar и Lithe в одной теореме на каждую историю используется
-`bench/project_market_replay.py` из коммита `188aa104`. Скрипт пересобирает
-эталоны и сверяет расходы каждой транзакции с исполнением в Lean.
+To test both Market series, along with published pairs solc, Solar and Lithe, `bench/project_market_replay.py` from commit `188aa104` is used in one theorem for each history. The script reassembles the benchmarks and compares the costs of each transaction with the execution in Lean.
 
 ```sh
 python3 -B bench/project_market_replay.py --output .work/minimax-proof \

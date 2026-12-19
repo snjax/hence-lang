@@ -1,48 +1,26 @@
-# Расчёт долей для полного диапазона uint256
+# Calculation of shares for the full range of uint256
 
-В [Rates](Rates.hence) формула `x * 997 / 1000` определена в том числе при
-`x = 2^256 - 1`. Умножение в DSL вычисляется над натуральными числами.
-В EVM компилятор может сначала получить частное и остаток. Для `d > 0`
-действует точное целочисленное равенство
+In [Rates](Rates.hence), the formula `x * 997 / 1000` is defined, among other things, at `x = 2^256 - 1`. Multiplication in DSL is calculated over natural numbers. In EVM, the compiler can first get the quotient and the remainder. `d > 0` satisfies the following integer equality.
 
 ```
 (x * k + b) / d = (x / d) * k + ((x % d) * k + b) / d
 ```
 
-Для округления вниз достаточно `b = 0`. При фиксированном знаменателе
-округление вверх даёт `b = d - 1`. Если по входным условиям числитель
-помещается в одно слово, компилятор оставляет прямое вычисление.
-Для разложения он проверяет границу `(d - 1) * k + b < 2^256` по оценкам
-сверху. Когда даже остаток может вызвать переполнение, это преобразование
-не применяется. Произвольный случай трёх неограниченных аргументов
-`uint256` пока выходит за его пределы.
+`b = 0` is sufficient for rounding down. At a fixed denominator, rounding up gives `b = d - 1`. If the numerator is placed in one word according to the input conditions, the compiler leaves a direct calculation. To decompose, it checks the `(d - 1) * k + b < 2^256` boundary as estimated from above. When even the remainder can cause overflow, this conversion does not apply. The arbitrary case of `uint256`’s three unlimited arguments is beyond its scope.
 
-* В [Rates.gross](Rates.hence) ставка больше единицы. Результат больше
-  `M = 2^256 - 1` вызывает откат с пустыми данными. Для положительных
-  констант `k` и `d` допустимая граница равна `((M + 1) * d - 1 - b) / k`.
-* В [Policy](Policy.hence) границу переменной ставки `k <= d` даёт инвариант
-  или предшествующий `require`. Здесь `d` и `b < d` фиксированы.
-* В [Fraction](Fraction.hence) и ставка, и знаменатель приходят через ABI.
-  Нужны явное условие `units <= total` и верхняя граница для произведения
-  остатка на ставку. Здесь хватает `total <= 2^128`, применяется округление
-  вниз. При нулевом знаменателе сохраняется порядок ошибок. Например,
-  `proRata(x, 1, 0)` возвращает `InvalidFraction(1, 0)`, а
-  `proRata(x, 0, 0)` откатывается с пустыми данными.
-* В [Guarded](Guarded.hence) одна цена участвует в проверке минимальной
-  выплаты и попадает в успешный ответ или аргумент ошибки.
-  В [Weights](Weights.hence) каждая доля округляется отдельно.
-  Для `share` сумма помещается в слово всегда. Для `rebate`
-  нужна проверка суммы после двух делений.
+* In [Rates.gross](Rates.hence), the rate is greater than one. The result is greater than `M = 2^256 - 1` causes a revert with empty data. For positive constants `k` and `d`, the permissible limit is `((M + 1) * d - 1 - b) / k`.
+* In [Policy](Policy.hence), the variable rate boundary of `k <= d` gives the invariant or the preceding `require`. Here, `d` and `b < d` are fixed.
+* In [Fraction](Fraction.hence), both the bet and the denominator come through ABI. You need an explicit condition `units <= total` and an upper limit for making the balance on the bet. There's enough `total <= 2^128`, rounding down is applied. At zero denominator, the order of errors is maintained. For example, `proRata(x, 1, 0)` returns `InvalidFraction(1, 0)`, and `proRata(x, 0, 0)` reverts with empty data.
+* In [Guarded](Guarded.hence), one price is involved in checking the minimum payout and falls into a successful answer or error argument. In [Weights](Weights.hence), each share is rounded separately. For `share`, the sum is always put in the word. For `rebate`, you need to check the sum after two divisions.
 
-Пакет можно собрать и независимо проверить из исходного файла.
+The package can be assembled and independently verified from the original file.
 
 ```sh
 python3 scripts/hence.py build examples/rates/Fraction.hence .work/Fraction --engine auto
 python3 scripts/hence.py verify examples/rates/Fraction.hence .work/Fraction --engine auto
 ```
 
-Для тестов на Anvil и сравнения с другими компиляторами
-используется закреплённый набор инструментов.
+A fixed set of tools is used for Anvil tests and comparisons with other compilers.
 
 ```sh
 python3 bench/toolchain.py
@@ -50,149 +28,78 @@ python3 scripts/test_auto_muldiv.py --linked --gas
 python3 bench/auto_muldiv.py
 ```
 
-Тесты проверяют в Lean исходные байты DSL, ABI, размещение и runtime.
-В отрицательном контроле замена остатка на частное попадает в оба образа
-и должна быть отвергнута доказательством. Отдельно Anvil сверяет вызовы
-с вычислениями над целыми числами. Сравнение использует
-[ProRata](../ProRata.hence) и [Wide](Wide.hence). Для Wide версии на
-[Solidity](../../bench/Wide.sol) и [Lithe](../../bench/Wide.lithe)
-разделяют оба множителя перед умножением и проверяют переполнение
-результата. Эталон для всех версий использует одно деление Python над
-неограниченными целыми. Полные измерения по входам и конфигурациям
-сохраняются в `.work/auto-muldiv.json`.
+Tests check in Lean the original bytes DSL, ABI, placement and runtime. In negative control, the replacement of the remainder by the particular falls into both images and must be rejected by proof. Separately, Anvil correlates calls with integer calculations. The comparison uses [ProRata](../ProRata.hence) and [Wide](Wide.hence). For Wide, the [Solidity](../../bench/Wide.sol) and [Lithe](../../bench/Wide.lithe) versions share both multipliers before multiplying and check for overflow. The standard for all versions uses one division of Python over unlimited integers. Full input and configuration measurements are stored in `.work/auto-muldiv.json`.
 
-На Anvil с правилами Cancun для Wide получились следующие значения.
-В правом столбце для каждого входа использована самая низкая цена
-среди протестированных настроек solc, Solar и Lithe. Развёртывание
-измерено по всей транзакции. Для вызовов указана стоимость исполнения.
+On Anvil with the Cancun rules for Wide, the following values were obtained. In the right column for each input used the lowest price among the tested settings solc, Solar and Lithe. Deployment is measured throughout the transaction. For calls, the cost of execution is indicated.
 
-| Измерение | auto | Лучший внешний результат |
+| Measurement | auto | Best External Performance |
 |---|---:|---:|
-| Размер runtime в байтах | 88 | 121 |
-| Развёртывание | 72 249 | 79 570 |
-| Успех, 9 входов | 229 | 238–276 |
-| Переполнение целой части | 117 | 160 |
-| Переполнение при сложении | 213 | 266 |
-| Неизвестный селектор | 51 | 53 |
-| Вызов с ETH | 51 | 20 |
-| Обрезанные данные, длина от 0 до 67 | 51 | 44–74 |
+| Runtime size in bytes | 88 | 121 |
+| Deployment | 72 249 | 79 570 |
+| Success, 9 entry points | 229 | 238–276 |
+| Overflow of the whole part | 117 | 160 |
+| Addition overflow | 213 | 266 |
+| Unknown selector | 51 | 53 |
+| The ETH call | 51 | 20 |
+| Trimmed data, length from 0 to 67 | 51 | 44–74 |
 
-Стоимость вызова с ETH и четырёх самых коротких запросов выше, чем
-у лучшего внешнего варианта. В проверках переполнения есть два соседних
-входа при `x = 10^18 + 1`, где увеличение цены на единицу превращает
-последний допустимый результат в отказ.
+The cost of a call from ETH and the four shortest requests is higher than the best external option. In overflow checks, there are two adjacent inputs at `x = 10^18 + 1`, where an increase in the unit price turns the last allowable result into a failure.
 
-## Двоичная шкала ставки
+## Binary betting scale
 
-В [FixedPoint](FixedPoint.hence) один означает `2^96` единиц ставки.
-Допускаются все значения `x` от нуля до `2^256 - 1` и ставки
-`0 <= k < 2^96`. При разложении на частное и остаток по общей шкале
-`2^n`, где `48 <= n < 256`, планировщик сравнивает обычные DIV и MOD со
-сдвигом и маской младших битов. Сохраняются ограничения на размер
-произведения остатка. Для маски рассматриваются PUSH с готовым значением
-и вычисление в EVM. Из вариантов с тем же числом переходов планировщик
-отбрасывает увеличение размера тела и удорожание исполнения до любого
-перехода либо до конца тела. По умолчанию дальше выбирается меньший
-размер, а при поиске под нагрузку рассматривается и вариант с меньшей
-стоимостью исполнения. При `k <= 2^96` разделяемый литерал делителя
-выгоден и планировщик сохраняет DIV и MOD.
+In [FixedPoint](FixedPoint.hence), one stands for `2^96` bet units. All `x` values from zero to `2^256 - 1` and `0 <= k < 2^96` rates are allowed. When decomposed into the partial and the remainder on the general `2^n` scale, where `48 <= n < 256`, the scheduler compares the usual DIV and MOD with the shift and mask of the lower bits. Restrictions remain on the size of the product of the remainder. For the mask, PUSH with a ready-made value and computation in EVM are considered. Of the variants with the same number of transitions, the planner rejects the increase in body size and the increase in the cost of execution before any transition or until the end of the body. By default, a smaller size is selected further, and when searching under the load, an option with a lower execution cost is also considered. With `k <= 2^96`, the divided divider literal is advantageous and the scheduler retains DIV and MOD.
 
-Сравнение по транзакциям Anvil для одинаковой нагрузки на каждый вариант.
-В строках Q96 используется исходный текст, в Q128 порядок множителей
-обратный и ограничение записано как `k <= 2^128 - 1`. Столбцы вызовов
-включают газ за calldata и базовую цену транзакции.
+Comparison of Anvil transactions for the same load on each option. Q96 strings use the source code, Q128 is reversed and the limit is written as `k <= 2^128 - 1`. Call columns include gas per calldata and the base transaction price.
 
-| Шкала и план | Байт runtime | Создание | 8 успешных вызовов | 3 отказа |
+| Scale and plan | Byte runtime | Creation | 8 Successful Calls | 3 rejections |
 | --- | ---: | ---: | ---: | ---: |
-| Q96 DIV и MOD | 70 | 68 239 | 174 184 | 65 403 |
-| Q96 короткая маска | 60 | 66 217 | 174 176 | 65 394 |
-| Q96 маска PUSH12 | 68 | 67 951 | 174 112 | 65 394 |
-| Q128 DIV и MOD | 89 | 72 297 | 174 436 | 65 385 |
-| Q128 маска PUSH16 | 74 | 69 247 | 174 388 | 65 385 |
+| Q96 DIV and MOD | 70 | 68 239 | 174 184 | 65 403 |
+| Q96 short mask | 60 | 66 217 | 174 176 | 65 394 |
+| Q96 PUSH12 mask | 68 | 67 951 | 174 112 | 65 394 |
+| Q128 DIV and MOD | 89 | 72 297 | 174 436 | 65 385 |
+| Q128 PUSH16 mask | 74 | 69 247 | 174 388 | 65 385 |
 
-Следующий тест создаёт и проверяет каждый отдельный образ. Для контроля
-он также меняет ширину маски на один бит и требует отказа проверки.
+The next test creates and checks each individual image, and to control it also changes the width of the mask by one bit and requires a failure to verify.
 
 ```sh
 python3 scripts/test_auto_radix.py --linked --gas
 ```
 
-## Две независимые величины uint256
+## Two independent values of uint256
 
-В [Wide](Wide.hence) и количество, и цена могут превышать единицу шкалы
-WAD. Для результата `x * y / d` и постоянного `2 <= d <= 2^128`
-компилятор умеет разделить оба множителя, если одного разложения
-недостаточно. Обозначим `q = x / d`, `r = x % d`, `p = y / d`,
-`s = y % d`. Тогда над натуральными числами
+In [Wide](Wide.hence), both the quantity and the price can exceed the unit of the WAD scale. For the result of `x * y / d` and constant `2 <= d <= 2^128`, the compiler is able to separate both multipliers if one decomposition is not enough. Let's denote `q = x / d`, `r = x % d`, `p = y / d`, `s = y % d`. Then over the natural numbers.
 
 ```
 x * y / d = q * y + (p * r + r * s / d)
 ```
 
-Сначала проверяется, что `q * y` помещается в одно слово. Вторая
-проверка учитывает слагаемое в скобках, равное `r * y / d`. Оно
-не превышает `y`, а произведение остатков меньше `2^256`.
-Например, если `x = d + 1` и `y = 2^256 - 1`, откат нужен только
-на второй проверке. При `x = d` и том же `y` ответ точен и равен `y`.
-В обоих случаях полное произведение занимает больше одного слова.
+First, it is checked that `q * y` fits into one word. The second check takes into account the sum in brackets equal to `r * y / d`. It does not exceed `y`, and the product of residues is less than `2^256`. For example, if `x = d + 1` and `y = 2^256 - 1`, the revert is only needed for the second check. With `x = d` and `y`, the answer is exact and equal to `y`. In both cases, the complete product takes more than one word.
 
-Для этого разложения нужны проверки границ результата. Компилятор
-использует их при возврате через ABI, включая запись того же значения
-в состояние. Произвольное промежуточное выражение, от которого итог
-может уменьшиться, требует отдельного анализа. В тесте меняются шкала,
-порядок множителей и набор эффектов. Проверяется и ошибочный байткод
-с заменой MOD на DIV.
+For this decomposition, you need to check the limits of the result. The compiler uses them when returning through ABI, including writing the same value to state. An arbitrary intermediate expression, from which the result may decrease, requires a separate analysis. In the test, the scale, the order of the multipliers and the set of effects change. Checked and erroneous bytecode with replacement MOD to DIV.
 
 ```sh
 python3 scripts/test_auto_limbs.py --linked --gas
 ```
 
-В [Price](Price.hence) делитель передаётся через ABI. Компилятор извлекает
-границу `d <= 2^128` из `require` и применяет ту же схему, оставляя оба
-множителя произвольными `uint256`. При превышении границы вызывается
-`Scale(d)`, даже если произведение не поместилось бы в слово. Для
-`d = 0` деление не определено, и вызов откатывается с пустыми данными.
-При `d = 1` результат совпадает с проверенным умножением. Если единица
-задана литералом, компилятор убирает деление. Для двух произвольных
-множителей и делителя без верхней границы эта схема не применяется.
+In [Price](Price.hence), the divider is transmitted through ABI. The compiler extracts the `d <= 2^128` boundary from `require` and applies the same scheme, leaving both multipliers arbitrary `uint256`. If the boundary is exceeded, `Scale(d)` is called, even if the work would not fit in the word. For `d = 0`, division is not defined and the call reverts with empty data. At `d = 1`, the result matches the verified multiplication. If the unit is given by a literal, the compiler removes the division. For two arbitrary multipliers and a divisor without an upper bound, this scheme does not apply.
 
-В [Invoice](Invoice.hence) оба множителя занимают до 256 бит, а поправка
-задаёт округление в формуле `(x*y + b) / d`. Здесь `d` и `b` должны быть
-константами, `2 ≤ d ≤ 2^128`, `0 ≤ b < d`. При `b = d - 1` результат
-округляется вверх, при `b = d / 2` к ближайшему целому с выбором большего
-на середине. Для `x = q*d + r`, `y = p*d + s` компилятор вычисляет
+In [Invoice](Invoice.hence), both multipliers take up to 256 bits, and the correction sets the rounding in the formula `(x*y + b) / d`. Here, `d` and `b` should be constants, `2 ≤ d ≤ 2^128`, `0 ≤ b < d`. At `b = d - 1`, the result is rounded upwards, with `b = d / 2` to the nearest integer with the choice of the larger in the middle. For `x = q*d + r`, `y = p*d + s` compiler computes
 
 ```
 q*y + (p*r + (r*s + b)/d)
 ```
 
-Поправка входит в младшую часть. При худшем сочетании остатков
-`r*s + b ≤ (d-1)^2 + (d-1) = d*(d-1) < 2^256`. Выражение в больших
-скобках равно `(r*y + b)/d` с целочисленным делением и не превосходит
-`y`. Поэтому достаточно проверить `q*y` и итоговое сложение.
-Тест проверяет обе формы записи округления вверх, меняет направление
-округления и порядок множителей, а на шкале 97 изменяет поправку в
-байткоде с 96 на 95 и требует отказа Lean.
+The amendment is part of the younger part. The worst combination of `r*s + b ≤ (d-1)^2 + (d-1) = d*(d-1) < 2^256` residues. The expression in large brackets is equal to `(r*y + b)/d` with integer division and does not exceed `y`. Therefore, it is enough to check the `q*y` and the final addition. The test checks both forms of writing rounding up, changes the direction of rounding and the order of the multipliers, and on the 97 scale changes the correction in bytecode from 96 to 95 and requires Lean to fail.
 
 ```sh
 python3 scripts/test_auto_rounding.py --linked --gas
 ```
 
-## Быстрый поиск расхождений на округлении
+## Quick search for discrepancies in rounding
 
-При замене в байткоде `wad - 1` на `wad - 2` уже на `due(1, 1)`
-получаются разные ответы. Перед общим доказательством проверяющий ищет
-такие входы около границ целочисленного деления. Для найденного входа
-ядро Lean заново разбирает точные байты `.hence`, вычисляет ответ метода и
-исполняет предложенный runtime с теми же ABI-аргументами. Подтверждённое
-расхождение останавливает проверку. Для выдачи сертификата по-прежнему
-требуется полное доказательство.
+When you replace `wad - 1` by `wad - 2` by `due(1, 1)`, you get different answers. Before the general proof, the examiner looks for such inputs near the boundaries of the integer division. For the input found, the Lean kernel reassembles the exact `.hence` bytes, calculates the method response, and executes the proposed runtime with the same ABI arguments. Confirmed discrepancy stops verification. Full proof is still required to issue the certificate.
 
-Быстрый поиск применяется к чистым выражениям без состояния и инвариантов,
-с 1–4 аргументами `Nat` и итоговым делением на константу больше 255.
-Пределы диагностики — 4096 байт исходника, 2048 байт runtime и 4096 газа
-на пробный вызов. Тест меняет поправку и делитель на шкалах WAD и Q128,
-проверяет изменения исходника и собирает корректные пакеты через `--engine auto`.
+Quick search is applied to pure expressions without state and invariants, with 1–4 `Nat` arguments and a final division by a constant greater than 255. Diagnostic limits are 4096 bytes of the source, 2048 bytes of runtime and 4096 gas on a trial call. The test changes the correction and divider on scales WAD and Q128, checks for changes in the source and collects correct packages through `--engine auto`.
 
 ```sh
 python3 scripts/test_auto_probe.py --linked

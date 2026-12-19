@@ -1,24 +1,24 @@
-# Что нужно проверить при аудите
+# Trust assumptions and audit scope
 
-Для поставляемых примеров утверждение связывает одобренный исходник, ABI, код создания и код исполнения с семантикой Lean. Для `Claim` проверьте функцию `certify` в [verify_auto.py](../scripts/verify_auto.py). Для `Count` начните с `obligations` в [fixed_views.py](../scripts/fixed_views.py) и `obligation` в [fixed_post.py](../scripts/fixed_post.py). Прочитайте условия на начальное состояние, окружение и успешность перехода. От этих условий зависит применимость результата.
+In the two release examples, the target statement links the approved source, ABI, creation code and runtime to the Lean semantics. For `Claim`, read `certify` in [verify_auto.py](../scripts/verify_auto.py). For `Count`, inspect `obligations` in [fixed_views.py](../scripts/fixed_views.py) and `obligation` in [fixed_post.py](../scripts/fixed_post.py). Check the premises about initial state, environment and successful transitions.
 
-В [условиях соответствия байткода](conformance.md) указано, как для каждого профиля проверяются хвост calldata, сохранность состояния и повторный вход.
+[Bytecode conformance](conformance.md) describes the guarantees about calldata suffixes, storage and reentrancy for each profile.
 
-Для [публикации](reentrancy.md) изучите `obligations`, `prefix_certificate`, `local_pair` и `attach` в [publication.py](../scripts/publication.py), в том числе зафиксированные образы адресатов. Новые корни проверки зависимостей включают `Coherent`, `Linked`, `Reenters`, `Direct.graph`, `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Surface.StableReads`, `localOnly` и `Direct.clearOnly`. Каталог подтверждает свойство указанных байтов. За соответствие развернутой сети каталогу отвечает оператор.
+For [state publication](reentrancy.md), inspect `obligations`, `prefix_certificate`, `local_pair` and `attach` in [publication.py](../scripts/publication.py), including the pinned runtime bytes for callees. Include `Coherent`, `Linked`, `Reenters`, `Direct.graph`, `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Surface.StableReads`, `localOnly` and `Direct.clearOnly` when reviewing dependencies. The proof refers to the code listed in the catalog. The operator must ensure that the deployed network matches it.
 
-## Каталоги в архиве
+## Release directories
 
-| Каталог | Что проверять |
+| Directory | Audit scope |
 | --- | --- |
-| `trusted/execution` | Смысл инструкций, газ, создание, вход в кадр, возврат и откат в подмножестве Cancun |
-| `trusted/specification` | Разбор и раскрытие DSL, ABI, типы, инварианты, слоты, постусловия |
-| `trusted/statements` | Смысл утверждений о развёртывании, прямых вызовах и историях |
-| `trusted/definitions` | Остальные модули, на которые ссылаются выбранные определения |
-| `trusted/verification` | Выбор исходника и байтов, формирование цели, сверка ABI, запуск Lean и проверка аксиом |
-| `trusted/optional` | Мост к решателям для режимов с дополнительными допущениями |
-| `untrusted` | Поиск реализации и доказательств, оптимизация, вспомогательный код, эксперименты, тесты и упаковка |
+| `trusted/execution` | Instructions, gas, deployment, frame entry, return and revert for the Cancun subset |
+| `trusted/specification` | DSL parsing and expansion, ABI, types, invariants, slots and postconditions |
+| `trusted/statements` | Meaning of deployment, direct call and history claims |
+| `trusted/definitions` | Other modules referenced by the selected definitions |
+| `trusted/verification` | Input and byte selection, target construction, ABI comparison, Lean invocation and axiom checks |
+| `trusted/optional` | Solver bridge for modes with additional assumptions |
+| `untrusted` | Implementation and proof search, optimization, helpers, experiments, tests and packaging |
 
-В рабочем дереве Git хранится [правило разделения](../trusted/modules.json). Упаковщик размещает целые файлы, включая находящиеся рядом доказательства. Для подсчёта и навигации по определениям выполните из корня
+The Git checkout records the [module split](../trusted/modules.json). The archive contains whole files, including nearby proofs. Follow dependencies from the root declarations to identify the definitions that affect a claim.
 
 ```sh
 python3 -B scripts/check_evm_closure.py
@@ -26,14 +26,14 @@ python3 -B scripts/count_evm.py --details
 python3 -B scripts/check_alpha_closure.py --details
 ```
 
-[Проверка EVM](../scripts/EVMClosure.lean) обходит зависимости восьми точек входа и двух предикатов. Получается 139 объявлений исполнения, 688 непустых строк. С предикатами корректности входов получается 141 объявление, 692 строки. Это объём конкретных определений EVM и World. Помимо них аудит охватывает смысл DSL, утверждения, оценку аксиом и исполнение инструментов.
+The [EVM check](../scripts/EVMClosure.lean) traverses dependencies of eight entry points and two predicates. The execution definitions account for 139 declarations and 688 nonempty lines. Including input validity brings the count to 141 declarations and 692 lines. These counts cover the selected EVM and World definitions. An audit must also consider DSL semantics, theorem statements, axiom checks and the tools used to run verification.
 
-[Проверка примеров](../trusted/AlphaClosure.lean.in) обходит типы и тела определений от перечисленных в ней корней, включая конструкторы индуктивных типов. Она сверяет [состав модулей Hence](../trusted/roots.txt), пропуская тела теорем и зависимости за пределами Hence. Нулевая позиция обозначает отсутствие координат у сгенерированного объявления. Это проверка состава зависимостей выбранных утверждений. Сами корни, раскрытие макросов и правильность постановки задачи требуют проверки человеком. Для новых профилей, включая Exchange и ThreePool, добавьте их собственные корни и проверьте допущения о внешних контрактах. Разметка каталогов отражает область аудита двух примеров альфы.
+The [example audit](../trusted/AlphaClosure.lean.in) follows definition types and bodies, including constructors of inductive types, from the listed roots. It checks the [Hence module list](../trusted/roots.txt), skipping theorem bodies and non-Hence dependencies. A zero location indicates a generated declaration without source coordinates. Review the choice of roots, macro expansion and problem statement manually. The archive split covers the two reference examples. For Exchange, ThreePool and other profiles, include their roots and inspect the assumptions about external contracts.
 
-## Чему доверяет запуск
+## Trust modes
 
-Оба пакета выпущены в режиме ядра. Для `Hence.Request.delivered` [проверяющий](../scripts/verify.py) разрешает стандартные `propext`, `Classical.choice` и `Quot.sound`. Флаг `--trust native` добавляет доверие к нативным вычислениям. Режимы `--trust z3` и `--trust cvc5` допускают также ответы выбранного решателя и его переводчика. В этих режимах проверяйте фактически использованные факты в `trust.json` или соседнем файле отчёта. См. [политику проверяющего](../scripts/auto_trust.py).
+Both release packages use kernel mode. For `Hence.Request.delivered`, the [verifier](../scripts/verify.py) permits the standard axioms `propext`, `Classical.choice` and `Quot.sound`. With `--trust native` you also trust native evaluation. With `--trust z3` or `--trust cvc5` you additionally trust the selected solver and its translation layer. Inspect the actual facts in `trust.json` or the adjacent report. See the [verifier policy](../scripts/auto_trust.py).
 
-Получив кандидат, проверяющий формирует цель из локального исходника и данных пакета. Lean проверяет доказательство этой цели. Ошибка в поиске решения может помешать получить сертификат. Ошибку в самом определении цели ядро обнаружить не обязано.
+The verifier constructs a target from your local source and the candidate package. Lean checks the proof of that target. An incorrect search heuristic can prevent a proof from being found. The kernel can accept a valid proof of a misformulated target, so the target itself needs review.
 
-Разделение файлов не создаёт песочницу. Python, Lean, Lake, операционная система, импортируемые модули и локальные кэши участвуют в запуске. Часть генераторов импортируется процессом проверки. Используйте проверенную версию инструментов и одобренный исходник. Не исполняйте полученные извне скрипты или Lean-файлы без проверки. Для независимой проверки берите инструменты из своего доверенного дерева.
+The file split provides no sandbox. Verification uses Python, Lean, Lake, the operating system, imported modules and local caches. The process imports some generator code. Use trusted versions and approved sources. Review external scripts and Lean files before executing them. For independent verification, run tools from your own trusted checkout.

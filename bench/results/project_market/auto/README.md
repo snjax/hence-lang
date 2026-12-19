@@ -1,103 +1,44 @@
-# Автоматический выбор сборки
+# Automatic assembly selection
 
-[MarketAuto](../../../../examples/fixed/MarketAuto.json) и [PoolAuto](../../../../examples/fixed/PoolAuto.json)
-задают одну настройку `"optimization": "auto"`. В каждом проекте только первая
-история влияет на выбор кода. Во второй истории рынка работают те же байты.
-В каждой строке стоимость развёртывания включает клиента и все экземпляры токена.
+[MarketAuto](../../../../examples/fixed/MarketAuto.json) and [PoolAuto](../../../../examples/fixed/PoolAuto.json) set the same `"optimization": "auto"` setting. In each project, only the first history influences the choice of code. In the second market history, the same bytes work. In each line, the deployment cost includes the client and all instances of the token.
 
-| История на Cancun | Транзакции | Вложенные вызовы | Развёртывание | Вызовы | Всего |
+| History on the Cancun | Transactions | Embedded calls | Deployment | Calls | Totally. |
 |---|---:|---:|---:|---:|---:|
 | [MarketAuto](gas.tsv) | 63 | 112 | 902 219 | 2 832 936 | 3 735 155 |
-| [MarketAuto, другая последовательность](../holdout/auto/gas.tsv) | 117 | 313 | 902 219 | 5 387 869 | 6 290 088 |
+| [MarketAuto, other sequence](../holdout/auto/gas.tsv) | 117 | 313 | 902 219 | 5 387 869 | 6 290 088 |
 | [PoolAuto](../../project_pool/auto/gas.tsv) | 66 | 67 | 774 162 | 2 693 397 | 3 467 559 |
 
-На [второй истории](../holdout/settings.tsv) лучшая из семи заранее выбранных
-пар других компиляторов по сумме потратила 6 340 487 газа (Solar, m14-t07).
-Минимум по вызовам у другой пары Solar (m08-t13), 5 395 088. MarketAuto
-выиграл 50 399 по сумме и 7 219 по вызовам. При этом в 73 из 117 квитанций
-он дороже m08-t13. На каждую из 30 котировок `quoteX` ушло на 72 газа
-больше, для 30 вызовов `quoteY` разница составила 61. Остальные проигрыши
-пришлись на `approve` (8 × 65), `transfer` (3 × 14) и `allowance` (2 × 52).
+On [second-hand](../holdout/settings.tsv), the best of seven pre-selected pairs of other compilers spent 6 340 487 gases (Solar, m14-t07). At least on calls from another pair Solar (m08-t13), 5 395 088. MarketAuto won 50 399 on sum and 7 219 on calls. At the same time, in 73 of 117 receipts, it is more expensive than m08-t13. For each of the 30 quotations, `quoteX` spent more gas on 72, for 30 `quoteY` calls, the difference was 61. The remaining losses were on `approve` (8 × 65), `transfer` (3 × 14) and `allowance` (2 × 52).
 
-По сравнению с [MarketGuided](../holdout/settings.tsv) развёртывание
-подешевело на 13 186, а вызовы на 678 в первой серии и на 3 553 во второй.
-Результат зависит от числа вызовов за срок жизни проекта.
+Compared to the [MarketGuided](../holdout/settings.tsv), deployment costs fell on the 13 186, and calls on the 678 in the first series and on the 3 553 in the second, depending on the number of calls over the lifetime of the project.
 
-Для проектов с большим количеством котировок см. [сравнение с режимом
-`auto-minimax`](../minimax/README.md). Он уменьшает худшую стоимость выбора
-метода и требует больше газа при развёртывании.
+For projects with more quotes, see [comparison with `auto-minimax` mode](../minimax/README.md), which reduces the worst cost of choosing a method and requires more gas when deployed.
 
-## Повторное использование чтений
+## Reuse of reads
 
-Компилятор проверяет, можно ли у нескольких методов вынести одинаковые
-`STATICCALL` вместе с подготовкой адресов в общий блок. У каждого метода
-свои проверки до первого чтения и свой адрес продолжения. При совпадении
-следующего вычисления проверяется и вариант с общей арифметикой. В оценку
-входят стоимость развёртывания и переходов с учётом прогноза частот. Для
-успешных путей оценка учитывает все переходы. При раннем отказе часть из них
-пропускается. Газ в таблице выше измерен по квитанциям, включая отказы.
+The compiler checks whether it is possible for several methods to bring the same `STATICCALL` together with the preparation of addresses in a common block. Each method has its own checks before the first reading and its own continuation address. When the next calculation coincides, the variant with general arithmetic is also checked. The estimate includes the cost of deployment and transitions, taking into account the forecast of frequencies. For successful ways, evaluation takes into account all transitions. At an early failure, some of them are missed. The gas in the table above is measured by receipts, including failures.
 
-Сравним `d8049fd0` с теми же настройками без этого преобразования
-(историческая сборка `148455aa`). Размер исполняемого кода Market сократился с 959 до 936
-байт. Развёртывание подешевело на 4 970, вызовы подорожали на 182 в первой
-серии и подешевели на 437 во второй. В Pool размер сократился с 1 361
-до 1 348 байт, развёртывание подешевело на 2 808, вызовы подорожали на 90.
+Compare the `d8049fd0` with the same settings without this conversion (historic build of `148455aa`). The size of the Market executable code was reduced from 959 to 936 bytes. Deployment fell on the 4 970, calls went up on the 182 in the first series and fell on the 437 in the second. In Pool, the size was reduced from 1 361 to 1 348 bytes, deployment fell in price on 2 808, calls went up on 90.
 
-При последнем использовании промежуточного результата компилятор может
-забрать его с вершины стека без лишнего `DUP`. Адрес возврата и значения,
-нужные продолжению, при этом сохраняются. По сравнению с `a731596e` это
-сэкономило по два байта и 432 газа на развёртывании каждого проекта,
-90 и 552 газа на вызовах в историях Market и 36 в Pool. В профиле
-`optimization.client` за объединение чтений отвечает `shareReads`,
-за удаление копирований в общей формуле — `retireFormula`. Оба поля
-имеют тип `bool`. В режиме `auto` оба преобразования доступны по умолчанию.
+With the last use of the intermediate result, the compiler can pick it up from the top of the stack without the excess `DUP`. The return address and values required by the continuation are retained. Compared to the `a731596e`, this saved two bytes and 432 of gas on the deployment of each project, 90 and 552 of gas on the calls in the Market and 36 histories in the Pool. In the `optimization.client` profile, `shareReads` is responsible for combining reads, and `retireFormula` is responsible for deleting copies in the general formula. Both fields are of type `bool`. In `auto` mode, both conversions are available by default.
 
-## Общий ответ на чтение
+## General response to reading
 
-В токене после вычисления ключа `balanceOf`, `totalSupply` и `allowance`
-могут разделять код загрузки значения и возврата 32 байт. Компилятор
-сравнивает стоимость двух размещений этого блока. В первом он следует
-за вычислением ключа из пары адресов. Во втором он следует за самым
-частым из остальных чтений. В первой истории Market на 69 вызовов
-`balanceOf` пришлось два вызова `allowance`. У Pool это 41 и 0.
-В обоих случаях компилятор выбрал `balanceOf`. Вызов `balanceOf`
-стал дешевле на стоимость `PUSH` и `JUMP` (11 газа), а `allowance`
-подорожал на 11. Lean проверяет адрес перехода по реальным `JUMPDEST`
-образа и стоимость пути. Для перепроверки байтов профиль частот не нужен.
+In the token, after calculating the key, `balanceOf`, `totalSupply` and `allowance` can separate the loading code of the value and the return of 32 bytes. The compiler compares the cost of two placements of this block. In the first, it follows the calculation of the key from a pair of addresses. In the second, it follows the most frequent of the other reads. In the first Market history, 69 `balanceOf` calls had two `allowance` calls. The Pool has 41 and 0. In both cases, the compiler selected `balanceOf`. The `balanceOf`’s call became cheaper at the cost of the `PUSH` and `JUMP` (11 gas), and the `allowance` rose in price at the 11. Lean checks the address of the transition to the real `JUMPDEST` image and the cost of the path. Frequency profiles are not required for rechecking bytes.
 
-Относительно `d8049fd0` на двух историях Market вызовы подешевели на
-728 и 2 493 газа, у Pool на 442. Размер исполняемого кода токена (438 байт)
-и стоимость развёртывания не изменились. На второй истории Market котировки
-подешевели на 22 газа каждая, успешные обмены на 33. В режиме `auto` выбор
-включён по умолчанию. При явной настройке для этого служат `compactPairs`
-и `placeGetters` в `optimization.providers` с прогнозом частот.
+Relative to `d8049fd0` on two histories Market calls fell on 728 and 2 493 gas, Pool on 442. The size of the token’s executable code (438 bytes) and the cost of deployment have not changed. In the second history of Market, quotes fell on 22 gas each, successful exchanges for 33. In `auto` mode, the choice is enabled by default. When explicitly configured, `compactPairs` and `placeGetters` are used in `optimization.providers` with a frequency forecast.
 
-## Адреса на стеке
+## Addresses on stack
 
-Когда адрес внешнего вызова уже лежит под адресом возврата, общий блок
-`STATICCALL` может сразу взять его со стека. Это экономит один `DUP` на месте
-вызова. Если два чтения нужны и действию, и котировке, компилятор может
-оставить первый ответ в освободившейся позиции второго ключа. Тогда
-не нужен и один `SWAP`. После последующего чтения действие использует
-последний ответ в проверяемом вычитании. Порядок вызовов и проверок
-остаётся прежним. Сравнение вариантов включено в `auto`. Явная настройка
-`optimization.client.borrowTargets` принимает `true` или `false`.
+When the external call address is already under the return address, the `STATICCALL` shared block can immediately take it from the stack. This saves one `DUP` on the call site. If both action and quotation are needed, the compiler can leave the first answer in the freed-up position of the second key. Then you don't need one `SWAP`. After reading it, the action uses the last answer in the testable subtraction. The order of calls and checks remains the same. Comparison of options is included in `auto`. The explicit setting of `optimization.client.borrowTargets` takes `true` or `false`.
 
-По сравнению с `bf39ae64` образ Market сократился с 936 до 930 байт,
-стоимость развёртывания снизилась на 1 296 газа, вызовов на 226 и 866
-в двух сериях. Каждая успешная котировка и обмен подешевели на 9 газа.
-На Pool другой порядок блоков сократил образ с 1 348 до 1 341 байта.
-Развёртывание стало дешевле на 1 518 газа, вызовы в сумме на 120.
-Успешный обмен подешевел на 31, зато вызов `seed` подорожал на 11,
-а успешный `removeLiquidity` на 4 или 5.
+Compared to the `bf39ae64`, the Market image shrank from 936 to 930 bytes, the deployment cost decreased by 1 296 gas, calls to the 226 and 866 in two series. Each successful quotation and exchange fell by 9 gases. On the Pool, another order of blocks reduced the image from 1 348 to 1 341 bytes. Deployment has become cheaper on 1 518 gas, calls totaling on 120. Successful exchange fell to 31, but the `seed` call went up to 11, and the successful `removeLiquidity` to 4 or 5.
 
-В дальнейшем [слияние продолжений](../../project_pool/README.md) сократило
-образ Pool до 1 337 байт. На этой истории развёртывание подешевело ещё
-на 864 газа, а два успешных вызова `addLiquidity` на 11 газа каждый.
+In the future, [fusion](../../project_pool/README.md) reduced the Pool image to 1 337 bytes. In this history, the deployment fell by another 864 gas, and two successful `addLiquidity` calls to 11 gas each.
 
-## Воспроизведение
+## Reproduction
 
-Для воспроизведения нужны [инструменты бенчмарка](../README.md). Из корня репозитория
+You need [benchmarking](../README.md) to play it, from the root of the repository.
 
 ```sh
 for name in MarketAuto PoolAuto; do
@@ -106,8 +47,4 @@ for name in MarketAuto PoolAuto; do
 done
 ```
 
-Первая команда проверяет утверждение Lean для исходной спецификации, образов
-и приложенных серий. Вторая повторяет измерения на Anvil, сравнивает
-результаты, события, дочерние вызовы и расход по каждой транзакции.
-В `inputs.json` сохранены хеши образов и истории, версии и прогноз частот.
-Ни одна серия не гарантирует экономию на произвольных входах.
+The first command verifies the Lean approval for the original specification, images, and attached series. The second repeats the measurements on Anvil, comparing the results, events, child calls and expense for each transaction. `inputs.json` saves image hashes and histories, versions, and frequency forecasts. No series guarantees savings on arbitrary inputs.

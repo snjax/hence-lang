@@ -1,13 +1,13 @@
-# Stable с тремя ERC-20
+# Stable with three ERC-20s
 
 For a single source file with optional CREATE and deployment limits, see
 [deploying a pool from one file](projects/Guide.md).
 
-[Спецификация](../../Hence/DSL/Contracts/Stable.lean) объявляет резерв и начисленную комиссию на каждую монету. Она задаёт нормировку 1, 10¹², 10¹², одну начальную выдачу долей, шесть направлений обмена и три запроса. Параметры инварианта и правила деления заданы в этом же файле. Это ограниченная модель StableSwap. В неё не входят вывод ликвидности, повторные вклады, управление параметрами пула или внешние оракулы.
+[Specification](../../Hence/DSL/Contracts/Stable.lean) declares a reserve and accrued fee on each coin. It specifies the ratio 1, 10¹², 10¹², one initial allocation of shares, six directions of exchange and three requests. Invariant parameters and division rules are set in the same file. This is a limited-edition StableSwap. It does not include liquidity withdrawals, re-deposits, pool parameters management or external oracles.
 
-## Как собрать и проверить
+## How to Collect and Check
 
-Из корня проекта выполните
+From the root of the project, execute
 
 ```sh
 sender=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
@@ -16,21 +16,21 @@ python3 scripts/link_stable.py --sender "$sender" --nonce 0 --check .work/Linked
 python3 bench/linked_stable.py .work/LinkedStable
 ```
 
-Первая команда с Python вычисляет четыре адреса для последовательных созданий, связывает их с одним определением `Stable.bind` и строит доказательства. Вторая заново получает адреса и проверяет переданные файлы в отдельном каталоге. Адрес отправителя и начальный nonce задаёт получатель. Файлы Lean из пакета используются только для сравнения. Третья команда рассчитана на указанный адрес и nonce ноль. Она запускает локальную сеть Anvil с правилами Cancun.
+The first Python command calculates four addresses for consecutive creations, links them to a single `Stable.bind` definition, and builds proofs. The second receives the addresses again and checks the transferred files in a separate directory. The sender’s address and initial nonce are set by the receiver. Lean files from the package are used for comparison only. The third command is designed for the specified address and nonce zero. It runs an Anvil local area network with Cancun rules.
 
-В пакет входят `link.hence`, ABI трёх образов, программы создания и исполнения, Lean-проект и `manifest.json`. Образ `token` используется для A, образ `six` используется двумя независимыми контрактами B и C. У B и C совпадают имя, символ и шесть десятичных знаков. Их адреса, балансы и разрешения независимы. Для A точность равна 18. Начальный выпуск каждой монеты составляет 10²⁴ собственных минимальных единиц.
+The package includes `link.hence`, ABI of three images, creation and execution programs, Lean-project and `manifest.json`. The `token` image is used for A, the `six` image is used by two independent contracts B and C. B and C have the same name, symbol and six decimal places. Their addresses, balances and permissions are independent. For A, the accuracy is 18. The initial issue of each coin is 10²⁴ of its own minimum units.
 
-| nonce | Экземпляр | Газ создания без списка доступа в этом примере |
+| nonce | Copyright | Gas creation without access list in this example |
 | --- | --- | ---: |
 | 0 | A | 231713 |
 | 1 | B | 231665 |
 | 2 | C | 231665 |
-| 3 | Пул | 457779 |
+| 3 | pool | 457779 |
 
-## Что утверждают доказательства
+## What the proof says
 
-* [delivered](../../scripts/StableLink.lean.in) фиксирует четыре адреса, шесть массивов байтов, точность токенов, цену создания пула и реализацию спецификаций.
-* [sequential](../../scripts/StableCreate.lean.in) связывает вычисление четырёх адресов с исполнением конструкторов и историей вызовов. Условия `applicable` перечисляют бюджеты, допустимые цели, ограничение на вызывающего при прямом обращении к токену и вычислимую проверку разделения ключей для этой истории. Доказательство предполагает свободные места для контрактов и последовательные успешные транзакции создания от заданного отправителя. Проверка подписей, включение транзакций в блок и вмешательство сторонних программ между созданиями лежат за границами модели.
-* [LossOnTrade](../../Hence/Stable/CycleVolume.lean) читается по журналам. На каждом непрерывном фрагменте с хотя бы одним обменом трейдеры в сумме отдают больше, чем получают, хотя бы по одной монете. Результат ничего не утверждает о курсе по внешнему оракулу или о результате каждого отдельного пользователя относительно вещественной модели.
+* [delivered](../../scripts/StableLink.lean.in) captures four addresses, six byte arrays, the accuracy of tokens, the cost of creating a pool, and the implementation of specifications.
+* [sequential](../../scripts/StableCreate.lean.in) connects the calculation of four addresses with the execution of constructors and the history of calls. The `applicable` terms list budgets, allowable goals, a limit on the caller when directly accessing the token, and a computable key sharing verification for that history. Proof involves free space for contracts and successive successful creation transactions from a given sender. Verifying signatures, including transactions in a block, and interfering with third-party programs between creations lie outside the boundaries of the model.
+* [LossOnTrade](../../Hence/Stable/CycleVolume.lean) reads from logs. On each continuous fragment with at least one exchange, traders pay more than they receive in at least one coin. The result states nothing about the course of the external oracle or the outcome of each individual user relative to the real model.
 
-Для полного аудита вместе с базовыми импортами используйте `python3 scripts/release.py --linked`. Самостоятельный запуск линкера перепроверяет добавленные модули, используя базовый проверенный проект как зависимость. Отдельные пакеты зависят от относительного пути к нему.
+For a full audit, use `python3 scripts/release.py --linked` along with your base imports. The self-launched linker rechecks the added modules using a basic proven design as an addiction. The individual packages depend on the relative path to it.

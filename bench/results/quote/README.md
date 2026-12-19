@@ -1,37 +1,37 @@
-# Один внешний вызов по ABI
+# One External Call to ABI
 
-[Стенд](../../quote.py) · [Сводка](quote.tsv) · [Все конфигурации и вызовы](quote.json) · [Solidity](../../Quote.sol) · [Lithe](../../Quote.lithe)
+[Stand.](../../quote.py) · [Summary](quote.tsv) · [All configurations and calls](quote.json) · [Solidity](../../Quote.sol) · [Lithe](../../Quote.lithe)
 
-Метод `quote(uint256,uint256)` принимает два слова и возвращает одно. Клиент передаёт первые 68 байт запроса через `STATICCALL` адресу `0x2222222222222222222222222222222222222222`. Если вызов успешен и ответ содержит хотя бы 32 байта, клиент возвращает первое слово. Во всех остальных случаях с достаточным остатком газа он откатывает вызов с пустыми данными. Клиент ничего не предполагает о значении ответа.
+The `quote(uint256,uint256)` method takes two words and returns one. The client transmits the first 68 bytes of the request via `STATICCALL` to `0x2222222222222222222222222222222222222222`. If the call is successful and the response contains at least 32 bytes, the client returns the first word. In all other cases, with enough gas left over, it reverts a call with empty data. The client does not know the meaning of the answer.
 
-## Результаты
+## Results
 
-| Показатель | Hence | solc | Solar | Lithe |
+| Indicator | Hence | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
-| Байт кода исполнения | 72 | 100 | 82 | 125 |
-| Газ развёртывания | 68 879 | 75 073 | 71 041 | 80 410 |
-| Холодный вызов, ответ 32 байта | 24 091 | 24 153 | 24 125 | 24 238 |
-| То же с адресом в списке доступа | 23 991 | 24 053 | 24 025 | 24 138 |
-| Холодный вызов, откат с 32 байтами | 24 090 | 24 154 | 24 125 | 24 117 |
-| Повторный вход в `quote` из внешнего контракта | 24 503 | 24 627 | 24 571 | 24 797 |
-| Ответ с хвостом до 128 КиБ | 69 132 | 69 194 | 69 166 | 126 889 |
+| Byte of execution code | 72 | 100 | 82 | 125 |
+| gas deployment | 68 879 | 75 073 | 71 041 | 80 410 |
+| Cold call, 32 byte response | 24 091 | 24 153 | 24 125 | 24 238 |
+| Same with the address on the access list. | 23 991 | 24 053 | 24 025 | 24 138 |
+| Cold call, revert with 32 bytes | 24 090 | 24 154 | 24 125 | 24 117 |
+| Reentering `quote` from an external contract | 24 503 | 24 627 | 24 571 | 24 797 |
+| Tail response up to 128 KiB | 69 132 | 69 194 | 69 166 | 126 889 |
 
-Сравнение охватывает 139 транзакций вызова на каждую пару байткодов. В 130 случаях стоимость Hence ниже минимума среди 17 конфигураций. Два отказа при ненулевом ETH стоят на 31 gas больше лучшего результата, четыре отказа при длине запроса 0–3 байта дороже на 7. В трёх случаях дочерний вызов израсходовал весь переданный газ. При лимите 100 000 Hence расходует 98 843 против 98 832 у Lithe. На эту разницу влияет правило EIP-150. С учётом стоимости транзакции и входа остаётся 75 967 gas. Дочерний вызов получает 74 781, для отказа остаётся 1 186, из которых клиент расходует 29. Собственные затраты адаптера вместе с оплатой холодного доступа составляют 2 718 gas.
+The comparison covers 139 call transactions for each bytecode pair. In 130 cases, the cost of Hence is below the minimum among 17 configurations. Two failures with a non-zero ETH cost 31 gas more than the best result, four failures with a request length of 0-3 bytes more expensive by 7. In three cases, the child call used up all the gas transferred. At the 100 000 limit, Hence spends 98 843 versus 98 832 on Lithe. This difference is affected by the EIP-150 rule. Taking into account the cost of the transaction and entry, the 75 967 gas remains. The child call gets 74 781, the failure leaves 1 186, of which the client spends 29. The adapter’s own costs, together with the cold access fee, are the 2 718 gas.
 
-Транзакции с ответом и откатом размером 128 КиБ измерялись при лимите 300 000. В отдельной пробе с лимитом 100 000 клиент Lithe при успешном ответе исчерпал газ при расширении памяти. Остальные вернули слово 1. Если внешний контракт откатился с тем же объёмом данных, все клиенты выдали пустой откат. Эти дополнительные пробы находятся в `budget` в JSON и исключены из подсчёта побед.
+Transactions with 128 KiB of return or revert data used a gas limit of 300 000. In a separate 100 000-limited sample, the Lithe client ran out of gas when the memory was expanded. The others returned word 1. If an external contract rolled back with the same amount of data, all clients issued an empty revert. These extra samples are in `budget` in JSON and are excluded from the win count.
 
-## Что именно проверяется
+## What exactly is being checked
 
-- Каждый клиент создаётся настоящей транзакцией по одному и тому же адресу в отдельном снимке Anvil 1.4.4 Cancun. Проверяется также отказ при создании с ненулевым ETH. У Hence дополнительно проверяется точная граница стоимости создания. Только внешний ответчик заменяется через `anvil_setCode`. Его создание в стоимость клиента не входит.
-- Контракт принимает `(7,3)`, `(0,0)`, пару максимальных чисел и четыре запроса с хвостом. Проверяются все 68 длин усечённого запроса, два ненулевых значения ETH и 34 неизвестных селектора, включая 32 однобитовых изменения. У отказов по ABI нет дочерних вызовов.
-- Сравниваются возврат и откат с 0, 31, 32, 33 и 64 байтами, каждый на холодном и прогретом адресе. Отдельно проверяются нулевое слово, адрес без кода, `INVALID`, попытка записи из статического контекста и исчерпание газа в цикле. При вложенном чтении ответчик на запрос `quote(7,3)` вызывает тот же клиент с `quote(0,3)`. Второй вход в ответчик возвращает 3.
-- Проверяются `eth_call`, статус, отсутствие логов и трасса каждой транзакции, включая точные входы, выходы и все вложенные `STATICCALL`. У Hence сверяются бюджет дочернего вызова и стоимость обработки выхода. При достаточном газе обработка занимает 89 до вызова, затем плату за доступ к адресу, затем 30 при успехе или 29 при отказе. Неверный ABI стоит 51.
-- При 2 599 gas на исполнение все клиенты исчерпывают газ до входа в холодный внешний контракт. Для Hence также проверяется вход в дочерний вызов с 0, 27 и 28 gas. При 28 он успевает вернуть слово, но у адаптера нет газа передать его наружу. На первом вызове каждой обычной группы Hence проверяется точная граница исполнения и нехватка при уменьшении лимита на единицу. У длинных ответов, вложенных вызовов и исключений во внешнем контракте эта проверка не применяется. Из-за EIP-150 минимальный лимит может превышать расход из квитанции.
-- В таблице обычные строки содержат сумму `gasUsed` по группе и минимальную такую сумму для каждой семьи компиляторов. Строки `.frame` вычитают базовую цену транзакции, данных и списка доступа. Строки `.adapter` дополнительно вычитают газ внутри внешнего контракта. Это разложения уже учтённых вызовов. `max_delta` показывает наибольшую разницу с лучшей альтернативой на том же запросе.
+- Each client is created by a real transaction at the same address in a separate Anvil 1.4.4 Cancun image. Failure is also checked when creating with non-zero ETH. The Hence further checks the exact boundary of the creation cost. Only the external defendant is replaced via `anvil_setCode`. Its creation is not included in the cost of the client.
+- The contract accepts `(7,3)`, `(0,0)`, a pair of maximum numbers and four tail requests. All 68 truncated request lengths, two non-zero values of ETH and 34 unknown selectors, including 32 single-bit changes, are checked. ABI failures do not have child calls.
+- Return and revert are compared to 0, 31, 32, 33 and 64 bytes, each at a cold and warmed address. Separately, the zero word, the address without the code, `INVALID`, the attempt to write from a static context and the exhaustion of gas in the cycle are checked. In an embedded reading, the respondent to the `quote(7,3)` request calls the same client with `quote(0,3)`. The second entry to the defendant returns 3.
+- `eth_call`, status, no logs, and the trail of each transaction, including the exact inputs, outputs, and all `STATICCALL` nested, are checked. The Hence compares the budget of the child call and the cost of processing the output. With enough gas, processing takes 89 before the call, then an address access fee, then 30 on success, or 29 on failure. An incorrect ABI costs 51.
+- With 2 599 gas, all clients run out of gas before entering a cold external contract. For the Hence, child call input with 0, 27 and 28 gas is also checked. With the 28, it has time to return the word, but the adapter has no gas to pass it out. On the first call of each normal Hence group, the exact execution boundary and scarcity are checked when the limit per unit is reduced. For long answers, embedded calls and exceptions in an external contract, this check does not apply. Because of the EIP-150, the minimum limit can exceed the expense of the receipt.
+- In the table, the usual rows contain the sum of `gasUsed` by group and the minimum such sum for each compiler family. `.frame` strings subtract the base transaction price, data, and access list. The `.adapter` strings additionally subtract the gas inside the external contract. This is the breakdown of the calls that have already been addressed. `max_delta` shows the biggest difference with the best alternative on the same query.
 
-## Воспроизведение
+## Reproduction
 
-У solc 0.9.0 и Solar 0.3.1 заданы 1, 200, 10 000 и 1 000 000 запусков оптимизатора, у первого включены legacy и viaIR, у второго gas и size. Lithe 0.7.0 с целью Prague исполняется на той же вилке Cancun. Идентичные пары байткодов измеряются один раз. [Версии и SHA-256 инструментов](../../toolchain.py) проверяются перед запуском. Сборщик проверяет доказательство Lean. Стенд сверяет со входным файлом и артефактами литералы исходника, байткода и адреса в сертификате. Селектор, режим без предположений и цены сверяются с формулировкой теоремы и данными пакета.
+The solc 0.9.0 and Solar 0.3.1 set 1, 200, 10 000 and 1 000 000 run optimizer, the first included legacy and viaIR, the second gas and size. Lithe 0.7.0 for the purpose Prague is executed on the same fork Cancun. Identical bytecode pairs are measured once. The [Versions and SHA-256 tools](../../toolchain.py) is tested before launch. The builder checks the proof of Lean. The stand checks the source material, bytecode and addresses in the certificate with the input file and artifacts. The selector, the mode without assumptions and prices are checked against the formulation of the theorem and the data of the package.
 
 ```sh
 python3 bench/toolchain.py
@@ -39,4 +39,4 @@ python3 scripts/oracle.py examples/oracle/Quote.hence --at 0x2222222222222222222
 python3 bench/quote.py .work/Quote --check bench/results/quote
 ```
 
-Для записи независимого отчёта замените `--check bench/results/quote` на `--write .work/quote-results`.
+To record an independent report, replace `--check bench/results/quote` with `--write .work/quote-results`.

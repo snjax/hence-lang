@@ -1,47 +1,25 @@
-# Повторное использование аргументов после проверки
+# Reuse of arguments after verification
 
-[MarketGuard](../../../../examples/fixed/MarketGuard.json) включает
-`"optimization": "auto-guard"`. Он расширяет [Entry](../entry/README.md).
-[MarketGuardTopic](../../../../examples/fixed/MarketGuardTopic.json) включает
-тот же приём через `optimization.client.guardArgs` с диспетчером
-[Topic](../topic/README.md). Оба диспетчера используют частоты из первой
-серии. Во второй серии исполняются те же байты. Обе истории были доступны
-при разработке.
+[MarketGuard](../../../../examples/fixed/MarketGuard.json) includes `"optimization": "auto-guard"`. It expands the [Entry](../entry/README.md). The [MarketGuardTopic](../../../../examples/fixed/MarketGuardTopic.json) includes the same reception via `optimization.client.guardArgs` with the [Topic](../topic/README.md) Manager. Both dispatchers use frequencies from the first series. In the second series, the same bytes are performed. Both histories were available during development.
 
-Клиент может оставить аргумент на стеке с первой проверки `0 < n`, в том
-числе при объединённой проверке `0 < n ≤ limit`. Это позволяет после
-внешнего вызова взять аргумент через DUP вместо PUSH и CALLDATALOAD.
-Компилятор ищет не менее трёх обращений, учитывает уже заполненную память
-запроса, имеющиеся значения на стеке и предел DUP16. Он сохраняет порядок
-проверок и пропускает общий блок записи, где дополнительное слово могло бы
-помешать совместному использованию кода.
+The client can leave the argument on the stack from the first `0 < n` check, including the combined `0 < n ≤ limit` check. This allows you to take the argument through DUP instead of PUSH and CALLDATALOAD after an external call. The compiler looks for at least three calls, taking into account the already filled memory of the request, the existing values on the stack and the limit DUP16. It maintains the check order and skips a shared record block where an extra word could prevent code sharing.
 
-Компилятор сравнивает обе раскладки по цене развёртывания и прогнозу
-вызовов. При успехе он оценивает выигрыш в 3 газа на аргумент. До второго
-использования аргумента дополнительный DUP может сделать откат дороже.
-Точные результаты ниже получены из квитанций.
+The compiler compares both layouts by deployment price and call forecast. If successful, he estimates a gain of 3 gases per argument. Prior to the second use of the argument, an additional DUP can make the revert more expensive. The exact results below are obtained from receipts.
 
 ## Cancun
 
-| Образ | Клиент, байт runtime | Deploy четырёх ролей | Вызовы 1 | Сумма 1 | Вызовы 2 | Сумма 2 |
+| Image | Client, runtime byte | Deploy's four-star roles | Calls 1 | Amount 1 | Calls 2 | Amount 2 |
 |---|---:|---:|---:|---:|---:|---:|
 | MarketTopic | 916 | 899189 | 2832689 | 3731878 | 5387435 | 6286624 |
 | MarketGuardTopic | 910 | 897893 | 2832657 | 3730550 | 5387411 | 6285304 |
 | MarketEntry | 986 | 914313 | 2831639 | 3745952 | 5380830 | 6295143 |
 | MarketGuard | 980 | 913017 | 2831607 | 3744624 | 5380806 | 6293823 |
 
-При обоих диспетчерах клиент стал короче на 6 байт и сэкономил 1296 газа
-при создании. Байты токена в каждой паре совпадают. Суммарная экономия
-в вызовах составила 32 газа в первой серии и 24 во второй. В первой серии
-шесть ранних откатов подорожали на 3 газа каждый. На успешном `seed`
-экономия составила 6 газа, на успешных `addLiquidity` и `removeLiquidity`
-от 2 до 3. Остальные методы не изменились.
-Сравните [первую серию](gas.tsv) и [вторую](../holdout/guard/gas.tsv)
-с [Entry](../entry/gas.tsv) и [Entry во второй серии](../holdout/entry/gas.tsv).
+With both dispatchers, the client became shorter by 6 bytes and saved 1296 gas when created. The token bytes in each pair are the same. The total savings in calls amounted to 32 gas in the first series and 24 in the second. In the first series, six early reverts went up by 3 gases each. On the successful `seed`, the savings were 6 gases, on the successful `addLiquidity` and `removeLiquidity` from 2 to 3. The rest of the methods haven't changed. Compare [first-line](gas.tsv) and [second](../holdout/guard/gas.tsv) with [Entry](../entry/gas.tsv) and [Entry in the second series](../holdout/entry/gas.tsv).
 
-## Воспроизведение
+## Reproduction
 
-В окружении [базового сравнения](../README.md) из корня проекта выполните
+In the [baseline](../README.md) environment from the root of the project
 
 ```sh
 for image in MarketGuard MarketGuardTopic
@@ -52,9 +30,4 @@ done
 FIXED_ANVIL=1 python3 -B scripts/test_fixed_mixed_calls.py
 ```
 
-Lean в режиме native проверяет доставку двух образов и точный газ конечных
-серий на 63 и 117 квитанциях, включая 112 и 313 дочерних вызовов.
-Anvil отдельно воспроизводит наблюдаемые истории и измерения. Для общей
-теоремы действуют условия Linked.lean о развёртывании, активации,
-локальности прямых входов, покрытии и разделении ключей. Отдельный тест
-проверяет тот же приём на другом API и отклонение неверного селектора.
+Lean in native mode checks the delivery of two images and the exact end-series gas on 63 and 117 receipts, including 112 and 313 child calls. Anvil separately reproduces the observed histories and measurements. For the general theorem, the Linked.lean terms apply on deployment, activation, locality of direct inputs, coverage and key sharing. A separate test checks for the same reception on another API and for the wrong selector to reject.

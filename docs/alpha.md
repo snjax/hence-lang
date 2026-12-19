@@ -1,12 +1,12 @@
 # Hence 0.1.0-alpha.1
 
-Локальная исследовательская версия для Linux, Python 3.11+ и Lean 4.35.0 с Lake. Версия Lean закреплена в [lean-toolchain](../lean-toolchain). Для двух примеров не нужны Z3, cvc5 и Anvil. Первая сборка подготавливает модули Lean и может занять несколько минут.
+This research alpha runs on Linux with Python 3.11 or later, Lean 4.35.0 and Lake. The [toolchain file](../lean-toolchain) pins Lean. The two reference contracts require no Z3, cvc5 or Anvil. Allow several minutes for the first build.
 
-Начните с [языка](language.md), затем откройте [протокол разработки](development.md). Отдельно описаны [границы доверия](trust.md) и [охват с измерениями газа](status.md).
+Start with the [language guide](language.md) and the [development workflow](development.md). Review the [trust assumptions](trust.md) and [gas benchmarks](status.md).
 
-## Проверка поставки
+## Verify the archive
 
-Из каталога с архивом и файлом SHA-256 выполните
+Run the following commands in the directory containing the archive and checksum file.
 
 ```sh
 sha256sum -c hence-0.1.0-alpha.1.tar.gz.sha256
@@ -18,24 +18,24 @@ python3 -B scripts/check_evm_closure.py
 python3 -B scripts/check_alpha_closure.py
 ```
 
-Сверьте контрольную сумму с полученной по доверенному каналу. В `alpha.json` записаны Git-коммит и SHA-256 каждого файла поставки, кроме самого индекса. Из своего репозитория на коммите сборки из `alpha.json` можно дополнительно выполнить `python3 -B untrusted/alpha.py check /путь/к/распакованному/каталогу --against-git`. Команда сверит исходники с HEAD. Для артефактов выполните отдельную проверку по локальным исходникам.
+Compare the checksum with a value received through a trusted channel. The manifest `alpha.json` records the Git commit and the SHA-256 digest of each shipped file except the manifest itself. From a trusted checkout at that commit, run `python3 -B untrusted/alpha.py check /path/to/unpacked/release --against-git` to compare the sources with HEAD. Verify the artifacts separately against local sources.
 
-В [trusted](../trusted/README.md) и [untrusted](../untrusted/README.md) находятся физические файлы двух частей поставки. Рабочие пути, например `Hence/EVM/Machine.lean` и `backend/`, используют жёсткие ссылки. Редактирование содержимого по одному пути может менять файл по другому. Для сборки используйте корень поставки, для изменений предпочтительно отдельное рабочее дерево Git.
+The [trusted](../trusted/README.md) and [untrusted](../untrusted/README.md) directories contain the physical files in the archive. Paths such as `Hence/EVM/Machine.lean` and those under `backend/` use hard links. Editing one path can change the other. Build from the release root and use a separate Git worktree for modifications.
 
-## Два контрольных примера
+## Two reference contracts
 
-| Исходник | Код создания | Исполняемый код | Что воспроизводится |
+| Source | Creation | Runtime | Coverage |
 | --- | ---: | ---: | --- |
-| [Claim](../examples/auto/Claim.hence) | 137 байт | 119 байт | Условное списание, событие, типизированный отказ |
-| [Count](../examples/fixed/Count.lean) | 107 байт | 78 байт | Чтение и увеличение счётчика, дополнительное постусловие |
+| [Claim](../examples/auto/Claim.hence) | 137 bytes | 119 bytes | Conditional debit, event, typed revert |
+| [Count](../examples/fixed/Count.lean) | 107 bytes | 78 bytes | Read and increment a counter, check an additional postcondition |
 
-`artifacts/Claim` и `artifacts/Count` содержат байты, ABI и материалы доказательств. Для `Count` в `artifacts/CountProof.lean` есть отдельное доказательство `result.total == total + args.n` для успешных вызовов `increase` в проверяемых прямых историях. Из этого утверждения не следует, что вызов всегда успешен.
+Both `artifacts/Claim` and `artifacts/Count` contain bytecode, ABI and proof files. For successful `increase` calls in the covered direct histories, `artifacts/CountProof.lean` proves `result.total == total + args.n`. The statement leaves open whether any particular call succeeds.
 
-[Контрольный прогон](../untrusted/replay_alpha.py) проверяет оба пакета по исходникам, пересобирает их, сравнивает байты и ABI, повторяет доказательство для Count и проверяет отказ при замене первого опкода Claim с пересчётом хеша. Полная сборка библиотеки запускается командой `lake build`. В архив входят исходники других профилей и результаты экспериментов. Повторная проверка всех исторических протоколов и всех измерений газа в контрольный прогон альфы не входит.
+The [release test](../untrusted/replay_alpha.py) verifies both packages against source, rebuilds them, compares bytes and ABI, and replays the extra Count proof. It changes the first opcode of Claim, recomputes the hash and checks for rejection. Use `lake build` to build the full library. The archive also contains other profiles and past experiment results. The release test skips historical protocol checks and gas benchmarks.
 
-## Сборка архива из Git
+## Build an archive from Git
 
-В чистом рабочем дереве выбранного коммита выполните
+From a clean worktree at the selected commit, run
 
 ```sh
 mkdir -p .work/alpha
@@ -45,4 +45,4 @@ python3 -B scripts/hence.py prove examples/fixed/Count.lean --engine fixed --pos
 python3 -B untrusted/alpha.py pack .work/alpha
 ```
 
-Упаковщик берёт отслеживаемые файлы из HEAD и два пакета из указанного каталога. Архив и SHA-256 появятся в `dist/`. Проверяйте распакованный результат перед передачей.
+The packer reads the tracked files from HEAD and the two packages from the given directory. It writes the archive and checksum to `dist/`. Check an unpacked copy before distributing it.

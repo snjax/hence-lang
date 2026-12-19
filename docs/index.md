@@ -1,10 +1,10 @@
-# Первые шаги с Hence
+# Quickstart
 
-Hence — декларативный язык для смарт-контрактов EVM. Вы задаёте состояние, допустимые изменения и инварианты. Компилятор подбирает реализацию. Проверяющий связывает исходную спецификацию с байтами создания и исполнения в Lean.
+Hence is a declarative language for EVM contracts. Specify the state, the permitted changes and the invariants. The compiler proposes an implementation. The verifier checks the creation and runtime bytes against the source in Lean.
 
-## Подготовка
+## Install the tools
 
-Для локальной сборки на Linux установите Python 3.11 или новее и [Elan](https://lean-lang.org/install/). Откройте корень репозитория. Lean и Lake должны соответствовать [lean-toolchain](../lean-toolchain). Первый запуск Elan может потребовать загрузки инструментов. Первая сборка модулей Lean занимает несколько минут.
+On Linux, install Python 3.11 or later and [Elan](https://lean-lang.org/install/). From the project root, run
 
 ```sh
 export PATH="$PWD/bin:$PATH"
@@ -12,11 +12,34 @@ lake --version
 hence --help
 ```
 
-Команда `hence` запускает `python3 scripts/hence.py`. Путь добавляется только в текущую оболочку. Для проверок ниже не нужны RPC, кошелёк или внешние решатели.
+Elan selects the Lean and Lake versions in [lean-toolchain](../lean-toolchain). The first build may download tools and take several minutes to prepare the Lean modules. The examples below require no wallet, RPC node or external solver.
 
-## Соберите первый контракт
+## Verify a quote
 
-В [Claim.hence](../examples/auto/Claim.hence) конструктор создаёт резерв в 10 000 единиц. Метод `redeem` при ненулевой заявке и подтверждении платежа списывает сумму и создаёт событие. Если средств не хватает, контракт возвращает ошибку `Insufficient(amount)`.
+An exact-output swap has to charge for the full value of the tokens the trader will receive. In [ExactOut.hence](../examples/auto/curves/ExactOut.hence), two inequalities specify a tight price bound. A rate of 1.0375 and a payout of 79 units imply a liability of 81.9625, so the integer quote must be 82. Read [the Balancer case study](amm.md#balancer-v2) to see why the rounding direction matters.
+
+```sh
+src=examples/auto/curves/ExactOut.hence
+hence explain "$src"
+hence build "$src" .work/ExactOut --engine auto
+hence verify "$src" .work/ExactOut --engine auto
+```
+
+Choose an unused directory for each build. Use the same path when you verify it. `explain` lists the methods. `build` generates and checks a package. `verify` checks it again against the specified source. Keep an approved copy of the specification outside the package.
+
+## Read the result
+
+| File | Contents |
+| --- | --- |
+| `creation.hex` | Deployment bytecode |
+| `runtime.hex` | Code installed at the contract address |
+| `abi.json` | Methods, events and errors |
+| `AutoProof.lean` | Generated Lean proof for the Auto profile |
+| `plan.json` | State representation and compilation plan |
+
+To see how a wrong implementation fails, run `python3 -B scripts/test_exact_out.py`. It changes the bytecode to round down while keeping the specification fixed. The test succeeds when Lean accepts the original and rejects the mutation.
+
+For a second example, [Claim.hence](../examples/auto/Claim.hence) starts with 10,000 units in reserve. A successful redemption debits the reserve and emits an event. An excessive claim returns the typed error `Insufficient(amount)`.
 
 ```sh
 hence explain examples/auto/Claim.hence
@@ -24,24 +47,10 @@ hence build examples/auto/Claim.hence .work/Claim --engine auto
 hence verify examples/auto/Claim.hence .work/Claim --engine auto
 ```
 
-Выберите для сборки новый каталог. При повторном запуске замените `.work/Claim` в обеих командах. Команда `explain` разбирает методы, `build` создаёт и проверяет пакет, а `verify` повторяет проверку относительно указанного исходника. Храните одобренную спецификацию отдельно от полученного пакета.
+## Choose a profile
 
-## Прочитайте результат
+- [Auto](../examples/auto/README.md) reads text files with a `.hence` extension. Use it for local transitions, integer formulas and balances.
+- [Fixed](language.md#your-first-fixed-contract) embeds the DSL in Lean. It supports external calls, events, errors and verification across multiple contracts. Only load trusted Lean sources, as they can execute code.
+- The [CLI reference](../scripts/hence.md) covers specialized profiles, commands and trust modes.
 
-| Файл | Что в нём |
-| --- | --- |
-| `creation.hex` | Байты развёртывания |
-| `runtime.hex` | Код, который останется на адресе контракта |
-| `abi.json` | Интерфейс вызовов, событий и ошибок |
-| `AutoProof.lean` | Сгенерированное доказательство для профиля Auto |
-| `plan.json` | Выбранное представление состояния и план сборки |
-
-Проверка соответствия отвечает на вопрос, реализует ли байткод заданные правила в рамках модели. Экономическое свойство можно сформулировать и проверить отдельно. Разберите [два способа задать инвариант обменника](amm.md) и посмотрите, почему один из них недостаточен.
-
-## Выберите профиль
-
-- [Auto](../examples/auto/README.md) читает текстовые файлы `.hence`. Подходит для локальных переходов, целочисленных формул и балансов.
-- [Fixed](language.md#первый-контракт-fixed) использует DSL внутри Lean. Поддерживает внешние вызовы, события, ошибки и совместную проверку контрактов. Открывайте только доверенные файлы Lean, при разборе они могут выполнять код.
-- [Справочник команд](../scripts/hence.md) описывает специализированные профили, команды и режимы доверия.
-
-Альфа предназначена для экспериментов. Перед использованием результатов прочитайте [границы сертификатов](conformance.md), [допущения](trust.md) и [текущий охват проверки](status.md).
+This alpha is for experiments. Review the [certificate guarantees](conformance.md), [trust assumptions](trust.md) and [coverage](status.md) before relying on any result.

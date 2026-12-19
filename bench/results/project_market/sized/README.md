@@ -1,14 +1,10 @@
-# Проверка длины calldata в диспетчере MarketSized
+# Checking the length of the calldata in the MarketSized Manager
 
-В [MarketSized](../../../../examples/fixed/MarketSized.json) включён профиль
-`auto-sized`. Относительно [MarketStack](../stack/README.md) меняются только
-байты клиента. У трёх токенов тот же код. Прогноз учитывает первую историю
-вместе со вложенными вызовами. Вторую историю исполняем на тех же образах.
-Обе были известны при разработке.
+[MarketSized](../../../../examples/fixed/MarketSized.json) includes an `auto-sized` profile. With respect to [MarketStack](../stack/README.md), only client bytes change. Three tokens have the same code. The forecast takes into account the first history along with the calls involved. The second history is played on the same images. Both were known in development.
 
-## Результаты на Cancun
+## Results on Cancun
 
-| Проект | Deploy четырёх ролей | Вызовы 1 | Сумма 1 | Вызовы 2 | Сумма 2 |
+| Project | Deploy's four-star roles | Calls 1 | Amount 1 | Calls 2 | Amount 2 |
 |---|---:|---:|---:|---:|---:|
 | MarketStack | 907179 | 2831182 | 3738361 | 5382807 | 6289986 |
 | MarketSized | 906315 | 2831010 | 3737325 | 5381487 | 6287802 |
@@ -18,72 +14,31 @@
 | solc m29-t53 | 1549830 | 2869059 | 4418889 | 5471677 | 7021507 |
 | Lithe m01-t01 | 1144345 | 2867241 | 4011586 | 5486162 | 6630507 |
 
-Код создания клиента сократился с 1095 до 1091 байта, runtime с 980 до 976.
-Развёртывание подешевело на 864 газа. Вызовы подешевели на 172 газа
-в [первой истории](gas.tsv) и на 1320 во [второй](../holdout/sized/gas.tsv).
-Относительно MarketStack дешевле стали 9 из 63 и 61 из 117 квитанций
-с учётом развёртывания. Остальные квитанции не изменились.
+The client creation code was reduced from 1095 to 1091 bytes, runtime from 980 to 976. Deployment has become cheaper on 864 gas. Calls fell on 172 gas in [first](gas.tsv) and 1320 in [second](../holdout/sized/gas.tsv). Relatively MarketStack cheaper became 9 of the 63 and 61 of the 117 receipts, taking into account deployment. The rest of the receipts haven't changed.
 
-| Метод | Вызовов в истории 1 | Вызовов в истории 2 | Газ за вызов относительно Stack | Относительно Solar |
+| Method | Calls in history 1 | Calls in history 2 | Gas to call relative to Stack | Regarding Solar |
 |---|---:|---:|---:|---:|
 | quoteX | 3 | 30 | −22 | 0 |
 | quoteY | 3 | 30 | −22 | −11 |
 | totalShares | 2 | 0 | −20 | −17 |
 
-В [сравнении по методам](by_method.tsv) у каждого внешнего компилятора
-для каждой истории взята одна пара образов с минимальной суммой газа вызовов.
-Для первой истории рассматривается декартово произведение вариантов клиента
-и токена, для второй [заранее выбранные пары](../entry/README.md).
-По сравнению с Solar цена совпала в 7 и 33 квитанциях соответственно
-(`quoteX` и `transfer`), в остальных случаях MarketSized дешевле.
-Среди этих квитанций у выбранных solc и Lithe все значения выше.
-Результат ограничен данными сценариями. В частности, [прямые запросы
-к токену](../stack/README.md) включают отдельные случаи `transferFrom`,
-где этот же токен дороже Solar.
+In [method comparison](by_method.tsv), each external compiler for each history has one pair of images with a minimum sum of call gas. For the first history, the Cartesian product of client and token variants is considered, for the second [pre-selected pairs](../entry/README.md). Compared to the Solar, the price coincided in 7 and 33 receipts, respectively (`quoteX` and `transfer`), in other cases the MarketSized is cheaper. Among these receipts, the selected solc and Lithe have all the values above. The result is limited by these scenarios. In particular, [direct requests to the token](../stack/README.md) includes individual cases of `transferFrom`, where the same token is more expensive than Solar.
 
-При выборе между профилями важна доля затрат на развёртывание.
-MarketStackTopic в сумме дешевле MarketSized на 13038 и 6357 газа
-соответственно. Для уже развёрнутого проекта на второй истории
-у MarketMemory вызовы дешевле на 933 газа.
+When choosing between profiles, the share of deployment costs is important. MarketStackTopic is worth less than MarketSized on 13038 and 6357 gas, respectively. For an already deployed project in the second history, MarketMemory calls are cheaper on 933 gas.
 
-## Как компилятор выбирает вариант
+## How the compiler chooses the option
 
-При чтении первых четырёх байт EVM дополняет короткий ввод нулями.
-Селектор с нулём на конце может совпасть с таким вводом. У метода
-с аргументами уже есть проверка минимального размера всего кортежа.
-[Оптимизатор](../../../../backend/fixed_sized.py) пробует направить ветку
-сразу к этой проверке. Для методов без аргументов отдельная проверка
-четырёх байт сохраняется. Lean проверяет переход на фактический адрес,
-код проверки длины, условие нулевого value и точную цену каждой ветки.
+When reading the first four bytes, EVM complements the short input with zeros. A selector with zero at the end may match that input. The method with arguments already has a check of the minimum size of the entire tuple. [Optimizer](../../../../backend/fixed_sized.py) tries to steer the branch straight to this check. For methods without arguments, a separate four-byte check is maintained. Lean checks the transition to the actual address, the length check code, the zero value condition, and the exact price of each branch.
 
-Освободившиеся байты позволяют пробовать таблицы по старшим и младшим
-пяти битам без коллизий. Дополнительно компилятор пробует использовать
-один код возврата слова и для простого чтения из хранилища, и для
-имеющихся переходов из других методов. Оценка учитывает два газа
-за дополнительный JUMPDEST и замену MSIZE на PUSH1. Вариант допускается,
-если расчётная цена развёртывания и каждого корректного входа
-не превышает исходную. [Трассы](routing.tsv) показывают, что цена выбора
-`quoteY` и `totalShares` снизилась с 79 до 57 газа. У `quoteX`
-сэкономлены 22 газа на длине.
+Free bytes allow you to try tables on the older and younger five bits without collisions. In addition, the compiler tries to use one word return code for both simple reading from the repository and for existing transitions from other methods. The estimate takes into account two gases for an additional JUMPDEST and a replacement for MSIZE for PUSH1. The option is allowed if the estimated price of the deployment and each correct input does not exceed the original. The [Routes](routing.tsv) shows that the price of choosing the `quoteY` and `totalShares` has dropped from the 79 to the 57 gas. The `quoteX` saves 22 gas on its length.
 
-Отклонение некорректного ввода иногда дороже. В тесте `0x11`
-дополняется до селектора `0x11000000`. При той же маршрутизации отказ
-стоит на 7 газа больше, так как теперь проходит через проверку
-стоимостью 29 газа вместо 22. Тест также проверяет пустой ввод
-для нулевого селектора без аргументов, все усечения корректных вызовов,
-ненулевой value и подмену байтов проверок. Отдельный DSL-контракт Feed
-содержит другие имена и методы с нулевым последним байтом селектора.
+Rejecting incorrect input is sometimes more expensive. In the test, `0x11` is supplemented to the `0x11000000` selector. With the same routing, the failure costs 7 more gas, as it now passes through a test costing 29 gas instead of 22. The test also checks for empty input for zero selector without arguments, all truncations of correct calls, non-zero value and swapping bytes of checks. A separate DSL Feed contract contains other names and methods with a zero last selector byte.
 
-## Проверка и воспроизведение
+## Verification and reproduction
 
-Lean в режиме native проверяет байты MarketSized и точный газ обеих
-историй, включая 112 и 313 вложенных вызовов, допуск запросов и разделение
-ключей хранилища. Общая теорема в Linked.lean требует успешной активации
-контрактов, различных ролей, внешних создателей, корректных привязок ролей,
-допуска запросов и разделения ключей. Газ сравнивается по квитанциям
-Anvil на Cancun. Целевая версия компилятора Lithe — Prague.
+Lean in native mode checks MarketSized bytes and the exact gas of both histories, including 112 and 313 nested calls, request tolerance, and storage key sharing. The general theorem in Linked.lean requires successful contract activation, different roles, external creators, correct role binding, query acceptance, and key sharing. Gas is compared on Anvil receipts to Cancun. The target version of the Lithe compiler is Prague.
 
-В [окружении сравнения](../README.md) выполните из корня проекта
+In [comparison](../README.md), execute from the root of the project.
 
 ```sh
 python3 -B scripts/hence.py build examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
