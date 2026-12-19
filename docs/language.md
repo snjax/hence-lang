@@ -27,6 +27,21 @@ Think of the updates as constraints on one transition. The compiler chooses the 
 
 The alpha recognizes specific forms of constraints. If it cannot derive a supported implementation, the build can fail even when your equations have a mathematical solution.
 
+## Transition invariants
+
+A state invariant checks one state. A transition invariant relates the state at entry to the state after a successful call. For a pool with reserves `x`, `y` and share supply `s`, write
+
+```hence
+invariant 0 < x
+invariant 0 < s
+invariant nondecreasing
+  ratio(x * y, s * s) error(y) < 1
+```
+
+The last invariant protects the exact fraction `xy / s²`. A method that changes X or the supply must specify `y = ?`. Hence chooses the smallest integer reserve that preserves the fraction. An exact result cannot be rounded up again. A read or an update to an unrelated field leaves the fraction unchanged. The constructor establishes the initial reference value.
+
+Auto supports one such invariant on a local scalar contract. The numerator is a positive factor times the unknown. The factor and denominator can be products of positive constants and fields with explicit positivity invariants. Each updated field gets one unconditional write. If a literal or constant upper bound `y <= cap` leaves no solution, the call reverts. See [minting shares](pool.md#minting-shares) for the full example and the two inequalities checked by Lean.
+
 ## Caller and ABI
 
 The [Guardian](../examples/auto/Guardian.hence) contract hands ownership to a new address. The constructor accepts the initial owner explicitly. Subsequent calls check the immediate sender of the current EVM frame.

@@ -32,7 +32,7 @@ def elaborate (raw : List Nat) : Except String (Declarations × Factory) := runP
     {name := "constructor", inputs := ps.map (·.kind.wire),
      output := .unit, mutability := .nonpayable, body}
   let (methods,_) ← methodTableP d.types false d.env 256 [] b.rest
-  let methods ← Storage.methods (d.checked.getD []) methods
+  let methods ← d.methods methods
   let spec := {d.spec with methods := methods.map Prod.fst}
   let words := (methods.filter Prod.snd).map (·.1.name)
   unless spec.valid && entry.valid spec do throw "invalid contract, constructor or ABI"

@@ -27,7 +27,7 @@ private def inheritUnit (name : String) (base : Declarations) (words : List Stri
   let "extends" :: fromName :: rest := ts | throw "unused base declaration"
   let c := base.spec
   unless fromName == c.name && name != c.name do throw "wrong base declaration"
-  if base.constructorSeen || base.linked || c.transient then throw "base contract must be standalone"
+  if base.constructorSeen || base.linked || base.ratio.isSome || c.transient then throw "base contract must be standalone"
   let (omitNames,rest) ← match rest with
     | "except" :: more => arguments methodName more
     | _ => pure ([],rest)
@@ -75,7 +75,7 @@ private def unit (raw : List Nat) (imports : Imports)
   let d := if imports.ambient then withAmbient d else d
   let (methods,defs) ← methodTableP d.types transient d.env 256 [] ts
   -- Inherited methods already carry their checks, only process new entries.
-  let methods ← Storage.methods (d.checked.getD []) methods
+  let methods ← d.methods methods
   let c := {d.spec with methods := d.spec.methods ++ methods.map Prod.fst}
   let words := retained ++ (methods.filter Prod.snd).map (·.1.name)
   match api with

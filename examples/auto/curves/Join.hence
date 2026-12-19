@@ -8,21 +8,16 @@ contract Join {
   invariant y <= cap
   invariant s <= cap
 
+  invariant nondecreasing
+    ratio(x * y, s * s) error(y) < 1
+
   external mint(dx: Nat, m: Nat) {
     require dx <= cap - x
     require m <= cap - s
     require dx * s <= x * m
-    let t = s + m
-    let target = x * y * t * t
-    let unit = (x + dx) * s * s
-    require target <= cap * unit
-
-    y = ? {
-      target <= y * unit &&
-      y * unit < target + unit
-    }
     x += dx
-    s = t
+    s += m
+    y = ?
   }
 
   external view reserveX() = x

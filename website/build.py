@@ -96,12 +96,12 @@ def check_examples(docs):
 
 def join_example(docs):
     source = (ROOT/"examples/auto/curves/Join.hence").read_text()
-    snippet = dedent(source[source.index("  external mint"):source.index("  external view")]).strip()
+    snippet = dedent(source[source.index("  invariant nondecreasing"):source.index("  external view")]).strip()
     if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
                for t in docs["docs/pool.md"].tokens):
         raise ValueError("Update the example in docs/pool.md to match Join.hence")
-    arithmetic = dedent(snippet[snippet.index("  let t ="):snippet.rindex("}")]).strip()
-    return re.sub(r"(?m)^  .*?&lt;.*?$", lambda m: f"<mark>{m[0]}</mark>", highlight(arithmetic))
+    return re.sub(r"(?m)^(?:<b>invariant</b>.*|  ratio\(.*|  y = <strong>\?</strong>)$",
+                  lambda m: f"<mark>{m[0]}</mark>", highlight(snippet))
 
 
 def highlight(snippet):

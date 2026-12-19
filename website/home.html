@@ -39,7 +39,7 @@ s = t;
           <div class="result"><span>+1 Y → 151 Y</span><strong>xy / s² ≈ 1.495 ↓</strong></div>
         </div>
         <div class="sample correct">
-          <div class="file"><b>Hence</b> <a href="docs/pool/#minting-shares">Full mint function ↗</a></div>
+          <div class="file"><b>Hence</b> <a href="docs/pool/#read-the-invariant">Read the invariant ↗</a></div>
           <pre><code>@@JOIN@@</code></pre>
           <div class="result"><span>+2 Y → 152 Y</span><strong>xy / s² ≈ 1.505 ↑</strong></div>
         </div>
@@ -51,7 +51,7 @@ s = t;
         </div>
         <div>
           <h3>Only 152 fits. Alice owes 2 Y.</h3>
-          <p>Hence chooses <code>?</code> so Alice pays less than one extra unit. Here that means <strong>151.5 ≤ Y &lt; 152.5</strong>. Lean checks both bounds on the bytecode for every allowed mint. Change one byte to overcharge on exact division and the proof fails.</p>
+          <p>The <code>invariant</code> protects the ratio and limits rounding to less than one unit of Y. For Alice, <strong>151.5 ≤ Y &lt; 152.5</strong>. Hence computes <code>y = ?</code> from those bounds. Lean checks the bytecode for every allowed mint.</p>
           <a href="docs/pool/#verify-the-bytecode" class="run"><code>python3 scripts/test_join.py</code> ↗</a>
         </div>
       </div>

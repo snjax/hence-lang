@@ -29,6 +29,14 @@ structure Declarations where
   /-- Only scalar units and their factories lower checked writes.
       Other clients of the declaration parser reject this syntax. -/
   checked : Option (List String) := none
+  ratio : Option Ratio := none
+
+def Declarations.methods (d : Declarations) (ms : List (Method × Bool)) :
+    Parsing (List (Method × Bool)) := do
+  let ms ← match d.ratio with
+    | some r => r.methods d.spec.invariants ms
+    | none => pure ms
+  Storage.methods (d.checked.getD []) ms
 
 private def endpoint (i : Imports) (types : Catalog) (name api : String)
     (ts : Tokens) : Except String (Catalog × Tokens) := do
@@ -170,6 +178,11 @@ def declarationsP (i : Imports) : Nat → Declarations → Tokens →
     | "invariant" :: target :: "==" :: "if" :: more =>
       let (inv,rest) ← conditional d target more
       declarationsP i n {d with spec := {c with invariants := c.invariants ++ inv}} rest
+    | "invariant" :: "nondecreasing" :: "ratio" :: "(" :: more =>
+      if d.checked.isNone || d.ratio.isSome || !c.methods.isEmpty then
+        throw "expected one ratio invariant on a scalar contract without inherited methods"
+      let (r,rest) ← Ratio.parse types d.env more
+      declarationsP i n {d with ratio := some r} rest
     | "invariant" :: more =>
       let (inv,rest) ← invariantP types d.env more
       declarationsP i n {d with spec := {c with invariants := c.invariants ++ [inv]}} rest

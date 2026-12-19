@@ -42,7 +42,52 @@ private def limits : IO Unit := do
   let lets := String.join ((List.range 30).map fun k => s!"let a{k+1} = a{k} + a{k} ")
   exhausted (Source.parse (bytes ("contract C { external f(a0: Nat) { " ++ lets ++ "return a30 } }")))
 
+private def ratios : IO Unit := do
+  let fields := "state assets, rate, shares, fee: Nat invariant 0 < assets
+    invariant 0 < shares invariant rate <= 80 invariant rate <= 60 "
+  let rule := "invariant nondecreasing ratio(rate * assets, shares) error(rate) < 1 "
+  let actions := "
+    transition expand(n: Nat) { rate = ? shares += n }
+    external issue(n: Nat) = expand(n)
+    external adjust(n: Nat) { assets = n rate = ? }
+    external collect() { fee += 1 }
+    external view read() = rate"
+  let source := "contract C { " ++ fields ++ rule
+  let p ← readOk (Source.parse (bytes (source ++ actions ++ " }")))
+  let factory ← readOk (Source.Factory.parse (bytes (source ++
+    " constructor(start: Nat) { assets = start shares = 2 rate = 7 } " ++ actions ++ " }")))
+  unless p == factory.program do throw (IO.userError "missing factory ratio constraint")
+  let entry : State := fun k => match k with
+    | .scalar "assets" => 3
+    | .scalar "shares" => 2
+    | .scalar "rate" => 7
+    | _ => 0
+  -- 21/2 at entry. Vary one side of the fraction at a time and check
+  -- the actual generated predicates for every candidate, including ties.
+  for (method,arg,target,unit) in [("issue",1,63,6),("issue",2,84,6),("adjust",7,42,14)] do
+    let some m := p.contract.method method | throw (IO.userError "missing method")
+    let some plan := m.execute {args := [arg], read := entry} | throw (IO.userError "no plan")
+    let eq := equation (.scalar "rate") plan.updates
+    unless plan.result == .success 0 && eq.bases == [none] && eq.constraints.length == 2 do
+      throw (IO.userError "missing ratio bounds")
+    for y in [:62] do
+      let ok := eq.constraints.all fun (args,test) => test.eval {args := y :: args} == some 1
+      unless ok == (decide (target ≤ y * unit) && decide (y * unit < target + unit)) do
+        throw (IO.userError s!"incorrect ratio on {method} for {y}")
+  let some m := p.contract.method "issue" | throw (IO.userError "missing issue")
+  let some plan := m.execute {args := [16], read := entry} | throw (IO.userError "no plan")
+  unless plan.result == .failure .empty do throw (IO.userError "ignored tighter output cap")
+  for bad in ["shares += 1", "rate = 1", "assets += 1 assets += 1 rate = ?",
+      "if fee < 2 { shares += 1 } rate = ?", "rate = ? rate = ?", "shares = ? rate = ?"] do
+    reject (fields ++ rule ++ actions ++ " external bypass() { " ++ bad ++ " }")
+  for bad in ["ratio(rate * assets, rate)", "ratio(rate * rate, shares)",
+      "ratio(rate * assets, 0)", "ratio(rate * fee, shares)", "ratio(assets * shares, 1)"] do
+    reject (fields ++ "invariant nondecreasing " ++ bad ++ " error(rate) < 1 " ++ actions)
+  reject (fields ++ rule ++ rule ++ actions)
+  reject (fields ++ rule.replace "< 1" "<= 1" ++ actions)
+
 def main : IO Unit := do
+  ratios
   limits
   -- Direct transition calls keep argument checks even for discarded results.
   same "

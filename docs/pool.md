@@ -17,34 +17,35 @@ Alice's deposit takes both X and the share count to 101. To keep V at least 1.5,
 [Join.hence](../examples/auto/curves/Join.hence) models the reserve update for a fee-free deposit. The caller specifies the X contribution `dx` and the number of shares `m` to mint. The pool determines the required Y reserve.
 
 ```hence
+invariant nondecreasing
+  ratio(x * y, s * s) error(y) < 1
+
 external mint(dx: Nat, m: Nat) {
   require dx <= cap - x
   require m <= cap - s
   require dx * s <= x * m
-  let t = s + m
-  let target = x * y * t * t
-  let unit = (x + dx) * s * s
-  require target <= cap * unit
-
-  y = ? {
-    target <= y * unit &&
-    y * unit < target + unit
-  }
   x += dx
-  s = t
+  s += m
+  y = ?
 }
 ```
 
-## Read the bounds
+## Read the invariant
 
-The `let` bindings capture the starting reserves and supply. Inside `y = ? { … }`, the name `y` denotes the proposed final reserve. Write `Y` for that candidate and `t = s + m` for the new supply.
+`nondecreasing` compares the exact ratio at the end of each successful mint with its value at the start of **that call**. After Alice’s deposit the next mint must preserve at least 152/101, even though the pool started at 150/100. Truncating both ratios to integers would hide the loss.
 
-- **Protect the pool.** Demand `(x + dx) · Y / t² ≥ x · y / s²`. Cross multiplication gives `Y · unit ≥ target`. Integer division on both sides would hide losses. For example, both 1.5 and 1.495 truncate to 1.
-- **Limit the charge.** Raising Y by one increases the cross product by exactly `unit`. Require `Y · unit < target + unit`. The strict inequality also rules out charging an extra unit when the ideal result is already integral.
+`error(y) < 1` measures the allowed excess in the smallest units of Y. For a new supply `t = s + m`, the exact reserve that preserves V is
 
-Together the bounds say **0 ≤ Y − target / unit < 1** in exact arithmetic. The error is measured in Y. In V it is less than `(x + dx) / t²`. With positive X and supply there is exactly one integer solution. The compiler emits arithmetic for it. There is no on-chain search.
+**Y\* = x · y · t² / ((x + dx) · s²)**
 
-The guard `dx * s <= x * m` restricts this example to deposits with at most the proportional amount of X. That keeps the required Y contribution nonnegative. The 60-bit cap on each reserve and the share count leaves space for four factors and the rounding adjustment in a 256-bit word. The last guard ensures the result fits the same cap.
+So `y = ?` asks for the unique integer Y satisfying **Y\* ≤ Y < Y\* + 1**. At 151.5 only 152 fits. At 304 only 304 fits. The compiler emits arithmetic for that integer. There is no on-chain search or extra storage slot for the previous ratio.
+
+Lean expands the declaration into two integer comparisons. Set `target = x · y · t²` and `unit = (x + dx) · s²`. Each successful mint must satisfy
+
+- `target ≤ Y · unit` to protect existing LPs.
+- `Y · unit < target + unit` to limit Alice’s charge.
+
+The guard `dx * s <= x * m` limits X to its proportional contribution so the pool never has to pay out Y. The [full contract](../examples/auto/curves/Join.hence) requires positive X and supply, and caps each field at `2^60 - 1`. That leaves room for four factors and the rounding adjustment in a 256-bit word. The invariant `y <= cap` generates a feasibility check. If `target > cap · unit`, no Y fits and the call reverts.
 
 ## Verify the bytecode
 

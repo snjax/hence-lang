@@ -16,9 +16,10 @@ deriving instance Lean.ToExpr for Source.Catalog
 deriving instance Lean.ToExpr for Source.Value
 deriving instance Lean.ToExpr for Source.Param
 deriving instance Lean.ToExpr for Source.Transition
+deriving instance Lean.ToExpr for Source.Ratio
 deriving instance Lean.ToExpr for Source.Declarations
 deriving instance DecidableEq for Source.Kind, Source.Formula, Source.Catalog,
-  Source.Value, Source.Param, Source.Transition, Source.Declarations
+  Source.Value, Source.Param, Source.Transition, Source.Ratio, Source.Declarations
 
 namespace Source
 

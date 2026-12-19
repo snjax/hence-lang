@@ -38,8 +38,8 @@ def scenarios(_):
 def bias(image, *, floor):
     # Immediately before DIV, replace (unit + target - 1) with target
     # or (unit + target). Keep instruction widths and stack depth intact.
-    before = bytes.fromhex("60018185010304")
-    after = bytes.fromhex("60008085010304" if floor else "60008185010304")
+    before = bytes.fromhex("60018183010304")
+    after = bytes.fromhex("60008083010304" if floor else "60008183010304")
     assert image.runtime.count(before) == 1
     image.runtime = image.runtime.replace(before, after)
 
