@@ -5,12 +5,15 @@
 или его эффекты теряются при продолжении родителя. Отсутствие повторного
 входа и безопасность при повторном входе требуют разных утверждений.
 
-Для контракта на Fixed есть два режима. В обычном `--engine fixed`
-изменяющий метод с внешним вызовом удерживает замок. В `--engine cei`
-разработчик разрешает сделать законченный локальный переход видимым
+В обычной сборке Fixed компилятор выбирает защиту автоматически. Если
+проходит проверка публикации, законченный локальный переход виден уже
 до подтверждения адресата. Это меняет доступность методов во время вызова.
-Согласие на такой порядок важно, даже когда конечные балансы совпадают.
-Внутри этого режима компилятор сам определяет, можно ли удалить замок.
+Если интеграция требует полного отказа во вложенном вызове, передайте
+`--guarded` при сборке и при проверке. Для доверенных локальных файлов Lean
+используйте `--engine fixed`. Его прежний синоним `--engine cei` оставлен
+для совместимости. [Справка CLI](../scripts/fem.md#публикация-перед-внешним-вызовом)
+описывает автоматическое распознавание примеров, старые пакеты и параметры
+со специальным форматом сертификата.
 
 | Что устанавливает проверка | Видимость при передаче управления | Пример |
 | --- | --- | --- |
@@ -107,7 +110,7 @@ runtime и зависимости в `Expected.lean`. Lean проверяет д
 ### Локальный токен
 
 Если в контракте с таблицей пар адресов нет внешних вызовов и обновления
-поддерживают прямой вход, `--engine cei` выбирает его автоматически.
+поддерживают прямой вход, обычная сборка выбирает его автоматически.
 У [Token](../examples/fixed/Token.lean) это касается всех шести методов.
 `totalSupply()` не читает замок. В байткоде остаются две инструкции
 `TSTORE` с нулём в изменяющих методах. Они заставляют статический вызов
@@ -199,7 +202,7 @@ external record(n : uint256) => do
 геттер с неизменной областью чтения и доказанной независимостью от
 изменяемых полей. При упаковке важны пересечения битовых масок.
 
-В режиме `--engine cei` компилятор отдельно вычисляет список неизменных
+При выборе защиты компилятор отдельно вычисляет список неизменных
 локальных чтений. Для публикации и простых защищённых вызовов со скалярными
 записями он добавляет к `Delivery` обязательство `PrefixDelivery`. Список
 `writableSlots` и имена `stableLocalReads` в `assumptions.json` можно
@@ -245,14 +248,14 @@ Lean проверяет непересечение всего диапазона
 Из корня репозитория с установленным Lean выбранной версии
 
 ```sh
-python3 scripts/fem.py explain examples/fixed/Settlement.lean --engine cei
-python3 scripts/fem.py build examples/fixed/Token.lean .work/local-token --engine cei --trust native
-python3 scripts/fem.py verify examples/fixed/Token.lean .work/local-token --engine cei --trust native
-python3 scripts/fem.py build examples/fixed/OracleCache.lean .work/guarded-cache --engine cei --trust native
-python3 scripts/fem.py build examples/fixed/Settlement.lean .work/pub --engine cei --trust native
-python3 scripts/fem.py verify examples/fixed/Settlement.lean .work/pub --engine cei --trust native
-python3 scripts/fem.py build examples/fixed/PublishBatch.lean .work/batch --engine cei --trust native --closed-peers examples/fixed/PublishBatch.peers.json
-python3 scripts/fem.py verify examples/fixed/PublishBatch.lean .work/batch --engine cei --trust native --closed-peers examples/fixed/PublishBatch.peers.json
+python3 scripts/fem.py explain examples/fixed/Settlement.lean
+python3 scripts/fem.py build examples/fixed/Token.lean .work/local-token --trust native
+python3 scripts/fem.py verify examples/fixed/Token.lean .work/local-token --trust native
+python3 scripts/fem.py build examples/fixed/OracleCache.lean .work/guarded-cache --trust native
+python3 scripts/fem.py build examples/fixed/Settlement.lean .work/pub --engine fixed --trust native
+python3 scripts/fem.py verify examples/fixed/Settlement.lean .work/pub --trust native
+python3 scripts/fem.py build examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
+python3 scripts/fem.py verify examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
 python3 scripts/test_publication.py --anvil
 ```
 

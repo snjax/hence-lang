@@ -10,9 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PEERS = ROOT / "examples/fixed/PublishBatch.peers.json"
 
 
-def fem(action, name, directory, engine="cei", peers=None, reject=None):
+def fem(action, name, directory, engine=None, peers=None, reject=None, flags=()):
     args = [sys.executable, "scripts/fem.py", action, f"examples/fixed/{name}.lean",
-            directory, "--engine", engine, "--trust", "native"]
+            directory, "--trust", "native", *flags]
+    if engine:
+        args.extend(("--engine", engine))
     if peers:
         args.extend(("--closed-peers", peers))
     if not reject:
@@ -22,6 +24,25 @@ def fem(action, name, directory, engine="cei", peers=None, reject=None):
     if not result.returncode or reject not in result.stdout:
         raise AssertionError(result.stdout)
     print(f"Rejected {name} as expected ({reject})", flush=True)
+
+
+def policy_flags(root):
+    # Selecting a profile must not turn an unreviewed Lean file into executable
+    # input. An explicit Fixed engine is required outside the shipped examples.
+    user_source = root / "Settlement.lean"
+    user_source.write_bytes((ROOT / "examples/fixed/Settlement.lean").read_bytes())
+    for flags in ([], ["--engine", "auto"]):
+        command = [sys.executable, "scripts/fem.py", "explain", user_source, *flags]
+        result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+        assert result.returncode and "use --engine fixed" in result.stderr
+    dest = root / "invalid-options"
+    fem("build", "Settlement", dest, flags=("--guarded", "--direct-entry"),
+        reject="--guarded cannot be combined")
+    fem("build", "Settlement", dest, peers=PEERS, flags=("--guarded",),
+        reject="not allowed with argument")
+    fem("build", "Settlement", dest, peers=PEERS, flags=("--gas",),
+        reject="--closed-peers cannot be combined with --gas")
+    assert not dest.exists()
 
 
 def mutations(directory):
@@ -51,11 +72,13 @@ end FormalEVM.PublicationTest
 
 
 def run(root, anvil):
+    policy_flags(root)
     for name in ("Settlement", "PublishPair", "PublishBatch", "BatchPay", "OracleCache"):
         directory = root / name
         peers = PEERS if name == "PublishBatch" else None
         fem("build", name, directory, peers=peers)
-        fem("verify", name, directory, peers=peers)
+        engine = {"Settlement": "fixed", "PublishPair": "cei"}.get(name)
+        fem("verify", name, directory, peers=peers, engine=engine)
         report = json.loads((directory / "assumptions.json").read_text())
         assert "Delivery ∧ PrefixDelivery" in (directory / "Request.lean").read_text()
         assert report["stableLocalReads"] == {"OracleCache": ["asset"],
@@ -66,13 +89,15 @@ def run(root, anvil):
         else:
             assert report["profile"] == "publication"
             assert report["peer"] == ("closed" if peers else "abi-only")
+    fem("verify", "PublishBatch", root / "PublishBatch", reject="approved --closed-peers")
     token = root / "Token"
     fem("build", "Token", token)
-    fem("verify", "Token", token)
+    fem("verify", "Token", token, engine="auto")
     assert "Delivery ∧ LocalDelivery" in (token / "Request.lean").read_text()
     report = json.loads((token / "assumptions.json").read_text())
     assert not report["guardedEntry"] and report["noReentry"]
     assert report["transient"] == "zero-writes-only"
+    fem("verify", "Token", token, flags=("--guarded",), reject="--guarded rejects direct entry")
     subprocess.run(["lake", "env", "lean", "tests/Reentry.lean"], cwd=ROOT, check=True)
     mutations(root / "Settlement")
     path = root / "OracleCache" / "Expected.lean"
@@ -83,9 +108,12 @@ def run(root, anvil):
     bad = root / "dynamic.json"
     bad.write_text(json.dumps(unsafe))
     fem("build", "PublishBatch", root / "unsafe", peers=bad, reject="Direct.graph code peers = true")
+    guard = root / "guard"
+    fem("build", "Settlement", guard, engine="fixed", flags=("--guarded",))
+    fem("verify", "Settlement", guard)
+    assert "guardedEntry" not in json.loads((guard / "assumptions.json").read_text())
     if anvil:
-        fem("build", "Settlement", root / "guard", engine="fixed")
-        fem("build", "PublishPair", root / "guard-pair", engine="fixed")
+        fem("build", "PublishPair", root / "guard-pair", engine="fixed", flags=("--guarded",))
         subprocess.run([sys.executable, "scripts/test_publication_anvil.py",
                         root / "PublishPair", root / "Settlement", root / "guard", root / "PublishBatch",
                         token, root / "guard-pair"],

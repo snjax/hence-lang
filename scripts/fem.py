@@ -23,7 +23,7 @@ ENGINES = {
     "auto": "general DSL candidate for scalar and entity state",
     "bundle": "explicit CREATE plan and linked calls",
     "project": "Fixed client and local token contracts with joint settlement proofs",
-    "cei": "Fixed DSL with certified publication or conservative guarded fallback",
+    "cei": "alias for fixed",
     "fixed": "trusted Lean Fixed DSL, flat Nat records, views, updates, events and external word reads",
 }
 
@@ -198,9 +198,64 @@ def method_weights(entries):
     return weights
 
 
+def fixed_example(path):
+    """Only auto-execute a shipped example, using its pinned bytes as input."""
+    if (path.absolute().parent == ROOT / "examples/fixed" and
+            re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*[.]lean", path.name) and
+            not path.is_symlink()):
+        try:
+            example = subprocess.check_output(
+                ["git", "cat-file", "blob", f"HEAD:examples/fixed/{path.name}"],
+                cwd=ROOT, stderr=subprocess.DEVNULL)
+            if example == path.read_bytes():
+                return example
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    raise ValueError("Lean source executes local commands. For an approved Fixed source "
+                     "use --engine fixed. Only unchanged examples/fixed files in a checkout "
+                     "are recognized automatically.")
+
+
+def publication_profile(args, source):
+    """Select a checker. A package hint can never discharge a proof obligation."""
+    import fixed_views
+    if args.guarded:
+        if args.command == "verify" and fixed_views.pair_layout(source.read_text()):
+            import fixed_pair_certificate
+            if fixed_pair_certificate.direct(fixed_views._image(args.package, "runtime")):
+                raise ValueError("--guarded rejects direct entry")
+        return False
+    common = {"command", "engine", "source", "package", "trust", "closed_peers", "optimize"}
+    extra = [key for key, value in vars(args).items()
+             if key not in common and value is not None and value is not False]
+    if extra:
+        option = "--" + extra[0].replace("_", "-")
+        if args.closed_peers:
+            raise ValueError(f"--closed-peers cannot be combined with {option}")
+        print(f"Fixed layout selected by {option}. Using the standard history certificate.", flush=True)
+        return False
+    if args.closed_peers:
+        return True
+    if args.command == "verify":
+        # Old Fixed packages have no guardedEntry field. Both checkers reconstruct
+        # every file from local sources. Never try another checker after a failure.
+        path = args.package / "assumptions.json"
+        if not path.is_file():
+            return False
+        manifest = json.loads(path.read_bytes())
+        if not isinstance(manifest, dict):
+            raise ValueError("invalid Fixed assumptions")
+        if manifest.get("peer") == "closed":
+            raise ValueError("verification requires the approved --closed-peers catalog")
+        return "guardedEntry" in manifest
+    if getattr(args, "optimize", False) and fixed_views.pair_layout(source.read_text()):
+        # The optimized pair pipeline also selects direct entry for local
+        # contracts and shares the exact package format with certify.
+        return False
+    return True
+
+
 def perform(args, source):
-    if getattr(args, "closed_peers", None) and args.engine != "cei":
-        raise ValueError("--closed-peers requires --engine cei")
     calls = getattr(args, "expected_calls", None)
     weights = method_weights(getattr(args, "call_weight", None))
     if weights and args.engine not in ("fixed", "accounts"):
@@ -223,7 +278,7 @@ def perform(args, source):
             raise ValueError("accounts uses kernel replay with the standard Ledger layout")
         return account_package.run(args.command, source, getattr(args, "package", None),
                                    expected_calls=calls, call_weights=weights)
-    if args.engine in ("fixed", "cei"):
+    if args.engine == "fixed":
         import fixed_views
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
                        "pack", "layout_from", "router", "smt")
@@ -231,14 +286,11 @@ def perform(args, source):
                for k in unsupported):
             raise ValueError("fixed accepts only --trust, --optimize, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --requests, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --skip-unlimited, --place-methods, --share-payments "
                              "and --allow-constructor-suffix")
-        if args.engine == "cei":
-            allowed = {"command", "engine", "source", "package", "trust", "closed_peers"}
-            for k, value in vars(args).items():
-                if k not in allowed and value is not None and value is not False:
-                    raise ValueError(f"cei does not support --{k.replace('_', '-')}")
+        if publication_profile(args, source):
             import publication
+            hints = {"optimize": True} if getattr(args, "optimize", False) else {}
             return publication.run(args.command, source, getattr(args, "package", None),
-                                   getattr(args, "trust", None), args.closed_peers)
+                                   getattr(args, "trust", None), args.closed_peers, **hints)
         requests = getattr(args, "requests", None)
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
@@ -421,9 +473,13 @@ def main():
                             ("build", "create a fresh package after kernel replay"),
                             ("verify", "check an existing package against the approved source")):
         cmd = actions.add_parser(name, help=help_text)
-        cmd.add_argument("source", type=Path, help=".fem file, bundle manifest or explicit protocol directory")
-        cmd.add_argument("--closed-peers", type=Path, metavar="JSON",
-                         help="cei: require a closed call graph with pinned address and runtime pairs")
+        cmd.add_argument("source", type=Path, help=".fem file, trusted Fixed .lean source, bundle manifest or protocol directory")
+        policy = cmd.add_mutually_exclusive_group()
+        policy.add_argument("--closed-peers", type=Path, metavar="JSON",
+                            help="Fixed: require a closed call graph with approved addresses and runtimes")
+        policy.add_argument("--guarded", action="store_true",
+                            help="Fixed: require the original guarded history profile. "
+                                 "By default the compiler tries to prove safe publication.")
         if name == "explain":
             cmd.add_argument("--trust", choices=("native",), default=argparse.SUPPRESS,
                              help="market only: check equivalent DSL sources. Omit for byte-exact reference sources.")
@@ -466,7 +522,8 @@ def main():
             cmd.add_argument("--smt", choices=("z3", "cvc5"),
                              help="use an optional solver to eliminate implied debit guards in auto")
         cmd.add_argument("--engine", choices=ENGINES,
-                         help="require this profile. Use fixed, project and accounts only for trusted local Lean source. JSON deployment plans require bundle.")
+                         help="require this profile. Fixed (alias cei), project and accounts run trusted Lean "
+                              "source. Unchanged examples/fixed/*.lean from Git select Fixed automatically.")
     prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
     prop.add_argument("source", type=Path)
     prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",
@@ -582,6 +639,20 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
+    approved = None
+    if args.command in ("explain", "build", "verify"):
+        if args.engine == "cei":
+            args.engine = "fixed"
+        if args.engine in (None, "auto") and args.source.suffix == ".lean":
+            try:
+                approved = fixed_example(args.source)
+            except ValueError as exc:
+                parser.error(str(exc))
+            args.engine = "fixed"
+        if (args.closed_peers or args.guarded) and args.engine != "fixed":
+            parser.error("--closed-peers and --guarded require Fixed")
+        if args.guarded and (getattr(args, "direct_entry", False) or getattr(args, "optimize", False)):
+            parser.error("--guarded cannot be combined with --direct-entry or --optimize")
     if args.command == "explain" and getattr(args, "trust", None) and args.engine not in ("market", "market-factory"):
         parser.error("explain --trust native requires --engine market or market-factory")
     if getattr(args, "rules", None) is not None:
@@ -773,7 +844,7 @@ def main():
             # Pin one exact byte string for both discovery and proof replay.
             with TemporaryDirectory() as tmp:
                 source = Path(tmp) / args.source.name
-                source.write_bytes(args.source.read_bytes())
+                source.write_bytes(approved if approved is not None else args.source.read_bytes())
                 perform(args, source)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, ModuleNotFoundError) as exc:
         parser.exit(1, f"fem: {exc}\n")

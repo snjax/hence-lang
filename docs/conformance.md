@@ -10,11 +10,11 @@ Fixed его можно прочитать в `Expected.lean` как `Delivery`.
 | --- | --- | --- | --- |
 | Auto | `Extension.SameReceipt` | `StorageMap` и `Footprint` | В этом профиле локальные методы |
 | Fixed, включая общую арифметику | `FixedEntry.TailIndependent` | `Timed.Framed` или `Batch.PairFramed` | `Interactions` и `Isolated` |
-| Fixed с публикацией (`--engine cei`) | `FixedEntry.TailIndependent` | `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Sequence.Agrees` | `Publication.Linked` и `Coherent` либо `¬ Reenters` для установленной сети |
+| Fixed с автоматической публикацией | `FixedEntry.TailIndependent` | `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Sequence.Agrees` | `Publication.Linked` и `Coherent` либо `¬ Reenters` для установленной сети |
 | FullFlash, кредитор | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` и `WindowSpec` |
 
 Для [локальных таблиц пар с прямым входом](reentrancy.md#локальный-токен)
-в `--engine cei` проверяется `Delivery ∧ LocalDelivery`. В частности, байткод
+в обычной сборке проверяется `Delivery ∧ LocalDelivery`. В частности, байткод
 не читает временное хранилище и может записать в него только ноль.
 
 Для публикации и защищённых скалярных сборок со списком `stableLocalReads`
