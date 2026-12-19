@@ -3,21 +3,20 @@ contract Join {
   const cap = 2^60 - 1
   constructor() { x = 100 y = 150 s = 100 }
   invariant 0 < x
+  invariant 0 < y
   invariant 0 < s
   invariant x <= cap
   invariant y <= cap
   invariant s <= cap
 
-  invariant nondecreasing
-    ratio(x * y, s * s) error(y) < 1
+  invariant nondecreasing(x * y / s^2)
 
-  external mint(dx: Nat, m: Nat) {
-    require dx <= cap - x
-    require m <= cap - s
-    require dx * s <= x * m
+  external mint(dx: Nat, m: Nat)
+    where dx * s <= x * m
+  {
     x += dx
     s += m
-    y = ?
+    minimize y
   }
 
   external view reserveX() = x

@@ -58,27 +58,61 @@ def localP (types : Catalog) (env : Bindings) (x : String) (ts : Tokens) :
   let (left,right,rest) ← bounds types inner ts
   return ([⟨[],.check q⟩,⟨[],.require left none⟩,⟨[],.require right none⟩],inner,rest)
 
+/-- The least integer z satisfying T ≤ z*U, expressed as two bounds
+    on the result, independently of the candidate's implementation. -/
+def minimum (z unit target : Expr) : Parsing (List Rule) := do
+  let value := Expr.mul (.arg 0) (.arg 1)
+  [Expr.le (.arg 2) value, .lt value (.add (.arg 2) (.arg 1))].mapM fun p => do
+    for e in [unit,target,p] do Work.expression e
+    return Rule.mk [] (.write z (.constrain [unit,target] p))
+
+/-- A method invariant may bind one result. Every other operand comes
+    from the entry frame. A positive constant unit ensures feasibility. -/
+def minimumP (types : Catalog) (env : Bindings) (ts : Tokens) :
+    Parsing (List Rule × Tokens) := do
+  let (_, "minimize" :: name :: rest) ← conditionP types env ts
+    | throw "expected minimize after a method invariant"
+  let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable Nat field"
+  let inner := (name,Value.mk .nat marker false) :: env
+  let (.le target scaled,_) ← conditionP types inner ts
+    | throw "expected a lower bound on the minimized field"
+  let some unit := factor scaled | throw "expected a multiple of the minimized field"
+  let .lit (_+1) := unit | throw "expected a positive constant scale"
+  unless independent target do throw "the lower bound must be independent of the result"
+  let z := Expr.scalar k
+  return (⟨[],.write z .unknown⟩ :: (← minimum z unit target),rest)
+
 end Hence.DSL.Source.Round
 
 namespace Hence.DSL.Source
 
-/-- Exact, one-sided rounding of a nondecreasing ratio (factor * output) / scale.
-    This is a transition constraint. No previous value is persisted. -/
+/-- Compare fractions by cross multiplication. The outer slash in this
+    declaration is exact. No ratio is stored or divided on chain. -/
 structure Ratio where
-  factor : Expr
-  output : String
+  numerator : Expr
   scale : Expr
+  /-- The original error(field) < 1 spelling fixes the unknown up front. -/
+  fixed : Option String := none
 
 namespace Ratio
 
-def parse (types : Catalog) (env : Bindings) (ts : Tokens) : Parsing (Ratio × Tokens) := do
-  let (num,"," :: ts) ← valueP types env ts | throw "expected ratio(numerator, denominator)"
-  let (den,")" :: "error" :: "(" :: y :: ")" :: "<" :: "1" :: rest) ← valueP types env ts
-    | throw "expected error(field) < 1"
-  let .mul a b ← num.nat | throw "expected a product with the rounded field"
-  let factor ← if b == .scalar y then pure a else if a == .scalar y then pure b
-    else throw "the rounded field must be a factor of the numerator"
-  return (⟨factor,y,← den.nat⟩,rest)
+def parse (types : Catalog) (env : Bindings) : Tokens → Parsing (Ratio × Tokens)
+  | "(" :: ts => do
+    let (v,")" :: rest) ← valueP types env ts | throw "expected a closed fraction"
+    let .div num den ← v.nat | throw "expected nondecreasing(numerator / denominator)"
+    return (⟨num,den,none⟩,rest)
+  | "ratio" :: "(" :: ts => do
+    let (num,"," :: ts) ← valueP types env ts | throw "expected ratio(numerator, denominator)"
+    let (den,")" :: "error" :: "(" :: y :: ")" :: "<" :: "1" :: rest) ← valueP types env ts
+      | throw "expected error(field) < 1"
+    return (⟨← num.nat,← den.nat,some y⟩,rest)
+  | _ => throw "expected nondecreasing(numerator / denominator)"
+
+private def factor (r : Ratio) (y : String) : Parsing Expr := do
+  let .mul a b := r.numerator | throw "expected a product with the minimized field"
+  if b == .scalar y then return a
+  if a == .scalar y then return b
+  throw "the minimized field must be a factor of the numerator"
 
 /-- All factors must be positive in both states, justified by the ordinary
     state invariants. A second occurrence of the unknown would be nonlinear. -/
@@ -100,23 +134,33 @@ private def product (a : Expr) : Expr → Expr
   | .mul b c => product (product a b) c
   | b => .mul a b
 
+private def capFor (invs : List Invariant) (field : String) : Option Nat :=
+  (invs.filterMap fun inv => do
+    let .holds (.le (.scalar k) (.lit n)) := inv | none
+    if k == field then some n else none).min?
+
 /-- For a positive unit U and target T the two inequalities specify the
     unique natural Y with 0 ≤ Y - T/U < 1 over the rationals. A declared
     upper bound B admits a solution exactly when T ≤ B*U. -/
-private def lower (r : Ratio) (bound : Option Nat) (m : Method) : Parsing Method := do
-  let y := Expr.scalar r.output
+private def lower (r : Ratio) (invs : List Invariant) (m : Method) : Parsing Method := do
   let mut writes := []
-  let mut solve := false
+  let mut output := none
+  let mut ranges := []
   for rule in m.body do
     match rule.clause with
     | .call .. => throw "ratio invariants require local methods"
     | .write (.scalar k) change =>
-      unless rule.guards.isEmpty && (writes.lookup k).isNone do
+      unless rule.guards.isEmpty && (writes.lookup k).isNone && output != some k do
         throw "ratio invariants require one unconditional write per updated field"
-      if k == r.output then
-        unless change == .unknown && !solve do throw ("expected " ++ k ++ " = ?")
-        solve := true
+      if change == .unknown then
+        if output.isSome || r.fixed.any (· != k) then throw "unexpected unknown in ratio method"
+        output := some k
       else
+        if let .credit amount := change then
+          if let some cap := capFor invs k then
+            let fits := Expr.le amount (.sub (.lit cap) (.scalar k))
+            Work.expression fits
+            ranges := Rule.mk [] (.require fits none) :: ranges
         let rhs ← match change with
           | .assign e => pure e
           | .credit e => pure (Expr.add (.scalar k) e)
@@ -125,37 +169,43 @@ private def lower (r : Ratio) (bound : Option Nat) (m : Method) : Parsing Method
         writes := (k,rhs) :: writes
     | .write .. => throw "ratio invariants require scalar state"
     | _ => pure ()
-  let factor := after writes r.factor
   let scale := after writes r.scale
-  if !solve then
-    if factor == r.factor && scale == r.scale then return m
-    throw (m.name ++ " must specify " ++ r.output ++ " = ? for the ratio invariant")
-  let target := product (.mul r.factor y) scale
-  let unit := product factor r.scale
+  let some name := output | do
+    if after writes r.numerator == r.numerator && scale == r.scale then return m
+    throw (m.name ++ " must minimize a numerator field")
+  let base ← r.factor name
+  validate invs name base
+  validate invs name r.scale
+  let y := Expr.scalar name
+  let target := product (.mul base y) scale
+  let unit := product (after writes base) r.scale
   let mut guards := []
-  if let some cap := bound then
+  if let some cap := capFor invs name then
     let fits := Expr.le target (.mul (.lit cap) unit)
     Work.expression fits
     guards := [Rule.mk [] (.require fits none)]
-  let value := Expr.mul (.arg 0) (.arg 1)
-  let constraints ← [Expr.le (.arg 2) value, .lt value (.add (.arg 2) (.arg 1))].mapM fun p => do
-    for e in [unit,target,p] do Work.expression e
-    return Rule.mk [] (.write y (.constrain [unit,target] p))
+  let constraints ← Round.minimum y unit target
   let (pre,body) := m.body.span fun rule => match rule.clause with
     | .require .. | .check .. => true
     | _ => false
-  let body := pre ++ guards ++ body ++ constraints
+  let limits := ranges.reverse.filter (!pre.contains ·)
+  -- Keep explicit errors ahead of any inferred feasibility checks.
+  let body := if r.fixed.isSome || pre.any (fun r => match r.clause with
+      | .require _ (some _) => true
+      | _ => false) then pre ++ guards ++ body ++ constraints
+    else limits ++ pre ++ guards ++ body ++ constraints
   unless body.length ≤ 128 do throw "ratio transition exceeds 128 clauses"
   return {m with body}
 
 def methods (r : Ratio) (invs : List Invariant) (ms : List (Method × Bool)) :
     Parsing (List (Method × Bool)) := do
-  validate invs r.output r.factor
-  validate invs r.output r.scale
-  let caps := invs.filterMap fun inv => do
-    let .holds (.le (.scalar k) (.lit n)) := inv | none
-    if k == r.output then some n else none
-  ms.mapM fun (m,word) => do return (← r.lower caps.min? m,word)
+  if let some y := r.fixed then
+    validate invs y (← r.factor y)
+    validate invs y r.scale
+  else
+    validate invs "" r.numerator
+    validate invs "" r.scale
+  ms.mapM fun (m,word) => do return (← r.lower invs m,word)
 
 end Ratio
 end Hence.DSL.Source

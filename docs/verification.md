@@ -20,7 +20,7 @@ Run the [exact-output example](amm.md#exactout-in-hence) from the source directo
 python3 -B scripts/test_exact_out.py
 ```
 
-The regression test checks a valid 94-byte runtime, then replaces the two bytes for 9,999 with zeros before division. It rebuilds the deployment bytes and asks Lean to check the same bounds. Look for `rejected by Lean` on the last line. A successful test requires both outcomes.
+Lean first verifies the 108-byte runtime. The test then replaces the eight-byte rounding adjustment `WAD - 1` with zero and with `WAD`. It rebuilds the deployment for each variant and checks the same specification. Look for two lines ending in `rejected by Lean`. Add `--gas` to replay all three versions on Anvil and see the lower and upper bounds fail on different inputs.
 
 ## Trust modes
 

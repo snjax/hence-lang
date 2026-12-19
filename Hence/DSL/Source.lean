@@ -73,7 +73,7 @@ private def unit (raw : List Nat) (imports : Imports)
   let (d,ts) ← declarationsP imports 256 {start with spec,checked} ts
   unless imports.links.isEmpty || d.linked do throw "unexpected link addresses"
   let d := if imports.ambient then withAmbient d else d
-  let (methods,defs) ← methodTableP d.types transient d.env 256 [] ts
+  let (methods,defs) ← methodTableP d.methodTypes transient d.env 256 [] ts
   -- Inherited methods already carry their checks, only process new entries.
   let methods ← d.methods methods
   let c := {d.spec with methods := d.spec.methods ++ methods.map Prod.fst}

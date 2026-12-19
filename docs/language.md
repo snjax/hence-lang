@@ -29,18 +29,41 @@ The alpha recognizes specific forms of constraints. If it cannot derive a suppor
 
 ## Transition invariants
 
-A state invariant checks one state. A transition invariant relates the state at entry to the state after a successful call. For a pool with reserves `x`, `y` and share supply `s`, write
+A contract invariant holds after deployment and each successful call. A method invariant constrains the result of a single action. For an [exact-output conversion](amm.md#exactout-in-hence), the result must cover the full payout at the stated rate.
 
 ```hence
-invariant 0 < x
-invariant 0 < s
-invariant nondecreasing
-  ratio(x * y, s * s) error(y) < 1
+external quote(amountOut: Nat, rate: Nat)
+  where fits(uint112, amountOut, rate)
+     && rate > 0
+{
+  invariant scaledOut * WAD >= amountOut * rate
+  minimize scaledOut
+}
 ```
 
-The last invariant protects the exact fraction `xy / s²`. A method that changes X or the supply must specify `y = ?`. Hence chooses the smallest integer reserve that preserves the fraction. An exact result cannot be rounded up again. A read or an update to an unrelated field leaves the fraction unchanged. The constructor establishes the initial reference value.
+`where` restricts the inputs at entry. Invalid inputs revert. `scaledOut` denotes the final value of the field. The right-hand side uses the arguments of the current call. With `WAD = 10^18`, the two lines inside the method select the least integer covering the scaled payout. This gives both bounds without prescribing any division instructions.
 
-Auto supports one such invariant on a local scalar contract. The numerator is a positive factor times the unknown. The factor and denominator can be products of positive constants and fields with explicit positivity invariants. Each updated field gets one unconditional write. If a literal or constant upper bound `y <= cap` leaves no solution, the call reverts. See [minting shares](pool.md#minting-shares) for the full example and the two inequalities checked by Lean.
+Auto currently supports this method form for one writable `Nat` field multiplied by a positive constant. The lower bound must be independent of that field. Changing the chosen field or dropping the bound is a source error.
+
+### Preserving a fraction
+
+A transition invariant can also compare a quantity across a call. In a constant product pool with reserves `x`, `y` and share supply `s`, write
+
+```hence
+invariant nondecreasing(x * y / s^2)
+
+external mint(dx: Nat, m: Nat)
+  where dx * s <= x * m
+{
+  x += dx
+  s += m
+  minimize y
+}
+```
+
+The outer fraction in `nondecreasing` is exact. Lean checks it by cross multiplication. Ordinary `Nat` division still rounds down. The constructor sets the initial reference value. Each successful mint preserves at least the entry value of the fraction. `minimize y` selects the smallest admissible final reserve. The updates are simultaneous.
+
+Auto supports one such fraction on a local scalar contract. Numerator and denominator are products of positive constants and fields with explicit positivity invariants. The minimized field must be a single factor of the numerator. Each updated field gets one unconditional write. A read or an update to an unrelated field leaves the fraction unchanged. If no integer fits the declared cap, the mint reverts. See [minting shares](pool.md#minting-shares) for the full example.
 
 ## Caller and ABI
 
@@ -78,6 +101,6 @@ bin/hence explain examples/auto/Guardian.hence --engine auto
 
 ## Numeric boundaries
 
-Use `Nat` in the model and inspect `abi.json` for the encoded types. In [ExactOut](amm.md#exactout-in-hence) both inputs are ABI `uint256` values. Two guards bound them to 112 bits each, leaving room for the product and the rounding adjustment. The proof must still cover rejection outside that range.
+Use `Nat` in the model and inspect `abi.json` for the encoded types. In [ExactOut](amm.md#exactout-in-hence) both inputs are ABI `uint256` values. The domain bounds them to 112 bits each, leaving room for the product and the rounding adjustment. The proof must still cover rejection outside that range.
 
 For a result that needs division, state the whole acceptable interval. A one-sided lower bound leaves the compiler free to charge too much. See the [swap pricing example](pool.md#swaps-at-fixed-supply).

@@ -67,7 +67,10 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .sample mark {background:var(--highlight);box-shadow:6px 0 var(--highlight),-6px 0 var(--highlight);color:inherit}
 .result {border-top:1px solid var(--line);font-family:var(--mono);font-size:15px}
 .result strong {color:#a03712}
-.correct {background:#122045;border-color:#122045;color:#f6f8ff}
+.correct {background:#122045;border-color:#122045;color:#f6f8ff;container-type:inline-size}
+@container (width < 475px) {
+  .correct .wrap::before {content:"\A    ";white-space:pre}
+}
 .correct .file,.correct .result {border-color:#354465;color:#c8d3ed}
 .correct .file b,.correct a {color:white}
 .correct pre {--highlight:#18435a}
@@ -75,6 +78,8 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .correct strong,article pre strong {color:#79f3d3}
 .proof>div {padding-right:3%}
 .proof p,.studies p {font-size:17px}
+.case .container>.pool-rule {margin-top:22px;max-width:none;font-size:16px}
+.pool-rule a {color:var(--blue);font-weight:700;text-decoration:underline;text-underline-offset:4px}
 .studies {display:flex;gap:25px;align-items:baseline;margin-top:30px;border-top:1px solid #d5dcec;padding-top:24px}
 .studies p {display:flex;flex-wrap:wrap;gap:7px 28px}
 .studies strong {font-size:19px;letter-spacing:-.03em}

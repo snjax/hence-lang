@@ -1,10 +1,12 @@
 # AMM invariants
 
+This example uses a constant product pool. For Balancer V2 and the StableMath input conversion, see [exact-output swaps](amm.md#balancer-v2).
+
 A pool holds 100 X and 150 Y against 100 LP shares. Alice brings 1 X and wants one new share. How much Y should she contribute? Specify the value each share must retain and the largest acceptable rounding error. Hence computes the new reserve.
 
 ## Minting shares
 
-For a constant product pool with positive supply `s`, use **V = xy / s²**. This is the product of the X and Y reserves per share. Doubling both reserves and the share count leaves V unchanged. Checking only `xy` misses dilution when new shares enter circulation.
+For a constant product pool, write **k = x · y** for the reserve product and **L = √k** for liquidity. A holder of one share has a fraction **1/s** of the pool. Preserving **L/s** protects that share against dilution. With positive reserves and supply we can compare its square **V = (L/s)²** exactly, without computing a square root. Doubling both reserves and the share count leaves V unchanged.
 
 Alice's deposit takes both X and the share count to 101. To keep V at least 1.5, the pool needs at least 151.5 Y. Reserves are integers in the token's smallest unit.
 
@@ -17,16 +19,14 @@ Alice's deposit takes both X and the share count to 101. To keep V at least 1.5,
 [Join.hence](../examples/auto/curves/Join.hence) models the reserve update for a fee-free deposit. The caller specifies the X contribution `dx` and the number of shares `m` to mint. The pool determines the required Y reserve.
 
 ```hence
-invariant nondecreasing
-  ratio(x * y, s * s) error(y) < 1
+invariant nondecreasing(x * y / s^2)
 
-external mint(dx: Nat, m: Nat) {
-  require dx <= cap - x
-  require m <= cap - s
-  require dx * s <= x * m
+external mint(dx: Nat, m: Nat)
+  where dx * s <= x * m
+{
   x += dx
   s += m
-  y = ?
+  minimize y
 }
 ```
 
@@ -34,18 +34,18 @@ external mint(dx: Nat, m: Nat) {
 
 `nondecreasing` compares the exact ratio at the end of each successful mint with its value at the start of **that call**. After Alice’s deposit the next mint must preserve at least 152/101, even though the pool started at 150/100. Truncating both ratios to integers would hide the loss.
 
-`error(y) < 1` measures the allowed excess in the smallest units of Y. For a new supply `t = s + m`, the exact reserve that preserves V is
+`minimize y` selects the smallest final reserve that protects the LPs. For a new supply `t = s + m`, the exact reserve that preserves V is
 
 **Y\* = x · y · t² / ((x + dx) · s²)**
 
-So `y = ?` asks for the unique integer Y satisfying **Y\* ≤ Y < Y\* + 1**. At 151.5 only 152 fits. At 304 only 304 fits. The compiler emits arithmetic for that integer. There is no on-chain search or extra storage slot for the previous ratio.
+The lower bound and minimum together select the unique integer Y satisfying **Y\* ≤ Y < Y\* + 1**. At 151.5 only 152 fits. At 304 only 304 fits. The compiler emits arithmetic for that integer. There is no on-chain search or extra storage slot for the previous ratio.
 
 Lean expands the declaration into two integer comparisons. Set `target = x · y · t²` and `unit = (x + dx) · s²`. Each successful mint must satisfy
 
 - `target ≤ Y · unit` to protect existing LPs.
 - `Y · unit < target + unit` to limit Alice’s charge.
 
-The guard `dx * s <= x * m` limits X to its proportional contribution so the pool never has to pay out Y. The [full contract](../examples/auto/curves/Join.hence) requires positive X and supply, and caps each field at `2^60 - 1`. That leaves room for four factors and the rounding adjustment in a 256-bit word. The invariant `y <= cap` generates a feasibility check. If `target > cap · unit`, no Y fits and the call reverts.
+The domain condition `dx * s <= x * m` limits X to its proportional contribution so the pool never has to pay out Y. The [full contract](../examples/auto/curves/Join.hence) requires positive reserves and supply, and caps each field at `2^60 - 1`. That leaves room for four factors and the rounding adjustment in a 256-bit word. The compiler derives the two deposit limits from the caps on X and supply. The invariant `y <= cap` generates a feasibility check. If `target > cap · unit`, no Y fits and the call reverts.
 
 ## Verify the bytecode
 

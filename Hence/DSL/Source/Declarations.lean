@@ -31,6 +31,9 @@ structure Declarations where
   checked : Option (List String) := none
   ratio : Option Ratio := none
 
+def Declarations.methodTypes (d : Declarations) : Catalog :=
+  {d.types with minimize := d.ratio.isSome}
+
 def Declarations.methods (d : Declarations) (ms : List (Method × Bool)) :
     Parsing (List (Method × Bool)) := do
   let ms ← match d.ratio with
@@ -178,7 +181,7 @@ def declarationsP (i : Imports) : Nat → Declarations → Tokens →
     | "invariant" :: target :: "==" :: "if" :: more =>
       let (inv,rest) ← conditional d target more
       declarationsP i n {d with spec := {c with invariants := c.invariants ++ inv}} rest
-    | "invariant" :: "nondecreasing" :: "ratio" :: "(" :: more =>
+    | "invariant" :: "nondecreasing" :: more =>
       if d.checked.isNone || d.ratio.isSome || !c.methods.isEmpty then
         throw "expected one ratio invariant on a scalar contract without inherited methods"
       let (r,rest) ← Ratio.parse types d.env more

@@ -42,6 +42,31 @@ private def limits : IO Unit := do
   let lets := String.join ((List.range 30).map fun k => s!"let a{k+1} = a{k} + a{k} ")
   exhausted (Source.parse (bytes ("contract C { external f(a0: Nat) { " ++ lets ++ "return a30 } }")))
 
+private def minima : IO Unit := do
+  let entry := "state due: Nat const WAD = 100 external quote(q: Nat, r: Nat) "
+  let rule := "invariant due * WAD >= q * r minimize due"
+  let domain := "where fits(uint112, q, r) && r > 0 "
+  let p ← readOk (Source.parse (bytes ("contract C { " ++ entry ++ domain ++ "{ " ++ rule ++ " } }")))
+  let some m := p.contract.method "quote" | throw (IO.userError "missing quote")
+  for (q,r) in [(79,103),(80,105),(0,77),(0,0),(1,1),(1,2^112),(2^112,1)] do
+    let some plan := m.execute {args := [q,r]} | throw (IO.userError "no quote plan")
+    if r == 0 || r ≥ 2^112 || q ≥ 2^112 then
+      unless plan.result == .failure .empty do throw (IO.userError "accepted invalid input")
+    else
+      let eq := equation (.scalar "due") plan.updates
+      unless plan.result == .success 0 && eq.bases == [none] && eq.constraints.length == 2 do
+        throw (IO.userError "missing minimum bounds")
+      for y in [:91] do
+        let ok := eq.constraints.all fun (args,test) => test.eval {args := y :: args} == some 1
+        unless ok == (y == (q*r+99)/100) do throw (IO.userError s!"wrong minimum for {q} {r} {y}")
+  same (entry ++ domain ++ "{ " ++ rule ++ " }")
+    (entry ++ "{ require fits(uint112, q, r) && r > 0 invariant q * r <= WAD * due minimize due }")
+  for bad in ["invariant due * WAD >= q", "minimize due", "invariant due * WAD <= q minimize due",
+      "invariant due * WAD >= due + q minimize due", "invariant due * 0 >= q minimize due",
+      "invariant q * WAD >= r minimize q", "invariant due * r >= q minimize due",
+      "invariant due * WAD >= q minimize r", "invariant due * WAD >= q minimize missing"] do
+    reject (entry ++ "{ " ++ bad ++ " }")
+
 private def ratios : IO Unit := do
   let fields := "state assets, rate, shares, fee: Nat invariant 0 < assets
     invariant 0 < shares invariant rate <= 80 invariant rate <= 60 "
@@ -52,6 +77,16 @@ private def ratios : IO Unit := do
     external adjust(n: Nat) { assets = n rate = ? }
     external collect() { fee += 1 }
     external view read() = rate"
+  let natural := "invariant nondecreasing(rate * assets / shares) "
+  let positive := fields ++ "invariant 0 < rate "
+  same (positive ++ natural ++ actions.replace "rate = ?" "minimize rate")
+    (positive ++ rule ++ actions)
+  same (positive ++ "invariant nondecreasing(rate * assets / shares^2) " ++ actions)
+    (positive ++ rule.replace ", shares)" ", shares * shares)" ++ actions)
+  reject (fields ++ natural ++ actions)
+  for bad in ["rate * assets / rate", "rate * assets / shares^3", "rate * assets / 0",
+      "assets * shares / 1", "assets * rate / shares / shares"] do
+    reject (positive ++ "invariant nondecreasing(" ++ bad ++ ") " ++ actions)
   let source := "contract C { " ++ fields ++ rule
   let p ← readOk (Source.parse (bytes (source ++ actions ++ " }")))
   let factory ← readOk (Source.Factory.parse (bytes (source ++
@@ -87,6 +122,7 @@ private def ratios : IO Unit := do
   reject (fields ++ rule.replace "< 1" "<= 1" ++ actions)
 
 def main : IO Unit := do
+  minima
   ratios
   limits
   -- Direct transition calls keep argument checks even for discarded results.

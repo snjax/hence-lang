@@ -154,7 +154,7 @@ private def requirements (types : Catalog) (env : Bindings) (ts : Tokens) :
 
 /-- Keep the short-circuit order. A trailing error belongs to all terms
     in the conjunction, as in the Lean contract macro. -/
-private def requireChain (types : Catalog) (env : Bindings) :
+def requireChain (types : Catalog) (env : Bindings) :
     Nat → Tokens → Parsing (List Expr × Tokens)
   | 0, _ => throw "require exceeds 128 conditions"
   | fuel+1, ts => do
@@ -170,7 +170,14 @@ private def requireChain (types : Catalog) (env : Bindings) :
 
 def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
     Parsing (List Rule × Bindings × Nat × Tokens) := do
+  if let "minimize" :: name :: rest := ts then
+    if types.minimize && BinarySource.identifier name then
+      let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable Nat field"
+      return ([⟨[],.write (.scalar k) .unknown⟩],env,calls,rest)
   match ts with
+  | "invariant" :: more =>
+    let (rules,rest) ← Round.minimumP types env more
+    return (rules,env,calls,rest)
   | "let" :: x :: ":" :: ty :: "=" :: "call" :: target :: "." :: method :: more =>
     let k ← kind types ty
     unless k == .nat || k == .address || k == .bool do throw "expected a scalar call result"

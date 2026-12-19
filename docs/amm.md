@@ -8,38 +8,41 @@ In an exact-input swap the pool chooses how much to pay out. Rounding that amoun
 
 [Balancer's November 2025 postmortem](https://medium.com/balancer-protocol/nov-3-exploit-post-mortem-51dcbeb6b020) describes how the affected pools rounded down the scaled output before passing it to StableMath. Rounding the required payment up at the end could leave part of the payout unpriced. The [OpenZeppelin analysis](https://www.openzeppelin.com/news/understanding-the-balancer-v2-exploit) explains how low liquidity and changing ratios made the discrepancy significant.
 
+In the [V2 swap code](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/pool-utils/contracts/BaseGeneralPool.sol), `_swapGivenOut` calls `_upscale` before `_onSwapGivenOut` and `_downscaleUp` afterwards. The [scaling helper](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/solidity-utils/contracts/helpers/ScalingHelpers.sol) uses `mulDown`. The landing page condenses those calls and omits fees. Its example isolates the loss of precision in that first conversion.
+
 ### Where one unit goes
 
-Take an 18-decimal token and a fixed conversion rate of 1.0375. Use integer units throughout. Let `U = 10^18`, initial balance `B = 1000 * U`, payout `q = U + 79` and normalized balance `N(x) = floor(x * 10375 / 10000)`.
+Consider an 18-decimal token with a fixed rate **r = 1.0375**. Let **B** be the token balance and **q** the requested output, both in the smallest raw units. Write **N(B) = ⌊B · r⌋** for the integer balance used for pricing. The pool has 800 units and pays out 40.
 
-| Quantity | Normalized units |
-| --- | ---: |
-| Exact value of the payout | 1,037,500,000,000,000,081.9625 |
-| Standalone quote `N(q)` | 1,037,500,000,000,000,081 |
-| Balance change `N(B) - N(B - q)` | 1,037,500,000,000,000,082 |
-| Shortfall in the quote | 1 |
+| Calculation | Exact | Rounded down |
+| --- | ---: | ---: |
+| Balance before, N(800) | 830 | 830 |
+| Balance after, N(760) | 788.5 | 788 |
+| Payout alone, N(40) | 41.5 | 41 |
 
-The same conversion function appears on both sides. Integer rounding breaks additivity. A test with `U + 80` instead would pass, since the extra 80 units convert to exactly 83. The extra 79 units convert to 81.9625. The whole token converts exactly.
+The normalized balance falls by **830 − 788 = 42**. Pricing only 41 units leaves a gap. Try a payout of 80 instead. The scaled payout is exactly 83 and the two calculations agree. The example uses small numbers to expose the discrepancy. Adding a full token to the payout preserves the same fractional remainder at this rate.
 
 For any balance `B ≥ q` and nonnegative rate `r`, let `a = (B - q) * r` and `b = q * r`. The debit is `floor(a + b) - floor(a)`. Since the fractional part of `a` lies in `[0, 1)`, this debit is either `floor(b)` or `ceil(b)`. The smallest integer that always covers it is `ceil(b)`. A balance for which `B * r` is integral attains that upper bound.
 
 ### ExactOut in Hence
 
-[ExactOut.hence](../examples/auto/curves/ExactOut.hence) isolates this conversion. The contract stores the result in `owed` so a test can read it through `normalized()`. The rate uses four decimal places, so `rate = 10375` represents 1.0375. The input cap of `2^112 - 1` bounds the intermediate product. It does not limit the 18-decimal token to four decimals.
+[ExactOut.hence](../examples/auto/curves/ExactOut.hence) specifies the least normalized output that covers the requested raw transfer. `WAD = 10^18` is the fixed-point unit. The rate 1.0375 is represented by `1037500000000000000`. The harness stores the result so the test can read it through `normalized()`.
 
 ```hence
-external quote(rawOut: Nat, rate: Nat) {
-  require rawOut <= cap
-  require 0 < rate && rate <= cap
-  let exact = rawOut * rate
-  owed = ? {
-    exact <= owed * scale &&
-    owed * scale < exact + scale
-  }
+external quote(amountOut: Nat, rate: Nat)
+  where fits(uint112, amountOut, rate)
+     && rate > 0
+{
+  invariant scaledOut * WAD >= amountOut * rate
+  minimize scaledOut
 }
 ```
 
-The first inequality rules out undercharging. The second rules out charging a whole extra unit, including when the conversion is exact. Together they select a unique integer. The compiler is free to implement that relation with a division and a bias.
+The `where` clause limits each input to 112 bits and requires a positive rate. The `invariant` sets a lower bound without discarding a fraction. The `minimize` objective sets a strict upper bound. Write **T = amountOut × rate** and **z = scaledOut**. Lean checks both inequalities on every successful call.
+
+**T ≤ z · WAD < T + WAD**
+
+Equivalently, **z = ⌈T / WAD⌉**. The maximum excess is strictly less than one normalized unit. For 40 units out, the interval is **41.5 ≤ z < 42.5**. For 80 it is **83 ≤ z < 84**. In both cases exactly one integer fits.
 
 Run the following from the repository root with the [quickstart tools](index.md). Choose an unused package path.
 
@@ -50,13 +53,19 @@ bin/hence verify "$src" .work/ExactOut --engine auto
 python3 -B scripts/test_exact_out.py
 ```
 
-The checked build has 107 creation bytes and 94 runtime bytes. The [regression test](../scripts/test_exact_out.py) replaces the bias 9,999 with zero before the division, rebuilds the matching deployment bytes, and asks Lean to check the same specification. The correct implementation passes. The modified one fails the arithmetic proof. Add `--gas` to the test to check 16 calls on a local [Anvil installation](../bench/README.md), including exact conversions, boundary values and reverts.
+The checked build has 121 creation bytes and 108 runtime bytes. The [regression test](../scripts/test_exact_out.py) changes the rounding adjustment in the runtime and rebuilds the deployment around each variant. Add `--gas` to run 20 calls per variant on [Anvil](../bench/README.md), including boundary values, reads and reverts.
+
+| Adjustment before division | 40 out | 80 out | Certificate |
+| --- | ---: | ---: | --- |
+| WAD − 1 | 42 | 83 | Accepted |
+| 0 | 41 | 83 | Rejected for underpricing |
+| WAD | 42 | 84 | Rejected for overpricing |
 
 ### What a pool certificate would need
 
 The Lean certificate covers the conversion for the declared input domain. It does not cover the rate provider, StableMath, fees, settlement, or the full Balancer contracts. The balance argument above explains why this bound is useful.
 
-For a pool, let `D` denote the independently specified StableSwap invariant computed on actual reserves using a single consistent rate snapshot. With rates, curve parameters and share supply fixed, require each successful swap to satisfy
+For a [Balancer stable pool](https://docs.balancer.fi/concepts/explore-available-balancer-pools/stable-pool/stable-math.html), let `D` denote the independently specified StableSwap invariant computed on actual reserves using a single consistent rate snapshot. With rates, curve parameters and share supply fixed, require each successful swap to satisfy
 
 ```text
 D(reserves after settlement) ≥ D(reserves before settlement)

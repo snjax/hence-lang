@@ -109,13 +109,19 @@ private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs 
   fresh types base name
   let (ps,more) ← arguments (parameter types) ts
   let env ← parameters types base ps false
+  let (domain,more) ← match more with
+    | "where" :: ts => do
+      let (tests,rest) ← requireChain types env 128 ts
+      pure (tests.map (fun p => Rule.mk [] (.require p none)),rest)
+    | _ => pure ([],more)
   let b ← body types ps.length base env defs (mutability != .nonpayable) more
   let (ty,result) := match b.result with
     | some v => (v.kind.wire,v.expr)
     | none => (Ty.unit,Expr.lit 0)
   let sig : Signature := ⟨name,ps.map (·.kind.wire),ty,mutability⟩
   let rules := if transient then guardCalls b.rules else b.rules
-  return ((⟨sig,rules,result⟩,b.result.any (·.kind == .bytes32)),b.rest)
+  unless domain.length + rules.length ≤ 128 do throw "method exceeds 128 clauses"
+  return ((⟨sig,domain ++ rules,result⟩,b.result.any (·.kind == .bytes32)),b.rest)
 
 def methodTableP (types : Catalog) (transient : Bool) (base : Bindings) : Nat → List Transition → Tokens →
     Parsing (List (Method × Bool) × List Transition)

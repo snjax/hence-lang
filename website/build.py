@@ -78,7 +78,7 @@ def check_examples(docs):
         "index": ["auto/Allocation.hence"],
         "language": ["auto/Guardian.hence"],
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
-        "pool": ["auto/curves/ProductBand.hence"],
+        "pool": ["auto/curves/Join.hence", "auto/curves/ProductBand.hence"],
         "amm": ["auto/curves/ExactOut.hence"],
         "fixed": ["fixed/Collection.lean"],
         "network": ["fixed/PublishBatch.lean"],
@@ -94,18 +94,20 @@ def check_examples(docs):
                 raise ValueError(f"Update the example from {src} in {doc.file}")
 
 
-def join_example(docs):
-    source = (ROOT/"examples/auto/curves/Join.hence").read_text()
-    snippet = dedent(source[source.index("  invariant nondecreasing"):source.index("  external view")]).strip()
+def exact_out_example(docs):
+    source = (ROOT/"examples/auto/curves/ExactOut.hence").read_text()
+    snippet = dedent(source[source.index("  external quote"):source.index("  external view")]).strip()
     if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
-               for t in docs["docs/pool.md"].tokens):
-        raise ValueError("Update the example in docs/pool.md to match Join.hence")
-    return re.sub(r"(?m)^(?:<b>invariant</b>.*|  ratio\(.*|  y = <strong>\?</strong>)$",
+               for t in docs["docs/amm.md"].tokens):
+        raise ValueError("Update the example in docs/amm.md to match ExactOut.hence")
+    code = re.sub(r"(?m)^  <b>(?:invariant|minimize)</b>.*$",
                   lambda m: f"<mark>{m[0]}</mark>", highlight(snippet))
+    # Give narrow cards line breaks at argument and comparison boundaries.
+    return re.sub(r"(quote\(|fits\(|&gt;=)", r'\1<span class="wrap"></span>', code)
 
 
 def highlight(snippet):
-    code = re.sub(r"\b(external|view|uint256|Nat|bool|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
+    code = re.sub(r"\b(external|view|uint256|Nat|bool|where|minimize|nondecreasing|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
                   r"<b>\1</b>", escape(snippet))
     return code.replace("?", "<strong>?</strong>")
 
@@ -271,10 +273,10 @@ def build(out, base, repo, revision):
         (folder/"index.html").write_text(html)
 
     gas = checked_tables()
-    landing = fill((HERE/"home.html").read_text(), JOIN=join_example(docs),
+    landing = fill((HERE/"home.html").read_text(), EXACTOUT=exact_out_example(docs),
                    GAS=MD.render(gas["home"]), SAVING=gas["saving"])
     write("", "Hence — A declarative language for verified EVM contracts",
-          "Specify contract behavior in Hence and verify EVM bytecode in Lean. See how an AMM invariant sets the price of new LP shares and limits rounding error.",
+          "Specify contract behavior in Hence and verify EVM bytecode in Lean. Explore the Balancer V2 rounding error and a verified exact-output conversion.",
           landing, "home")
     for i, f in enumerate(order):
         d = docs[f]

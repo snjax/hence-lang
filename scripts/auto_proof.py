@@ -1339,6 +1339,19 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         # projects the final value of each field, including inferred fields.
         if hints.constrained:
             yield indent + "all_goals repeat' apply And.intro"
+            # For scaled inequalities, keep the divisor symbolic in the
+            # products while retaining its value as a linear hypothesis.
+            # Eliminating DIV by a large literal directly can exhaust omega.
+            scales = {}
+            for pc, (x, d) in hints.quotients.items():
+                if d.isdigit() and wide_coefficient(d):
+                    scales[d] = pc
+                    yield indent + f"all_goals have floor{pc} := Nat.div_mul_le_self {x} {d}"
+                    yield indent + f"all_goals have ceil{pc} := Nat.lt_mul_div_succ {x} (b := {d}) (by decide)"
+                    yield indent + f"all_goals rw [Nat.mul_add, Nat.mul_one, Nat.mul_comm {d}] at ceil{pc}"
+                    yield indent + f"all_goals try simp at floor{pc} ceil{pc}"
+            for d, pc in scales.items():
+                yield indent + f"all_goals generalize scale{pc} : {d} = unit{pc} at *"
             yield indent + "all_goals"
             yield indent + "  first"
             yield from solve()

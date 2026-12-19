@@ -54,6 +54,8 @@ structure Catalog where
   relations : List (String × String × String) := []
   formulas : List (String × Formula) := []
   endpoints : List (String × Interface × Dependency) := []
+  /-- Only method tables with a checked minimum constraint accept this objective. -/
+  minimize : Bool := false
 
 structure Value where
   kind : Kind
@@ -173,10 +175,15 @@ private def expression (types : Catalog) (env : Bindings) (prec : Nat) :
         let (v, ")" :: after) ← expression types env 1 fuel more | throw "expected )"
         pure (v,after)
       | base :: "^" :: exp :: more => do
-        let b ← literal base
-        let e ← literal exp
-        unless b < 2^80 && e ≤ 256 do throw "literal power out of range"
-        pure (⟨.nat,.lit (b^e),false⟩,more)
+        if let some v := env.lookup base then
+          unless exp == "2" do throw "only squares are supported for named values"
+          let x ← v.nat
+          pure (⟨.nat,.mul x x,false⟩,more)
+        else
+          let b ← literal base
+          let e ← literal exp
+          unless b < 2^80 && e ≤ 256 do throw "literal power out of range"
+          pure (⟨.nat,.lit (b^e),false⟩,more)
       | name :: "(" :: more => do
         let some f := types.formulas.lookup name | atom types env ts
         let (args,after) ← argumentsM (expression types env 1 fuel) ("(" :: more)

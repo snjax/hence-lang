@@ -10,51 +10,50 @@
       <small>Linux · Python 3.11+ · Lean 4 &nbsp; <a href="docs/#build-and-verify">Setup ↗</a></small>
     </div>
     <a class="figure" href="#amm">
-      <img src="assets/rounding.svg" alt="At 101 shares, only a reserve of 152 Y fits the allowed interval from 151.5 up to, but excluding, 152.5. A reserve of 151 dilutes LPs." width="520" height="336">
+      <img src="assets/rounding.svg" alt="For 40 units out at a rate of 1.0375, 42 is the only integer in the interval from 41.5 up to, but excluding, 42.5." width="520" height="336">
     </a>
   </section>
   <section id="amm" class="case">
     <div class="container">
-      <div class="kicker">Constant product AMM <span>/</span> Minting LP shares</div>
-      <h2>Both reserves grew. Each share got less.</h2>
-      <p>A pool holds 100 X and 150 Y across 100 shares. Alice brings 1 X (<code>dx</code>) for one new share (<code>m</code>). How much Y does she owe? To protect existing LPs, <strong>xy / s² must never decrease</strong>. As supply rises from <em>s</em> to <em>t</em>, the new reserve <em>Y</em> must keep that ratio at or above 1.5.</p>
-      <div class="equation">
-        <span>(x + dx) · Y / t² ≥ xy / s²</span>
-        <span>⟹ &nbsp; Y · (x + dx) · s² ≥ xy · t²</span>
-        <span>⟹ &nbsp; Y · unit ≥ target</span>
+      <div class="kicker">Balancer V2 <span>/</span> Exact-output swaps</div>
+      <h2>42 units debited. Only 41 priced.</h2>
+      <p>A trader requests 40 from a balance of 800, both in the token’s smallest unit. At a rate of 1.0375, here’s how the payout changes the normalized balance used by Balancer V2’s StableMath.</p>
+      <div class="equation" aria-label="Normalized balances rounded down">
+        <span>Before &nbsp; ⌊800 × 1.0375⌋ = 830</span>
+        <span>After &nbsp; ⌊760 × 1.0375⌋ = 788</span>
+        <span>Debit &nbsp; 830 − 788 = 42</span>
       </div>
       <div class="pair">
         <div class="sample">
-          <div class="file"><b>Solidity</b> <span>Mint calculation</span></div>
-          <pre><code><b>uint</b> t = s + m;
-<b>uint</b> target = x * y * t * t;
-<b>uint</b> unit = (x + dx) * s * s;
-<b>require</b>(target &lt;= cap * unit);
+          <div class="file"><b>Solidity</b> <span>Balancer V2, simplified</span></div>
+          <pre><code><b>uint</b> scaledOut =
+<mark>  amountOut.mulDown(rate);</mark>
 
-<b>uint</b> k = x * y;
-<mark>y = target / unit;</mark>
-x += dx;
-s = t;
-<b>require</b>(x * y &gt;= k);</code></pre>
-          <div class="result"><span>+1 Y → 151 Y</span><strong>xy / s² ≈ 1.495 ↓</strong></div>
+<b>uint</b> scaledIn = inGivenOut(
+  balances, scaledOut
+);
+
+<b>return</b> scaledIn.divUp(rateIn);</code></pre>
+          <div class="result"><span>40 × 1.0375 = 41.5</span><strong>41 priced</strong></div>
         </div>
         <div class="sample correct">
-          <div class="file"><b>Hence</b> <a href="docs/pool/#read-the-invariant">Read the invariant ↗</a></div>
-          <pre><code>@@JOIN@@</code></pre>
-          <div class="result"><span>+2 Y → 152 Y</span><strong>xy / s² ≈ 1.505 ↑</strong></div>
+          <div class="file"><b>Hence</b> <a href="docs/amm/#exactout-in-hence">Verified conversion ↗</a></div>
+          <pre><code>@@EXACTOUT@@</code></pre>
+          <div class="result"><span>41.5 ≤ scaledOut &lt; 42.5</span><strong>42 priced</strong></div>
         </div>
       </div>
       <div class="proof">
         <div>
-          <h3>The product check passes.</h3>
-          <p>Integer division rounds 151.5 down to 151. Alice adds just 1 Y and <em>xy</em> grows from 15,000 to 15,251. Each share still claims 1 X, but its claim on Y falls from 1.5 to 151/101. Rounding up fixes this calculation in Solidity.</p>
+          <h3>Rounding up came too late.</h3>
+          <p>Balancer rounded the payout down before pricing the swap. StableMath saw 41 units. Rounding the final payment up could still leave the trader paying for less than the pool gave up.</p>
         </div>
         <div>
-          <h3>Only 152 fits. Alice owes 2 Y.</h3>
-          <p>The <code>invariant</code> protects the ratio and limits rounding to less than one unit of Y. For Alice, <strong>151.5 ≤ Y &lt; 152.5</strong>. Hence computes <code>y = ?</code> from those bounds. Lean checks the bytecode for every allowed mint.</p>
-          <a href="docs/pool/#verify-the-bytecode" class="run"><code>python3 scripts/test_join.py</code> ↗</a>
+          <h3>Only 42 satisfies both rules.</h3>
+          <p>The <code>invariant</code> covers the full payout. <code>minimize</code> picks the smallest integer that does. Lean checks the conversion bytecode for every allowed input. Rates use <code>WAD = 10¹⁸</code>.</p>
+          <a href="docs/amm/#exactout-in-hence" class="run"><code>python3 scripts/test_exact_out.py</code> ↗</a>
         </div>
       </div>
+      <p class="pool-rule"><strong>Full swap invariant</strong> &nbsp; <i>D</i><sub>after</sub> ≥ <i>D</i><sub>before</sub> on settled balances at fixed rates, amplification and share supply. <a href="docs/amm/#what-a-pool-certificate-would-need">What remains to prove →</a></p>
       <div class="studies"><strong>Case studies</strong><p><a href="docs/amm/#balancer-v2">Balancer V2 and the missing fraction →</a> <a href="docs/amm/#pancakebunny">PancakeBunny and the extra LP tokens →</a></p></div>
     </div>
   </section>
