@@ -43,7 +43,7 @@ def SafeEntry (j : State) (f : Frame) (peers : Table) (localKeys : List Nat)
       (∀ s h, ¬Reenters k g s h) ∧ Suspended k g ∧
       (∀ p, Reached (start k g) p → Preserved f.owner localKeys slots j p.journal) ∧
       ∃ a, run k g = some a ∧ (a.exit.success = false → a.pending = k) ∧
-        Preserved f.owner localKeys slots j a.pending
+        a.pending.ledger.code = j.ledger.code ∧ Preserved f.owner localKeys slots j a.pending
 
 /-- Cover both ordinary client calls and independent entry into any
     installed peer. The latter cannot invoke or modify the client. -/
@@ -319,6 +319,67 @@ theorem sound (cert : valid client peers localKeys slots order = true) :
   obtain ⟨a,ran⟩ := net.receipt node
   obtain ⟨rollback,p,reach,same⟩ := finish net node ran
   exact ⟨(member ok node).2,(member ok node).1,fun _ _ => strict ok node,suspended ok node,stable,
-    a,ran,rollback,same ▸ stable p reach⟩
+    a,ran,rollback,same ▸ reach.images.trans node.images,same ▸ stable p reach⟩
+
+/-- The joint frame is relative to the initial deployment snapshot, even
+    after switching entry points or starting a fresh transaction. -/
+def Bound (root : Address) (localKeys : List Nat) (slots : Writes) (origin j : State) (_ : Unit) :=
+  j.ledger.code = origin.ledger.code ∧ Preserved root localKeys slots origin j
+
+def Entry (root : Address) (peers : Table) (f : Frame) :=
+  f.owner = f.codeAt ∧ (f.owner = root ∨ f.owner ∈ peers.map Prod.fst)
+
+def Transition (root : Address) (peers : Table) (localKeys : List Nat) (slots : Writes)
+    (j : State) (_ : Unit) (f : Frame) (a : Outcome) (_ : Unit) :=
+  SafeEntry j f peers (if f.owner = root then localKeys else keys slots f.owner) slots ∧
+  (a.exit.success = false → a.pending = j)
+
+def History (client : Bytes) (peers : Table) (localKeys : List Nat) (slots : Writes) :=
+  ∀ (root : Address) (origin : State) (calls : List Invocation),
+    origin.ledger.code root = client → precompile root = false → root ∉ peers.map Prod.fst →
+    root ∉ slots.map Prod.fst → Direct.Installed peers origin → (∀ i ∈ calls, Entry root peers i.frame) →
+    ∃ receipts final last, series calls origin = some (receipts,final) ∧
+      Explains (Bound root localKeys slots origin) (Transition root peers localKeys slots)
+        calls origin () receipts final last ∧ Bound root localKeys slots origin final last
+
+theorem Guarantee.history (cert : Guarantee client peers localKeys slots) :
+    History client peers localKeys slots := by
+  intro root origin calls img native distinct disjoint installed validCalls
+  refine explainSeries (allowed := Entry root peers) (fun h _ => h) ?_
+    ⟨rfl,fun _ _ _ => rfl,fun _ _ h => h⟩ validCalls
+  intro j z f bound entry
+  have loaded : Direct.Installed peers j := by
+    intro e mem
+    rw [bound.1, installed e mem]
+  have safe : SafeEntry j f peers (if f.owner = root then localKeys else keys slots f.owner) slots := by
+    have both := cert entry.1 loaded
+    unfold SafeEntry
+    intro k g node
+    split
+    · next eq =>
+      exact both.1 (by rw [← entry.1,eq,bound.1,img]) (by rw [← entry.1,eq]; exact native)
+        (eq.symm ▸ distinct) node
+    · next ne => exact both.2 (entry.2.resolve_left ne) node
+  obtain ⟨a,run,failed,code,frame⟩ := (safe .root).2.2.2.2.2
+  refine ⟨a,(),run,⟨safe,failed⟩,code.trans bound.1,?_⟩
+  suffices stable : ∀ addr k, ¬Allowed root localKeys slots addr k →
+      a.pending.ledger.state.current addr k = origin.ledger.state.current addr k from
+    ⟨stable,fun _ indep => indep _ _ stable⟩
+  intro addr key outside
+  refine (frame.1 addr key ?_).trans (bound.2.1 addr key outside)
+  by_cases eq : f.owner = root
+  · simpa [eq] using outside
+  have foreign : keys slots root = [] := by
+    have none : slots.lookup root = none := by
+      apply List.lookup_eq_none_iff.mpr
+      intro pair hp
+      simp only [bne_iff_ne]
+      intro eq
+      exact disjoint (List.mem_map.mpr ⟨pair,hp,by first | exact eq | exact eq.symm⟩)
+    simp [keys,none]
+  by_cases here : addr = root
+  · subst addr
+    simp [Allowed,Ne.symm eq,foreign]
+  by_cases own : addr = f.owner <;> simpa [Allowed,here,eq,own] using outside
 
 end FormalEVM.World.Execution.NetworkFrame

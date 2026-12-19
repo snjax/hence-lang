@@ -65,7 +65,8 @@ def attach(files, peers, writes, trust):
     _replace(files, "Expected.lean", "def Delivery : Prop :=", f"""
 def peerWrites : World.Execution.NetworkFrame.Writes := [{rows}]
 def Delivery : Prop :=
-  World.Execution.NetworkFrame.Guarantee pinnedRuntime peers {writes} peerWrites ∧""")
+  World.Execution.NetworkFrame.Guarantee pinnedRuntime peers {writes} peerWrites ∧
+  World.Execution.NetworkFrame.History pinnedRuntime peers {writes} peerWrites ∧""")
     files["Certificate.lean"] += f"""
 namespace FormalEVM.FixedRequest
 open World.Execution.NetworkFrame
@@ -77,13 +78,13 @@ end FormalEVM.FixedRequest
 """
     # Place the new conjunct outside the existing existential witnesses.
     _replace(files, "Request.lean", "theorem delivered : Delivery :=",
-             "theorem delivered : Delivery := by\n  refine ⟨FixedRequest.network, ?_⟩\n  exact")
+             "theorem delivered : Delivery := by\n  refine ⟨FixedRequest.network, FixedRequest.network.history, ?_⟩\n  exact")
     report = json.loads(files["assumptions.json"])
     report["network"] = {
         "peerWritableSlots": slots, "order": order,
         "entry": "non-precompile client at its own address, distinct from all installed peers",
         "guarantees": ["independent peer entry", "no external frame", "no active owner reentered",
-                       "suspended storage frozen", "joint prefix frame",
+                       "suspended storage frozen", "joint prefix frame", "joint invocation history",
                        "failed frame rolls back the entire journal"],
     }
     files["assumptions.json"] = json.dumps(report, indent=2, sort_keys=True)+"\n"

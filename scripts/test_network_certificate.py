@@ -71,7 +71,8 @@ def run(folder, anvil):
     report = json.loads((package / "assumptions.json").read_text())["network"]
     assert report["order"] == expected[1]
     assert report["peerWritableSlots"] == {"1024": [0], "512": [2]}
-    assert "FixedRequest.network" in (package / "Request.lean").read_text()
+    assert "joint invocation history" in report["guarantees"]
+    assert "FixedRequest.network.history" in (package / "Request.lean").read_text()
     if anvil:
         exercise(package)
     # Weakening the independently regenerated claim must fail, even if the
