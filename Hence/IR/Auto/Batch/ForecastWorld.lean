@@ -93,10 +93,10 @@ theorem linked (entries : FixedEntry.Checked c router headers rows)
       have img : j.ledger.code b.client = c := by simp [j,snapshot]
       refine run j (direct b q 0) rfl rfl ?_ img native ?_ ?_ ?_ (by change 0 + 1 ≤ 1024; decide)
       · simp [Surface.message,direct,j,snapshot,Nat.mod_eq_of_lt (tm q (by simp))]
-      · refine ⟨rfl,fun _ => rfl,fun _ => ⟨GatedBucket.rejectPC router,?_⟩⟩
-        change Gate.Installed (j.ledger.code b.client) _
+      · refine ⟨rfl,fun _ => rfl,fun _ => ?_⟩
+        change Gate.Screened (j.ledger.code b.client)
         rw [img]
-        exact GatedBucket.installed entries.router
+        exact (GatedBucket.installed entries.router).screened
       · apply Exact.fits
         simpa [Exact,project,j,snapshot,direct,st] using mat
       · intro t mem
