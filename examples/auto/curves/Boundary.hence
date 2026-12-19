@@ -1,5 +1,5 @@
 contract Boundary {
-  state x, y: Nat
+  state x, y: UInt
   const target = 5000000000000
   const cap = 2^112 - 1
   constructor() { x = 1000000 y = 5000000 }
@@ -9,7 +9,7 @@ contract Boundary {
   invariant target <= x * y
   invariant x * y < target + x
 
-  external increase(dx: Nat) {
+  external increase(dx: UInt) {
     require dx <= cap - x
     x += dx
     y = ?

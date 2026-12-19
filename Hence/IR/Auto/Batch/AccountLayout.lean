@@ -13,7 +13,7 @@ elab "account_columns " σ:ident : term => do
   unless isStructure env name do throwError "expected an account structure"
   let fields := getStructureFields env name
   unless fields.size == 2 || fields.size == 3 do
-    throwError "expected one Nat, one Nat[address] and optionally one Nat[address, address] field"
+    throwError "expected one UInt, one UInt[address] and optionally one UInt[address, address] field"
   withLocalDeclD `s type fun s => do
     let mut total := none
     let mut balances := none
@@ -24,17 +24,17 @@ elab "account_columns " σ:ident : term => do
       let value ← mkAppM proj #[s]
       let t ← inferType value
       if ← isDefEq t (mkConst ``Nat) then
-        if total.isSome then throwError "duplicate Nat field"
+        if total.isSome then throwError "duplicate UInt field"
         total := some (mkConst proj)
       else if ← isDefEq t (← mkArrow (mkConst ``Nat) (mkConst ``Nat)) then
-        if balances.isSome then throwError "duplicate Nat[address] field"
+        if balances.isSome then throwError "duplicate UInt[address] field"
         balances := some (mkConst proj)
       else if ← isDefEq t (← mkArrow n (← mkArrow n n)) then
-        if limits.isSome then throwError "duplicate Nat[address, address] field"
+        if limits.isSome then throwError "duplicate UInt[address, address] field"
         limits := some (mkConst proj)
-      else throwError "expected Nat, Nat[address] or Nat[address, address] at {field}"
-    let some x := total | throwError "missing Nat supply"
-    let some y := balances | throwError "missing Nat[address] field"
+      else throwError "expected UInt, UInt[address] or UInt[address, address] at {field}"
+    let some x := total | throwError "missing UInt supply"
+    let some y := balances | throwError "missing UInt[address] field"
     let z ← match limits with
       | some proj => pure proj
       | none => mkLambdaFVars #[s] (mkLambda `a .default n (mkLambda `b .default n (mkNatLit 0)))

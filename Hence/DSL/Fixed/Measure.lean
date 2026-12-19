@@ -12,12 +12,12 @@ private def compile (fields : List (String × Name)) (s : Lean.Expr) :
     let some proj := fields.lookup n | throwError "unknown field {n}"
     let value ← mkAppM proj #[s]
     unless ← isDefEq (← inferType value) (mkConst ``Nat) do
-      throwError "expected Nat at {n}"
+      throwError "expected UInt at {n}"
     return value
   | .lit n => return mkRawNatLit n
   | .add a b => do return mkNatAdd (← compile fields s a) (← compile fields s b)
   | .mul a b => do return mkNatMul (← compile fields s a) (← compile fields s b)
-  | _ => throwError "expected a total expression using Nat fields, literals, + and *"
+  | _ => throwError "expected a total expression using UInt fields, literals, + and *"
 
 elab "fixed_measure " σ:ident " from " q:str : term => do
   let type ← Term.elabType σ

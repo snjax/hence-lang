@@ -1,17 +1,17 @@
 contract Warehouse {
-  state dock, shelf, recovery: Nat
+  state dock, shelf, recovery: UInt
   constructor() { dock = 60 shelf = 40 }
   invariant dock + shelf + recovery == 100
 
-  transition move(src: storage Nat, dst: storage Nat, n: Nat) {
+  transition move(src: storage UInt, dst: storage UInt, n: UInt) {
     require n <= src
     src -= n
     dst += n
   }
 
-  external stock(q: Nat) = move(dock, shelf, q)
-  external restock(q: Nat) = move(recovery, shelf, q)
-  external refund(q: Nat) {
+  external stock(q: UInt) = move(dock, shelf, q)
+  external restock(q: UInt) = move(recovery, shelf, q)
+  external refund(q: UInt) {
     require shelf >= q
     shelf -= q
     recovery += q

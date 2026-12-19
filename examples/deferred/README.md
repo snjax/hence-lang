@@ -3,14 +3,14 @@
 Compare [Sum](Sum.hence) to [CheckedSum](../cells/CheckedSum.hence). In the first, the whole operation is written like this.
 
 ```text
-external update(y: Nat) {
+external update(y: UInt) {
   let n = total + y
   total = n
   return n
 }
 ```
 
-In both contracts, `total` is initially zero. Its current value and input are represented in `uint256`. The sum is calculated above `Nat`. If it doesn’t fit in the ABI response, no variant will change the final state. There's a different moment of rejection.
+In both contracts, `total` is initially zero. Its current value and input are represented in `uint256`. The sum is calculated above `UInt`. If it doesn’t fit in the ABI response, no variant will change the final state. There's a different moment of rejection.
 
 * `CheckedSum` contains `require n <= 2^256 - 1`. When overflowing, the method will end with an empty `REVERT` before you even try to write.
 * In `Sum`, when recording is prohibited, the frame stops with an exception. In a normal call, the code temporarily records the younger word, then reverts when overflowing. There is no external code call between recording and revert. Neither the result of the overflow nor the change in the log are saved.

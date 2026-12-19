@@ -18,6 +18,7 @@
   "specification": [
     "World/Wire",
     "DSL/Core",
+    "DSL/UInt",
     "DSL/Semantics",
     "DSL/Source",
     "DSL/Syntax",
@@ -49,6 +50,7 @@
     "DSL/Fixed/CheckedMath",
     "DSL/Fixed/Conserve",
     "DSL/Fixed/Declarations",
+    "DSL/Fixed/Domain",
     "DSL/Fixed/Syntax",
     "DSL/Fixed/Protocol",
     "DSL/Fixed/Transfer",

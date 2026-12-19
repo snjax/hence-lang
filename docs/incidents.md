@@ -12,14 +12,14 @@ Suppose 100 units of collateral secure 80 of debt. A donation of 21 conserves ev
 invariant collateral + reserves == 100
 invariant collateral == debt + headroom
 
-external donate(amount: Nat) {
+external donate(amount: UInt) {
   headroom -= amount
   collateral = ?
   reserves = ?
 }
 ```
 
-The second equation does the extra work. In [Solvency.hence](../examples/auto/incidents/Solvency.hence), `headroom` is a `Nat`. No value can satisfy `79 == 80 + headroom`. Donating 21 reverts. Donating 20 succeeds and leaves exactly 80 backing the loan. The compiler derives the reserve balance without a separate storage slot.
+The second equation does the extra work. In [Solvency.hence](../examples/auto/incidents/Solvency.hence), `headroom` is a `UInt`. No value can satisfy `79 == 80 + headroom`. Donating 21 reverts. Donating 20 succeeds and leaves exactly 80 backing the loan. The compiler derives the reserve balance without a separate storage slot.
 
 This example uses one position and a fixed valuation. A lending market also needs risk weights, prices and separate rules for liquidation.
 
@@ -30,7 +30,7 @@ This example uses one position and a fixed valuation. A lending market also need
 Take a market with 1,000 units of assets and just two share units. Withdrawing 999 costs exactly **1.998 shares**. Rounding down burns one share worth 500. The user receives 499 more than that share covers.
 
 ```hence
-external quote(amount: Nat, assets: Nat, shares: Nat)
+external quote(amount: UInt, assets: UInt, shares: UInt)
   where fits(uint112, amount, assets, shares)
      && shares > 0 && amount <= assets
 {
@@ -50,11 +50,11 @@ This proves the quote for the supplied totals. A vault must read authoritative t
 ```hence
 invariant votes <= snapshot
 
-external deposit(amount: Nat) where amount <= (2^256 - 1) - live {
+external deposit(amount: UInt) where amount <= (2^256 - 1) - live {
   live += amount
 }
 
-external withdraw(amount: Nat) { live -= amount }
+external withdraw(amount: UInt) { live -= amount }
 external vote() { votes = snapshot }
 ```
 
@@ -69,7 +69,7 @@ This models one voter and one proposal with a fixed checkpoint. A DAO must estab
 ```hence
 invariant unspent + first + second == 10
 
-external exercise(a: Nat, b: Nat) {
+external exercise(a: UInt, b: UInt) {
   unspent -= a
   unspent -= b
   first += a

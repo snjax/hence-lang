@@ -5,7 +5,7 @@ open Source
 
 private def paramText (p : Param) : String :=
   let ty := match p.kind with
-    | .nat => "Nat"
+    | .nat => "UInt"
     | .address => "address"
     | .bool => "bool"
     | .entity n => n

@@ -9,7 +9,7 @@ def assignment(data):
     inputs = ctor["inputs"]
     writes = list(rules(ctor["body"]))
     if inputs not in (["uint"], ["address"]) or len(writes) != 1:
-        raise ValueError("expected a constructor assigning its single Nat or address parameter")
+        raise ValueError("expected a constructor assigning its single UInt or address parameter")
     op, name, arg = writes[0]
     fields = "addresses" if inputs == ["address"] else "scalars"
     if op != "assign" or arg != ("arg", 0) or name not in data["ast"]["contract"][fields]:

@@ -1,4 +1,4 @@
 contract LimitsView {
-  external view remaining(amount: Nat) via Limits certified
+  external view remaining(amount: UInt) via Limits certified
   external view available() via Limits certified
 }

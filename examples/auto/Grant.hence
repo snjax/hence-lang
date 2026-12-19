@@ -1,5 +1,5 @@
 contract Grant {
-  entity Wallet(owner: address) { points: Nat }
+  entity Wallet(owner: address) { points: UInt }
   invariant sum(Wallet.points) = 100
   constructor(first: address, second: address) {
     require first != second

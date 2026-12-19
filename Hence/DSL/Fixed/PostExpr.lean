@@ -21,7 +21,7 @@ private def Scope.project (ctx : Scope) (s : Lean.Expr) (field : String) : MetaM
   let some proj := ctx.fields.lookup field | throwError "unknown field {field}"
   let value ← mkAppM proj #[s]
   unless ← isDefEq (← inferType value) (mkConst ``Nat) do
-    throwError "expected Nat at {field}"
+    throwError "expected UInt at {field}"
   return value
 
 private def Scope.value (ctx : Scope) : DSL.Expr → MetaM Lean.Expr
@@ -44,7 +44,7 @@ private def Scope.value (ctx : Scope) : DSL.Expr → MetaM Lean.Expr
   | .div a b => do
     if ctx.sends then throwError "division is only available in postconditions"
     return mkApp2 (mkConst ``Nat.div) (← ctx.value a) (← ctx.value b)
-  | _ => throwError "expected a Nat field, result.field, decimal literal, +, -, * or /"
+  | _ => throwError "expected a UInt field, result.field, decimal literal, +, -, * or /"
 
 -- Assertions use unbounded Nat. Every subtraction and
 -- division must be defined on a successful transition, including operands

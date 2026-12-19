@@ -3,7 +3,7 @@
 [OpenToken.hence](OpenToken.hence) specifies the entire contract in a single file. In the header, `implements TokenABI` checks the interface of nine methods and specifies the types of events and errors. Public methods are labeled `external`. Internal `transition move` describes the common transition for `transfer` and `transferFrom`.
 
 ```lean
-transition move(src: Account, dst: Account, value: Nat) {
+transition move(src: Account, dst: Account, value: UInt) {
   require dst != zero else ERC20InvalidReceiver(dst)
   let available = src.balance
   require available >= value else ERC20InsufficientBalance(src, available, value)

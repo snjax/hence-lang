@@ -19,7 +19,7 @@ interface Asset {
 }
 
 contract Collection (s, msg) {
-  state token, last : Nat
+  state token, last : UInt
   invariant s.token < 2^160
   constructor(asset : address) => return {token := asset}
   view stored() : uint256 => s.last
@@ -58,7 +58,28 @@ view left(a : uint256) : uint256 => do
 
 `--post` checks every subtraction and division on successful calls. `--sends` checks subtraction in every argument of every listed transfer. Division is unavailable in `--sends`. A proof of `token.transfer(msg.sender, total - result.total)` also proves that the total did not increase.
 
-The Fixed syntax checks direct arithmetic and rejects local helpers that hide raw operators. Imported Lean definitions and handwritten Lean specifications outside this syntax retain Lean's own semantics, including `(3 - 5 : Nat) = 0` and `(3 / 0 : Nat) = 0`. Review those definitions separately.
+## Importing Lean helpers
+
+Fixed uses `UInt` for state and internal amounts. A wire argument or return value still uses its ABI type, such as `uint256`. The generated Lean record represents each amount with `Nat`. In ordinary Lean, `(3 - 5 : Nat) = 0` and `(3 / 0 : Nat) = 0`. Fixed checks the elaborated expressions before accepting those definitions as contract code.
+
+For an operation that can fail, use `checked` in the contract or return an `Option Nat` from a helper. When an operation is always defined, supply a proof in the library.
+
+```lean
+import Hence.DSL.Fixed.Contract
+
+def debit (balance amount : Nat) : Option Nat :=
+  Hence.DSL.Checked.sub balance amount
+
+def half (amount : Nat) : Nat :=
+  Hence.DSL.UInt.divFloor amount 2 (by decide)
+
+def rebate (paid fee : Nat) (h : fee ≤ paid) : Nat :=
+  Hence.DSL.UInt.subExact paid fee h
+```
+
+`UInt.remainder` also requires a positive divisor. A proof has no runtime representation. A checked debit can fail, so bind its result with `let rest ← debit s.balance amount` in a `do` block.
+
+Fixed follows dependencies through transparent definitions, abbreviations and imported modules. A helper that contains raw subtraction, division or remainder is rejected even when its caller passes safe inputs. Move the operation into the invariant or use one of the forms above. Opaque helpers and unsupported axioms are rejected. The compiler also checks expanded `init`, `methods` and state predicates during replay. Acceptance at this boundary does not guarantee that the compiler can synthesize bytecode for every Lean definition.
 
 ## Build the example
 

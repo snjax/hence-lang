@@ -1,5 +1,5 @@
 contract FeeBand {
-  state x, y: Nat
+  state x, y: UInt
   const scale = 1000
   const fee = 3
   const net = scale - fee
@@ -10,7 +10,7 @@ contract FeeBand {
   invariant x <= cap
   invariant y <= cap
 
-  transition sell(a: storage Nat, b: storage Nat, amount: Nat) {
+  transition sell(a: storage UInt, b: storage UInt, amount: UInt) {
     require amount <= cap - a
     let k = a * b * scale
     let width = a * scale + amount * net
@@ -18,8 +18,8 @@ contract FeeBand {
     b = ? { k <= width * b && width * b < k + width }
   }
 
-  external sellX(amount: Nat) { sell(x, y, amount) }
-  external sellY(amount: Nat) { sell(y, x, amount) }
+  external sellX(amount: UInt) { sell(x, y, amount) }
+  external sellY(amount: UInt) { sell(y, x, amount) }
   external view reserveX() = x
   external view reserveY() = y
 }

@@ -17,8 +17,8 @@ MANAGED = """import Hence.DSL.Fixed.Balances
 open Hence DSL.Fixed DSL.Fixed.Concise
 contract Managed (s, msg) {
   state manager : address
-  state units : Nat[address]
-  state supply : Nat
+  state units : UInt[address]
+  state supply : UInt
   invariant sumsTo s.units s.supply
   event Granted(indexed address, indexed address, uint256, uint256)
   event Transfer(indexed address, indexed address, uint256)
@@ -45,7 +45,7 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Quotas (s, msg) {
   state manager : address
-  state limits : Nat[address]
+  state limits : UInt[address]
   event Changed(indexed address, indexed address, uint256, uint256)
   constructor() => return {manager := msg.sender}
   view remaining(owner : address) : uint256 => s.limits owner
@@ -60,7 +60,7 @@ contract Quotas (s, msg) {
 
 def variant():
     return (SOURCE.read_text().replace("contract Shares", "contract Issuance")
-            .replace("state total : Nat", "state base, total : Nat")
+            .replace("state total : UInt", "state base, total : UInt")
             .replace("invariant sumsTo s.balance s.total",
                      "invariant sumsTo s.balance (s.base + s.total)\n  event Minted(indexed address, uint256)")
             .replace("joinPool(n : uint256) =>", "grant(n : uint256) : bool =>")

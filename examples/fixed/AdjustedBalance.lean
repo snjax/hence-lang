@@ -4,7 +4,7 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract AdjustedBalance (s, msg) {
   state token : address
-  state cached : Nat
+  state cached : UInt
   constructor(asset : address) => return {token := asset}
   view adjusted(owner : address, n : uint256) : uint256 => do
     require (0 < n)

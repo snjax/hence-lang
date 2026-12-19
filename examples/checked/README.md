@@ -4,17 +4,17 @@ Use `external checked` when an intermediate outside the unsigned 256-bit range m
 
 ```text
 contract Split {
-  external checked portion(quantity: Nat, basisPoints: Nat) = quantity * basisPoints / 10000
+  external checked portion(quantity: UInt, basisPoints: UInt) = quantity * basisPoints / 10000
 }
 ```
 
-This profile accepts one pure method with 1–16 distinct `Nat` arguments, decimal word literals, parentheses and the four binary operators. Arithmetic uses naturals with a check at **each** operator. Addition and multiplication can exceed the word bound. Subtraction requires a nonnegative difference. Division requires a positive denominator and rounds down. A failed check reverts with empty data. For example, multiplying the largest word by two in `portion` fails even though the quotient would fit.
+This profile accepts one pure method with 1–16 distinct `UInt` arguments, decimal word literals, parentheses and the four binary operators. Arithmetic uses naturals with a check at **each** operator. Addition and multiplication can exceed the word bound. Subtraction requires a nonnegative difference. Division requires a positive denominator and rounds down. A failed check reverts with empty data. For example, multiplying the largest word by two in `portion` fails even though the quotient would fit.
 
 A method can name intermediate values. The same syntax works inside a bounded iteration and in the internal ThreePool fee rule.
 
 ```text
 contract Split {
-  external checked portion(quantity: Nat, basisPoints: Nat) {
+  external checked portion(quantity: UInt, basisPoints: UInt) {
     let numerator = quantity * basisPoints
     let scale = 100 * 100
     return numerator / scale

@@ -2,10 +2,10 @@ contract Treasury {
   state admin: address
   state vault: address
   state founder: address
-  state funds: Nat
-  state rate: Nat
+  state funds: UInt
+  state rate: UInt
 
-  constructor(initial: address, amount: Nat, recipient: address) {
+  constructor(initial: address, amount: UInt, recipient: address) {
     admin = initial
     vault = recipient
     founder = msg.sender

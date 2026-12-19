@@ -8,7 +8,7 @@ abbrev Value := Ty × Expr
 abbrev Bindings := List (String × Value)
 
 private def push (word : List Char) (ts : Tokens) : Tokens :=
-  if word.isEmpty then ts else String.ofList word.reverse :: ts
+  if word.isEmpty then ts else BinarySource.keyword (String.ofList word.reverse) :: ts
 
 /-- The executable grammar consumes the actual bytes, including whitespace.
     Quoted strings deliberately have no escape syntax. -/
@@ -105,8 +105,8 @@ private def params (env : Bindings) (i : Nat) : Tokens → Except String (Bindin
     fresh env x
     let ty ← match t with
       | "Account" => pure Ty.address
-      | "Nat" => pure Ty.uint
-      | _ => throw "expected Account or Nat"
+      | "UInt" => pure Ty.uint
+      | _ => throw "expected Account or UInt"
     let arg := (x, ty, Expr.arg i)
     if sep == ")" then return ([arg], ts)
     unless sep == "," do throw "expected , or ) after parameter"

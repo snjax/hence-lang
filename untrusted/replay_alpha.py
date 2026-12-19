@@ -47,6 +47,7 @@ def replay(tmp):
     obj[code.name] = hashlib.sha256(code.read_bytes()).hexdigest()
     manifest.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n")
     hence("verify", "examples/auto/Claim.hence", changed, "--engine", "auto", reject=True)
+    subprocess.run([sys.executable, "-B", "scripts/test_uint_imports.py"], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import Hence.DSL.Fixed.Send
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract SelectivePay (s, msg) {
-  state token, last : Nat
+  state token, last : UInt
   invariant s.token < 2^160
   constructor(asset : address) => return {token := asset}
   view stored() : uint256 => s.last

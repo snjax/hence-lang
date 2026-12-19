@@ -1,6 +1,6 @@
 contract OpenToken implements TokenABI {
-  entity Account(owner: address) { balance: Nat }
-  relation limit(Account, Account): Nat
+  entity Account(owner: address) { balance: UInt }
+  relation limit(Account, Account): UInt
 
   const supply = 10^24
   const unlimited = 2^256 - 1
@@ -20,7 +20,7 @@ contract OpenToken implements TokenABI {
   external view balanceOf(account: Account) = account.balance
   external view allowance(owner: Account, spender: Account) = limit(owner, spender)
 
-  transition move(src: Account, dst: Account, value: Nat) {
+  transition move(src: Account, dst: Account, value: UInt) {
     require dst != zero else ERC20InvalidReceiver(dst)
     let available = src.balance
     require available >= value else ERC20InsufficientBalance(src, available, value)
@@ -29,14 +29,14 @@ contract OpenToken implements TokenABI {
     emit Transfer(src, dst, value)
   }
 
-  external transfer(to: Account, value: Nat) {
+  external transfer(to: Account, value: UInt) {
     let src = Account(msg.sender)
     require src != zero else ERC20InvalidSender(src)
     move(src, to, value)
     return true
   }
 
-  external approve(spender: Account, value: Nat) {
+  external approve(spender: Account, value: UInt) {
     let owner = Account(msg.sender)
     require owner != zero else ERC20InvalidApprover(owner)
     require spender != zero else ERC20InvalidSpender(spender)
@@ -45,7 +45,7 @@ contract OpenToken implements TokenABI {
     return true
   }
 
-  external transferFrom(owner: Account, to: Account, value: Nat) {
+  external transferFrom(owner: Account, to: Account, value: UInt) {
     let spender = Account(msg.sender)
     let allowed = limit(owner, spender)
     require allowed >= value else ERC20InsufficientAllowance(spender, allowed, value)

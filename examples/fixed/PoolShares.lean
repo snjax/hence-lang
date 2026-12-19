@@ -11,19 +11,19 @@ interface Asset {
 
 contract PoolShares (s, msg) {
   state coinX, coinY : address
-  state supply : Nat
-  state shares : Nat[address]
+  state supply : UInt
+  state shares : UInt[address]
   invariant sumsTo s.shares s.supply
 
   constructor(token : address, other : address) => do
     require (token ≠ other)
     return { coinX := token, coinY := other }
 
-  internal price(first, reserve, received) : Nat => do
+  internal price(first, reserve, received) : UInt => do
     let net ← checked (received * 997)
     let dy ← checkedMax (dy ≤ reserve ∧ (first * 1000 + net) * (reserve - dy) ≥ first * 1000 * reserve)
     return dy
-  internal quote(input, output, n) : Nat => do
+  internal quote(input, output, n) : UInt => do
     let first ← readFrom input Asset.balanceOf(msg.self)
     require (0 < first)
     let reserve ← readFrom output Asset.balanceOf(msg.self)

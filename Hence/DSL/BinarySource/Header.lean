@@ -1,8 +1,12 @@
 /- Shared pure lexer and contract header. No protocol state or ABI imports. -/
 namespace Hence.DSL.BinarySource
 
+/-- Normalize the legacy reserved type keyword. Only called on unquoted
+    words, never on string contents, substrings or the original source bytes. -/
+def keyword (s : String) : String := if s == "Nat" then "UInt" else s
+
 private def push (word : List Char) (ts : List String) : List String :=
-  if word.isEmpty then ts else String.ofList word.reverse :: ts
+  if word.isEmpty then ts else keyword (String.ofList word.reverse) :: ts
 
 private def lex : List Nat → List Char → List String → Except String (List String)
   | [], word, ts => .ok (push word ts).reverse
@@ -22,7 +26,7 @@ def identifier (s : String) : Bool :=
   match s.toList with
   | [] => false
   | c :: rest => (c.isAlpha || c == '_') && rest.all (fun t => t.isAlphanum || t == '_') &&
-    !["contract", "external", "pure", "Nat"].contains s
+    !["contract", "external", "pure", "UInt", "Nat"].contains s
 
 def header (raw : List Nat) : Except String (String × List String) := do
   unless raw.length ≤ 4096 do throw "contract exceeds 4096 bytes"

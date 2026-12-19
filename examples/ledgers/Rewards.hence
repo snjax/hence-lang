@@ -1,11 +1,11 @@
 contract Rewards {
-  entity Provider(owner: address) { units: Nat }
-  relation limit(Provider, Provider): Nat
-  state shares: Nat
+  entity Provider(owner: address) { units: UInt }
+  relation limit(Provider, Provider): UInt
+  state shares: UInt
   invariant sum(Provider.units) = shares
 
-  event Transfer(indexed address, indexed address, Nat)
-  event Approval(indexed address, indexed address, Nat)
+  event Transfer(indexed address, indexed address, UInt)
+  event Approval(indexed address, indexed address, UInt)
 
   constructor() {
     let creator = Provider(msg.sender)
@@ -16,13 +16,13 @@ contract Rewards {
   external view net(a: Provider, b: Provider) = 3 * a.units + b.units - (a.units + 2 * a.units) / 10
   external view carry(a: Provider, b: Provider) = a.units + a.units + b.units - 2 * a.units
 
-  transition move(src: Provider, dst: Provider, amount: Nat) {
+  transition move(src: Provider, dst: Provider, amount: UInt) {
     require amount <= src.units
     src.units = ?
     dst.units += amount
   }
 
-  external pay(to: Provider, amount: Nat) {
+  external pay(to: Provider, amount: UInt) {
     let sender = Provider(msg.sender)
     move(sender, to, amount)
     emit Transfer(sender, to, amount)

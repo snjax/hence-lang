@@ -3,8 +3,8 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Credits (s, msg) {
   state issuer : address
-  state supply : Nat
-  state balances : Nat[address]
+  state supply : UInt
+  state balances : UInt[address]
   invariant sumsTo s.balances s.supply
   event Burn(indexed address, uint256)
   event Issue(indexed address, uint256)

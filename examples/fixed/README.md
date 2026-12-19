@@ -183,7 +183,7 @@ The last command uses Anvil from `python3 bench/toolchain.py`. It verifies retur
 
 ## Balances by address
 
-In [Shares.lean](Shares.lean), the default `balance : Nat[address]` field is zero for each address. `invariant sumsTo s.balance s.total` covers all balance sheets. The author does not need to keep a list of participants. The value of `msg.sender` is taken from the current call frame. ABI of the `send(address,uint256)` method contains only the recipient and the amount.
+In [Shares.lean](Shares.lean), the default `balance : UInt[address]` field is zero for each address. `invariant sumsTo s.balance s.total` covers all balance sheets. The author does not need to keep a list of participants. The value of `msg.sender` is taken from the current call frame. ABI of the `send(address,uint256)` method contains only the recipient and the amount.
 
 ```lean
 external send(dst : address, n : uint256) =>
@@ -204,7 +204,7 @@ python3 scripts/hence.py build examples/fixed/Shares.lean .work/SharesFixed --en
 python3 scripts/hence.py verify examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
 ```
 
-The `accounts` profile supports exactly one `Nat` field and one `Nat[address]` field. Their names and order are arbitrary. The total amount is slot 1, the balance is slot `2 + address`. Verification covers zero initialization, ABI, and saving the sum in any finite direct call history after successful deployment off-precompilate addresses, including reverts and any gas reserve. The obligation to retain the amount is valid even if the invariant is missed. The additional invariant compiler must be removed from this property, otherwise the build will end in error.
+The `accounts` profile supports exactly one `UInt` field and one `UInt[address]` field. Their names and order are arbitrary. The total amount is slot 1, the balance is slot `2 + address`. Verification covers zero initialization, ABI, and saving the sum in any finite direct call history after successful deployment off-precompilate addresses, including reverts and any gas reserve. The obligation to retain the amount is valid even if the invariant is missed. The additional invariant compiler must be removed from this property, otherwise the build will end in error.
 
 `Expected.lean` shows the original description, specific bytes and test conditions, `Certificate.lean` shows the proof, and `Request.lean` shows the final theorem `delivered` with the invariant of the original contract. External calls and release restrictions are not yet supported. In an example, any address can call `joinPool` and issue shares.
 
@@ -224,8 +224,8 @@ In one update, one event is allowed. Arguments can be taken from the inputs of t
 In [Points.lean](Points.lean), the person who created the contract gets all the output. When deployed through the factory, that's the address of the factory. Importing `Hence.DSL.Fixed.Balances` gives the `singleBalance` and invariant `sumsTo` function.
 
 ```lean
-state supply : Nat
-state balances : Nat[address]
+state supply : UInt
+state balances : UInt[address]
 invariant sumsTo s.balances s.supply
 
 constructor(initial : uint256) =>
@@ -250,7 +250,7 @@ The compiler searches for the only suitable `sumsTo` condition in invariants, in
 
 Two unknowns in the same amount, competing invariants and assigning an absolute value instead of changing it, make an error. The verification of the conservation of the amount remains in the certificate. When executed, EVM does not go over the bills.
 
-For ordinary `Nat` fields, the equation of sums is appropriate. For example, reservations in [Budget.lean](Budget.lean) can be written shorter.
+For ordinary `UInt` fields, the equation of sums is appropriate. For example, reservations in [Budget.lean](Budget.lean) can be written shorter.
 
 ```lean
 invariant s.available + s.reserved + s.paid = s.total
@@ -262,9 +262,9 @@ external reserve(n : uint256) : bool => do
 
 Here the compiler outputs `reserved += n`. If the fields are on different sides of equality, the signs are the same. For example, `s.issued = s.free + s.locked` of `free -= n, issued = ?` follows `issued -= n`. The computed record undergoes the same boundary checks as the explicit one. The bytecode of both options is the same.
 
-In equality, fields and numerical constants can be added. An unknown field must occur once, and exactly one other term must change through `+=` or `-=`. According to the difference `Nat`, it is not always possible to restore operands, so the compiler does not use such equality for output.
+In equality, fields and numerical constants can be added. An unknown field must occur once, and exactly one other term must change through `+=` or `-=`. According to the difference `UInt`, it is not always possible to restore operands, so the compiler does not use such equality for output.
 
-`Points` provides `totalSupply`, `balanceOf` and `transfer`. A successful translation returns `true` and publishes `Transfer`. Even when translating, you need a balance. [Token.lean](Token.lean) adds a table of `Nat[address, address]` allowances with zero initial values and methods `allowance`, `approve`, `transferFrom`. The `approve` call replaces the limit and publishes `Approval`. Translation by allowance reduces the limit, except for the maximum `uint256` (`unless max`).
+`Points` provides `totalSupply`, `balanceOf` and `transfer`. A successful translation returns `true` and publishes `Transfer`. Even when translating, you need a balance. [Token.lean](Token.lean) adds a table of `UInt[address, address]` allowances with zero initial values and methods `allowance`, `approve`, `transferFrom`. The `approve` call replaces the limit and publishes `Approval`. Translation by allowance reduces the limit, except for the maximum `uint256` (`unless max`).
 
 ```sh
 python3 -B scripts/hence.py build examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
@@ -323,7 +323,7 @@ import Hence.DSL.Fixed.Contract
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Count (s, _msg) {
-  state total : Nat
+  state total : UInt
   view count() : uint256 => s.total
   external increase(n : uint256) => update s { total += n }
 }
@@ -337,7 +337,7 @@ To calculate the intermediate value with overflow check, import `Hence.DSL.Fixed
 
 [Buckets.lean](Buckets.lean) has a constructor, an invariant and an indexed event. Each string of `invariant` adds another requirement. `event Updated(indexed address, uint256)` has an `Updated(address,uint256)` signature, the first argument falls into the journal topic. `view available() : uint256 => s.left` is enough to read the field.
 
-[macro](../../Hence/DSL/Fixed/Contract.lean) is disclosed in the same definitions of `State`, `init`, `methods`, `events`, and `invariant` that can be written explicitly. In the [Settings](Settings.lean) expanded record, the default zero field is declared as `low : Nat := 0`. Lean will reject the field pass without the default value. The order of the fields determines the slots numbers. Outside the record, all slots must be zero after creation.
+[macro](../../Hence/DSL/Fixed/Contract.lean) is disclosed in the same definitions of `State`, `init`, `methods`, `events`, and `invariant` that can be written explicitly. In the [Settings](Settings.lean) expanded record, the default zero field is declared as `low : Nat := 0` in Lean. Lean will reject the field pass without the default value. The order of the fields determines the slots numbers. Outside the record, all slots must be zero after creation.
 
 In [Settings](Settings.lean), the constructor sets `low = 0`, and the upper limit is derived from the argument. Autoprover must install invariant after creation and after each successful transition. Removing `n ≤ s.high` from `setFloor` breaks the proof. Invariant itself does not add instructions to EVM. The condition `require` is part of the executable logic. Without an announcement, `invariant` remains a state presumption check and ABI.
 
@@ -379,7 +379,7 @@ The compiler outputs the `balanceOf(address)` signature from the request. The ca
 
 The `prove` command above checks the property of the model itself. To transfer the property to the call history through `prove --package`, assemble a separate package from `build --guarded`. It also blocks `asset()`. An example with two external calls is found in [SelectivePay](SelectivePay.lean). See [choice of defense](../../docs/reentrancy.md#locks-and-exceptions) for details.
 
-In `view`, you can perform several requests in a row. The address of each contract is taken from the state field. An `state token : address` is enough for him. If the field is of type `Nat`, its width must be guaranteed by invariant. You can send `msg.self`, `msg.sender`, client parameters (up to seven `address` or `uint256`) inputs, the result of a previous reading or calculation of `checked`. For intermediate numbers, the argument type in the outer ABI must be `uint256`. To record a picture through `sync`, one request is supported, saving the answer to one field.
+In `view`, you can perform several requests in a row. The address of each contract is taken from the state field. An `state token : address` is enough for him. If the field is of type `UInt`, its width must be guaranteed by invariant. You can send `msg.self`, `msg.sender`, client parameters (up to seven `address` or `uint256`) inputs, the result of a previous reading or calculation of `checked`. For intermediate numbers, the argument type in the outer ABI must be `uint256`. To record a picture through `sync`, one request is supported, saving the answer to one field.
 
 [VaultPreview](VaultPreview.lean) reads the number of shares of the owner, subtracts the redeemable shares and transfers the balance to `convertToAssets`. If the share is not enough, the execution stops after the first reading. At the end, the method compares the resulting amount with the answer `totalAssets()`. The order of requests and the terms of early revert are included in the bytecode verification. The chain must be set statically and be laid within the available depth of `DUP` for the values used.
 
@@ -414,7 +414,7 @@ The `assumptions.json` package contains slots numbers, selectors, argument sourc
 
 ### Quotes and transactions
 
-[QuotedMarket](QuotedMarket.lean) specifies the maximum payout on the provision clause once in `internal price(first, reserve, received) : Nat`. The internal determination may be terminated by `return` or by calling another internal determination with the result. The early `return` is not yet supported. There are four methods in ABI. Quotes use the transferred amount, and transactions measure the replenishment by the difference between the two balances. If the token credits less than the requested, these results may vary.
+[QuotedMarket](QuotedMarket.lean) specifies the maximum payout on the provision clause once in `internal price(first, reserve, received) : UInt`. The internal determination may be terminated by `return` or by calling another internal determination with the result. The early `return` is not yet supported. There are four methods in ABI. Quotes use the transferred amount, and transactions measure the replenishment by the difference between the two balances. If the token credits less than the requested, these results may vary.
 
 When predicting 100 calls, the compiler allocates a common block of arithmetic. The quote gives him an argument from the calldata, the deal is the difference between the two `balanceOf` answers. If the formulas differ in the coefficient or order of the operands, the calculations remain separate. The tester retraces both branches on the finite bytes. [Selection mechanism](../../backend/fixed_formula.py) is not included in the trusted computing base.
 
@@ -463,8 +463,8 @@ Direct call sequences are checked after successful creation with the same terms 
 In [PoolShares](PoolShares.lean), there are two external tokens. The shares belong to the addresses and are stored in the pool contract. To increase the caller's balance and the total number of shares after two confirmed contributions, it is enough to specify both changes.
 
 ```lean
-state supply : Nat
-state shares : Nat[address]
+state supply : UInt
+state shares : UInt[address]
 invariant sumsTo s.shares s.supply
 
 external seed(ax : uint256, ay : uint256) => do
@@ -474,7 +474,7 @@ external seed(ax : uint256, ay : uint256) => do
   update s { shares[msg.sender] += ax, supply += ax }
 ```
 
-The constructor specifies the token addresses. All balances and the counter are initially zero. Invariant [sumsTo](../../Hence/DSL/Fixed/Balances.lean) covers all addresses. You do not need to list them or check the amount in EVM. In this profile, one `Nat[address]` table is the last. The balance slot is equal to the number of preceding fields plus the address. After confirmed external calls, you can change the balance of the current frame `msg.sender`. Any address can be given for reading.
+The constructor specifies the token addresses. All balances and the counter are initially zero. Invariant [sumsTo](../../Hence/DSL/Fixed/Balances.lean) covers all addresses. You do not need to list them or check the amount in EVM. In this profile, one `UInt[address]` table is the last. The balance slot is equal to the number of preceding fields plus the address. After confirmed external calls, you can change the balance of the current frame `msg.sender`. Any address can be given for reading.
 
 The local transfer of shares is set by two deltas, and the `event` announcement is placed next to the contract fields.
 
@@ -533,7 +533,7 @@ python3 -B scripts/test_asset_vault_evm.py .work/AssetVault/package
 The [SharePool](SharePool.lean) 13 methods. The contract maintains balances and permits, issues and redeems shares, exchanges two external tokens. The amount of balances must match with the issue. For permissions, it is enough to add one table to the state and describe its reading and two transitions.
 
 ```lean
-state limits : Nat[address, address]
+state limits : UInt[address, address]
 
 view allowance(owner : address, spender : address) : uint256 => s.limits owner spender
 
@@ -858,7 +858,7 @@ FIXED_ANVIL=1 python3 -B scripts/test_fixed_deposits.py
 
 ## Calculations before an external call
 
-Fields can be grouped by type in order of placement in storage. The `state coinX, coinY : address` record adds an invariant `< 2^160` for each address. In the model, both fields have type `Nat`. The constructor and each transition are checked. Fields without an initial value are zero.
+Fields can be grouped by type in order of placement in storage. The `state coinX, coinY : address` record adds an invariant `< 2^160` for each address. In the model, both fields have type `UInt`. The constructor and each transition are checked. Fields without an initial value are zero.
 
 [Product](Product.lean) specifies two directions of exchange through a single token interface. In the `sellX` method, the author specifies the formula, the limits of the acceptable result, and the final changes in reserves.
 
@@ -876,7 +876,7 @@ Here, `checkedMax` selects the highest total result that satisfies the specified
 
 The reverse shape `let q ← checkedMin (n ≤ q * d)` is provided for rounding upwards. It works at `n = 2^256 − 1` and `d = 2` as well. The code does not compute `n + d − 1`, which in this case would be overflowing. Now this form is disclosed in seven testable arithmetic operations.
 
-Calculation's going over `Nat`. The `checked` operator is disclosed in each `+`, `-`, `*`, or `/` operation. Negative difference, intermediate result greater than `2^256 - 1` and division by zero lead to failure. The division is rounded down. In the example, multiplication must be placed in the word before division. The result of this calculation can be transmitted to the `uint256` site, used in subsequent checks, state changes and events. The `before` field in `assumptions.json` stores the calculation plan and checks until the first call.
+Calculation's going over `UInt`. The `checked` operator is disclosed in each `+`, `-`, `*`, or `/` operation. Negative difference, intermediate result greater than `2^256 - 1` and division by zero lead to failure. The division is rounded down. In the example, multiplication must be placed in the word before division. The result of this calculation can be transmitted to the `uint256` site, used in subsequent checks, state changes and events. The `before` field in `assumptions.json` stores the calculation plan and checks until the first call.
 
 The [Product.rules](Product.rules) file specifies five properties on top of the model. The first command can check all five before selecting a view in EVM. The second command uses the same file to verify bytecode with a specific ERC–20. If the `sends` rule confuses `coinX` and `coinY`, the issuance of the certificate will be interrupted.
 
@@ -921,7 +921,7 @@ external record(n : uint256) => do
   update s { last = n }
 ```
 
-`requireTrue` requires a successful `CALL` with a single word `true`. Arguments can be `msg.sender`, `msg.self` and input parameters of the corresponding type (`address` or `uint256`), and for `uint256` also the results of `checked`. The compiler compares the types before encoding, even if both numbers in the model have `Nat` type. The address of the service is taken from the state. At the time of the call, the same lock is in effect as for transfers.
+`requireTrue` requires a successful `CALL` with a single word `true`. Arguments can be `msg.sender`, `msg.self` and input parameters of the corresponding type (`address` or `uint256`), and for `uint256` also the results of `checked`. The compiler compares the types before encoding, even if both numbers in the model have `UInt` type. The address of the service is taken from the state. At the time of the call, the same lock is in effect as for transfers.
 
 ```sh
 python3 scripts/hence.py explain examples/fixed/Settlement.lean --engine fixed
@@ -1016,7 +1016,7 @@ python3 scripts/hence.py prove examples/fixed/Buckets.lean --engine fixed \
   --constant 'left + right + reserve' --package .work/Buckets --trust native --out .work/Calls.lean
 ```
 
-`--constant`, `--nondecreasing`, and `--nonincreasing` compare the meaning of the expression before and after the **each** call. Expressions consist of fields `Nat`, natural constants, `+`, `*`, and brackets. `--constant 'left + right'`'s statement for this contract is false. It will end up in error.
+`--constant`, `--nondecreasing`, and `--nonincreasing` compare the meaning of the expression before and after the **each** call. Expressions consist of fields `UInt`, natural constants, `+`, `*`, and brackets. `--constant 'left + right'`'s statement for this contract is false. It will end up in error.
 
 Without a package, [Claim](../../Hence/DSL/Fixed/Property.lean) proves the property for all transitions from states satisfying the invariant. With the `--out` package, [ExactProperty](../../Hence/IR/Auto/Batch/Property.lean) is additionally included for all finite direct call histories after successful creation. For each step, reverts and slots compliance with DSL state are taken into account. In `.lean.trust.json`, when you expand the trusted computing base, you can see what facts were required for the property and for the package itself.
 
@@ -1041,7 +1041,7 @@ Linear targets are first handled by `omega`. The `--trust z3` or `--trust cvc5` 
 
 * `abi.json`, `creation.hex`, and `runtime.hex` contain interfaces and programs. The constructor's arguments need to be coded separately.
 * `Expected.lean` captures the source, bytes and condition `Delivery`. `Certificate.lean` contains the generated proof. `Request.lean` connects it to the condition in `Hence.Request.delivered` theorem.
-* [Timed.Total](../../Hence/IR/Auto/Batch/Total.lean) for local contracts covers any finite sequence of direct calls after successful off-the-region precompiles in the project model. Failures, condition and link to DSL history are included. The scope of this generator is limited to local actions, flat `Nat` recording, supported operations, and static ABI. External contract calls are outside this profile.
+* [Timed.Total](../../Hence/IR/Auto/Batch/Total.lean) for local contracts covers any finite sequence of direct calls after successful off-the-region precompiles in the project model. Failures, condition and link to DSL history are included. The scope of this generator is limited to local actions, flat `UInt` recording, supported operations, and static ABI. External contract calls are outside this profile.
 
 ## Updating without moving data
 
@@ -1062,7 +1062,7 @@ The `--keep-behavior` key includes `--keep-abi` and checks [old-style](../../Hen
 
 [Timed.Extension and Timed.Continue](../../Hence/IR/Auto/Batch/Migration.lean) proves compatibility for any valid previous state and checks for further direct calls after code change. The replacement is supposed to preserve the storage. Implementing a proxy, updating rights, transferring values between slots, and preserving the behavior of older methods require separate specifications. Sources must be trusted local Lean files with regular single-line `import`. When tested together, each version gets its own namespace.
 
-For `Nat[address]`, [migration-checking](../../Hence/IR/Auto/Batch/AddressMigration.lean) is valid. The order, types and names of the fields must be the same. Inserting a scalar field before the table shifts all balances and is deflected. New methods can be added. The `python3 -B scripts/test_fixed_address_upgrade.py` command checks for an update to AssetVault with the addition of two reading methods, followed by a failure when the payout recipient changes and when the table shifts.
+For `UInt[address]`, [migration-checking](../../Hence/IR/Auto/Batch/AddressMigration.lean) is valid. The order, types and names of the fields must be the same. Inserting a scalar field before the table shifts all balances and is deflected. New methods can be added. The `python3 -B scripts/test_fixed_address_upgrade.py` command checks for an update to AssetVault with the addition of two reading methods, followed by a failure when the payout recipient changes and when the table shifts.
 
 Run `python3 scripts/test_fixed_upgrade.py --trust z3` or select `cvc5` to check the transition from a linear boundary to a square and negative counter example. With `--out`, an `.lean.trust.json` report will appear next to the proof, sharing dependencies between `Earlier`, `Later`, and `FixedUpgrade` using additional trusted components.
 
@@ -1110,7 +1110,7 @@ The `before` field for each `assumptions.json` request contains checks that are 
 
 ## One transition for both swap directions
 
-[MeasuredMarket](MeasuredMarket.lean) sets the formula once in `internal exchange(input, output, n, minimum)`. Only `sellX` and `sellY` are included in ABI. The internal junction receives `Nat` parameters and sees the status and context of the current call. When accessing it from the external method, put a space in front of the bracket, as in `exchange (s.coinX, s.coinY, n, minY)`. The transition call is inserted into the method body without an additional EVM frame.
+[MeasuredMarket](MeasuredMarket.lean) sets the formula once in `internal exchange(input, output, n, minimum)`. Only `sellX` and `sellY` are included in ABI. The internal junction receives `UInt` parameters and sees the status and context of the current call. When accessing it from the external method, put a space in front of the bracket, as in `exchange (s.coinX, s.coinY, n, minY)`. The transition call is inserted into the method body without an additional EVM frame.
 
 In both directions, the input reserve should be positive. Once transferred, the contract measures the actual gain, applies the 997/1000 coefficient, and selects the maximum integer payout that satisfies the inequality in `checkedMax`. Zero payout and violation of the recipient's limit result in revert. Reserves are taken from pool balances of different tokens. The example involves pre-replenishment, does not implement the issue of shares and does not prove the economic properties of arbitrary replenishments.
 
@@ -1120,7 +1120,7 @@ You can write the condition on the product of the reserves, and the compiler rec
 let dy ← checkedMax (dy ≤ y ∧ (x + dx) * (y - dy) ≥ x * y)
 ```
 
-The names and expressions for `x` and `y` must be the same for each repetition. The `dy ≤ y` restriction explicitly prohibits writing off over reserve even at zero `x`, where a truncated subtraction on `Nat` would hide the error. With `x + dx = 0`, the checked profile rejects the call, even if the mathematical set of allowable payouts is not empty.
+The names and expressions for `x` and `y` must be the same for each repetition. The `dy ≤ y` restriction explicitly prohibits writing off over reserve even at zero `x`, where a truncated subtraction on `UInt` would hide the error. With `x + dx = 0`, the checked profile rejects the call, even if the mathematical set of allowable payouts is not empty.
 
 If successful, [`Checked.div_product_iff`](../../Hence/DSL/Fixed/CheckedMax.lean) proves to any integer `r ≥ 0` that both constraints are met exactly at `r ≤ dy`. Operands, their intermediate calculations, `dx * y` and `x + dx` should be placed in one word. Products of reserves in inequality do not need to be calculated in EVM, they can be more than one word. In example `x = first * 1000`, `dx = net`, `y = reserve`. Limitation refers to the selected payment taking into account the observed values. The actual change in balances depends on the behavior of the tokens.
 
@@ -1133,7 +1133,7 @@ python3 scripts/hence.py link-roles examples/fixed/MeasuredMarket.lean .work/Mea
 python3 -B scripts/test_fixed_measured_market.py --package .work/MeasuredMarket --anvil
 ```
 
-The two `--product` flags specify the requirements regardless of the formula in the source. [`ProductHistory`](../../Hence/IR/Auto/Batch/RoleProduct.lean) associates bytes of creation and execution with changes in the four balances on each successful direct call of the selected method. If reserves are equal to `x, y` at the call entry, the user spends `n`, the pool receives `n`, and the output token goes from pool to user in an amount of `p`. It is proved that `p > 0`, `p ≥ minimum`, the product of real integer reserves has not decreased and for any `r : Nat` equivalence is satisfied.
+The two `--product` flags specify the requirements regardless of the formula in the source. [`ProductHistory`](../../Hence/IR/Auto/Batch/RoleProduct.lean) associates bytes of creation and execution with changes in the four balances on each successful direct call of the selected method. If reserves are equal to `x, y` at the call entry, the user spends `n`, the pool receives `n`, and the output token goes from pool to user in an amount of `p`. It is proved that `p > 0`, `p ≥ minimum`, the product of real integer reserves has not decreased and for any `r : UInt` equivalence is satisfied.
 
 ```text
 r ≤ y  ∧  1000*x*y ≤ (1000*x + 997*n)*(y - r)    ↔    r ≤ p

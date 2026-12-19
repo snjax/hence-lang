@@ -3,7 +3,7 @@ import Hence.DSL.Fixed.Read
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract OracleCache (s, msg) {
-  state token, cached : Nat
+  state token, cached : UInt
   invariant s.token < 2^160
   constructor(asset : address) => return {token := asset}
   view stored() : uint256 => s.cached

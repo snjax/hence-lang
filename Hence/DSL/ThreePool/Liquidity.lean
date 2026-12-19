@@ -24,7 +24,8 @@ def settle (balances updated : Triple) (amp rate admin d0 d1 : Nat) : Option Set
   let fees ← perCoin fun i => do
     let ideal ← mulDiv d1 (balances.get i) d0
     let actual := updated.get i
-    charge (max ideal actual - min ideal actual) rate
+    charge (UInt.subExact (max ideal actual) (min ideal actual)
+      (Nat.le_trans (Nat.min_le_left ..) (Nat.le_max_left ..))) rate
   let surplus ← perCoin fun i => charge (fees.get i) admin
   let reserves ← zipCoins sub updated surplus
   let pricedD ← getD_mem (← zipCoins sub updated fees) amp

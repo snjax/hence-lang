@@ -2,7 +2,7 @@
 
 ```text
 contract Root {
-  external checked refine(v: Nat, n: Nat) = iterate(v, 64, (v + n / v) / 2)
+  external checked refine(v: UInt, n: UInt) = iterate(v, 64, (v + n / v) / 2)
 }
 ```
 

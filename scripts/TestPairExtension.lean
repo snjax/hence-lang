@@ -7,18 +7,18 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 
 -- The table declarations can occur anywhere and in either order.
 contract Earlier (s, _msg) {
-  state permits : Nat[address, address]
+  state permits : UInt[address, address]
   state asset : address
-  state tickets : Nat[address]
-  state issued : Nat
+  state tickets : UInt[address]
+  state issued : UInt
   view total() : uint256 => s.issued
 }
 
 contract Later (s, _msg) {
-  state permits : Nat[address, address]
+  state permits : UInt[address, address]
   state asset : address
-  state tickets : Nat[address]
-  state issued : Nat
+  state tickets : UInt[address]
+  state issued : UInt
   view total() : uint256 => s.issued
   view balance(owner : address) : uint256 => s.tickets owner
 }
@@ -112,19 +112,19 @@ example (a : Single) : (address_field Single) a = a.holdings := rfl
 -- Declaration order is intentionally different from physical order.
 -- The fee consumes the first zero slot before the address table.
 contract Padded (s, _msg) {
-  state permits : Nat[address, address]
+  state permits : UInt[address, address]
   state asset : address
-  state tickets : Nat[address]
-  state issued : Nat
+  state tickets : UInt[address]
+  state issued : UInt
   reserve 2
   view total() : uint256 => s.issued
 }
 
 contract WithFee (s, _msg) {
-  state permits : Nat[address, address]
+  state permits : UInt[address, address]
   state asset : address
-  state tickets : Nat[address]
-  state issued, fee : Nat
+  state tickets : UInt[address]
+  state issued, fee : UInt
   reserve 1
   view total() : uint256 => s.issued
 }
@@ -168,16 +168,16 @@ example (a : Earlier.State) : WithFee.State := extend_pair_record a to WithFee.S
 example (a : WithFee.State) : Padded.State := extend_pair_record a to Padded.State
 
 contract AddressFee (s, _msg) {
-  state permits : Nat[address, address]
+  state permits : UInt[address, address]
   state asset : address
-  state tickets : Nat[address]
-  state issued : Nat
+  state tickets : UInt[address]
+  state issued : UInt
   state fee : address
   reserve 1
   view total() : uint256 => s.issued
 }
 
-/-- error: reserved slot for fee must become a Nat field -/
+/-- error: reserved slot for fee must become a UInt field -/
 #guard_msgs in
 example (a : Padded.State) : AddressFee.State := extend_pair_record a to AddressFee.State
 
@@ -185,10 +185,10 @@ example (a : Padded.State) : AddressFee.State := extend_pair_record a to Address
 #guard_msgs in
 example (a : WithFee.State) : AddressFee.State := extend_pair_record a to AddressFee.State
 
-/-- error: reserve requires a Nat[address] table -/
+/-- error: reserve requires a UInt[address] table -/
 #guard_msgs in
 contract Unsupported (s, _msg) {
-  state issued : Nat
+  state issued : UInt
   reserve 2
   view total() : uint256 => s.issued
 }

@@ -1,14 +1,14 @@
 contract Ballot {
-  state live, snapshot, votes: Nat
+  state live, snapshot, votes: UInt
   constructor() { live = 12 snapshot = 12 }
 
   invariant votes <= snapshot
 
-  external deposit(amount: Nat) where amount <= (2^256 - 1) - live {
+  external deposit(amount: UInt) where amount <= (2^256 - 1) - live {
     live += amount
   }
 
-  external withdraw(amount: Nat) { live -= amount }
+  external withdraw(amount: UInt) { live -= amount }
   external vote() { votes = snapshot }
   external view counted() = votes
 }

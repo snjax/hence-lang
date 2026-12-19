@@ -3,7 +3,7 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Budget (s, msg) {
   state controller : address
-  state total, available, reserved, paid : Nat
+  state total, available, reserved, paid : UInt
   invariant s.available + s.reserved + s.paid = s.total
   event Reserved(indexed address, uint256)
 

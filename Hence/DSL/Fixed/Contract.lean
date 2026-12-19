@@ -51,6 +51,8 @@ private def checkParams (context : Array Ident) (args : Array Ident) : MacroM Un
       Macro.throwErrorAt arg "duplicate parameter or shadowed contract binding"
     seen := seen.push arg
 
+private def isUInt (n : Name) : Bool := [`UInt, `Nat].contains n.eraseMacroScopes
+
 /-- Preserve slot order across declarations. An address is a Nat whose
 width the compiler must prove initially and after every successful action. -/
 private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
@@ -65,19 +67,19 @@ private def stateFields (s : Ident) (rows : Array (TSyntax `wireState)) :
     let (names, ty, arity) ← match row with
       | `(wireState| state $ks:ident,* : $t:ident) => pure (ks, t, 0)
       | `(wireState| state $ks:ident,* : $t:ident [$key:ident]) => do
-        unless t.getId.eraseMacroScopes == `Nat && key.getId.eraseMacroScopes == `address do
-          Macro.throwErrorAt row "expected Nat[address] for an indexed state field"
+        unless isUInt t.getId && key.getId.eraseMacroScopes == `address do
+          Macro.throwErrorAt row "expected UInt[address] for an indexed state field"
         pure (ks, t, 1)
       | `(wireState| state $ks:ident,* : $t:ident [$a:ident, $b:ident]) => do
-        unless t.getId.eraseMacroScopes == `Nat && a.getId.eraseMacroScopes == `address &&
+        unless isUInt t.getId && a.getId.eraseMacroScopes == `address &&
             b.getId.eraseMacroScopes == `address do
-          Macro.throwErrorAt row "expected Nat[address, address] for a pair table"
+          Macro.throwErrorAt row "expected UInt[address, address] for a pair table"
         pure (ks, t, 2)
       | _ => Macro.throwUnsupported
     book := book || arity == 1
     let kind := ty.getId.eraseMacroScopes
-    unless kind == `Nat || kind == `address do
-      Macro.throwErrorAt ty "expected Nat or address for a state field"
+    unless isUInt kind || kind == `address do
+      Macro.throwErrorAt ty "expected UInt or address for a state field"
     for k in names.getElems do
       if fields.any (fun f => f.getId == k.getId) then
         Macro.throwErrorAt k "duplicate state field"
@@ -143,7 +145,7 @@ private def expandBody (helpers : Array Transition) (s c : Ident) (ty b : Term)
   let invoke (call : Term) (h : Transition) (vals : Array Term) (cont : Option Term) := do
     let id := h.decl
     if !h.returnsNat then
-      if cont.isSome || isView then Macro.throwErrorAt call "expected an internal returning Nat"
+      if cont.isSome || isView then Macro.throwErrorAt call "expected an internal returning UInt"
       return ← `(apply_transition% ($id $st $frame $vals*))
     if cont.isNone && !isView then Macro.throwErrorAt call "expected an internal state transition"
     let next ← match cont with
@@ -169,7 +171,7 @@ private def expandBody (helpers : Array Transition) (s c : Ident) (ty b : Term)
           continue
       if let some finish := k then
         let `(doElem| return $value:term) := step
-          | Macro.throwErrorAt step "expected return of an internal Nat result"
+          | Macro.throwErrorAt step "expected return of an internal UInt result"
         tail := #[← `(doElem| $finish:ident $value)]
         continue
     else if let `(doElem| let $x:ident ← $rhs:term) := step then
@@ -180,7 +182,7 @@ private def expandBody (helpers : Array Transition) (s c : Ident) (ty b : Term)
         used := true
         continue
     else if k.isSome && (step matches `(doElem| return $_:term)) then
-      Macro.throwErrorAt step "early return in internal Nat definition"
+      Macro.throwErrorAt step "early return in internal UInt definition"
     tail := tail.push step
   if used then scope (← sequence tail.reverse)
   else if k.isSome then sequence tail.reverse
@@ -250,8 +252,8 @@ macro_rules
       checkParams (#[s,c] ++ keys) args.getElems
       checkParams (#[s,c] ++ keys) #[name]
       if let some t := rt then
-        unless t.getId.eraseMacroScopes == `Nat do
-          Macro.throwErrorAt t "expected Nat for internal result"
+        unless isUInt t.getId do
+          Macro.throwErrorAt t "expected UInt for internal result"
       if helpers.any (fun d => d.name.getId == name.getId) then
         Macro.throwErrorAt name "duplicate internal transition"
       let id := mkIdentFrom name (← withFreshMacroScope <| MonadQuotation.addMacroScope name.getId)
@@ -266,7 +268,7 @@ macro_rules
     let mut cmds := #[start.raw,decl.raw]
     if let some n := gap then
       unless book do
-        Macro.throwErrorAt n "reserve requires a Nat[address] table"
+        Macro.throwErrorAt n "reserve requires a UInt[address] table"
       cmds := cmds.push (← `(def $(mkIdent `State.__fixedReserved) : Nat := $n:num)).raw
     -- Both scalar types elaborate to Nat. Retain the address positions for upgrades.
     if addressMask != 0 then
@@ -297,7 +299,7 @@ macro_rules
       | none => `(creation ($c) () => pure {})
     let init ← `(def $(mkIdent `init) : Constructor $ty := $boot)
     for id in decls, value in values do
-      cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) := $value)).raw
+      cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) := fixed_execution% $value)).raw
     let mut prior := #[]
     for h in helpers do
       let id := h.decl
@@ -308,12 +310,12 @@ macro_rules
         let b ← expandBody prior s c α h.body true (some k)
         let body ← bindEntry keys decls s c b
         cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) $[($xs:ident : Nat)]*
-            ($α : Type) ($k : Nat → Flow $α) : Flow $α := $body)).raw
+            ($α : Type) ($k : Nat → Flow $α) : Flow $α := fixed_execution% $body)).raw
       else
         let b ← expandBody prior s c (← `(Result $ty)) h.body false
         let body ← bindEntry keys decls s c b
         cmds := cmds.push (← `(def $id ($s : $ty) ($c : Context) $[($xs:ident : Nat)]* :
-            Flow (Result $ty) := $body)).raw
+            Flow (Result $ty) := fixed_execution% $body)).raw
       prior := prior.push h
     let apiDecl ← `(def $(mkIdent `methods) : List (Endpoint $ty) := api ($s, $c) { $ms:wireEntry* })
     let stop ← `(end $ns)

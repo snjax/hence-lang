@@ -101,8 +101,8 @@ private def members (env : Bindings) :
     contract even when its behaviour is not covered by the fixed-supply backend. -/
 def declarations (name : String) (ts : Tokens) : Except String Contract := do
   let "entity" :: "Account" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
-      "{" :: "balance" :: ":" :: "Nat" :: "}" ::
-      "relation" :: "limit" :: "(" :: "Account" :: "," :: "Account" :: ")" :: ":" :: "Nat" ::
+      "{" :: "balance" :: ":" :: "UInt" :: "}" ::
+      "relation" :: "limit" :: "(" :: "Account" :: "," :: "Account" :: ")" :: ":" :: "UInt" ::
       "const" :: supply :: "=" :: ts := ts | throw "expected Account, limit and supply declarations"
   fresh [] supply
   let (n, "const" :: unlimited :: "=" :: ts) ← amount ts | throw "expected unlimited constant"

@@ -73,7 +73,7 @@ def minimumP (types : Catalog) (env : Bindings) (ts : Tokens) :
     Parsing (List Rule × Tokens) := do
   let (_, "minimize" :: name :: rest) ← conditionP types env ts
     | throw "expected minimize after a method invariant"
-  let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable Nat field"
+  let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable UInt field"
   let inner := (name,Value.mk .nat marker false) :: env
   let (.le target scaled,_) ← conditionP types inner ts
     | throw "expected a lower bound on the minimized field"

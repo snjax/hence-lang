@@ -1,16 +1,16 @@
 contract Reserve {
-  state held: Nat
+  state held: UInt
   invariant held <= 10000
 
   external view available() = 10000 - held
 
-  external book(amount: Nat) {
+  external book(amount: UInt) {
     require amount <= 10000 - held
     held += amount
     return held + amount
   }
 
-  external cancel(amount: Nat) {
+  external cancel(amount: UInt) {
     held -= amount
   }
 }

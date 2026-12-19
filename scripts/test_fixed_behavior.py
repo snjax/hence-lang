@@ -68,9 +68,9 @@ def quick():
     event = COUNT.replace("  view count", "  event Add(indexed uint256)\n  view count").replace(
         "total += n }", "total += n } emit Add(n)")
     more = CACHE.replace("saved, counter :", "saved, counter, extra :")
-    address = CACHE.replace("  state saved, counter : Nat\n  invariant s.counter < 2^160",
-                            "  state saved : Nat\n  state counter : address")
-    appended = address.replace("  constructor", "  state extra : Nat\n  constructor")
+    address = CACHE.replace("  state saved, counter : UInt\n  invariant s.counter < 2^160",
+                            "  state saved : UInt\n  state counter : address")
+    appended = address.replace("  constructor", "  state extra : UInt\n  constructor")
     assert address != CACHE and appended != address
     # A boolean acknowledgement wraps a checked update, even on a flat record.
     def ack(source):
@@ -93,7 +93,7 @@ def quick():
     check_variants([(COUNT, NEW), (COUNT, reordered), (event, event), (CACHE, more),
                     (address, appended, same), (ack(COUNT), ack(NEW)), (POOL, with_supply, extended),
                     (POOL, implicit, same)])
-    # Even with identical ABI and bounds, an address cannot become a Nat.
+    # Even with identical ABI and bounds, an address cannot become a UInt.
     try:
         check_variants([(address, CACHE, same)], layout_only=True)
     except RuntimeError as e:

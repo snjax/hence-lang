@@ -1,17 +1,17 @@
 contract ReserveV2 {
-  state peak, held: Nat
+  state peak, held: UInt
   invariant held <= 20000
   invariant peak <= 20000
 
   external view available() = 20000 - held
 
-  external book(amount: Nat) {
+  external book(amount: UInt) {
     require amount <= 20000 - held
     held += amount
     return held + amount
   }
 
-  external cancel(amount: Nat) { held -= amount }
+  external cancel(amount: UInt) { held -= amount }
 
   external checkpoint() {
     require peak < held

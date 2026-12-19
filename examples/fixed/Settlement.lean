@@ -7,7 +7,7 @@ interface Clearing {
 }
 
 contract Settlement (s, msg) {
-  state service, last : Nat
+  state service, last : UInt
   invariant s.service < 2^160
   constructor(target : address) => return {service := target}
   view settled() : uint256 => s.last

@@ -1,14 +1,14 @@
 contract Fraction {
-  error TooLarge(Nat)
-  error InvalidFraction(Nat, Nat)
+  error TooLarge(UInt)
+  error InvalidFraction(UInt, UInt)
 
-  external proRata(x: Nat, units: Nat, total: Nat) {
+  external proRata(x: UInt, units: UInt, total: UInt) {
     require units <= total else InvalidFraction(units, total)
     require total <= 2^128 else TooLarge(total)
     return x * units / total
   }
 
-  external share(units: Nat, total: Nat, x: Nat) {
+  external share(units: UInt, total: UInt, x: UInt) {
     require total <= 2^128
     require units <= total
     return units * x / total

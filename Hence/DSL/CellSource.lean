@@ -15,10 +15,10 @@ private def dotted : List String → List String
   | [] => []
 
 private def state : List String → Except String (Bool × String × List String)
-  | "state" :: slot :: ":" :: "Nat" :: rest => .ok (false, slot, rest)
+  | "state" :: slot :: ":" :: "UInt" :: rest => .ok (false, slot, rest)
   | "entity" :: "Account" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
-      "{" :: slot :: ":" :: "Nat" :: "}" :: rest => .ok (true, slot, rest)
-  | _ => .error "expected a Nat state variable or one Nat field on Account(owner: address)"
+      "{" :: slot :: ":" :: "UInt" :: "}" :: rest => .ok (true, slot, rest)
+  | _ => .error "expected a UInt state variable or one UInt field on Account(owner: address)"
 
 private def getter (slot : String) : Bool → List String → Except String (String × List String)
   | false, "external" :: "view" :: v :: "(" :: ")" :: "=" :: member :: rest => do
@@ -28,7 +28,7 @@ private def getter (slot : String) : Bool → List String → Except String (Str
       "=" :: member :: rest => do
     unless valid who && member == who ++ "." ++ slot do throw "getter must read its Account argument"
     return (v, rest)
-  | _, _ => .error "expected a view of the declared Nat"
+  | _, _ => .error "expected a view of the declared UInt"
 
 private def receiver (slot arg : String) (tokens : List String) :
     Except String (String × String × List String) := do
@@ -52,8 +52,8 @@ def parse (raw : List Nat) : Except String Contract := do
   let (name, ts) ← BinarySource.header raw
   let (keyed, slot, ts) ← state (dotted ts)
   let (v, ts) ← getter slot keyed ts
-  let "external" :: u :: "(" :: arg :: ":" :: "Nat" :: ")" :: "{" :: ts := ts
-    | throw "expected an update with one Nat argument"
+  let "external" :: u :: "(" :: arg :: ":" :: "UInt" :: ")" :: "{" :: ts := ts
+    | throw "expected an update with one UInt argument"
   unless [slot, v, u, arg].all valid && v != u && (keyed || slot != arg) do
     throw "invalid state or ABI names, duplicate method or shadowed state"
   let (member, binder, ts) ← if keyed then receiver slot arg ts else pure (slot, slot, ts)

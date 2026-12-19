@@ -9,14 +9,14 @@ structure Param where
   storage : Bool
 
 def kind (types : Catalog) (name : String) : Except String Kind := do
-  if name == "Nat" then return .nat
+  if name == "UInt" then return .nat
   if name == "address" then return .address
   if name == "bool" then return .bool
   unless (types.entities.lookup name).isSome do throw ("unknown parameter type " ++ name)
   return .entity name
 
 def parameter (types : Catalog) : Tokens → Except String (Param × Tokens)
-  | x :: ":" :: "storage" :: "Nat" :: ts => .ok (⟨x,.nat,true⟩,ts)
+  | x :: ":" :: "storage" :: "UInt" :: ts => .ok (⟨x,.nat,true⟩,ts)
   | x :: ":" :: ty :: ts => do return (⟨x,← kind types ty,false⟩,ts)
   | _ => .error "expected parameter name and type"
 
@@ -142,7 +142,7 @@ private def requirements (types : Catalog) (env : Bindings) (ts : Tokens) :
       let some bits := unsignedWidth? ty
         | throw "fits expects uint8 through uint256 in multiples of 8"
       let (vs,rest) ← argumentsM (valueP types env) ("(" :: more)
-      if vs.isEmpty then throw "fits needs at least one Nat expression"
+      if vs.isEmpty then throw "fits needs at least one UInt expression"
       let bound := Expr.lit (2^bits)
       for _ in vs.drop 1 do Work.step
       let tests ← vs.mapM fun v => do
@@ -172,7 +172,7 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
     Parsing (List Rule × Bindings × Nat × Tokens) := do
   if let "minimize" :: name :: rest := ts then
     if types.minimize && BinarySource.identifier name then
-      let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable Nat field"
+      let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable UInt field"
       return ([⟨[],.write (.scalar k) .unknown⟩],env,calls,rest)
   match ts with
   | "invariant" :: more =>
@@ -211,7 +211,7 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
     let (w,rest) ← write types env ts
     if let (.write place .unknown, "{" :: more) := (w,rest) then
       let name :: "=" :: "?" :: _ := ts | throw "expected a scalar unknown"
-      let .nat := (← resolve env name).kind | throw "expected a Nat unknown"
+      let .nat := (← resolve env name).kind | throw "expected a UInt unknown"
       let ids := more.takeWhile (· != "}")
       let captures := env.filter (fun (k,v) => k != name && v.kind == .nat && ids.contains k)
       unless captures.length ≤ 64 do throw "too many captures in unknown condition"

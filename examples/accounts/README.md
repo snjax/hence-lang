@@ -4,11 +4,11 @@
 
 ```lean
 contract SampleAccount {
-  entity Account(owner: address) { total: Nat }
+  entity Account(owner: address) { total: UInt }
 
   external view read(who: Account) = who.total
 
-  external update(y: Nat) {
+  external update(y: UInt) {
     let user = Account(msg.sender)
     let n = (user.total + y) / 2
     user.total = n
@@ -28,7 +28,7 @@ The first call creates bytes, ABI, gas calculation and certificate. The second i
 
 ## Generator boundaries
 
-A single entity with an `Nat` field and two methods in the specified order are allowed. Methods and field can be renamed. The expression is selected from the supported [formula](../../Hence/IR/Formula.lean) over the current number and argument. Explicit verification of `require n <= 2^256 - 1` is permitted. If there is no verification, an invalid ABI result results in a revert. The slots space from zero to `2^160 - 1` is allotted to this field. Senior slots are saved on any call.
+A single entity with a `UInt` field and two methods in the specified order are allowed. Methods and field can be renamed. The expression is selected from the supported [formula](../../Hence/IR/Formula.lean) over the current number and argument. Explicit verification of `require n <= 2^256 - 1` is permitted. If there is no verification, an invalid ABI result results in a revert. The slots space from zero to `2^160 - 1` is allotted to this field. Senior slots are saved on any call.
 
 | Source | Update | Runtime, byte | Deployment | Sufficient frame gas |
 | --- | --- | ---: | ---: | ---: |
@@ -39,7 +39,7 @@ A single entity with an `Nat` field and two methods in the specified order are a
 
 Deployment is indicated for an empty access list. Sufficient frame gas covers the most expensive crossing. The exact expense for any input and budget is set by [receipt](../../Hence/Proof/Account/Receipt.lean). For example, when overflowing and `STATICCALL`, an explicit check in `CheckedAccount` gives `REVERT` before accessing the record. In `SumAccount`, the recording attempt is prohibited and the frame ends with an exception. Both versions keep a fortune. In `MixedAccount`, the zero divisor is checked before reading the storage.
 
-For such a transfer, [optimizer](../../scripts/inline.py) must construct [proof](../../Hence/Proof/Account/Early/Backend.lean) for any two words `x` and `y`. Computation over `Nat` must be uncertain exactly at `y = 0`. In this case, the test can be combined with the ABI test and do with one conditional transition. Overflow checks remain at the starting point. If the divider is `x` dependent, as in `x / y + y / x`, the optimizer saves the reading of the cell.
+For such a transfer, [optimizer](../../scripts/inline.py) must construct [proof](../../Hence/Proof/Account/Early/Backend.lean) for any two words `x` and `y`. Computation over `UInt` must be uncertain exactly at `y = 0`. In this case, the test can be combined with the ABI test and do with one conditional transition. Overflow checks remain at the starting point. If the divider is `x` dependent, as in `x / y + y / x`, the optimizer saves the reading of the cell.
 
 The `--standard` flag leaves a separate argument check after checking the ABI. For the `MixedAccount`, it saves 9 gases on a short `update` call, but adds 4 bytes to the code, 8 gases on a successful upgrade, and 4 gases at zero divisor. Both options are checked from one source.
 

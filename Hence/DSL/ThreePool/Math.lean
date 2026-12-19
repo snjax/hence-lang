@@ -1,4 +1,5 @@
 import Hence.DSL.Checked
+import Hence.DSL.UInt
 
 /-!
 Integer model of the original three-asset pool. Inputs are decoded uint256
@@ -43,10 +44,10 @@ def ramp (initial future t0 t1 time : Nat) : Option Nat := do
   if t1 ≤ time then return future
   let elapsed ← sub time t0
   let duration ← sub t1 t0
-  if initial < future then
-    add initial (← mulDiv (future-initial) elapsed duration)
+  if h : initial < future then
+    add initial (← mulDiv (UInt.subExact future initial (Nat.le_of_lt h)) elapsed duration)
   else
-    sub initial (← mulDiv (initial-future) elapsed duration)
+    sub initial (← mulDiv (UInt.subExact initial future (Nat.le_of_not_gt h)) elapsed duration)
 
 /-- Retain the checked multiplication before cancellation of the common precision. -/
 def norm (b : Triple) : Option Triple := do

@@ -2,7 +2,7 @@ import Hence.DSL.Fixed.Contract
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Bounds (s, _msg) {
-  state low, high : Nat
+  state low, high : UInt
   invariant s.low * s.low ≤ s.high * s.high
   constructor(ceiling : uint256) => do
     require (ceiling ≠ 0)

@@ -1,6 +1,6 @@
 contract Settle {
   state total: uint256
-  external settle(credit: Nat, debit: Nat, applyFee: bool, reinvest: bool) {
+  external settle(credit: UInt, debit: UInt, applyFee: bool, reinvest: bool) {
     if applyFee == true { total -= debit }
     if reinvest == true { total += credit }
   }

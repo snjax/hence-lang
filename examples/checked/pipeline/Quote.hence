@@ -1,5 +1,5 @@
 contract Quote {
-  external checked get_dy(rawX: Nat, rawY: Nat, rawZ: Nat, amp: Nat, fee: Nat, i: Nat, j: Nat, dx: Nat) {
+  external checked get_dy(rawX: UInt, rawY: UInt, rawZ: UInt, amp: UInt, fee: UInt, i: UInt, j: UInt, dx: UInt) {
     require i != j
     let wad = 1000000000000000000
     let scaled = 1000000000000000000000000000000

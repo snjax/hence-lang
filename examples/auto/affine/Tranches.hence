@@ -1,11 +1,11 @@
 contract Tranches {
-  state issued, tranches: Nat
+  state issued, tranches: UInt
   const width = 11
   invariant issued <= 5000
   invariant tranches * width <= issued
   invariant issued < (tranches + 1) * width
 
-  external issue(units: Nat) {
+  external issue(units: UInt) {
     require units <= 5000 - issued
     issued += units
     tranches = ?

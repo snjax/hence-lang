@@ -7,7 +7,7 @@ interface Observer {
 }
 
 contract PublishPair (s, msg) {
-  state observer, x, y : Nat
+  state observer, x, y : UInt
   invariant s.observer < 2^160
   constructor(target : address) => return {observer := target}
   view left() : uint256 => s.x

@@ -51,13 +51,13 @@ def prelude(path):
 
 
 def pair_layout(program):
-    return bool(re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*,\s*address\s*\]", program))
+    return bool(re.search(r"\bstate\s+\w+\s*:\s*(?:UInt|Nat)\s*\[\s*address\s*,\s*address\s*\]", program))
 
 
 def address_modules(program):
     # Only a profile hint. Lean checks the complete State type and the
     # resulting theorems refer to the original endpoints and invariant.
-    if re.search(r"\bstate\s+\w+\s*:\s*Nat\s*\[\s*address\s*\]", program):
+    if re.search(r"\bstate\s+\w+\s*:\s*(?:UInt|Nat)\s*\[\s*address\s*\]", program):
         extra = ("IR.Auto.Batch.PairLayout", "IR.Auto.Batch.PairMoves",
                  "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.PairStorageFrame") if pair_layout(program) else ()
         return ("IR.Auto.Batch.AddressLayout", "IR.Auto.Batch.AddressInit",
@@ -94,7 +94,7 @@ def abi : Interface := ⟨_root_.{ns}.init.inputs, _root_.{ns}.methods.map Endpo
 def declarations(ns, *, address=False, pairs=False):
     if pairs:
         if not address:
-            raise ValueError("mixed pair storage requires a Nat[address] balance table")
+            raise ValueError("mixed pair storage requires a UInt[address] balance table")
         layout = f"""def scalarSlots := pair_prefix _root_.{ns}.State
 def accountBase := pair_book _root_.{ns}.State
 def pairBase := pair_field _root_.{ns}.State

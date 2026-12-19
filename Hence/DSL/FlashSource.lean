@@ -90,7 +90,7 @@ private def body (targets : Targets) (arity : Nat) :
     return ⟨[],some v,calls,rest⟩
   | n+1, env, calls, ts => do
     let (rs,env,calls,rest) ← match ts with
-      | "let" :: x :: ":" :: "Nat" :: "=" :: "call" :: t :: "." :: fn :: more => do
+      | "let" :: x :: ":" :: "UInt" :: "=" :: "call" :: t :: "." :: fn :: more => do
         fresh {} env x
         let (i,rest) ← interaction targets env t fn .uint more
         let inner : Bindings := (x,⟨.nat,.response calls,false⟩) :: env
@@ -112,8 +112,8 @@ private def body (targets : Targets) (arity : Nat) :
 
 private def param : Tokens → Except String (Param × Tokens)
   | x :: ":" :: "Borrower" :: ts => .ok (⟨x,.address,false⟩,ts)
-  | x :: ":" :: "Nat" :: ts => .ok (⟨x,.nat,false⟩,ts)
-  | _ => .error "expected a Borrower or Nat"
+  | x :: ":" :: "UInt" :: ts => .ok (⟨x,.nat,false⟩,ts)
+  | _ => .error "expected a Borrower or UInt"
 
 private def methods (base : Bindings) (targets : Targets) (hook : Option Interface) :
     Nat → Tokens → Except String (List Method × List Window × Tokens)
@@ -177,7 +177,7 @@ def parse (raw links : List Nat) : Except String Project := do
     | throw "expected Flash, its token and borrower dependencies and links"
   let addr : Bindings := [("lender",⟨.address,.addr pool,false⟩)]
   let (xs,as,env,ts) ← state {} 16 (("asset",⟨.entity "Asset",.addr asset,false⟩) :: addr) ts
-  let (es,"error" :: err :: "(" :: "Nat" :: "," :: "Nat" :: ")" :: ts) ← events 16 ts
+  let (es,"error" :: err :: "(" :: "UInt" :: "," :: "UInt" :: ")" :: ts) ← events 16 ts
     | throw "expected settlement error with two amounts"
   let targets : Targets := [("asset",Standard.TokenABI,.certified "Token")]
   let (ms,windows,ts) ← methods env targets (some callback) 16 ts

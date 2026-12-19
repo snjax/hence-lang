@@ -61,7 +61,7 @@ def conditional(base, linked):
         assert body.count(0x19) == bounds
     # Complementary guards on assignment vs debit, plus nested conditions,
     # typed errors and a branch-local event in the other methods.
-    raw = sample("branches/Reservoir").replace(b"stored: Nat", b"stored: uint256")
+    raw = sample("branches/Reservoir").replace(b"stored: UInt", b"stored: uint256")
     assert b"stored: uint256" in raw
     image, _ = check(base, "Reservoir", raw, linked)
     body = [op for _, op in ops(image.runtime, min(image.starts))]
@@ -149,7 +149,7 @@ def main(linked):
     assert not list(storage_bounds(("add", ("sub", x, y), y), []))
     assert not list(storage_bounds(("add", y, ("sub", x, y)), []))
     raw = sample("Count")
-    explicit = raw.replace(b"uint256", b"Nat").replace(
+    explicit = raw.replace(b"uint256", b"UInt").replace(
         b"total += n", b"total += n let room = 2^256 - 1 - (total + n)")
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)

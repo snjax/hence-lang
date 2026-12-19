@@ -27,7 +27,7 @@ def exercise(base):
         trial(base/label.replace(" ", "_"), "Incorrect constructor " + label, admin,
               reject=True, reason="false", creation_fault=mutation)
     for change_ in (amount.replace(b"= amount", b"= 123"),
-                    amount.replace(b"amount: Nat", b"amount: Nat, second: Nat")):
+                    amount.replace(b"amount: UInt", b"amount: UInt, second: UInt")):
         try:
             data = parse(change_)
             assert auto_parameter.batch(data)

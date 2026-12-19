@@ -9,7 +9,7 @@ namespace Hence.DSL.Source
 abbrev Tokens := List String
 
 private def push (word : List Char) (ts : Tokens) : Tokens :=
-  if word.isEmpty then ts else String.ofList word.reverse :: ts
+  if word.isEmpty then ts else BinarySource.keyword (String.ofList word.reverse) :: ts
 
 private def scan : List Nat → Bool → List Char → Tokens → Except String Tokens
   | [], true, _, _ => .error "unterminated string"
@@ -81,7 +81,7 @@ def resolve (env : Bindings) (name : String) : Except String Value :=
   | none => .error ("unbound name " ++ name)
 
 def Value.nat (x : Value) : Except String Expr :=
-  if x.kind == .nat then .ok x.expr else .error "expected Nat"
+  if x.kind == .nat then .ok x.expr else .error "expected UInt"
 
 def literal (token : String) : Except String Nat := do
   let digits := token.toList

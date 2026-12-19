@@ -5,8 +5,8 @@ namespace Hence.DSL.Source
 private def component : Tokens → Except String ((Ty × Bool) × Tokens)
   | "indexed" :: "address" :: ts => .ok ((.address,true),ts)
   | "address" :: ts => .ok ((.address,false),ts)
-  | "indexed" :: "Nat" :: ts => .ok ((.uint,true),ts)
-  | "Nat" :: ts => .ok ((.uint,false),ts)
+  | "indexed" :: "UInt" :: ts => .ok ((.uint,true),ts)
+  | "UInt" :: ts => .ok ((.uint,false),ts)
   | "indexed" :: "bool" :: ts => .ok ((.bool,true),ts)
   | "bool" :: ts => .ok ((.bool,false),ts)
   | _ => .error "expected event argument type"
@@ -50,7 +50,7 @@ private def names (types : Catalog) : Nat → Bindings → Tokens →
     | ",",_ =>
       let (xs,k,checked,rest) ← names types n ((name,⟨.nat,.scalar name,true⟩) :: env) more
       return (name :: xs,k,checked,rest)
-    | ":", "Nat" :: rest => return ([name],.nat,false,rest)
+    | ":", "UInt" :: rest => return ([name],.nat,false,rest)
     | ":", "uint256" :: rest =>
       if (types.entities.lookup "uint256").isSome then throw "ambiguous uint256 state type"
       return ([name],.nat,true,rest)

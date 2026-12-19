@@ -8,17 +8,17 @@ Alice has 40 units and sends 7 to Bob. Her balance must fall by 7. What if Bob's
 
 ```hence
 contract FixedUnits {
-  entity Wallet(owner: address) { units: Nat }
+  entity Wallet(owner: address) { units: UInt }
   invariant sum(Wallet.units) = 1000000000000000000000000
 
-  event Transfer(indexed address, indexed address, Nat)
-  error InsufficientBalance(Nat)
+  event Transfer(indexed address, indexed address, UInt)
+  error InsufficientBalance(UInt)
   constructor() {
     let src = Wallet(msg.sender)
     src.units = 1000000000000000000000000
   }
   external view balanceOf(u: Wallet) = u.units
-  external transfer(to: Wallet, amount: Nat) {
+  external transfer(to: Wallet, amount: UInt) {
     let src = Wallet(msg.sender)
     require amount <= src.units else InsufficientBalance(amount)
     src.units -= amount
@@ -51,13 +51,13 @@ bin/hence verify "$src" .work/Units --engine auto
 
 ```hence
 contract SplitPay {
-  entity Wallet(owner: address) { balance: Nat }
+  entity Wallet(owner: address) { balance: UInt }
   invariant sum(Wallet.balance) = 1000000
   constructor() {
     let u = Wallet(msg.sender)
     u.balance = 1000000
   }
-  external pay(to: Wallet, referrer: Wallet, amount: Nat, fee: Nat) {
+  external pay(to: Wallet, referrer: Wallet, amount: UInt, fee: UInt) {
     let u = Wallet(msg.sender)
     u.balance -= amount
     u.balance -= fee
@@ -77,7 +77,7 @@ bin/hence verify "$src" .work/SplitPay --engine auto
 
 ## Spending an allowance in Fixed
 
-In the [Fixed profile](fixed.md), [Token.lean](../examples/fixed/Token.lean) stores balances in `Nat[address]` and allowances in `Nat[address, address]`. The constructor allocates the initial supply to the deployer with `singleBalance msg.sender initial`. All other balances and allowances start at zero. The invariant `sumsTo s.balances s.supply` equates the sum of balances with the supply.
+In the [Fixed profile](fixed.md), [Token.lean](../examples/fixed/Token.lean) stores balances in `UInt[address]` and allowances in `UInt[address, address]`. The constructor allocates the initial supply to the deployer with `singleBalance msg.sender initial`. All other balances and allowances start at zero. The invariant `sumsTo s.balances s.supply` equates the sum of balances with the supply.
 
 ```lean
   external transferFrom(owner : address, dst : address, n : uint256) : bool =>

@@ -1,15 +1,15 @@
 contract FixedUnits {
-  entity Wallet(owner: address) { units: Nat }
+  entity Wallet(owner: address) { units: UInt }
   invariant sum(Wallet.units) = 1000000000000000000000000
 
-  event Transfer(indexed address, indexed address, Nat)
-  error InsufficientBalance(Nat)
+  event Transfer(indexed address, indexed address, UInt)
+  error InsufficientBalance(UInt)
   constructor() {
     let src = Wallet(msg.sender)
     src.units = 1000000000000000000000000
   }
   external view balanceOf(u: Wallet) = u.units
-  external transfer(to: Wallet, amount: Nat) {
+  external transfer(to: Wallet, amount: UInt) {
     let src = Wallet(msg.sender)
     require amount <= src.units else InsufficientBalance(amount)
     src.units -= amount

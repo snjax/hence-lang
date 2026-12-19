@@ -1,9 +1,9 @@
 contract Partial {
-  state held: Nat
+  state held: UInt
 
   constructor() { held = 100 }
 
-  external release(amount: Nat) {
+  external release(amount: UInt) {
     if amount <= held { held -= amount }
   }
 }

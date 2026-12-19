@@ -78,6 +78,6 @@ if __name__ == "__main__":
             replay(base / fault, WIDE, change=fault)
         replay(base / "shared", SHARED)
         edited = sample("Booking").replace(b"NoRoom", b"Declined").replace(
-            b"address, Nat, Nat", b"Nat, address").replace(
+            b"address, UInt, UInt", b"UInt, address").replace(
             b"msg.sender, amount, free", b"free, msg.sender")
         replay(base / "edited", edited)

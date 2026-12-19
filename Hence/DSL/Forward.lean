@@ -14,9 +14,9 @@ structure Spec where
 
 def parse (raw : List Nat) : Except String Spec := do
   let (name,ts) ← BinarySource.header raw
-  let "external" :: "view" :: method :: "(" :: x :: ":" :: "Nat" :: "," ::
-      y :: ":" :: "Nat" :: ")" :: "via" :: target :: rest := ts
-    | throw "expected external view method(x: Nat, y: Nat) via Target"
+  let "external" :: "view" :: method :: "(" :: x :: ":" :: "UInt" :: "," ::
+      y :: ":" :: "UInt" :: ")" :: "via" :: target :: rest := ts
+    | throw "expected external view method(x: UInt, y: UInt) via Target"
   unless [method,x,y,target].all BinarySource.identifier && x != y do
     throw "expected identifiers and distinct parameters"
   match rest with

@@ -2,8 +2,8 @@ import Hence.DSL.Fixed.Balances
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Points (s, msg) {
-  state supply : Nat
-  state balances : Nat[address]
+  state supply : UInt
+  state balances : UInt[address]
   invariant sumsTo s.balances s.supply
 
   event Transfer(indexed address, indexed address, uint256)

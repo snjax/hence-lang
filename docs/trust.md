@@ -6,6 +6,12 @@ In the two release examples, the target statement links the approved source, ABI
 
 For [state publication](reentrancy.md), inspect `obligations`, `prefix_certificate`, `local_pair` and `attach` in [publication.py](../scripts/publication.py), including the pinned runtime bytes for callees. Include `Coherent`, `Linked`, `Reenters`, `Direct.graph`, `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Surface.StableReads`, `localOnly` and `Direct.clearOnly` when reviewing dependencies. The proof refers to the code listed in the catalog. The operator must ensure that the deployed network matches it.
 
+## Arithmetic boundary
+
+The Auto parser accepts a closed source grammar. Fixed embeds contract definitions in Lean. Audit the [domain checker](../Hence/DSL/Fixed/Domain.lean), its explicit list of primitives, the [proof arguments](../Hence/DSL/UInt.lean) and the [replay checks](../Hence/DSL/Fixed/Declarations.lean). The checker walks helper bodies across imports and checks theorem dependencies against `propext`, `Quot.sound` and `Classical.choice`. It can reject a safe definition whose implementation it cannot inspect.
+
+These rules cover built-in arithmetic and the declared contract roots. They cannot establish the intended economic meaning of a custom function. For example, a developer can explicitly return zero on insufficient funds. Review that policy in the specification. Lean files can run macros, elaborators and initialization code. Only load trusted Lean projects and compiled modules. The arithmetic checker provides no process isolation.
+
 ## Release directories
 
 | Directory | Audit scope |

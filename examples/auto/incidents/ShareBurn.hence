@@ -1,7 +1,7 @@
 contract ShareBurn {
-  state burned: Nat
+  state burned: UInt
 
-  external quote(amount: Nat, assets: Nat, shares: Nat)
+  external quote(amount: UInt, assets: UInt, shares: UInt)
     where fits(uint112, amount, assets, shares)
        && shares > 0 && amount <= assets
   {

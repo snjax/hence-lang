@@ -3,7 +3,7 @@ import Hence.DSL.Fixed.Send
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Treasury (s, msg) {
-  state token, manager, last : Nat
+  state token, manager, last : UInt
   invariant s.token < 2^160
   constructor(asset : address) => return {token := asset, manager := msg.sender}
   view stored() : uint256 => s.last

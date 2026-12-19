@@ -10,8 +10,8 @@ interface Asset {
 /- One unit of credit for each unit of the pinned token. No yield or fees. -/
 contract AssetVault (s, msg) {
   state token : address
-  state total : Nat
-  state balances : Nat[address]
+  state total : UInt
+  state balances : UInt[address]
   invariant sumsTo s.balances s.total
 
   constructor(asset : address) => return { token := asset }

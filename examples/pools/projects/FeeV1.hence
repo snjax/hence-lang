@@ -10,23 +10,23 @@ contract V1 {
   const netPermille = 995
   endpoint Asset using TokenABI certified Token
   links distinct { pool: address assetA: Asset assetB: Asset }
-  entity Provider(owner: address) { units: Nat }
-  state reserveA: Nat
-  state reserveB: Nat
-  state shares: Nat
-  state initialB: Nat
+  entity Provider(owner: address) { units: UInt }
+  state reserveA: UInt
+  state reserveB: UInt
+  state shares: UInt
+  state initialB: UInt
 
   invariant sum(Provider.units) = shares
   invariant reserveA * reserveB >= shares * initialB
 
-  event Swap(indexed address, indexed address, Nat, Nat)
-  event Seed(indexed address, Nat, Nat)
+  event Swap(indexed address, indexed address, UInt, UInt)
+  event Seed(indexed address, UInt, UInt)
 
-  transition collect(asset: Asset, amount: Nat) {
+  transition collect(asset: Asset, amount: UInt) {
     require call asset.transferFrom(msg.sender, pool, amount)
   }
 
-  external seed(a: Nat, b: Nat) {
+  external seed(a: UInt, b: UInt) {
     require shares == 0
     require a > 0
     require b > 0
@@ -47,7 +47,7 @@ contract V1 {
   external view totalShares() = shares
   external view balanceOf(lp: Provider) = lp.units
 
-  transition exactInput(x: Nat, y: Nat, dx: Nat, minimum: Nat) {
+  transition exactInput(x: UInt, y: UInt, dx: UInt, minimum: UInt) {
     require x > 0
     require minimum > 0
     let net = netPermille * dx
@@ -56,7 +56,7 @@ contract V1 {
     return dy
   }
 
-  transition exactOutput(x: Nat, y: Nat, dy: Nat, maximum: Nat) {
+  transition exactOutput(x: UInt, y: UInt, dy: UInt, maximum: UInt) {
     require x > 0
     require dy > 0
     require dy < y
@@ -65,14 +65,14 @@ contract V1 {
     return dx
   }
 
-  transition settle(input: Asset, output: Asset, dx: Nat, dy: Nat) {
+  transition settle(input: Asset, output: Asset, dx: UInt, dy: UInt) {
     require msg.sender != pool
     collect(input, dx)
     require call output.transfer(msg.sender, dy)
     emit Swap(msg.sender, input, dx, dy)
   }
 
-  external swapA(amount: Nat, minimum: Nat) {
+  external swapA(amount: UInt, minimum: UInt) {
     let dy = exactInput(reserveA, reserveB, amount, minimum)
     settle(assetA, assetB, amount, dy)
     reserveA += amount
@@ -80,7 +80,7 @@ contract V1 {
     return dy
   }
 
-  external swapB(amount: Nat, minimum: Nat) {
+  external swapB(amount: UInt, minimum: UInt) {
     let dy = exactInput(reserveB, reserveA, amount, minimum)
     settle(assetB, assetA, amount, dy)
     reserveB += amount
@@ -88,7 +88,7 @@ contract V1 {
     return dy
   }
 
-  external buyB(amount: Nat, maximum: Nat) {
+  external buyB(amount: UInt, maximum: UInt) {
     let dx = exactOutput(reserveA, reserveB, amount, maximum)
     settle(assetA, assetB, dx, amount)
     reserveA += dx
@@ -96,7 +96,7 @@ contract V1 {
     return dx
   }
 
-  external buyA(amount: Nat, maximum: Nat) {
+  external buyA(amount: UInt, maximum: UInt) {
     let dx = exactOutput(reserveB, reserveA, amount, maximum)
     settle(assetB, assetA, dx, amount)
     reserveB += dx

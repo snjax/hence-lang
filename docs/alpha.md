@@ -1,17 +1,21 @@
-# Hence 0.1.0-alpha.1
+# Hence 0.1.0-alpha.2
 
 This research alpha runs on Linux with Python 3.11 or later, Lean 4.35.0 and Lake. The [toolchain file](../lean-toolchain) pins Lean. The two reference contracts require no Z3, cvc5 or Anvil. Allow several minutes for the first build.
 
 Start with the [language guide](language.md) and the [development workflow](development.md). Review the [trust assumptions](trust.md) and [gas benchmarks](gas.md).
+
+## Changes in alpha.2
+
+Use `UInt` for amounts in new contracts. Existing DSL declarations using `Nat` keep the same meaning. [Arithmetic rules](language.md#state-and-values) distinguish an undefined operation from a valid result of zero. Fixed checks the dependencies of [Lean helpers](fixed.md#importing-lean-helpers) across module boundaries. A library that previously relied on truncating subtraction or division by zero may now fail to build.
 
 ## Verify the archive
 
 Run the following commands in the directory containing the archive and checksum file.
 
 ```sh
-sha256sum -c hence-0.1.0-alpha.1.tar.gz.sha256
-tar -xzf hence-0.1.0-alpha.1.tar.gz
-cd hence-0.1.0-alpha.1
+sha256sum -c hence-0.1.0-alpha.2.tar.gz.sha256
+tar -xzf hence-0.1.0-alpha.2.tar.gz
+cd hence-0.1.0-alpha.2
 python3 -B untrusted/alpha.py check
 python3 -B untrusted/replay_alpha.py
 python3 -B scripts/check_evm_closure.py
@@ -31,7 +35,7 @@ The [trusted](../trusted/README.md) and [untrusted](../untrusted/README.md) dire
 
 Both `artifacts/Claim` and `artifacts/Count` contain bytecode, ABI and proof files. For successful `increase` calls in the covered direct histories, `artifacts/CountProof.lean` proves `result.total == total + args.n`. The statement leaves open whether any particular call succeeds.
 
-The [release test](../untrusted/replay_alpha.py) verifies both packages against source, rebuilds them, compares bytes and ABI, and replays the extra Count proof. It changes the first opcode of Claim, recomputes the hash and checks for rejection. Use `lake build` to build the full library. The archive also contains other profiles and past experiment results. The release test skips historical protocol checks and gas benchmarks.
+The [release test](../untrusted/replay_alpha.py) verifies both packages against source, rebuilds them, compares bytes and ABI, and replays the extra Count proof. It changes the first opcode of Claim, recomputes the hash and checks for rejection. It also [compiles a separate Lean library](../scripts/test_uint_imports.py) and checks accepted and rejected imports. Use `lake build` to build the full library. The archive also contains other profiles and past experiment results. The release test skips historical protocol checks and gas benchmarks.
 
 ## Build an archive from Git
 

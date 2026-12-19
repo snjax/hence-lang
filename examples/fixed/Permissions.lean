@@ -3,9 +3,9 @@ import Hence.DSL.Fixed.Balances
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Permissions (s, msg) {
-  state balance : Nat[address]
-  state limits : Nat[address, address]
-  state total : Nat
+  state balance : UInt[address]
+  state limits : UInt[address, address]
+  state total : UInt
   invariant sumsTo s.balance s.total
 
   event Transfer(indexed address, indexed address, uint256)

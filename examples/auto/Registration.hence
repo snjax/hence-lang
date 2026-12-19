@@ -1,14 +1,14 @@
 contract Registration {
-  state taken: Nat
+  state taken: UInt
   invariant taken <= 10000
 
-  event Changed(Nat, indexed address, Nat, indexed Nat)
-  event Cancelled(indexed address, indexed Nat, indexed Nat)
+  event Changed(UInt, indexed address, UInt, indexed UInt)
+  event Cancelled(indexed address, indexed UInt, indexed UInt)
   event Noted(indexed address)
   event Checked()
-  error Full(Nat)
+  error Full(UInt)
 
-  external reserve(id: Nat, seats: Nat) {
+  external reserve(id: UInt, seats: UInt) {
     require seats <= 10000 - taken else Full(10000 - taken)
     let total = taken + seats
     taken = total
@@ -17,7 +17,7 @@ contract Registration {
     return total
   }
 
-  external cancel(id: Nat, seats: Nat) {
+  external cancel(id: UInt, seats: UInt) {
     taken -= seats
     emit Cancelled(msg.sender, id, seats)
   }

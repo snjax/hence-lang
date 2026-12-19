@@ -18,7 +18,7 @@ private def binder (name : String) : Bool :=
 
 private def params (wire : Bool) : Nat → List String → List String → List Nat →
     Except String (List String × List Nat × List String)
-  | fuel+1, x::":"::"Nat"::tail, names, signed => do
+  | fuel+1, x::":"::"UInt"::tail, names, signed => do
     unless binder x && !names.contains x do throw "expected a fresh parameter name"
     let (signed,tail) := match wire,tail with
       | true,"via"::"int128"::rest => (signed ++ [names.length],rest)
@@ -28,7 +28,7 @@ private def params (wire : Bool) : Nat → List String → List String → List 
     if sep == ")" then return (names,signed,rest)
     unless sep == "," do throw "expected , or )"
     params wire fuel rest names signed
-  | _, _, _, _ => .error "expected a parameter of type Nat"
+  | _, _, _, _ => .error "expected a parameter of type UInt"
 
 private def op : String → Option (Nat × Bin)
   | "+" => some (1,.add)

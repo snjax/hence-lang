@@ -76,7 +76,7 @@ private def infer (ds table es : Term) (select : Bool) : Term.TermElabM Expr := 
   let σ := ty.bindingDomain!
   let nat := mkConst ``Nat
   unless ← isDefEq ty (← mkArrow σ (← mkArrow nat nat)) do
-    throwError "expected a Nat[address] projection"
+    throwError "expected a UInt[address] projection"
   let methods ← Term.elabTermEnsuringType ds (mkApp (mkConst ``List [.zero]) (mkApp (mkConst ``Endpoint) σ))
   let events ← Term.elabTermEnsuringType es (mkApp (mkConst ``List [.zero]) (mkConst ``Event))
   Term.synthesizeSyntheticMVarsNoPostponing

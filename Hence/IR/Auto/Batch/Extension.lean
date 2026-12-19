@@ -15,7 +15,7 @@ private def columns (type : Expr) : MetaM (Array (Name × Name)) := do
       let some proj := getProjFnForField? env name field | throwError "missing projection {field}"
       let value ← mkAppM proj #[s]
       unless ← isDefEq (← inferType value) (mkConst ``Nat) do
-        throwError "expected Nat storage at {field}"
+        throwError "expected UInt storage at {field}"
       return (field, proj)
 
 /-- A literal list of the validated storage field names in declaration order. -/

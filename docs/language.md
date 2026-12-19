@@ -5,12 +5,14 @@ Start with a `.hence` file and the Auto profile for local state. Use [Fixed](fix
 ## State and values
 
 ```hence
-state free, reserved, fees: Nat
+state free, reserved, fees: UInt
 constructor() { free = 10000 }
 invariant free + reserved + fees == 10000
 ```
 
-A `Nat` is a nonnegative integer. Uninitialized balances start at zero. The constructor runs once. The invariant must hold after deployment and after every successful change. A computed result must fit its chosen representation.
+A `UInt` is a mathematical nonnegative integer. Its arithmetic never wraps. At the ABI boundary it maps to `uint256`. The older DSL spelling `Nat` remains a compatibility alias with the same arithmetic rules. For Lean functions used by Fixed contracts see [importing Lean helpers](fixed.md#importing-lean-helpers).
+
+Uninitialized balances start at zero. The constructor runs once. The invariant must hold after deployment and after every successful change. A computed result must fit its chosen representation.
 
 `a - b` requires `b ≤ a`. Integer division `a / b` requires `b > 0` and rounds down. Both `3 - 3` and `3 / 4` yield zero. Neither `3 - 5` nor `3 / 0` has a value. Even `0 * (3 - 5)` is undefined.
 
@@ -36,7 +38,7 @@ The alpha recognizes specific forms of constraints. If it cannot derive a suppor
 A contract invariant holds after deployment and each successful call. A method invariant constrains the result of a single action. For an [exact-output conversion](amm.md#exactout-in-hence), the result must cover the full payout at the stated rate.
 
 ```hence
-external quote(amountOut: Nat, rate: Nat)
+external quote(amountOut: UInt, rate: UInt)
   where fits(uint112, amountOut, rate)
      && rate > 0
 {
@@ -47,7 +49,7 @@ external quote(amountOut: Nat, rate: Nat)
 
 `where` restricts the inputs at entry. Invalid inputs revert. `scaledOut` denotes the final value of the field. The right-hand side uses the arguments of the current call. With `WAD = 10^18`, the two lines inside the method select the least integer covering the scaled payout. This gives both bounds without prescribing any division instructions.
 
-Auto supports this method form for one writable `Nat` field multiplied by a positive constant or a `Nat` argument. A zero scale reverts, even when the target is zero. The lower bound must be independent of that field. Changing the chosen field or dropping the bound is a source error. See [redeeming shares](incidents.md#hundred-finance) for a variable scale.
+Auto supports this method form for one writable `UInt` field multiplied by a positive constant or a `UInt` argument. A zero scale reverts, even when the target is zero. The lower bound must be independent of that field. Changing the chosen field or dropping the bound is a source error. See [redeeming shares](incidents.md#hundred-finance) for a variable scale.
 
 ### Preserving a fraction
 
@@ -56,7 +58,7 @@ A transition invariant can also compare a quantity across a call. In a constant 
 ```hence
 invariant nondecreasing(x * y / s^2)
 
-external mint(dx: Nat, m: Nat)
+external mint(dx: UInt, m: UInt)
   where dx * s <= x * m
 {
   x += dx
@@ -65,7 +67,7 @@ external mint(dx: Nat, m: Nat)
 }
 ```
 
-The outer fraction in `nondecreasing` is exact. Lean checks it by cross multiplication. Ordinary `Nat` division still rounds down. The constructor sets the initial reference value. Each successful mint preserves at least the entry value of the fraction. `minimize y` selects the smallest admissible final reserve. The updates are simultaneous.
+The outer fraction in `nondecreasing` is exact. Lean checks it by cross multiplication. Ordinary `UInt` division still rounds down. The constructor sets the initial reference value. Each successful mint preserves at least the entry value of the fraction. `minimize y` selects the smallest admissible final reserve. The updates are simultaneous.
 
 Auto supports one such fraction on a local scalar contract. Numerator and denominator are products of positive constants and fields with explicit positivity invariants. The minimized field must be a single factor of the numerator. Each updated field gets one unconditional write. A read or an update to an unrelated field leaves the fraction unchanged. If no integer fits the declared cap, the mint reverts. See [minting shares](pool.md#minting-shares) for the full example.
 
@@ -105,6 +107,6 @@ bin/hence explain examples/auto/Guardian.hence --engine auto
 
 ## Numeric boundaries
 
-Use `Nat` in the model and inspect `abi.json` for the encoded types. In [ExactOut](amm.md#exactout-in-hence) both inputs are ABI `uint256` values. The domain bounds them to 112 bits each, leaving room for the product and the rounding adjustment. The proof must still cover rejection outside that range.
+Use `UInt` in the model and inspect `abi.json` for the encoded types. In [ExactOut](amm.md#exactout-in-hence) both inputs are ABI `uint256` values. The domain bounds them to 112 bits each, leaving room for the product and the rounding adjustment. The proof must still cover rejection outside that range.
 
 For a result that needs division, state the whole acceptable interval. A one-sided lower bound leaves the compiler free to charge too much. See the [swap pricing example](pool.md#swaps-at-fixed-supply).

@@ -2,9 +2,9 @@ import Hence.DSL.Fixed.Balances
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Token (s, msg) {
-  state supply : Nat
-  state balances : Nat[address]
-  state limits : Nat[address, address]
+  state supply : UInt
+  state balances : UInt[address]
+  state limits : UInt[address, address]
   invariant sumsTo s.balances s.supply
 
   event Transfer(indexed address, indexed address, uint256)

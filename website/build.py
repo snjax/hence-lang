@@ -110,7 +110,7 @@ def exact_out_example(docs):
 
 
 def highlight(snippet):
-    code = re.sub(r"\b(external|view|uint256|Nat|bool|where|minimize|nondecreasing|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
+    code = re.sub(r"\b(external|view|uint256|UInt|bool|where|minimize|nondecreasing|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
                   r"<b>\1</b>", escape(snippet))
     return code.replace("?", "<strong>?</strong>")
 

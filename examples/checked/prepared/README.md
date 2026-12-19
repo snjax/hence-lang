@@ -2,7 +2,7 @@
 
 ```text
 contract Root {
-  external checked root(x: Nat, y: Nat) {
+  external checked root(x: UInt, y: UInt) {
     let seed = (x + y) / 2
     let product = x * y
     return iterate(seed, 64, (seed + product / seed) / 2)

@@ -1,6 +1,6 @@
 contract Guarded {
-  error Slippage(Nat)
-  external settle(x: Nat, minOut: Nat) {
+  error Slippage(UInt)
+  external settle(x: UInt, minOut: UInt) {
     let price = x * 997 / 1000
     require minOut <= price else Slippage(price)
     return price

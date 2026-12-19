@@ -1,8 +1,8 @@
 contract ExactOut {
   const WAD = 10^18
-  state scaledOut: Nat
+  state scaledOut: UInt
 
-  external quote(amountOut: Nat, rate: Nat)
+  external quote(amountOut: UInt, rate: UInt)
     where fits(uint112, amountOut, rate)
        && rate > 0
   {

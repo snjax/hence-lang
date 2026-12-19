@@ -3,18 +3,18 @@
 The [Inventory](Inventory.hence) has two residues and four methods. [Warehouse](Warehouse.hence) adds a third remainder, changes the permitted directions, and publishes six methods. Both sources use a single compiler and a single call sequence theorem. Any address can invoke methods from these training examples. For tokens with owners, there is [specification](../tokens).
 
 ```
-state left, right: Nat
+state left, right: UInt
 constructor() { left = 100 }
 invariant left + right == 100
 
-transition shift(src: storage Nat, dst: storage Nat, n: Nat) {
+transition shift(src: storage UInt, dst: storage UInt, n: UInt) {
   require n <= src
   src -= n
   dst += n
 }
 
 external view leftBalance() = left
-external toRight(amount: Nat) = shift(left, right, amount)
+external toRight(amount: UInt) = shift(left, right, amount)
 ```
 
 The external method accepts only the amount. The internal junction associates field names with `src` and `dst` parameters. The result is given by simultaneous equations. Missed fields when created are zero. Without the `invariant` string, the compiler outputs the stored amount from the constructor, and if there is a string, checks it. In this profile, each movement connects two different fields. The sum of all balances must be placed in one word, so enrollment after checking the balance does not require a separate overflow check.

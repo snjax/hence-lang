@@ -10,7 +10,7 @@ interface Asset {
 
 contract Product (s, msg) {
   state coinX, coinY : address
-  state x, y : Nat
+  state x, y : UInt
   constructor(first : address, second : address) => return {coinX := first, coinY := second}
   view reserveX() : uint256 => s.x
   view reserveY() : uint256 => s.y

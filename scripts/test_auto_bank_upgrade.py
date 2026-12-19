@@ -90,8 +90,8 @@ def linked_shares():
     from test_auto_address_upgrade import WORK, auto, compile_source
     raw = (ROOT / "examples/auto/Shares.hence").read_bytes()
     later = (raw.replace(b"contract Shares", b"contract MoreShares")
-             .replace(b"{ balance: Nat }", b"{ reserved: Nat balance: Nat }")
-             .replace(b"  state supply: Nat", b"  state supply: Nat\n  state held: Nat")
+             .replace(b"{ balance: UInt }", b"{ reserved: UInt balance: UInt }")
+             .replace(b"  state supply: UInt", b"  state supply: UInt\n  state held: UInt")
              .replace(b"  constructor()", b"  invariant sum(Wallet.reserved) = held\n  constructor()")
              .replace(b"  external mint", b"  external view locked(w: Wallet) = w.reserved\n  external mint"))
     assert later.count(b"invariant sum(") == 2

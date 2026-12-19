@@ -1,5 +1,5 @@
 contract SharedGrant {
-  entity Wallet(owner: address) { points: Nat }
+  entity Wallet(owner: address) { points: UInt }
   invariant sum(Wallet.points) = 100
   constructor(first: address, second: address) {
     let a = Wallet(first)

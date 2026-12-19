@@ -11,7 +11,7 @@ interface Asset {
 
 contract MeasuredSwap (s, msg) {
   state asset, output : address
-  state credited : Nat
+  state credited : UInt
   constructor(token : address, other : address) => return { asset := token, output := other }
   view current() : uint256 => s.credited
   external exchange(n : uint256, minimum : uint256) => do

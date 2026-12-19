@@ -1,14 +1,14 @@
 contract Funded {
   entity Wallet(owner: address) {
-    points: Nat
-    extra: Nat
-    locked: Nat
+    points: UInt
+    extra: UInt
+    locked: UInt
   }
   state admin: address
-  state funds: Nat
+  state funds: UInt
   invariant sum(Wallet.points) = funds
   invariant sum(Wallet.locked) = 47
-  constructor(amount: Nat, who: address) {
+  constructor(amount: UInt, who: address) {
     let user = Wallet(msg.sender)
     let other = Wallet(who)
     admin = who

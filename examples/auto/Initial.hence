@@ -1,6 +1,6 @@
 contract Initial {
-  state held: Nat
-  constructor(amount: Nat) { held = amount }
+  state held: UInt
+  constructor(amount: UInt) { held = amount }
   external view heldNow() = held
-  external take(value: Nat) { held -= value }
+  external take(value: UInt) { held -= value }
 }

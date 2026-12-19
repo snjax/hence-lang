@@ -74,7 +74,7 @@ def exercise(work, *, anvil=False, controls=False):
         (original.replace("gross", "net"), "duplicate forwarded method"),
         (original.replace("Market", "Other", 1), "single peer"),
         (original.replace("Market", "Market certified", 1), "expected external view"),
-        (original.replace("fee: Nat", "fee: bool", 1), "seven Nat"),
+        (original.replace("fee: UInt", "fee: bool", 1), "seven UInt"),
         (original + "\n", "Certificate.lean"),
     ):
         source.write_text(contents)

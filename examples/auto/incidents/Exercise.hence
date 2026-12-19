@@ -1,10 +1,10 @@
 contract Exercise {
-  state unspent, first, second: Nat
+  state unspent, first, second: UInt
   constructor() { unspent = 10 }
 
   invariant unspent + first + second == 10
 
-  external exercise(a: Nat, b: Nat) {
+  external exercise(a: UInt, b: UInt) {
     unspent -= a
     unspent -= b
     first += a

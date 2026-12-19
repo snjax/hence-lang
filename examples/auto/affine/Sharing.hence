@@ -1,10 +1,10 @@
 contract Sharing {
-  state received, net, fee: Nat
+  state received, net, fee: UInt
   invariant received <= 10000
   invariant fee * 3 == received
   invariant net + fee == received
 
-  external distribute(count: Nat) {
+  external distribute(count: UInt) {
     require count <= 10000 - received
     require count / 3 * 3 == count
     received += count

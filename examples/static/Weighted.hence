@@ -1,3 +1,3 @@
 contract Weighted {
-  external view weighted(x: Nat, y: Nat, scale: Nat) via Ratio certified
+  external view weighted(x: UInt, y: UInt, scale: UInt) via Ratio certified
 }

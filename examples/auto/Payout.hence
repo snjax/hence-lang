@@ -1,12 +1,12 @@
 contract Payout {
-  state reserve: Nat
+  state reserve: UInt
   constructor() { reserve = 10000 }
 
-  error Dust(Nat)
+  error Dust(UInt)
 
-  external view quote(parts: Nat) = reserve / parts
+  external view quote(parts: UInt) = reserve / parts
 
-  external draw(parts: Nat) {
+  external draw(parts: UInt) {
     let share = reserve / parts
     require 0 < share else Dust(parts)
     reserve -= share

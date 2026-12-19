@@ -2,7 +2,7 @@ import Hence.DSL.Fixed.Contract
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Buckets (s, msg) {
-  state manager, left, right, reserve : Nat
+  state manager, left, right, reserve : UInt
   invariant s.left + s.right + s.reserve = 1000000
   event Updated(indexed address, uint256)
   constructor() => return {manager := msg.sender, left := 1000000}

@@ -1,18 +1,18 @@
 contract Policy {
-  state rate: Nat
+  state rate: UInt
   invariant rate <= 10000
-  error Denied(Nat)
+  error Denied(UInt)
 
-  external set(k: Nat) {
+  external set(k: UInt) {
     require k <= 10000 else Denied(k)
     rate = k
     return k
   }
 
-  external view net(x: Nat) = rate * x / 10000
-  external view ceil(x: Nat) = (x * rate + 9999) / 10000
+  external view net(x: UInt) = rate * x / 10000
+  external view ceil(x: UInt) = (x * rate + 9999) / 10000
 
-  external quote(x: Nat, k: Nat) {
+  external quote(x: UInt, k: UInt) {
     require k <= 10000 else Denied(k)
     return (k * x + 9999) / 10000
   }

@@ -4,7 +4,7 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Schedule (s, msg) {
   state owner : address
-  state initial, target, started, deadline : Nat
+  state initial, target, started, deadline : UInt
   invariant s.started ≤ s.deadline
 
   event Scheduled(uint256, uint256, uint256, uint256)

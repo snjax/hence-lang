@@ -1,5 +1,5 @@
 contract Distance {
-  external checked distance(x: Nat, y: Nat) {
+  external checked distance(x: UInt, y: UInt) {
     let product = x * y
     let seed = (x + y) / 2
     let mean = iterate(seed, 64, (seed + product / seed) / 2)

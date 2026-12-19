@@ -1,10 +1,10 @@
 contract Distribution {
-  state units, earned, fees: Nat
+  state units, earned, fees: UInt
   invariant units <= 10000
   invariant earned + fees == units * 4
   invariant earned == fees * 3
 
-  external accrue(count: Nat) {
+  external accrue(count: UInt) {
     require count <= 10000 - units
     units += count
     earned = ?

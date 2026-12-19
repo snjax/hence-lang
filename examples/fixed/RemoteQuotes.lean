@@ -4,7 +4,7 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract RemoteQuotes (s, msg) {
   state token : address
-  state reserve : Nat
+  state reserve : UInt
   constructor(asset : address, reserve : uint256) => return { token := asset, reserve := reserve }
 
   view quoteIn(n : uint256) : uint256 => do

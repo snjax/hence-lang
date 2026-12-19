@@ -53,7 +53,7 @@ open Prepared (Bindings substitute size)
 
 private def declarations : Nat → List String → List String →
     Except String (List String × List String)
-  | n+1, slots, "state"::x::":"::"Nat"::ts => do
+  | n+1, slots, "state"::x::":"::"UInt"::ts => do
     unless Pipeline.fresh slots x && x != "state" do throw "expected a fresh state field"
     declarations n (slots ++ [x]) ts
   | _, [], _ => .error "expected state fields"

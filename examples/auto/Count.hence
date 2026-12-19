@@ -2,5 +2,5 @@ contract Count {
   state total: uint256
 
   external view count() = total
-  external increase(n: Nat) { total += n }
+  external increase(n: UInt) { total += n }
 }

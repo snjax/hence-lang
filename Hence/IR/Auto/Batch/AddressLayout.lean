@@ -41,19 +41,19 @@ def inspectAddressLayout (type : Expr) (pairs : Bool) : MetaM AddressLayout := d
         slots := slots.push value
         columns := columns.push (field, proj, nat)
       else if ← isDefEq ty table then
-        if book.isSome then throwError "expected only one Nat[address] field, found another at {field}"
+        if book.isSome then throwError "expected only one UInt[address] field, found another at {field}"
         book := some (mkConst proj)
         columns := columns.push (field, proj, table)
       else if pairs && (← isDefEq ty relation) then
-        if limits.isSome then throwError "duplicate Nat[address, address] field at {field}"
+        if limits.isSome then throwError "duplicate UInt[address, address] field at {field}"
         limits := some (mkConst proj)
         columns := columns.push (field, proj, relation)
       else if pairs then
-        throwError "expected Nat, Nat[address] or Nat[address, address] storage at {field}"
+        throwError "expected UInt, UInt[address] or UInt[address, address] storage at {field}"
       else
-        throwError "expected Nat or Nat[address] storage at {field}"
-    let some projection := book | throwError "missing Nat[address] field"
-    if pairs && limits.isNone then throwError "missing Nat[address, address] field"
+        throwError "expected UInt or UInt[address] storage at {field}"
+    let some projection := book | throwError "missing UInt[address] field"
+    if pairs && limits.isNone then throwError "missing UInt[address, address] field"
     let fields ← mkLambdaFVars #[s] (← mkListLit nat slots.toList)
     let scalars ← if reserved == 0 then pure fields else
       mkLambdaFVars #[s] (← mkListLit nat (slots.toList ++ List.replicate reserved (mkNatLit 0)))

@@ -68,7 +68,7 @@ def arithmetic (x y z : Nat) : Option Nat := do
 -- A zero product must not erase a domain obligation. A legitimate zero
 -- quotient and an exact debit are still valid.
 contract Domain (s, _msg) {
-  state a, b, d : Nat
+  state a, b, d : UInt
   invariant (let debit := s.b
              (s.a - debit) * 0 = 0) ∧ s.a / s.d * 0 = 0
   view stored() : uint256 => s.a

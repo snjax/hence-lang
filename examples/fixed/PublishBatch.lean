@@ -7,7 +7,7 @@ interface Receiver {
 }
 
 contract PublishBatch (s, msg) {
-  state service, last : Nat
+  state service, last : UInt
   invariant s.service = 1024
   constructor() => return {service := 1024}
   view serviceAddress() : address => s.service

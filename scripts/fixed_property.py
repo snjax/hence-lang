@@ -19,7 +19,7 @@ def observable(query):
     # There is no Lean source interpolation from the expression. Lean's
     # fixed_measure elaborator parses the literal in the record's field scope.
     if len(query) > 4096 or not re.fullmatch(r"[A-Za-z0-9_ +*()^]+", query, re.ASCII):
-        raise ValueError("expected Nat fields, literals, parentheses, addition or multiplication")
+        raise ValueError("expected UInt fields, literals, parentheses, addition or multiplication")
     return json.dumps(query)
 
 

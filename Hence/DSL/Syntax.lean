@@ -63,7 +63,7 @@ scoped syntax "guard" &"transient" : fItem
 scoped syntax "endpoint" ident fBinding : fItem
 scoped syntax "links" (&"distinct")? "{" fArg+ "}" : fItem
 scoped syntax "entity" ident "(" &"owner" ":" &"address" ")" (fBinding)? "{" fArg* "}" : fItem
-scoped syntax "relation" ident "(" ident "," ident ")" ":" &"Nat" : fItem
+scoped syntax "relation" ident "(" ident "," ident ")" ":" ident : fItem
 scoped syntax "state" ident,+ ":" ident : fItem
 scoped syntax "parameter" ident "=" num : fItem
 scoped syntax "const" ident (":" ident)? "=" fExp : fItem
@@ -119,15 +119,15 @@ private structure Env where
   arity : Nat := 0
 
 private def typ (s : Env) (x : Ident) : MacroM Ty := do
-  if x.getId == `Nat || x.getId == `uint256 then return .uint
+  if x.getId == `UInt || x.getId == `Nat || x.getId == `uint256 then return .uint
   if x.getId == `Bool || x.getId == `bool then return .bool
   if x.getId == `uint8 then return .uint8
   if x.getId == `address || s.objectName == some x.getId ||
       (s.endpoints.lookup x.getId).isSome then return .address
-  Macro.throwErrorAt x "expected Nat, uint8, Bool, address, a declared entity or endpoint"
+  Macro.throwErrorAt x "expected UInt, uint8, Bool, address, a declared entity or endpoint"
 
 private def freshType (s : Env) (x : Ident) : MacroM Unit := do
-  if [`Nat,`uint256,`uint8,`bool,`Bool,`address,`string].contains x.getId ||
+  if [`UInt,`Nat,`uint256,`uint8,`bool,`Bool,`address,`string].contains x.getId ||
       (s.endpoints.lookup x.getId).isSome || s.objectName == some x.getId then
     Macro.throwErrorAt x "duplicate or reserved type"
 
@@ -301,7 +301,7 @@ private def requirements (s : Env) (e : E) : MacroM (Array Term) := do
     if fn.getId == `fits && !s.relations.contains fn.getId && s.objectName != some fn.getId then
       let terms := args.getElems
       unless 2 ≤ terms.size && terms.size ≤ 17 do
-        Macro.throwErrorAt e "fits expects an unsigned type and 1 to 16 Nat expressions"
+        Macro.throwErrorAt e "fits expects an unsigned type and 1 to 16 UInt expressions"
       let `(fExp| $t:ident) := terms[0]! | Macro.throwErrorAt e "expected uintN"
       let some bits := unsignedWidth? t.getId.toString
         | Macro.throwErrorAt t "fits expects uint8 through uint256 in multiples of 8"
@@ -350,12 +350,12 @@ private def arguments (s : Env) (args : Array Arg) (internal := false)
   for arg in args, i in [0:args.size] do
     let (n,t) ← if let `(fArg| $n:ident : storage $t:ident) := arg then do
       unless internal do Macro.throwErrorAt arg "storage parameters are internal to a transition"
-      unless t.getId == `Nat do Macro.throwErrorAt t "storage parameters use Nat"
+      unless [`UInt, `Nat].contains t.getId do Macro.throwErrorAt t "storage parameters use UInt"
       let key ← match actual with
         | none => pure n.getId
         | some vs => do
           let some key := vs[i]!.2
-            | Macro.throwErrorAt arg "pass a Nat state variable to a storage parameter"
+            | Macro.throwErrorAt arg "pass a UInt state variable to a storage parameter"
           pure key
       if env.slots.any (·.2 == key) then
         Macro.throwErrorAt arg "storage parameters must refer to different state variables"
@@ -639,7 +639,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
       s := {s with objectName := some n.getId}
       for f in fields do
         let (name,t) ← plain f
-        if t.getId != `Nat then Macro.throwErrorAt t "entity fields use Nat"
+        unless [`UInt, `Nat].contains t.getId do Macro.throwErrorAt t "entity fields use UInt"
         s := {s with fields := s.fields.push name.getId}
     | `(fItem| state $ns:ident,* : $t:ident) =>
       let ty ← typ s t
@@ -651,8 +651,9 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
         | .uint => s := {s with scalars := s.scalars.push n.getId}
         | .address =>
           s := asRemote {s with addresses := s.addresses.push n.getId} n t.getId true
-        | _ => Macro.throwErrorAt t "state variables use Nat or address"
-    | `(fItem| relation $n:ident ($a:ident, $b:ident) : Nat) =>
+        | _ => Macro.throwErrorAt t "state variables use UInt or address"
+    | `(fItem| relation $n:ident ($a:ident, $b:ident) : $t:ident) =>
+      unless [`UInt, `Nat].contains t.getId do Macro.throwErrorAt t "relation fields use UInt"
       if (s.bindings.lookup n.getId).isSome then Macro.throwErrorAt n "relation shadows a binding"
       if s.objectName != some a.getId || s.objectName != some b.getId then
         Macro.throwErrorAt n "relation keys must have the entity type"
@@ -674,7 +675,7 @@ private def decls (id : Ident) (api : Option Ident) (items : Array Item) : Macro
             unless f.getId == `address do Macro.throwErrorAt v "use an address literal"
             pure value.code
           else Macro.throwErrorAt v "use an address literal"
-        | _ => Macro.throwErrorAt v "expected a Nat constant or an address literal"
+        | _ => Macro.throwErrorAt v "expected a UInt constant or an address literal"
       s ← bind s n ⟨value.ty,exprCode⟩
       s := {s with constants := s.bindings}
     | `(fItem| invariant sum($path:ident) = $e:fExp) =>

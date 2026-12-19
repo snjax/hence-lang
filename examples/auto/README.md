@@ -8,7 +8,7 @@ python3 scripts/hence.py build examples/auto/Allocation.hence .work/AllocationTe
 python3 scripts/hence.py verify examples/auto/Allocation.hence .work/AllocationTest
 ```
 
-In [Points](Points.hence), each `Wallet` has a `points: Nat` field. The ABI encodes the `user: Wallet` argument as an `address`. In `redeem`, `Wallet(msg.sender)` identifies the owner on each call. Anyone can call `grant` in this tutorial.
+In [Points](Points.hence), each `Wallet` has a `points: UInt` field. The ABI encodes the `user: Wallet` argument as an `address`. In `redeem`, `Wallet(msg.sender)` identifies the owner on each call. Anyone can call `grant` in this tutorial.
 
 [FixedUnits](FixedUnits.hence) has a fixed supply. The debit `src.units -= amount`, the unknown `to.units = ?` and the constraint `invariant sum(Wallet.units) = 1000000000000000000000000` determine the transfer. A self-transfer preserves the balance but still requires sufficient funds. Without `require`, insufficient funds cause an empty revert. The explicit `require` selects the typed error `InsufficientBalance(amount)`.
 
@@ -20,11 +20,11 @@ In [Shares](Shares.hence), the right side of the sum is the variable field `supp
 
 For each field, the compiler allocates a non-intersecting slots range. Within the range, the offset is the address. The zero initial value and the retention of the records of the other owners are checked for any address.
 
-When updating, transfer the old build catalog to `build --layout-from`. Then you can change the order of the fields and insert new ones anywhere. For example, in `Wallet` of [Shares](Shares.hence), you can put `reserved: Nat` in front of `balance: Nat`. Balances will remain in the first range, while `reserved` will receive the second. The [`upgrade`](../../scripts/hence.md#upgrades-without-data-migration) command separately checks the retention of values for each owner and the zero initialization of the new range.
+When updating, transfer the old build catalog to `build --layout-from`. Then you can change the order of the fields and insert new ones anywhere. For example, in `Wallet` of [Shares](Shares.hence), you can put `reserved: UInt` in front of `balance: UInt`. Balances will remain in the first range, while `reserved` will receive the second. The [`upgrade`](../../scripts/hence.md#upgrades-without-data-migration) command separately checks the retention of values for each owner and the zero initialization of the new range.
 
-In [Count](Count.hence), `state total: uint256` stores the number `Nat`. With `total += n`, the result should fit into one word. If it exceeds `2^256 - 1`, the call is rolled back. In `STATICCALL`, an attempt to record an exception even when overflowing. An earlier `require` can return its error before attempting to record.
+In [Count](Count.hence), `state total: uint256` stores the number `UInt`. With `total += n`, the result should fit into one word. If it exceeds `2^256 - 1`, the call is rolled back. In `STATICCALL`, an attempt to record an exception even when overflowing. An earlier `require` can return its error before attempting to record.
 
-All debits are covered by reference or assigned value. Then all the accruals are added to the balance. The range check refers to the outcome. For `state total: Nat`, there is no such verification in the model, and without a provable write boundary, the compiler will not be able to certify bytecode. For `uint256`, independent accruals and debits are allowed. Each path requires a certain value and no more than one assignment. The analysis is limited to 128 branches in the field and 128 sentences in the method, taking into account the added checks.
+All debits are covered by reference or assigned value. Then all the accruals are added to the balance. The range check refers to the outcome. For `state total: UInt`, there is no such verification in the model, and without a provable write boundary, the compiler will not be able to certify bytecode. For `uint256`, independent accruals and debits are allowed. Each path requires a certain value and no more than one assignment. The analysis is limited to 128 branches in the field and 128 sentences in the method, taking into account the added checks.
 
 In `allocate`, debits and credits refer to one input state. The value of `fees = ?` is determined by invariant `free + reserved + fees == 10000`. The scheduler can only store the `free` and `reserved` if it proves that the `10000 - (free + reserved)` correctly restores the `fees` after the builder and every call. The `plan.json` features physical slots and reading formulas. Changing this plan between versions requires a migration check.
 
@@ -60,7 +60,7 @@ In [Payout](Payout.hence), one call distributes a share of the internal reserve.
 
 The expression `a - b` is defined at `b <= a` and `a / b` at `b != 0`. The compiler itself displays checks including for nested expressions and unused `let`. For each omission of the failure branch, the proof is obliged to output the desired condition on the appropriate execution path. For example, in `draw`, reserve adequacy checks are free because `reserve / parts <= reserve` is free.
 
-The constructor and methods may use expressions from numerical constants. For example, `amount = (4 * 22 - 3) / 2` gives the same bytes as `amount = 42`. The compiler calculates intermediate values over `Nat`, so `(2^256 + 42) - 2^256` also gives 42. Lean checks bytecode from the original expression. Computational errors persist even when multiplied by zero. In the `amount = 0 * (9 / 0)` method, the initializer will fail, and in the constructor, such an initializer will not pass the build.
+The constructor and methods may use expressions from numerical constants. For example, `amount = (4 * 22 - 3) / 2` gives the same bytes as `amount = 42`. The compiler calculates intermediate values over `UInt`, so `(2^256 + 42) - 2^256` also gives 42. Lean checks bytecode from the original expression. Computational errors persist even when multiplied by zero. In the `amount = 0 * (9 / 0)` method, the initializer will fail, and in the constructor, such an initializer will not pass the build.
 
 In arguments and fields, the compiler removes, for example, `x + 0`, `x * 1`, and `x / 1`. For `(x - y) * 0`, it leaves the `y <= x` test and returns zero on success. Range testing refers to the result. At a maximum `x`, the expression `(x + 1) * 0` will return zero, and the return of `(x + 1) * 1` through ABI will end in revert.
 
@@ -123,7 +123,7 @@ In [ProductBand](curves/ProductBand.hence), after taking `amount`, you have to c
 invariant k <= x * y
 invariant x * y < k + x
 
-external sell(amount: Nat) {
+external sell(amount: UInt) {
   require amount <= cap - x
   k = x * y
   x += amount
@@ -153,7 +153,7 @@ In [Boundary](curves/Boundary.hence), this property is broken. An increase in th
 In [TwoWay](curves/TwoWay.hence), one formula serves both directions. `a` and `b` refer to selected reserves. `let` refers to numbers at the beginning of the transition. The compiler needs two slots for `x` and `y`.
 
 ```text
-transition sell(a: storage Nat, b: storage Nat, amount: Nat) {
+transition sell(a: storage UInt, b: storage UInt, amount: UInt) {
   require amount <= cap - a
   let k = a * b
   let width = a + amount
@@ -162,7 +162,7 @@ transition sell(a: storage Nat, b: storage Nat, amount: Nat) {
 }
 ```
 
-Inside the curly brackets, only `b` indicates the desired value at the output. The other `Nat` names are calculated at the input. In particular, `a` inside the condition would still mean the original reserve. To refer to its new meaning, both lines use `width`. Local conditions are essential for a successful outcome. They don't add reasons to roll back the call. If the candidate does not meet even one condition, the certificate does not pass the test. For one unknown, up to 16 conditions through `&&` and up to 64 captured names are supported. Synthesis is limited by supported equations and precise rounding intervals.
+Inside the curly brackets, only `b` indicates the desired value at the output. The other `UInt` names are calculated at the input. In particular, `a` inside the condition would still mean the original reserve. To refer to its new meaning, both lines use `width`. Local conditions are essential for a successful outcome. They don't add reasons to roll back the call. If the candidate does not meet even one condition, the certificate does not pass the test. For one unknown, up to 16 conditions through `&&` and up to 64 captured names are supported. Synthesis is limited by supported equations and precise rounding intervals.
 
 The methods only change the numbers in the reserve model. A check in Anvil compares them to an independent calculation of the `amount * output / (input + amount)` payout rounded down. The [StoredBand](curves/StoredBand.hence) control version also stores `k` and `width`. On one 33 call sequence, the transition to local conditions reduced the code from 286 to 258 bytes, the deployment gas from 203 902 to 153 354, the gas of all successful calls from 820 845 to 751 789. Three failures in total cost the 71 056 in both versions.
 
@@ -269,12 +269,12 @@ cat .work/MatchingZ/trust.json
 ## What's being tested
 
 1. [parser](../../scripts/Auto.lean) gets literal bytes of the source. `auto` profile takes 1 to 16 384 bytes. [Planner](../../backend/auto.py) selects the location of the data, the dispatcher, the order of calculation and verification.
-2. [Generator](../../scripts/auto_proof.py) analyzes the instructions of the resulting runtime. For each branch, he constructs a proof of execution and a separate arithmetic problem over arbitrary inputs. Simplification and `omega` are used for this. The declarative model is working on `Nat`. For each machine operation used, it is necessary to justify the result.
+2. [Generator](../../scripts/auto_proof.py) analyzes the instructions of the resulting runtime. For each branch, he constructs a proof of execution and a separate arithmetic problem over arbitrary inputs. Simplification and `omega` are used for this. The declarative model is working on `UInt`. For each machine operation used, it is necessary to justify the result.
 3. [Checker](../../scripts/verify_auto.py) sets the target for the approved source, initcode, and runtime package regardless of the generator. Lean connects the proof from `AutoProof.lean` to it. ABI is checked against the result of the analysis. Dependences on standard Lean axioms are checked in strict mode. If `--trust` is selected, the policy and the dependencies actually used are further verified.
 4. [Verified](../../Hence/IR/Auto/Deploy.lean) connects the source, creation, initial state, and [behavior](../../Hence/IR/Auto/Spec.lean) in arbitrary input from an acceptable state. The uniqueness of the method, revert in case of an incorrect request, static calls, the result, state change and saving invariants are checked. The execution model is limited to the supported Cancun part. The gas sufficiency condition is described in `Finished`.
 5. [Frame check.](../../Hence/IR/Auto/World.lean) is in target `Delivery`. For any gas budget, Lean deduces the existence of the result `World.Execution.run` and associates it with the DSL transition, the ABI deflection, or the gas shortage. With gas shortages, there is proof of completion on a large budget. Revert, events and static mode are taken into account. `WorldReady` presuppositions specify the set code at the normal address, the allowable state, and the original slots values in 256 bits. The frame is open. The ETH transmission and the cost of entry relate to the caller.
 
-The profile covers the scalar state, the fields at the address of the owner and methods with a maximum of seven arguments and one result or no result. Initial values can be constants, creator’s address, or constructor’s arguments. Missed fields get zero. Types ABI `uint256` (in the program `Nat`), `address`, `bool` are supported. The stored fields have `Nat`, `uint256` and `address` available. Direct assignments, magnitude changes, `require` with optional typed error, events with a maximum of three indexed fields, and inferring the unknown from linear invariant are available. Automation is incomplete. A revert of proof can mean both incompatible requirements and a lack of rules for withdrawal. For [external read](../static/README.md#read-a-certified-scalar-contract), there is an `static` profile, and for [balances and permissions to addresses](../ledgers/README.md), there is `ledger`.
+The profile covers the scalar state, the fields at the address of the owner and methods with a maximum of seven arguments and one result or no result. Initial values can be constants, creator’s address, or constructor’s arguments. Missed fields get zero. Types ABI `uint256` (in the program `UInt`), `address`, `bool` are supported. The stored fields have `UInt`, `uint256` and `address` available. Direct assignments, magnitude changes, `require` with optional typed error, events with a maximum of three indexed fields, and inferring the unknown from linear invariant are available. Automation is incomplete. A revert of proof can mean both incompatible requirements and a lack of rules for withdrawal. For [external read](../static/README.md#read-a-certified-scalar-contract), there is an `static` profile, and for [balances and permissions to addresses](../ledgers/README.md), there is `ledger`.
 
 [numerical](../rates/limits.md) has limitations on intermediate results and supported roundings. For [packing two fields in one slot](packing.md), set invariants boundaries and choose `--pack` or `--auto-pack`. When updating a contract, check for compatibility with [previous layout](../../scripts/hence.md#upgrades-without-data-migration).
 
@@ -295,9 +295,9 @@ python3 bench/auto_creator.py .work/Owner
 
 ## Constructor's argument
 
-[Initial](Initial.hence) gets the number in `constructor(amount: Nat)`. [Guardian](Guardian.hence) gets the owner in `constructor(initial: address)`. The first owner may be an address other than the sender. Both examples resolve zero. Zero address in the Guardian prevents ordinary users from calling `nominate`.
+[Initial](Initial.hence) gets the number in `constructor(amount: UInt)`. [Guardian](Guardian.hence) gets the owner in `constructor(initial: address)`. The first owner may be an address other than the sender. Both examples resolve zero. Zero address in the Guardian prevents ordinary users from calling `nominate`.
 
-In both examples, the constructor writes one input parameter into one declared field. It comes after the declarations and before the first method. The remaining fields get zeros. Invariants must be executed at any acceptable parameter value. The `Nat` parameter has an ABI `uint256`.
+In both examples, the constructor writes one input parameter into one declared field. It comes after the declarations and before the first method. The remaining fields get zeros. Invariants must be executed at any acceptable parameter value. The `UInt` parameter has an ABI `uint256`.
 
 The `creation.hex` file contains the creation code prior to the argument. For Initial and the Guardian, you need to add exactly one word ABI, specified in `abi.json`, when sending a transaction to it. For example, the Python expression `creation_hex.strip() + amount.to_bytes(32, "big").hex()` gives a data field to Initial. In the Guardian, the address field is occupied by the lower 20 bytes. The contract will reject payment, incorrect length and non-zero senior 12 bytes of the address.
 
@@ -317,7 +317,7 @@ python3 bench/auto_parameter.py .work/Initial .work/Guardian
 In [Treasury](Treasury.hence), the creator assigns the administrator and the treasury independently. Only the administrator gets the right to change the treasury. Field `founder` stores the address of the immediate creator.
 
 ```text
-constructor(initial: address, amount: Nat, recipient: address) {
+constructor(initial: address, amount: UInt, recipient: address) {
   admin = initial
   vault = recipient
   founder = msg.sender
@@ -326,7 +326,7 @@ constructor(initial: address, amount: Nat, recipient: address) {
 }
 ```
 
-At the end of the creation code are arguments in order of announcement. For example, for Treasury, it is three 32-byte words with an administrator’s address, amount and treasury address. Excess and missing bytes, payment and non-zero senior bits of any address result in a failure before the first entry. Allowed up to 16 parameters of types `address` and `Nat`. The field initializer can be a parameter of the appropriate type, a literal or `msg.sender`. One parameter can be written in several fields. Before entries, you can compare two different parameters of the same type through `require a != b` without a typed error. Instead of one of the addresses, you can specify `msg.sender`. Other conditions and arithmetic expressions in such a constructor are not yet supported.
+At the end of the creation code are arguments in order of announcement. For example, for Treasury, it is three 32-byte words with an administrator’s address, amount and treasury address. Excess and missing bytes, payment and non-zero senior bits of any address result in a failure before the first entry. Allowed up to 16 parameters of types `address` and `UInt`. The field initializer can be a parameter of the appropriate type, a literal or `msg.sender`. One parameter can be written in several fields. Before entries, you can compare two different parameters of the same type through `require a != b` without a typed error. Instead of one of the addresses, you can specify `msg.sender`. Other conditions and arithmetic expressions in such a constructor are not yet supported.
 
 In [Funded](Funded.hence), the constructor credits the sender `amount` to the `points` field, and the owner of the `who: address` parameter writes 47 to `locked`. Addresses may match. Both invariant `sum` are checked for all valid parameters. Missed fields remain zero. For multiple assignments via `=`, one field must explicitly specify which addresses are different.
 
@@ -352,7 +352,7 @@ a.points += 40
 b.points += 60
 ```
 
-If the addresses are different, the owners will receive 40 and 60 points. If you match, the sole owner will receive the 100. It is possible to combine one `=` with several `+=`. The equation of each key adds all the accruals to the assigned base in any order. If the base is missed, it is zero when created. Before assembly, the compiler estimates the sum of potentially matching records from above. For the `Nat` argument, it takes into account the entire range of ABI. Building stops if at least one owner can get more `2^256 - 1`. The total amount at different addresses may be more. For example, in `require first != second`, the third address may match with the first or the second. For the three accruals `x`, `y`, `z`, the compiler checks the `max(x, y) + z` boundary. With a large number of owners, the check becomes more expensive, because the certificate considers options for matching addresses.
+If the addresses are different, the owners will receive 40 and 60 points. If you match, the sole owner will receive the 100. It is possible to combine one `=` with several `+=`. The equation of each key adds all the accruals to the assigned base in any order. If the base is missed, it is zero when created. Before assembly, the compiler estimates the sum of potentially matching records from above. For the `UInt` argument, it takes into account the entire range of ABI. Building stops if at least one owner can get more `2^256 - 1`. The total amount at different addresses may be more. For example, in `require first != second`, the third address may match with the first or the second. For the three accruals `x`, `y`, `z`, the compiler checks the `max(x, y) + z` boundary. With a large number of owners, the check becomes more expensive, because the certificate considers options for matching addresses.
 
 [General certificate](../../Hence/IR/Auto/Batch.lean) links the exact source bytes, the creation code, and the executable code. For an arbitrary sequence of bytes of arguments, it determines the result of the creation taking into account the gas budget and the access list. For each correct set of arguments, it provides a sufficient budget and proves initialization or rejection according to DSL. For `require` failure, the certificate only takes into account checks prior to the first match.
 

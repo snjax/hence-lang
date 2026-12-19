@@ -95,7 +95,7 @@ contract Forwarded {
   external move() = forward(a)
 }
 
-/-- error: pass a Nat state variable to a storage parameter -/
+/-- error: pass a UInt state variable to a storage parameter -/
 #guard_msgs in
 contract Copied {
   state a: Nat
@@ -103,7 +103,7 @@ contract Copied {
   external move() { let copy = a debit(copy) }
 }
 
-/-- error: pass a Nat state variable to a storage parameter -/
+/-- error: pass a UInt state variable to a storage parameter -/
 #guard_msgs in
 contract Calldata {
   transition debit(src: storage Nat) { src -= 1 }

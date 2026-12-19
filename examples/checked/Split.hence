@@ -1,3 +1,3 @@
 contract Split {
-  external checked portion(quantity: Nat, basisPoints: Nat) = quantity * basisPoints / 10000
+  external checked portion(quantity: UInt, basisPoints: UInt) = quantity * basisPoints / 10000
 }

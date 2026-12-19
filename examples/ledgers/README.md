@@ -25,7 +25,7 @@ The default policy is the historical LP. Address zero is allowed if the source d
 ```text
 const cap = 100000
 
-external transferFrom(owner: Provider, to: Provider, amount: Nat) {
+external transferFrom(owner: Provider, to: Provider, amount: UInt) {
   require owner != zero && to != zero
   require amount <= cap
   let spender = Provider(msg.sender)

@@ -1,5 +1,5 @@
 contract Rate {
-  state budget, units, rate: Nat
+  state budget, units, rate: UInt
   const cap = 2^112 - 1
   constructor() { units = 1 }
   invariant 0 < units
@@ -8,7 +8,7 @@ contract Rate {
   invariant units * rate <= budget
   invariant budget < (rate + 1) * units
 
-  external add(amount: Nat, count: Nat) {
+  external add(amount: UInt, count: UInt) {
     require amount <= cap - budget
     require count <= cap - units
     budget += amount

@@ -1,9 +1,9 @@
 contract Inventory {
-  state left, right: Nat
+  state left, right: UInt
   constructor() { left = 100 }
   invariant left + right == 100
 
-  transition shift(src: storage Nat, dst: storage Nat, n: Nat) {
+  transition shift(src: storage UInt, dst: storage UInt, n: UInt) {
     require n <= src
     src -= n
     dst += n
@@ -11,6 +11,6 @@ contract Inventory {
 
   external view leftBalance() = left
   external view rightBalance() = right
-  external toRight(amount: Nat) = shift(left, right, amount)
-  external toLeft(amount: Nat) = shift(right, left, amount)
+  external toRight(amount: UInt) = shift(left, right, amount)
+  external toLeft(amount: UInt) = shift(right, left, amount)
 }

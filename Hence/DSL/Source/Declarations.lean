@@ -58,11 +58,11 @@ private def fields (types : Catalog) (env : Bindings) : Nat → Tokens →
     Except String (List String × Tokens)
   | 0,_ => .error "too many fields"
   | _+1,"}" :: ts => .ok ([],ts)
-  | n+1,x :: ":" :: "Nat" :: ts => do
+  | n+1,x :: ":" :: "UInt" :: ts => do
     fresh types env x
     let (xs,rest) ← fields types env n ts
     return (x :: xs,rest)
-  | _,_ => .error "expected a field of type Nat or }"
+  | _,_ => .error "expected a field of type UInt or }"
 
 private def links (i : Imports) (types : Catalog) : Nat → Bindings → Tokens →
     Except String (Bindings × Tokens)
@@ -78,7 +78,7 @@ private def links (i : Imports) (types : Catalog) : Nat → Bindings → Tokens 
 
 private def errorTy : Tokens → Except String (Ty × Tokens)
   | "address" :: ts => .ok (.address,ts)
-  | "Nat" :: ts => .ok (.uint,ts)
+  | "UInt" :: ts => .ok (.uint,ts)
   | "bool" :: ts => .ok (.bool,ts)
   | _ => .error "expected error argument type"
 
@@ -104,7 +104,7 @@ private def formula (d : Declarations) (name : String) (ts : Tokens) :
   fresh d.types d.env name
   let (ps,"=" :: ts) ← arguments (parameter d.types) ts | throw "expected formula(...) = expression"
   unless ps.all (fun p => !p.storage && p.kind == .nat && p.name != name) do
-    throw "expected distinct Nat parameters for formula"
+    throw "expected distinct UInt parameters for formula"
   let env ← parameters d.types d.env ps false
   let (v,rest) ← valueP d.types env ts
   let f ← Formula.declare ps.length (← v.nat)
@@ -172,7 +172,7 @@ def declarationsP (i : Imports) : Nat → Declarations → Tokens →
       if distinct && !decide (i.links.map Prod.snd).Nodup then throw "link addresses must differ"
       let (env,rest) ← links i types i.links.length d.env ts
       declarationsP i n {d with env,linked := true} rest
-    | "relation" :: name :: "(" :: a :: "," :: b :: ")" :: ":" :: "Nat" :: ts =>
+    | "relation" :: name :: "(" :: a :: "," :: b :: ")" :: ":" :: "UInt" :: ts =>
       fresh types d.env name
       unless [a,b].all (fun x => (types.entities.lookup x).any (!·.isEmpty)) do
         throw "expected two declared entities as relation domains"

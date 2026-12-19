@@ -104,7 +104,7 @@ def verify(source, bundle, *, trust=None, tokens=(), distinct=(), products=(), f
         snapshot = Path(tmp) / source.name
         snapshot.write_bytes(source.read_bytes())
         if not fixed_views.pair_layout(snapshot.read_text()):
-            raise ValueError("expected a Fixed source with a Nat[address,address] field")
+            raise ValueError("expected a Fixed source with a UInt[address,address] field")
         reference = Path(tmp) / "reference"
         # Do not announce success on a temporary result before comparison.
         with redirect_stdout(StringIO()):

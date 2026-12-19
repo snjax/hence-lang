@@ -10,7 +10,7 @@ def examples():
     # Neither supply component changes during transfers. Infer the credit
     # for direct transfers and the debit for delegated transfers.
     notes = (SOURCE.read_text().replace("Token", "Notes")
-             .replace("state supply : Nat", "state issued, retired : Nat")
+             .replace("state supply : UInt", "state issued, retired : UInt")
              .replace("invariant sumsTo s.balances s.supply",
                       "invariant s.retired ≤ s.issued ∧ sumsTo s.balances (s.issued - s.retired)")
              .replace("supply := initial", "issued := initial").replace("=> s.supply", "=> s.issued"))
@@ -20,7 +20,7 @@ def examples():
     # Opening units stay fixed. Only the outstanding newly issued units
     # can change in the sum, including when the total is inferred.
     fund = (SOURCE.with_name("AssetVault.lean").read_text().replace("AssetVault", "Fund")
-            .replace("state total : Nat", "state opening, total : Nat")
+            .replace("state total : UInt", "state opening, total : UInt")
             .replace("sumsTo s.balances s.total", "sumsTo s.balances (s.opening + s.total)")
             .replace("constructor(asset : address) => return { token := asset }",
                      "constructor(asset : address, n : uint256) =>\n"
@@ -35,7 +35,7 @@ def refusals():
     nonlinear = "expected one changed additive supply term or a fixed total"
     transfer = "credits[msg.sender] -= n, credits[to] = ?"
     retire = "credits[msg.sender] -= n, issued = ?"
-    # Naturals truncate subtraction. A zero total does not determine issued.
+    # The inference rule supports only additive decompositions of supply.
     cases = [
         ("s.cap = 0 ∨ sumsTo s.credits s.issued", transfer, missing),
         ("sumsTo s.credits s.issued ∧ sumsTo s.credits s.cap", transfer, missing),
@@ -49,8 +49,8 @@ def refusals():
     for i, (law, writes, _) in enumerate(cases):
         source += f"""
 contract Invalid{i} (s, msg) {{
-  state credits : Nat[address]
-  state issued, cap : Nat
+  state credits : UInt[address]
+  state issued, cap : UInt
   invariant {law}
   external change(to : address, n : uint256) =>
     update s {{ {writes} }}

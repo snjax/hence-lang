@@ -2,7 +2,7 @@ import Hence.DSL.Fixed.Contract
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract SpendingLimit (s, msg) {
-  state available, spent, total : Nat
+  state available, spent, total : UInt
   invariant s.available + s.spent = s.total
   error Insufficient(address, uint256, uint256)
   error AboveLimit(uint256)

@@ -9,7 +9,7 @@ interface Asset {
 
 contract Receipts (s, msg) {
   state asset : address
-  state opening, closing : Nat
+  state opening, closing : UInt
   constructor(token : address) => return { asset := token }
   view prior() : uint256 => s.opening
   view current() : uint256 => s.closing

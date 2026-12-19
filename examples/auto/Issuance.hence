@@ -1,5 +1,5 @@
 contract Issuance {
-  entity Wallet(owner: address) { balance: Nat }
+  entity Wallet(owner: address) { balance: UInt }
   constructor() {
     let user = Wallet(msg.sender)
     user.balance = 1000000000000000000000000

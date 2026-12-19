@@ -4,11 +4,11 @@ Reserve 250 units from a budget of 10,000 and charge a fee of 3. How many storag
 
 ```hence
 contract Allocation {
-  state free, reserved, fees: Nat
+  state free, reserved, fees: UInt
   constructor() { free = 10000 }
   invariant free + reserved + fees == 10000
 
-  external allocate(amount: Nat, fee: Nat) {
+  external allocate(amount: UInt, fee: UInt) {
     require amount <= free
     require fee <= free - amount
     free -= amount + fee

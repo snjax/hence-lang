@@ -1,6 +1,4 @@
-import Hence.DSL.Fixed.Protocol
-import Hence.DSL.Fixed.Transfer
-import Lean.Elab.Tactic.ElabTerm
+import Hence.DSL.Fixed.Domain
 
 namespace Hence.DSL.Fixed
 open Lean Meta
@@ -15,79 +13,16 @@ scoped syntax "external" ident "(" (ident ":" wireTy),* ")" ":" &"bool" "=>" ter
 scoped syntax "api" "(" ident "," ident ")" "{" wireEntry* "}" : term
 scoped syntax "creation" "(" ident ")" "(" (ident ":" wireTy),* ")" "=>" term : term
 
--- Recognize the elaborated operation, including direct calls such as Nat.sub.
--- The arity counts implicit parameters before the two operands.
-private def partialOp : Name → Option (Name × Nat)
-  | ``Nat.sub => some (``Nat.sub, 0)
-  | ``Nat.div => some (``Nat.div, 0)
-  | ``Nat.mod => some (``Nat.mod, 0)
-  | ``Sub.sub => some (``Nat.sub, 2)
-  | ``Div.div => some (``Nat.div, 2)
-  | ``Mod.mod => some (``Nat.mod, 2)
-  | ``HSub.hSub => some (``Nat.sub, 4)
-  | ``HDiv.hDiv => some (``Nat.div, 4)
-  | ``HMod.hMod => some (``Nat.mod, 4)
-  | _ => none
-
--- Don't let a local helper hide a raw operation from the contract syntax.
--- Imported Lean libraries are part of the author's trusted specification.
-private def checkHelpers (root : Lean.Expr) : MetaM Unit := do
-  let env ← getEnv
-  let mut seen : NameSet := {}
-  let mut todo := root.getUsedConstants.toList
-  while let name :: rest := todo do
-    todo := rest
-    if seen.contains name || (env.getModuleIdxFor? name).isSome then continue
-    seen := seen.insert name
-    let some (.defnInfo decl) := env.find? name | continue
-    for dep in decl.value.getUsedConstants do
-      if (partialOp dep).isSome then
-        throwError "unchecked arithmetic in {name}, put it directly in the invariant or use checked"
-      todo := dep :: todo
-
--- Check both the value and the substituted body of a let. Even an unused
--- expression must be defined. Inspect saturated operations as a unit.
-private partial def visitArithmetic (root : Lean.Expr) (check : Lean.Expr → MetaM Unit) :
-    MetaM Unit := do
-  root.forEach' fun e => do
-    if let .letE _ _ value body _ := e then
-      visitArithmetic value check
-      visitArithmetic (body.instantiate1 value) check
-      return false
-    let some name := e.getAppFn.constName? | return true
-    let some (op, arity) := partialOp name | return true
-    unless e.getAppNumArgs == arity + 2 do
-      throwError "partial arithmetic operators require both operands in a Fixed contract"
-    let fn := e.appFn!.appFn!
-    if fn.hasLooseBVars || !(← withReducibleAndInstances <| isDefEqGuarded fn (mkConst op)) then
-      throwError "expected standard Nat arithmetic in a Fixed contract"
-    let x := e.appFn!.appArg!
-    let y := e.appArg!
-    visitArithmetic x check
-    visitArithmetic y check
-    if op == ``Nat.sub then check (mkNatLE y x)
-    else check (mkApp4 (mkConst ``LT.lt [.zero]) (mkConst ``Nat)
-      (mkConst ``instLTNat) (mkRawNatLit 0) y)
-    return false
-
 /-- A domain obligation belongs outside the predicate, including negations
     and disjunctions. Never hoist a bound variable out of its scope. -/
 elab "fixed_predicate% " body:term : term => do
   let p ← Elab.Term.elabTermAndSynthesize body (some (mkSort .zero))
-  checkHelpers p
-  let guards ← IO.mkRef #[]
-  visitArithmetic p fun guard => do
-    if guard.hasLooseBVars then
-      throwErrorAt body "partial arithmetic under a binder requires a total reformulation"
-    guards.modify (·.push guard)
-  return (← guards.get).foldr mkAnd p
+  return (← arithmeticDomains p).foldr mkAnd p
 
 -- Checked.sub/div already carry failure in the Flow itself.
 elab "fixed_execution% " body:term : term <= expected => do
   let result ← Elab.Term.elabTermAndSynthesize body expected
-  checkHelpers result
-  visitArithmetic result fun _ =>
-    throwErrorAt body "unchecked arithmetic in Fixed code, use a checked binding for subtraction or division"
+  checkExecution result
   return result
 
 /-- An optional state condition. Like the rest of this syntax it only

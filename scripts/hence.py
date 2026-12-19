@@ -24,7 +24,7 @@ ENGINES = {
     "bundle": "explicit CREATE plan and linked calls",
     "project": "Fixed client and local token contracts with joint settlement proofs",
     "cei": "alias for fixed",
-    "fixed": "trusted Lean Fixed DSL, flat Nat records, views, updates, events and external word reads",
+    "fixed": "trusted Lean Fixed DSL, flat UInt records, views, updates, events and external word reads",
 }
 
 
@@ -548,7 +548,7 @@ def main():
     for order in ("nondecreasing", "nonincreasing", "constant"):
         for group in (orders, claims):
             group.add_argument("--" + order, metavar="EXPR", dest=order,
-                               help="Nat expression over contract fields, e.g. 'x * y'")
+                               help="UInt expression over contract fields, e.g. 'x * y'")
     certify.add_argument("--post", nargs=2, action="append", default=[], metavar=("METHOD", "CONDITION"),
                          help="check a successful transition, repeat for multiple claims")
     for group, options in ((orders, {}), (certify, dict(action="append", default=[]))):
@@ -557,7 +557,7 @@ def main():
     orders.add_argument("--post", nargs=2, metavar=("METHOD", "CONDITION"),
                         help="Fixed successful transition, e.g. --post sellX 'result.y + args.minY <= y'")
     orders.add_argument("--bound", metavar="EXPR<=N",
-                        help="Fixed Nat upper bound, including initialization")
+                        help="Fixed UInt upper bound, including initialization")
     prop.add_argument("--assume", metavar="GETTER<=LIMIT", action="append", default=[],
                       help="with --bound, constrain successful uint256 view replies at any target. "
                            "Use a decimal limit or a zero-based uint256 argument in the outgoing ABI, "

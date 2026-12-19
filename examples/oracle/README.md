@@ -6,7 +6,7 @@
 
 ```text
 contract Proportional {
-  external view quote(x: Nat, y: Nat) via Market
+  external view quote(x: UInt, y: UInt) via Market
   assume result = x / y
 }
 ```
@@ -32,7 +32,7 @@ In [Pricing.hence](Pricing.hence), the name after `via` must match the contract 
 
 ```text
 contract Pricing {
-  external view ratio(x: Nat, y: Nat) via PoolMath
+  external view ratio(x: UInt, y: UInt) via PoolMath
 }
 ```
 

@@ -3,8 +3,8 @@ import Hence.DSL.Fixed.Balances
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Shares (s, msg) {
-  state balance : Nat[address]
-  state total : Nat
+  state balance : UInt[address]
+  state total : UInt
   invariant sumsTo s.balance s.total
 
   view totalSupply() : uint256 => s.total

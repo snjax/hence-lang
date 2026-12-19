@@ -4,11 +4,11 @@
 
 One declaration names the public method and the peer method. Both use the
 same ABI signature. Bind the peer address separately with `--at`. Inputs are
-zero to seven `Nat` parameters and the return is a single `uint256`.
+zero to seven `UInt` parameters and the return is a single `uint256`.
 
 ```text
 contract Weighted {
-  external view weighted(x: Nat, y: Nat, scale: Nat) via Ratio certified
+  external view weighted(x: UInt, y: UInt, scale: UInt) via Ratio certified
 }
 ```
 
@@ -100,9 +100,9 @@ Choose the strength of the result claim for each method.
 ```text
 contract Quotes {
   external view latest() via Market
-  external view gross(amount: Nat, fee: Nat) via Market
+  external view gross(amount: UInt, fee: UInt) via Market
     assume result = amount + fee
-  external view net(amount: Nat, fee: Nat) via Market
+  external view net(amount: UInt, fee: UInt) via Market
 }
 ```
 
@@ -120,7 +120,7 @@ parameter names and every explicit premise. Verification reconstructs it
 from the approved source, checks the literal bytecode and creation price,
 and replays the proof with the Lean kernel and `leanchecker`. The multi-view
 profile supports distinct method names and selectors, zero through seven
-`Nat` arguments per method and a single returned word. Methods of the same
+`UInt` arguments per method and a single returned word. Methods of the same
 arity share a block. An `assume` clause can change the theorem and report
 without changing either bytecode image. A client that selects a certified peer
 must mark every forwarded method `certified`.
@@ -148,7 +148,7 @@ python3 scripts/test_view_router.py --anvil --wide --controls
 ## Read a certified scalar contract
 
 Build the peer first. The client may expose any ordered subset of its
-`external view` or `external pure` methods with up to seven `Nat` inputs
+`external view` or `external pure` methods with up to seven `UInt` inputs
 and one `uint256` result. Names and argument order must agree with the
 peer. Parameter names can differ. A single view and methods of different
 arities use the same checker. The peer can also have state and writes.
@@ -156,7 +156,7 @@ The example leaves the peer's `book` method out of the client ABI.
 
 ```text
 contract LimitsView {
-  external view remaining(amount: Nat) via Limits certified
+  external view remaining(amount: UInt) via Limits certified
   external view available() via Limits certified
 }
 ```
@@ -237,7 +237,7 @@ python3 scripts/hence.py verify .work/Reader.hence .work/Reader --at "$at" \
 Deploy the peer by appending the constructor's ABI words to
 `peer-creation.hex`. Here `amount` takes one 32-byte unsigned word.
 The `constructor` entry in `assumptions.json` lists the word types and
-total argument length, also for mixed `address` and `Nat` constructors.
+total argument length, also for mixed `address` and `UInt` constructors.
 Keep the original files unchanged for verification.
 
 `Proof.ViewRouter.Versioned.history` covers any successful creation
@@ -260,8 +260,8 @@ reachable through `SelectedMath`.
 
 ```text
 contract SelectedMath {
-  external view ratio(x: Nat, y: Nat) via PoolMath certified
-  external view average(a: Nat, b: Nat) via PoolMath certified
+  external view ratio(x: UInt, y: UInt) via PoolMath certified
+  external view average(a: UInt, b: UInt) via PoolMath certified
 }
 ```
 
@@ -278,7 +278,7 @@ python3 scripts/hence.py verify "$client" .work/Selected --at "$at" \
 ```
 
 The library client accepts two through seventeen distinct methods of a
-single pure library. Each function takes two `Nat` values and returns one
+single pure library. Each function takes two `UInt` values and returns one
 `uint256`. Methods must have the same name and signature at both ends. The
 client needs the peer's bytecode certificate because it relies on the
 proved 32-byte return width. ABI-only and assumed calls also support

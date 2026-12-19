@@ -21,7 +21,7 @@ Alice's deposit takes both X and the share count to 101. To keep V at least 1.5,
 ```hence
 invariant nondecreasing(x * y / s^2)
 
-external mint(dx: Nat, m: Nat)
+external mint(dx: UInt, m: UInt)
   where dx * s <= x * m
 {
   x += dx
@@ -87,7 +87,7 @@ A pool holds 1,000,000 units of X and 5,000,000 units of Y. A trader deposits 12
 
 ```hence
 contract ProductBand {
-  state x, y, k: Nat
+  state x, y, k: UInt
   const cap = 2^112 - 1
   constructor() { x = 1000000 y = 5000000 k = 5000000000000 }
   invariant 0 < x
@@ -97,7 +97,7 @@ contract ProductBand {
   invariant k <= x * y
   invariant x * y < k + x
 
-  external sell(amount: Nat) {
+  external sell(amount: UInt) {
     require amount <= cap - x
     k = x * y
     x += amount

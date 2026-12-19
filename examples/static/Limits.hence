@@ -1,10 +1,10 @@
 contract Limits {
-  state held: Nat
+  state held: UInt
   invariant held <= 10000
 
   external view available() = 10000 - held
-  external view remaining(amount: Nat) = 10000 - held - amount
-  external book(amount: Nat) {
+  external view remaining(amount: UInt) = 10000 - held - amount
+  external book(amount: UInt) {
     require amount <= 10000 - held
     held += amount
     return held + amount

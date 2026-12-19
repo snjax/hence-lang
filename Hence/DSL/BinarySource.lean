@@ -54,15 +54,15 @@ private def methods : Nat → List String → List Method → Except String (Lis
   | 0, _, _ => .error "method list exceeds token budget"
   | _+1, ["}"], acc =>
     if acc.isEmpty then .error "expected at least one method" else .ok acc.reverse
-  | fuel+1, "external" :: "pure" :: name :: "(" :: x :: ":" :: "Nat" :: "," ::
-      y :: ":" :: "Nat" :: ")" :: "=" :: ts, acc => do
+  | fuel+1, "external" :: "pure" :: name :: "(" :: x :: ":" :: "UInt" :: "," ::
+      y :: ":" :: "UInt" :: ")" :: "=" :: ts, acc => do
     unless identifier name && identifier x && identifier y do throw "invalid name"
     if x == y then throw "duplicate parameter"
     if acc.any (fun m => m.name == name) then throw "duplicate method"
     let (result, rest) ← expression x y 1 fuel ts
     let m : Method := ⟨⟨name, [.uint, .uint], .uint, .pure⟩, [], result⟩
     methods fuel rest (m :: acc)
-  | _, _, _ => .error "expected external pure method(x: Nat, y: Nat) = expression or final }"
+  | _, _, _ => .error "expected external pure method(x: UInt, y: UInt) = expression or final }"
 
 def parse (raw : List Nat) : Except String Contract := do
   let (name, ts) ← header raw

@@ -13,7 +13,7 @@ interface Asset {
 
 contract Portfolio (s, msg) {
   state counter, token : address
-  state last : Nat
+  state last : UInt
   constructor(source : address, asset : address) => return { counter := source, token := asset }
   view index() : uint256 => readFrom s.counter Counter.count()
   view cash() : uint256 => readFrom s.token Asset.balanceOf(msg.self)

@@ -10,19 +10,19 @@ from verify_auto import audit
 
 
 AUTO = b"""contract Partial {
-  state value: Nat
+  state value: UInt
   constructor() { value = 3 }
-  external view difference(n: Nat) = value - n
-  external view quotient(n: Nat) = value / n
-  external setDiff(x: Nat, y: Nat) { value = x - y }
-  external setQuot(x: Nat, y: Nat) { value = x / y }
+  external view difference(n: UInt) = value - n
+  external view quotient(n: UInt) = value / n
+  external setDiff(x: UInt, y: UInt) { value = x - y }
+  external setQuot(x: UInt, y: UInt) { value = x / y }
 }
 """
 
 FIXED = """import Hence.DSL.Fixed.Contract
 open Hence DSL.Fixed DSL.Fixed.Concise
 contract Invalid (s, _msg) {
-  state a, b : Nat
+  state a, b : UInt
   invariant s.a - s.b = 0 ∧ s.a / 0 = 0
   constructor() => return {a := 3, b := 5}
   view first() : uint256 => s.a
@@ -68,7 +68,15 @@ def main(anvil):
         folder = root / "auto"
         folder.mkdir()
         parsed = parse(AUTO)
+        legacy = AUTO.replace(b"UInt", b"Nat")
+        old = parse(legacy)
+        assert old["ast"] == parsed["ast"] and old["abi"] == parsed["abi"]
         auto.prepare(folder, AUTO, parsed)
+        other = root / "legacy"
+        other.mkdir()
+        auto.prepare(other, legacy, old)
+        for file in ("abi.json", "creation.hex", "runtime.hex"):
+            assert (folder / file).read_bytes() == (other / file).read_bytes(), file
         audit(folder, AUTO, parsed, create=True)
         if anvil:
             measure("Partial", AUTO, parsed, checked_image(folder, parsed),

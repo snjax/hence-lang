@@ -1,9 +1,9 @@
 contract Mixed {
-  state total: Nat
+  state total: UInt
 
   external view read() = total
 
-  external update(y: Nat) {
+  external update(y: UInt) {
     let n = y + total / y
     total = n
     return n

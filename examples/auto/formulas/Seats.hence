@@ -1,23 +1,23 @@
 contract Seats {
-  state available, taken: Nat
+  state available, taken: UInt
   const capacity = 2000
-  formula seats(groups: Nat) = groups * 4
+  formula seats(groups: UInt) = groups * 4
   formula total() = available + taken
   invariant total() == capacity
   constructor() { available = capacity }
 
-  transition reserve(n: Nat) {
+  transition reserve(n: UInt) {
     if n <= available {
       available -= n
       taken += n
     }
   }
 
-  external book(groups: Nat) {
+  external book(groups: UInt) {
     if groups <= capacity { reserve(seats(groups)) }
   }
 
-  external cancel(groups: Nat) {
+  external cancel(groups: UInt) {
     require groups <= capacity
     let count = seats(groups)
     taken -= count

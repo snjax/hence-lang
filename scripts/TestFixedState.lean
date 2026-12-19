@@ -7,7 +7,7 @@ open Hence DSL.Fixed DSL.Fixed.Concise
 -- Both declarations must elaborate to the same slot order, constructor
 -- arguments and predicate, including the order of conjuncts.
 contract Original (s, _msg) {
-  state coinX, coinY, x, y : Nat
+  state coinX, coinY, x, y : UInt
   invariant s.coinX < 2^160
   invariant s.coinY < 2^160
   constructor(first : address, second : address) => return {coinX := first, coinY := second}
@@ -15,7 +15,7 @@ contract Original (s, _msg) {
 
 contract Shorter (s, _msg) {
   state coinX, coinY : address
-  state x, y : Nat
+  state x, y : UInt
   constructor(first : address, second : address) => return {coinX := first, coinY := second}
 }
 
@@ -33,9 +33,9 @@ example : Original.init.inputs = Shorter.init.inputs := rfl
 
 -- Interleaving types preserves declaration order and all explicit conditions.
 contract Mixed (pool, _msg) {
-  state x : Nat
+  state x : UInt
   state owner : address
-  state y, z : Nat
+  state y, z : UInt
   state peer : address
   invariant pool.x ≤ pool.y
   invariant pool.z ≤ pool.y
@@ -51,7 +51,7 @@ example : (declared_invariant Mixed) = fun s =>
   | _ => false
 
 contract Legacy (s, _msg) {
-  state x, y : Nat
+  state x, y : UInt
 }
 example : (declared_invariant Legacy) = fun _ => True := rfl
 
@@ -59,13 +59,13 @@ example : (declared_invariant Legacy) = fun _ => True := rfl
 #guard_msgs in
 contract Duplicate (s, _msg) {
   state owner : address
-  state amount, owner : Nat
+  state amount, owner : UInt
 }
 
-/-- error: expected Nat or address for a state field -/
+/-- error: expected UInt or address for a state field -/
 #guard_msgs in
 contract Typo (s, _msg) {
-  state value : Nat
+  state value : UInt
   state peer : adress
 }
 
@@ -95,7 +95,7 @@ legacy_record Nested
 -- A transition has its own parameters, uses the enclosing state and frame,
 -- and contributes no selector. The caller deliberately swaps its arguments.
 contract Shared (s, msg) {
-  state left, right : Nat
+  state left, right : UInt
   internal assign(x, y) => update s { left = x, right = y }
   internal reset() => update s { left = msg.sender, right = 0 }
   internal set(x) => update s { left = x }
@@ -119,7 +119,7 @@ contract Shared (s, msg) {
 /-- error: wrong argument count for internal transition -/
 #guard_msgs in
 contract BadArity (s, msg) {
-  state x : Nat
+  state x : UInt
   internal take(a,b) => update s { x = a }
   external pay(n : uint256) => take (n)
 }
@@ -127,15 +127,21 @@ contract BadArity (s, msg) {
 /-- error: duplicate internal transition -/
 #guard_msgs in
 contract Repeated (s, msg) {
-  state x : Nat
+  state x : UInt
   internal take(a) => update s { x = a }
   internal take(b) => update s { x = b }
 }
 
-/-- error: Unknown identifier `outerArg` -/
+/--
+error: Unknown identifier `outerArg`
+---
+error: cannot inspect Fixed dependency sorryAx, use a transparent definition
+---
+error: cannot inspect Fixed dependency sorryAx, use a transparent definition
+-/
 #guard_msgs (error, drop warning) in
 contract Capture (s, _msg) {
-  state x : Nat
+  state x : UInt
   internal assign() => update s { x = outerArg }
   external pay(outerArg : uint256) => assign ()
 }
@@ -143,16 +149,16 @@ contract Capture (s, _msg) {
 -- Internal results compose without leaking into the ABI. Reusing a name
 -- on either side of a bind must not change which frame a helper observes.
 contract SharedValue (s, msg) {
-  state value : Nat
-  internal price(n) : Nat => do
+  state value : UInt
+  internal price(n) : UInt => do
     require (0 < n)
     let k ← checked (n + s.value)
     return k
-  internal adjusted(n) : Nat => do
+  internal adjusted(n) : UInt => do
     let value ← price(n)
     let k ← checked (value + msg.sender)
     return k
-  internal aliasOf(n) : Nat => adjusted(n)
+  internal aliasOf(n) : UInt => adjusted(n)
   view direct(n : uint256) : uint256 => aliasOf(n)
   view nested(n : uint256) : uint256 => do
     let msg : Context := ⟨100, 0, 0⟩
@@ -183,24 +189,24 @@ contract SharedValue (s, msg) {
 /-- error: wrong argument count for internal transition -/
 #guard_msgs in
 contract BadBind (s, msg) {
-  state value : Nat
-  internal price(n) : Nat => do return n
+  state value : UInt
+  internal price(n) : UInt => do return n
   external write() => do
     let amount ← price()
     update s { value = amount }
 }
 
-/-- error: expected Nat for internal result -/
+/-- error: expected UInt for internal result -/
 #guard_msgs in
 contract BadType (s, msg) {
-  state value : Nat
+  state value : UInt
   internal first() : uint256 => do return 1
 }
 
-/-- error: expected an internal returning Nat -/
+/-- error: expected an internal returning UInt -/
 #guard_msgs in
 contract BadReturn (s, msg) {
-  state value : Nat
+  state value : UInt
   internal clear() => update s { value = 0 }
   view current() : uint256 => clear()
 }
@@ -208,14 +214,14 @@ contract BadReturn (s, msg) {
 /-- error: unknown internal transition -/
 #guard_msgs in
 contract OutOfOrder (s, msg) {
-  state value : Nat
-  internal first() : Nat => second()
-  internal second() : Nat => do return 0
+  state value : UInt
+  internal first() : UInt => second()
+  internal second() : UInt => do return 0
 }
 
 /-- error: duplicate parameter or shadowed contract binding -/
 #guard_msgs in
 contract BadFrame (s, msg) {
-  state value : Nat
-  internal price(msg) : Nat => do return msg
+  state value : UInt
+  internal price(msg) : UInt => do return msg
 }

@@ -1,19 +1,19 @@
 contract Rewards {
-  entity Wallet(owner: address) { balance: Nat }
+  entity Wallet(owner: address) { balance: UInt }
 
-  event Transfer(indexed address, indexed address, Nat)
-  error InsufficientBalance(Nat)
-  error BalanceOverflow(Nat)
+  event Transfer(indexed address, indexed address, UInt)
+  error InsufficientBalance(UInt)
+  error BalanceOverflow(UInt)
 
   external view balanceOf(user: Wallet) = user.balance
 
-  external earn(amount: Nat) {
+  external earn(amount: UInt) {
     let user = Wallet(msg.sender)
     require amount <= (2^256 - 1) - user.balance else BalanceOverflow(amount)
     user.balance += amount
   }
 
-  external transfer(to: Wallet, amount: Nat) {
+  external transfer(to: Wallet, amount: UInt) {
     let src = Wallet(msg.sender)
     require amount <= src.balance else InsufficientBalance(amount)
     if src != to {

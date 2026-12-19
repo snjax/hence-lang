@@ -1,11 +1,11 @@
 contract Batches {
-  state received, boxes, loose: Nat
+  state received, boxes, loose: UInt
   const size = 7
   invariant received <= 10000
   invariant boxes * size + loose == received
   invariant loose < size
 
-  external deliver(count: Nat) {
+  external deliver(count: UInt) {
     require count <= 10000 - received
     received += count
     boxes = ?

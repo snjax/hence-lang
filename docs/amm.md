@@ -29,7 +29,7 @@ For any balance `B ≥ q` and nonnegative rate `r`, let `a = (B - q) * r` and `b
 [ExactOut.hence](../examples/auto/curves/ExactOut.hence) specifies the least normalized output that covers the requested raw transfer. `WAD = 10^18` is the fixed-point unit. The rate 1.0375 is represented by `1037500000000000000`. The harness stores the result so the test can read it through `normalized()`.
 
 ```hence
-external quote(amountOut: Nat, rate: Nat)
+external quote(amountOut: UInt, rate: UInt)
   where fits(uint112, amountOut, rate)
      && rate > 0
 {

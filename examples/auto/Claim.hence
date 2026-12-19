@@ -1,9 +1,9 @@
 contract Claim {
-  state reserve: Nat
-  event Sent(Nat)
-  error Insufficient(Nat)
+  state reserve: UInt
+  event Sent(UInt)
+  error Insufficient(UInt)
   constructor() { reserve = 10000 }
-  external redeem(amount: Nat, pay: bool) {
+  external redeem(amount: UInt, pay: bool) {
     if amount != 0 {
       if pay == true {
         require amount <= reserve else Insufficient(amount)

@@ -1,7 +1,7 @@
 contract FixedPoint {
   const radix = 2^96
 
-  external quote(x: Nat, k: Nat) {
+  external quote(x: UInt, k: UInt) {
     require k < radix
     return x * k / radix
   }

@@ -12,7 +12,7 @@ interface Asset {
 
 contract LiquidityMarket (s, msg) {
   state coinX, coinY, shares : address
-  state supply : Nat
+  state supply : UInt
 
   constructor(token : address, other : address, lp : address) => do
     require (token ≠ other)
@@ -20,11 +20,11 @@ contract LiquidityMarket (s, msg) {
     require (other ≠ lp)
     return { coinX := token, coinY := other, shares := lp }
 
-  internal price(first, reserve, received) : Nat => do
+  internal price(first, reserve, received) : UInt => do
     let net ← checked (received * 997)
     let dy ← checkedMax (dy ≤ reserve ∧ (first * 1000 + net) * (reserve - dy) ≥ first * 1000 * reserve)
     return dy
-  internal quote(input, output, n) : Nat => do
+  internal quote(input, output, n) : UInt => do
     let first ← readFrom input Asset.balanceOf(msg.self)
     require (0 < first)
     let reserve ← readFrom output Asset.balanceOf(msg.self)

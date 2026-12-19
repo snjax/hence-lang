@@ -7,7 +7,7 @@ interface Asset {
 }
 
 contract Deposits (s, msg) {
-  state token, total : Nat
+  state token, total : UInt
   invariant s.token < 2^160
   constructor(asset : address) => return {token := asset}
   view deposited() : uint256 => s.total

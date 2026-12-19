@@ -25,20 +25,20 @@ private def schema (addresses : List Nat) (ts : Tokens) :
       "links" :: "distinct" :: "{" :: "pool" :: ":" :: "address" ::
       "assetA" :: ":" :: "Asset" :: "assetB" :: ":" :: "Asset" :: "}" ::
       "entity" :: "Provider" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
-      "{" :: "units" :: ":" :: "Nat" :: "}" :: rest =>
+      "{" :: "units" :: ":" :: "UInt" :: "}" :: rest =>
     return (["units"],[("pool",⟨.address,.addr pool,false⟩),("assetA",⟨.entity "Asset",.addr a,false⟩),
             ("assetB",⟨.entity "Asset",.addr b,false⟩)],rest)
   | [pool,a,b,c], "const" :: scale :: "=" :: more =>
     let (factor, "entity" :: "Coin" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
-        "using" :: "TokenABI" :: "certified" :: "Token" :: "{" :: "reserve" :: ":" :: "Nat" ::
-        "accrued" :: ":" :: "Nat" :: "}" :: "links" :: "distinct" :: "{" ::
+        "using" :: "TokenABI" :: "certified" :: "Token" :: "{" :: "reserve" :: ":" :: "UInt" ::
+        "accrued" :: ":" :: "UInt" :: "}" :: "links" :: "distinct" :: "{" ::
         "pool" :: ":" :: "address" :: "coinA" :: ":" :: "Coin" :: "coinB" :: ":" :: "Coin" ::
         "coinC" :: ":" :: "Coin" :: "}" :: rest) ← value {} [] more
       | throw "expected a Coin schema and three certified links"
     let bindings : Bindings := [("pool",⟨.address,.addr pool,false⟩),("coinA",⟨.entity "Coin",.addr a,false⟩),
       ("coinB",⟨.entity "Coin",.addr b,false⟩),("coinC",⟨.entity "Coin",.addr c,false⟩)]
     fresh {} bindings scale
-    unless factor.kind == .nat do throw "expected Nat scale"
+    unless factor.kind == .nat do throw "expected UInt scale"
     return (["reserve","accrued"],(scale,factor) :: bindings,rest)
   | _,_ => throw "expected a certified token schema with matching link count"
 

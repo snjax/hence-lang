@@ -3,7 +3,7 @@ import Hence.DSL.Fixed.Read
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract CountCache (s, _msg) {
-  state saved, counter : Nat
+  state saved, counter : UInt
   invariant s.counter < 2^160
   constructor(source : address) => return {counter := source}
   external refresh() => do

@@ -19,7 +19,7 @@ def inputs(method, query, *, sends=False):
     if len(query) > 4096 or not re.fullmatch(chars, query):
         if sends:
             raise ValueError("expected comma-separated token.transfer or token.transferFrom calls")
-        raise ValueError("expected a comparison over fields, result.field, args.name and msg.sender using Nat +, -, * and /")
+        raise ValueError("expected a comparison over fields, result.field, args.name and msg.sender using UInt +, -, * and /")
     # Both are string literals. Lean resolves fields and checks the expression
     # and the unique choice of method in the actual endpoint list.
     return json.dumps(method), json.dumps(query)

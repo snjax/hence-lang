@@ -3,19 +3,19 @@
 In [FullFlash.hence](../examples/flash/FullFlash.hence), the borrower pays back principal and fees in two installments within one `onFlash` call. The lender declares who may enter `repay` and when.
 
 ```hence
-callback flash.repay(amount: Nat) {
+callback flash.repay(amount: UInt) {
   require call asset.transferFrom(msg.sender, lender, amount)
   return true
 }
 
-external loan(borrower: Borrower, amount: Nat) {
+external loan(borrower: Borrower, amount: UInt) {
   require amount > 0
   let fee = 1 + amount / 1000
-  let cash: Nat = call asset.balanceOf(lender)
+  let cash: UInt = call asset.balanceOf(lender)
   require amount <= cash
   require call asset.transfer(borrower, amount)
   require call borrower.onFlash(amount, fee) during flash
-  let received: Nat = call asset.balanceOf(lender)
+  let received: UInt = call asset.balanceOf(lender)
   require received >= cash + fee else Underpaid(received, cash + fee)
   fees += fee
   emit Settled(borrower, amount, fee)

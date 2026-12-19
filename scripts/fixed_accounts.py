@@ -18,7 +18,7 @@ Hence.DSL.Fixed.Transfer to write its body as follows.
     update s { balance = moved }
 
 Transfers require enough balance even when the recipient is the sender.
-The public accounts profile admits a Nat[address, address] field for
+The public accounts profile admits a UInt[address, address] field for
 assignments of the form limits[msg.sender, spender] = amount and getters
 like s.limits owner spender. With --conserve, an action with arguments
 (address, address, uint256) can consume a permission simultaneously:
@@ -87,6 +87,8 @@ namespace Hence.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
 set_option maxRecDepth 32000
 export _root_.{ns} (methods)
+-- Apply the same domain checks to handwritten endpoints as to the public profile.
+private def checkedCondition : _root_.{ns}.State → Prop := declared_invariant {ns}
 {initializer}
 def columns : Accounts.Columns _root_.{ns}.State :=
   ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}, declared_events {ns}, fun _ _ _ => 0⟩

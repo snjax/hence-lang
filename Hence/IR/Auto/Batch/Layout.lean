@@ -24,7 +24,7 @@ elab "flat_slots " σ:ident : term => do
       let some proj := getProjFnForField? env name field | throwError "missing projection {field}"
       let value ← mkAppM proj #[s]
       unless ← isDefEq (← inferType value) (mkConst ``Nat) do
-        throwError "expected Nat storage at {field}"
+        throwError "expected UInt storage at {field}"
       slots := slots.push value
     mkLambdaFVars #[s] (← mkListLit (mkConst ``Nat) slots.toList)
 

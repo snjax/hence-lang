@@ -60,8 +60,8 @@ def exercise(folder):
         item.write_bytes(before)
     print("Rejected changes in code, certificate and ABI.")
     for before, after, stage, failure in (
-        ("state issued : Nat", "state issued, extra : Nat", "<stdin>", "duplicate Nat field"),
-        ("Nat[address]", "Nat[uint256]", "<stdin>", "expected Nat[address] for an indexed state field"),
+        ("state issued : UInt", "state issued, extra : UInt", "<stdin>", "duplicate UInt field"),
+        ("UInt[address]", "UInt[uint256]", "<stdin>", "expected UInt[address] for an indexed state field"),
         ("units[msg.sender] += n", "units[msg.sender] += n, units[msg.sender] += n",
          "<stdin>", "duplicate assignment in a simultaneous update"),
         # Opposite deltas are a self-transfer. Combining it with supply

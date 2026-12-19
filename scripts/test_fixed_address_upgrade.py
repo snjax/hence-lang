@@ -42,7 +42,7 @@ open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
 end Hence.FixedUpgrade
 """, "could not preserve the behavior of a published method")
 
-    shifted = change("state balances : Nat[address]", "state extra : Nat\n  state balances : Nat[address]")
+    shifted = change("state balances : UInt[address]", "state extra : UInt\n  state balances : UInt[address]")
     # Both the migration and its inverse must refuse a shifted prefix.
     rejected(shifted, "the address book must retain the same scalar prefix length", count=2)
     print("Refused a changed transfer recipient with preserved ABI and a shifted address book")

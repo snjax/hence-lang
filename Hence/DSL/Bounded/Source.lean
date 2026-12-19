@@ -25,8 +25,8 @@ private def strings : Nat → Bindings → Tokens → Except String (List Field 
 private def param : Tokens → Except String ((String × Input) × Tokens)
   | x :: ":" :: "String" :: "[" :: size :: "]" :: ts => do
     return ((x,.text (← stringLimit size)),ts)
-  | x :: ":" :: "Nat" :: ts => .ok ((x,.scalar),ts)
-  | _ => .error "expected a Nat or bounded String argument"
+  | x :: ":" :: "UInt" :: ts => .ok ((x,.scalar),ts)
+  | _ => .error "expected a UInt or bounded String argument"
 
 private structure Bind where
   args : List (String × Nat × Nat) := []
@@ -48,8 +48,8 @@ private def factor (types : Catalog) (b : Bind) :
     Tokens → Except String (Option Nat × Bind × Tokens)
   | "let" :: dst :: "=" :: x :: "*" :: "10" :: "^" :: y :: rest => do
     fresh types b.env dst
-    let .arg a ← (← resolve b.env x).nat | throw "expected a Nat parameter"
-    let .arg e ← (← resolve b.env y).nat | throw "expected a Nat exponent parameter"
+    let .arg a ← (← resolve b.env x).nat | throw "expected a UInt parameter"
+    let .arg e ← (← resolve b.env y).nat | throw "expected a UInt exponent parameter"
     let expr := Expr.mul (.arg a) (.arg b.arity)
     return (some e,{b with arity := b.arity+1, env := (dst,⟨.nat,expr,false⟩) :: b.env},rest)
   | ts => .ok (none,b,ts)

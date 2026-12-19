@@ -57,7 +57,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
     if pair_scope is not None:
         import fixed_pair_scope
         if not paired:
-            raise ValueError("--pair-scope requires a Nat[address,address] field")
+            raise ValueError("--pair-scope requires a UInt[address,address] field")
         requests = fixed_pair_scope.read(pair_scope)
     if query is None and pair_scope is None and not (posts or sends or link_token or tokens):
         raise ValueError("certify needs a measure, --post, --sends, --link-token or --token FIELD or --pair-scope")

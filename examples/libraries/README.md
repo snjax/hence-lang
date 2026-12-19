@@ -1,6 +1,6 @@
 # Formula library
 
-[PoolMath.hence](PoolMath.hence) declares four pure methods. Each receives two `Nat`s through ABI `uint256,uint256`s and returns `uint256`s. A mathematical average of two maximum words is acceptable. For a negative difference, dividing by zero, or result outside the word range, the public method reverts with empty data.
+[PoolMath.hence](PoolMath.hence) declares four pure methods. Each receives two `UInt`s through ABI `uint256,uint256`s and returns `uint256`s. A mathematical average of two maximum words is acceptable. For a negative difference, dividing by zero, or result outside the word range, the public method reverts with empty data.
 
 ```sh
 python3 scripts/library.py examples/libraries/PoolMath.hence
@@ -8,7 +8,7 @@ python3 scripts/library.py examples/libraries/PoolMath.hence --check --controls
 python3 bench/pool_math.py .work/PoolMath --check bench/results/pool_math/branch
 ```
 
-The input for `scripts/library.py` and `scripts/formula.py` is an ASCII file up to 4096 bytes. The contract specifies pure methods with two different `Nat` parameters. Expressions allow parameters, decimal natural numbers, brackets, and `+ - * /` operations with normal priority. Comments and Lean commands are prohibited. Not every acceptable formula can compile the current optimizer.
+The input for `scripts/library.py` and `scripts/formula.py` is an ASCII file up to 4096 bytes. The contract specifies pure methods with two different `UInt` parameters. Expressions allow parameters, decimal natural numbers, brackets, and `+ - * /` operations with normal priority. Comments and Lean commands are prohibited. Not every acceptable formula can compile the current optimizer.
 
 [Parser Lean](../../Hence/DSL/BinarySource.lean) receives the original bytes as a list of numbers. In verification, the `Translation` proof links the exact list to the contract model. Even changing a space or translating a line will require a new certificate. For your own build, you can check this connection separately through `python3 scripts/verify.py examples/libraries/PoolMath.hence .work/PoolMath`. This mode compiles `Certificate.lean` from the package.
 

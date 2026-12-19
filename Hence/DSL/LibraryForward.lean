@@ -15,14 +15,14 @@ private def views : Nat → List String → Spec → Except String Spec
   | _+1, ["}"], s =>
     if s.methods.length < 2 then .error "expected multiple library views"
     else .ok {s with methods := s.methods.reverse}
-  | fuel+1, "external" :: "view" :: name :: "(" :: x :: ":" :: "Nat" :: "," ::
-      y :: ":" :: "Nat" :: ")" :: "via" :: target :: "certified" :: ts, s => do
+  | fuel+1, "external" :: "view" :: name :: "(" :: x :: ":" :: "UInt" :: "," ::
+      y :: ":" :: "UInt" :: ")" :: "via" :: target :: "certified" :: ts, s => do
     unless [name,x,y,target].all BinarySource.identifier && x != y do
-      throw "expected names and two distinct Nat arguments"
+      throw "expected names and two distinct UInt arguments"
     unless s.target.isEmpty || s.target == target do throw "expected a single certified library"
     if s.methods.contains name then throw "duplicate forwarded method"
     views fuel ts {s with target, methods := name :: s.methods}
-  | _, _, _ => .error "expected external view method(x: Nat, y: Nat) via Library certified"
+  | _, _, _ => .error "expected external view method(x: UInt, y: UInt) via Library certified"
 
 def parse (raw : List Nat) : Except String Spec := do
   let (name,ts) ← BinarySource.header raw

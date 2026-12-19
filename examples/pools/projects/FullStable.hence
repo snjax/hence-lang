@@ -8,30 +8,30 @@ contract Stable {
   const scale = 10^12
 
   entity Coin(owner: address) using TokenABI certified Token {
-    reserve: Nat
-    accrued: Nat
+    reserve: UInt
+    accrued: UInt
   }
   links distinct { pool: address coinA: Coin coinB: Coin coinC: Coin }
   state provider: address
-  state shares: Nat
+  state shares: UInt
 
   invariant 5999*shares*(27*coinA.reserve*coinB.reserve*coinC.reserve)
           + shares*shares*shares*shares
          <= 6000*(coinA.reserve+coinB.reserve+coinC.reserve)
           * (27*coinA.reserve*coinB.reserve*coinC.reserve)
 
-  event Seed(indexed address, Nat)
-  event Exchange(indexed address, indexed address, indexed address, Nat, Nat, Nat)
+  event Seed(indexed address, UInt)
+  event Exchange(indexed address, indexed address, indexed address, UInt, UInt, UInt)
 
   external view reserves(token: Coin) = token.reserve
   external view adminFees(token: Coin) = token.accrued
   external view totalShares() = shares
 
-  transition collect(asset: Coin, amount: Nat) {
+  transition collect(asset: Coin, amount: UInt) {
     require call asset.transferFrom(msg.sender, pool, amount)
   }
 
-  external seed(lots: Nat) {
+  external seed(lots: UInt) {
     require shares == 0
     require lots > 0
     require msg.sender != pool
@@ -47,7 +47,7 @@ contract Stable {
     emit Seed(msg.sender, 3*quantity)
   }
 
-  transition gross(x: Nat, y: Nat, z: Nat, dx: Nat) {
+  transition gross(x: UInt, y: UInt, z: UInt, dx: UInt) {
     require x > 0
     require y > 0
     require z > 0
@@ -63,8 +63,8 @@ contract Stable {
     return y-v
   }
 
-  transition exchange(input: Coin, output: Coin, third: Coin, unitIn: Nat, unitOut: Nat,
-      amount: Nat, minimum: Nat) {
+  transition exchange(input: Coin, output: Coin, third: Coin, unitIn: UInt, unitOut: UInt,
+      amount: UInt, minimum: UInt) {
     require amount > 0
     require minimum > 0
     require msg.sender != pool
@@ -83,27 +83,27 @@ contract Stable {
     return paid
   }
 
-  external swapAB(amount: Nat, minimum: Nat) {
+  external swapAB(amount: UInt, minimum: UInt) {
     let payout = exchange(coinA, coinB, coinC, 1, scale, amount, minimum)
     return payout
   }
-  external swapAC(amount: Nat, minimum: Nat) {
+  external swapAC(amount: UInt, minimum: UInt) {
     let payout = exchange(coinA, coinC, coinB, 1, scale, amount, minimum)
     return payout
   }
-  external swapBA(amount: Nat, minimum: Nat) {
+  external swapBA(amount: UInt, minimum: UInt) {
     let payout = exchange(coinB, coinA, coinC, scale, 1, amount, minimum)
     return payout
   }
-  external swapBC(amount: Nat, minimum: Nat) {
+  external swapBC(amount: UInt, minimum: UInt) {
     let payout = exchange(coinB, coinC, coinA, scale, scale, amount, minimum)
     return payout
   }
-  external swapCA(amount: Nat, minimum: Nat) {
+  external swapCA(amount: UInt, minimum: UInt) {
     let payout = exchange(coinC, coinA, coinB, scale, 1, amount, minimum)
     return payout
   }
-  external swapCB(amount: Nat, minimum: Nat) {
+  external swapCB(amount: UInt, minimum: UInt) {
     let payout = exchange(coinC, coinB, coinA, scale, scale, amount, minimum)
     return payout
   }

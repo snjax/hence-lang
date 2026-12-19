@@ -36,7 +36,7 @@ def copyTableRecord (a : Term) (σ : Ident) (adding pairs : Bool) : Term.TermEla
   for i in [old.columns.size:new.columns.size] do
     let (field, _, ty) := new.columns[i]!
     unless (← isDefEq ty (mkConst ``Nat)) && !new.addressMask.testBit i do
-      throwErrorAt σ "reserved slot for {field} must become a Nat field"
+      throwErrorAt σ "reserved slot for {field} must become a UInt field"
     if adding then args := args.push (mkNatLit 0)
   let ctor := getStructureCtor (← getEnv) type.constName!
   return mkAppN (mkConst ctor.name type.constLevels!) args

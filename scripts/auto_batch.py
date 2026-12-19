@@ -62,7 +62,7 @@ def schedule(data):
     spec = data["ast"]["contract"]
     types = ctor["inputs"]
     if not types or any(t not in ("uint", "address") for t in types):
-        raise ValueError("constructor parameters must be Nat or address")
+        raise ValueError("constructor parameters must be UInt or address")
 
     def address(x):
         return x == ("sender", None) or (x[0] == "arg" and types[x[1]] == "address")
@@ -82,7 +82,7 @@ def schedule(data):
         if isinstance(name, tuple):
             _, field, owner = name
             if not address(owner) or field not in spec["fields"] or ty != "uint":
-                raise ValueError("expected an address owner and a Nat source for the field")
+                raise ValueError("expected an address owner and a UInt source for the field")
             previous = banks.setdefault(field, [])
             for who, action, k, v in previous:
                 if frozenset((owner[1], who)) in separated:

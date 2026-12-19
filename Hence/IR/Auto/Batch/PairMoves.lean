@@ -105,7 +105,7 @@ private def infer (ds table pairs es : Term) (select : Bool) : Term.TermElabM Ex
   let σ := ty.bindingDomain!
   let nat := mkConst ``Nat
   let balances ← mkArrow nat nat
-  unless ← isDefEq ty (← mkArrow σ balances) do throwError "expected a Nat[address] projection"
+  unless ← isDefEq ty (← mkArrow σ balances) do throwError "expected a UInt[address] projection"
   let limits ← Term.elabTermEnsuringType pairs (← mkArrow σ (← mkArrow nat balances))
   let methods ← Term.elabTermEnsuringType ds (mkApp (mkConst ``List [.zero]) (mkApp (mkConst ``Endpoint) σ))
   let events ← Term.elabTermEnsuringType es (mkApp (mkConst ``List [.zero]) (mkConst ``Event))

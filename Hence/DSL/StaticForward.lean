@@ -26,7 +26,7 @@ def parse (raw : List Nat) : Except String Spec := do
   let (ps,"via" :: target :: ts) ← Source.arguments (Source.parameter {}) ts
     | throw "expected via ContractName"
   unless [method,target].all BinarySource.identifier do throw "expected method and contract names"
-  unless ps.length ≤ 7 && ps.all (·.kind == .nat) do throw "expected up to seven Nat parameters"
+  unless ps.length ≤ 7 && ps.all (·.kind == .nat) do throw "expected up to seven UInt parameters"
   let env ← Source.parameters {} [] ps false
   let mode ← match ts with
     | ["}"] => pure Mode.abi

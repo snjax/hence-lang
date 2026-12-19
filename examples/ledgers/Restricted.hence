@@ -1,12 +1,12 @@
 contract Restricted {
-  entity Provider(owner: address) { units: Nat }
-  relation limit(Provider, Provider): Nat
-  state shares: Nat
+  entity Provider(owner: address) { units: UInt }
+  relation limit(Provider, Provider): UInt
+  state shares: UInt
   const cap = 100000
   invariant sum(Provider.units) = shares
 
-  event Transfer(indexed address, indexed address, Nat)
-  event Approval(indexed address, indexed address, Nat)
+  event Transfer(indexed address, indexed address, UInt)
+  event Approval(indexed address, indexed address, UInt)
 
   constructor() {
     let creator = Provider(msg.sender)
@@ -21,13 +21,13 @@ contract Restricted {
   external view balanceOf(owner: Provider) = owner.units
   external view allowance(owner: Provider, spender: Provider) = limit(owner, spender)
 
-  transition move(src: Provider, dst: Provider, amount: Nat) {
+  transition move(src: Provider, dst: Provider, amount: UInt) {
     require amount <= src.units
     src.units = ?
     dst.units += amount
   }
 
-  external transfer(to: Provider, amount: Nat) {
+  external transfer(to: Provider, amount: UInt) {
     require to != zero
     require amount <= cap
     let sender = Provider(msg.sender)
@@ -36,7 +36,7 @@ contract Restricted {
     return true
   }
 
-  external approve(spender: Provider, amount: Nat) {
+  external approve(spender: Provider, amount: UInt) {
     require spender != zero
     require spender != msg.sender
     let owner = Provider(msg.sender)
@@ -45,7 +45,7 @@ contract Restricted {
     return true
   }
 
-  external transferFrom(owner: Provider, to: Provider, amount: Nat) {
+  external transferFrom(owner: Provider, to: Provider, amount: UInt) {
     require owner != zero && to != zero
     require amount <= cap
     let spender = Provider(msg.sender)

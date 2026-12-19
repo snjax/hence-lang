@@ -2,9 +2,11 @@
 
 Hence is a declarative language for the EVM. Write the state transitions and invariants of a contract, compile it and verify the resulting bytecode in Lean. [Quickstart](docs/index.md) · [Balancer and PancakeBunny](docs/amm.md) · [Build the website](website/README.md)
 
-**[0.1.0-alpha.1](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
+**[0.1.0-alpha.2](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
 
 This research alpha targets Lean 4.35.0 and a subset of Cancun. It is intended for local experiments. Review the [architecture](ARCHITECTURE.md), [DSL](Hence/DSL/README.md) and [benchmarks](bench/results/README.md) before evaluating the guarantees. Contracts handling real assets need an independent audit.
+
+In alpha.2, [`UInt` arithmetic](docs/language.md#state-and-values) rejects undefined results. Fixed checks [imported Lean helpers](docs/fixed.md#importing-lean-helpers) as well as local definitions.
 
 For a new contract, start with the [Auto compiler](examples/auto/README.md). The [CLI](scripts/hence.md) selects a profile based on the source. Other examples cover [arithmetic](examples/checked/README.md), [balances](examples/ledgers/Credits.hence) and [external reads](examples/static/README.md). The historical protocols use specialized generators with the same verification tools.
 
@@ -83,7 +85,7 @@ python3 scripts/test_formula.py examples/ProRata.hence .work/ProRata
 
 ```lean
 contract ProRata {
-  external pure net(x: Nat, y: Nat) = x * 997 / 1000 + y / 1000
+  external pure net(x: UInt, y: UInt) = x * 997 / 1000 + y / 1000
 }
 ```
 
@@ -97,7 +99,7 @@ Every pure formula package requires a [substitution theorem](Hence/Proof/Substit
 
 For `(x + y) / d` with `2 ≤ d < 2^256`, the [calculation](Hence/Proof/Average.lean) handles carry. The `d = 2` case uses AND, XOR, SHR and ADD.
 
-The `scripts/formula.py` profile accepts a pure method with two `Nat` arguments. It supports subtraction and division, including `x / y + y / x`. The [correctness rules](Hence/Proof/Guarded.lean) distinguish evaluation errors from results outside the ABI range. A build fails if no safe plan is found. The [verifier](scripts/verify.py) links the specification to literal source bytes via `DSL.BinarySource.Translation`. The [Auto compiler](examples/auto/README.md) has its own restrictions.
+The `scripts/formula.py` profile accepts a pure method with two `UInt` arguments. It supports subtraction and division, including `x / y + y / x`. The [correctness rules](Hence/Proof/Guarded.lean) distinguish evaluation errors from results outside the ABI range. A build fails if no safe plan is found. The [verifier](scripts/verify.py) links the specification to literal source bytes via `DSL.BinarySource.Translation`. The [Auto compiler](examples/auto/README.md) has its own restrictions.
 
 ## Contract with a stored number
 
@@ -105,11 +107,11 @@ Use `scripts/cell.py` for [stateful formulas](examples/cells/README.md). [Sample
 
 ```lean
 contract Sample {
-  state total: Nat
+  state total: UInt
 
   external view read() = total
 
-  external update(y: Nat) {
+  external update(y: UInt) {
     let n = (total + y) / 2
     total = n
     return n
@@ -178,7 +180,7 @@ All addresses share the [reference definitions](Hence/DSL/Contracts). The linker
 
 ## Boundaries of trust
 
-1. The developer approves the [syntax](Hence/DSL/Syntax.lean), expanded terms, [semantics](Hence/DSL/Semantics.lean), ABI and root statements. The specification defines `Nat` fields, simultaneous updates and invariants. [StableTotal](Hence/DSL/Examples/StableTotal.lean) demonstrates a model property independent of EVM execution.
+1. The developer approves the [syntax](Hence/DSL/Syntax.lean), expanded terms, [semantics](Hence/DSL/Semantics.lean), ABI and root statements. The specification defines `UInt` fields, simultaneous updates and invariants. [StableTotal](Hence/DSL/Examples/StableTotal.lean) demonstrates a model property independent of EVM execution.
 2. [EVM](Hence/EVM) and [World](Hence/World/Execution.lean) define execution. A successful scenario requires a definite interpreter result. Unsupported instructions and call types can leave execution undefined. Equivalence to Ethereum clients remains unproved. The theorems specify frame, journal, gas and deployment conditions. Consensus and user address selection are outside the model.
 3. External calls can rely on an ABI, explicit assumptions or a bytecode certificate. In `examples/oracle`, `Quote` checks only the ABI. `Proportional` also assumes a quote formula. `Pricing` [checks deployment and call histories](Hence/Proof/OracleProgram.lean) including the `PoolMath` formula. Pools use Token certificates. Some methods require sufficient gas, depth and authorized payments. The analysis includes failures and rollback. Arbitrary third-party tokens need independent checks.
 4. Storage representation requires separation of the keys in use. The [scope check](Hence/Token/PoolScope.lean) covers a particular finite history. It assumes no universal injectivity property of Keccak. Direct token calls cannot impersonate the pool. Invariant levels and reserve coverage alone say nothing about equality with each user's result under exact real arithmetic.

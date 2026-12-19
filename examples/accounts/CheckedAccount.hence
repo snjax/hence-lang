@@ -1,9 +1,9 @@
 contract CheckedAccount {
-  entity Account(owner: address) { total: Nat }
+  entity Account(owner: address) { total: UInt }
 
   external view read(who: Account) = who.total
 
-  external update(y: Nat) {
+  external update(y: UInt) {
     let user = Account(msg.sender)
     let n = user.total + y
     require n <= 2^256 - 1

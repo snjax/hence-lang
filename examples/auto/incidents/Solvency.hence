@@ -1,11 +1,11 @@
 contract Solvency {
-  state collateral, debt, reserves, headroom: Nat
+  state collateral, debt, reserves, headroom: UInt
   constructor() { collateral = 100 debt = 80 headroom = 20 }
 
   invariant collateral + reserves == 100
   invariant collateral == debt + headroom
 
-  external donate(amount: Nat) {
+  external donate(amount: UInt) {
     headroom -= amount
     collateral = ?
     reserves = ?

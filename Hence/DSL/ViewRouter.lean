@@ -28,7 +28,7 @@ private def views : Nat → List String → Group → Except String Group
     unless [method,target].all BinarySource.identifier do throw "expected method and contract names"
     unless s.target.isEmpty || s.target == target do throw "expected a single peer"
     if s.entries.any (·.spec.method == method) then throw "duplicate forwarded method"
-    unless ps.length ≤ 7 && ps.all (·.kind == .nat) do throw "expected up to seven Nat parameters"
+    unless ps.length ≤ 7 && ps.all (·.kind == .nat) do throw "expected up to seven UInt parameters"
     let env ← Source.parameters {} [] ps false
     let (mode,claim,tail) ← match ts with
       | "certified" :: rest => pure (Mode.certified,[],rest)

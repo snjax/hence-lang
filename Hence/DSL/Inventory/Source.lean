@@ -40,7 +40,7 @@ def declarations (raw : List Nat) : Except String (Contract × List (String × N
   fresh {} [] name
   let (slots,addresses,env,ts) ← state {} (ts.length+1) [] ts
   unless !slots.isEmpty && addresses.isEmpty && !slots.contains "constructor" do
-    throw "expected state declarations of type Nat"
+    throw "expected state declarations of type UInt"
   let (ps,ts) ← start slots ts
   let total := balance slots (initialState ps)
   let ts ← totalAssertion slots total ts

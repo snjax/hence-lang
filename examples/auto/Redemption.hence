@@ -1,31 +1,31 @@
 contract Redemption {
-  state remaining: Nat
-  error Invalid(Nat)
+  state remaining: UInt
+  error Invalid(UInt)
   error Closed()
   constructor() { remaining = 10000 }
 
   external view available() = remaining
 
-  external redeem(amount: Nat) {
+  external redeem(amount: UInt) {
     require amount <= remaining
     require 0 < amount
     remaining -= amount
     return remaining - amount
   }
 
-  external claim(amount: Nat, limit: Nat) {
+  external claim(amount: UInt, limit: UInt) {
     require amount <= remaining else Invalid(amount)
     require amount <= limit else Invalid(amount)
     remaining -= amount
   }
 
-  external reserve(amount: Nat, flag: Nat) {
+  external reserve(amount: UInt, flag: UInt) {
     require amount <= remaining else Invalid(amount)
     require 0 < flag else Closed()
     remaining -= amount
   }
 
-  external withdraw(amount: Nat) {
+  external withdraw(amount: UInt) {
     require amount <= remaining else Invalid(amount)
     require 0 < amount else Closed()
     remaining -= amount

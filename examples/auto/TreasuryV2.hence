@@ -3,9 +3,9 @@ contract TreasuryV2 {
   state vault: address
   state admin: address
   state founder: address
-  state rate, funds: Nat
+  state rate, funds: UInt
 
-  constructor(recipient: address, initial: address, amount: Nat, fee: Nat) {
+  constructor(recipient: address, initial: address, amount: UInt, fee: UInt) {
     previous = recipient
     vault = recipient
     admin = initial

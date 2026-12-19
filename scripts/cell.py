@@ -20,7 +20,7 @@ open Hence
 def main : IO Unit := do
 {binary_source.load(source, "CellSource")}
   let keyed := !c.fields.isEmpty
-  let [slot] := (if keyed then c.fields else c.scalars) | throw (IO.userError "expected one Nat state variable")
+  let [slot] := (if keyed then c.fields else c.scalars) | throw (IO.userError "expected one UInt state variable")
   let [getter,update] := c.methods | throw (IO.userError "expected a view followed by an update")
   let some e := (if keyed then DSL.Account.unbind slot update.result else DSL.Cell.unbind slot update.result)
     | throw (IO.userError "unsupported expression in update")

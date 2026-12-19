@@ -11,7 +11,7 @@ slots and a changing amplification factor. The helper `let r = less(x, y)`
 produces 1 for x < y and 0 otherwise. The checked arithmetic and convergence
 rules are the same as for [pure pipelines](../pipeline/README.md).
 
-The declaration `i: Nat via int128` exposes an ABI `int128` while keeping
+The declaration `i: UInt via int128` exposes an ABI `int128` while keeping
 the mathematical index nonnegative. Canonical negative integers and words
 with incorrect sign extension revert before any storage reads. This syntax
 accepts only indices in the range 0 through 2¹²⁷−1. The three-way `pick`

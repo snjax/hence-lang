@@ -32,6 +32,13 @@ theorem Optional.branch {c : Prop} [Decidable c] {yes no : Option α}
   · exact a ‹_›
   · exact b ‹_›
 
+theorem Optional.dependentBranch {c : Prop} [Decidable c] {yes : c → Option α}
+    {no : ¬c → Option α} (a : ∀ h, Optional Q (yes h)) (b : ∀ h, Optional Q (no h)) :
+    Optional Q (dite c yes no) := by
+  split
+  · exact a ‹_›
+  · exact b ‹_›
+
 theorem Flow.All.lift {v : Option α} (ok : Optional Q v) : Flow.All Q (liftM v) := by
   cases v with
   | none => trivial
@@ -164,6 +171,7 @@ macro "derive_with " "[" rules:term,* "]" : tactic =>
       | (with_reducible refine Flow.All.branch ?_ ?_ <;> intro)
       | (with_reducible refine Optional.ret ?_)
       | (with_reducible refine Optional.branch ?_ ?_ <;> intro)
+      | (with_reducible refine Optional.dependentBranch ?_ ?_ <;> intro)
       | (value_rule [$[$rules],*])
       | (with_reducible refine Flow.All.pair ?_; intro x y)
       | (with_reducible refine Flow.All.bind ?_; intro)

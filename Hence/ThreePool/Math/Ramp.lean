@@ -37,7 +37,7 @@ theorem eq (a b s u t : Nat) :
   by_cases done : u ≤ t
   · simp [ramp,done]
   by_cases before : s ≤ t
-  · simp [ramp,adjust,done,DSL.ThreePool.Math.sub,before,show s ≤ u by omega]
+  · simp [ramp,adjust,DSL.UInt.subExact,done,DSL.ThreePool.Math.sub,before,show s ≤ u by omega]
   · simp [ramp,done,DSL.ThreePool.Math.sub,before]
 
 private theorem bounded (v e d : Nat) (lt : e < d) : v * e / d ≤ v := by

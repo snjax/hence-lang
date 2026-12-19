@@ -1,10 +1,10 @@
 contract Pair {
-  state x, y: Nat
+  state x, y: UInt
   const cap = 2^112 - 1
   const net = 997
   formula product() = x * y
-  formula weighted(amount: Nat) = amount * net
-  formula quote(input: Nat, output: Nat, amount: Nat) =
+  formula weighted(amount: UInt) = amount * net
+  formula quote(input: UInt, output: UInt, amount: UInt) =
     weighted(amount) * output / (input * 1000 + weighted(amount))
 
   constructor() { x = 1000000 y = 5000000 }
@@ -14,7 +14,7 @@ contract Pair {
   invariant y <= cap
   invariant 5000000000000 <= product()
 
-  external sellX(amount: Nat) {
+  external sellX(amount: UInt) {
     require amount <= cap - x
     let out = quote(x, y, amount)
     x += amount
@@ -22,7 +22,7 @@ contract Pair {
     return out
   }
 
-  external sellY(amount: Nat) {
+  external sellY(amount: UInt) {
     require amount <= cap - y
     let out = quote(y, x, amount)
     y += amount
@@ -30,7 +30,7 @@ contract Pair {
     return out
   }
 
-  external view previewX(amount: Nat) {
+  external view previewX(amount: UInt) {
     require amount <= cap - x
     return quote(x, y, amount)
   }

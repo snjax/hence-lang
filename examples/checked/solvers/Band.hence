@@ -1,3 +1,3 @@
 contract Band {
-  external checked reflect(x: Nat, ceiling: Nat) = iterate(x, 4, ceiling - x, 513)
+  external checked reflect(x: UInt, ceiling: UInt) = iterate(x, 4, ceiling - x, 513)
 }

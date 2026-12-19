@@ -2,7 +2,7 @@ import Hence.DSL.Fixed.Arithmetic
 open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Amounts (s, _msg) {
-  state base, rate : Nat
+  state base, rate : UInt
   constructor(x : uint256, y : uint256) => pure { base := x, rate := y }
   view total() : uint256 => checked (s.base + s.rate)
   view baseValue() : uint256 => s.base

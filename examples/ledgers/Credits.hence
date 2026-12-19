@@ -1,11 +1,11 @@
 contract Credits {
-  entity Provider(owner: address) { units: Nat }
-  relation limit(Provider, Provider): Nat
-  state shares: Nat
+  entity Provider(owner: address) { units: UInt }
+  relation limit(Provider, Provider): UInt
+  state shares: UInt
   invariant sum(Provider.units) = shares
 
-  event Transfer(indexed address, indexed address, Nat)
-  event Approval(indexed address, indexed address, Nat)
+  event Transfer(indexed address, indexed address, UInt)
+  event Approval(indexed address, indexed address, UInt)
 
   constructor() {
     let creator = Provider(msg.sender)
@@ -21,27 +21,27 @@ contract Credits {
   external view balanceOf(owner: Provider) = owner.units
   external view allowance(owner: Provider, spender: Provider) = limit(owner, spender)
 
-  transition move(src: Provider, dst: Provider, amount: Nat) {
+  transition move(src: Provider, dst: Provider, amount: UInt) {
     require amount <= src.units
     src.units = ?
     dst.units += amount
   }
 
-  external pay(to: Provider, amount: Nat) {
+  external pay(to: Provider, amount: UInt) {
     let sender = Provider(msg.sender)
     move(sender, to, amount)
     emit Transfer(sender, to, amount)
     return true
   }
 
-  external approve(spender: Provider, amount: Nat) {
+  external approve(spender: Provider, amount: UInt) {
     let owner = Provider(msg.sender)
     limit(owner, spender) = amount
     emit Approval(owner, spender, amount)
     return true
   }
 
-  external transferFrom(owner: Provider, to: Provider, amount: Nat) {
+  external transferFrom(owner: Provider, to: Provider, amount: UInt) {
     let spender = Provider(msg.sender)
     move(owner, to, amount)
     require amount <= limit(owner, spender)
