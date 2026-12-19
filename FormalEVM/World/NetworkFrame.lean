@@ -34,17 +34,24 @@ def Suspended (k : State) (g : Frame) : Prop :=
       Gate.Frozen g.owner p.journal.ledger q.journal.ledger ∧
       q.journal.ledger.balance g.owner = t.entry.ledger.balance g.owner
 
-/-- A single entry into a certified deployment. Quantification covers
-    reached prefixes even if a later instruction in an ancestor reverts. -/
-def Guarantee (client : Bytes) (peers : Table) (localKeys : List Nat) (slots : Writes) : Prop :=
-  ∀ {j : State} {f : Frame}, j.ledger.code f.codeAt = client → f.owner = f.codeAt →
-    precompile f.codeAt = false → Direct.Installed peers j → f.owner ∉ peers.map Prod.fst →
-    ∀ {k g}, Descendant j f k g →
+/-- Properties for an arbitrary entry, including prefixes for which
+    an ancestor eventually reverts. -/
+def SafeEntry (j : State) (f : Frame) (peers : Table) (localKeys : List Nat)
+    (slots : Writes) : Prop :=
+  ∀ {k g}, Descendant j f k g →
       (g.owner = f.owner ∨ g.owner ∈ peers.map Prod.fst) ∧ g.owner = g.codeAt ∧
       (∀ s h, ¬Reenters k g s h) ∧ Suspended k g ∧
       (∀ p, Reached (start k g) p → Preserved f.owner localKeys slots j p.journal) ∧
       ∃ a, run k g = some a ∧ (a.exit.success = false → a.pending = k) ∧
         Preserved f.owner localKeys slots j a.pending
+
+/-- Cover both ordinary client calls and independent entry into any
+    installed peer. The latter cannot invoke or modify the client. -/
+def Guarantee (client : Bytes) (peers : Table) (localKeys : List Nat) (slots : Writes) : Prop :=
+  ∀ {j : State} {f : Frame}, f.owner = f.codeAt → Direct.Installed peers j →
+    (j.ledger.code f.codeAt = client → precompile f.codeAt = false → f.owner ∉ peers.map Prod.fst →
+      SafeEntry j f peers localKeys slots) ∧
+    (f.owner ∈ peers.map Prod.fst → SafeEntry j f peers (keys slots f.owner) slots)
 
 def plan (code : Bytes) (writes : List Nat) : WriteSet.Plan :=
   ⟨writes, EVM.jumpdests code, 2 * code.length + 1⟩
@@ -71,7 +78,6 @@ private structure Checked (j : State) (f : Frame) (peers : Table) (order : List 
     Direct.checks (peers.map Prod.fst) (j.ledger.code f.codeAt) = true
   native : precompile f.codeAt = false
   installed : Direct.Installed peers j
-  apart : f.owner ∉ peers.map Prod.fst
   closed : Direct.closed peers = true
   others : ∀ a ∈ peers.map Prod.fst,
     plain (j.ledger.code a) = true ∧
@@ -80,14 +86,14 @@ private structure Checked (j : State) (f : Frame) (peers : Table) (order : List 
 private def Member (root : Address) (peers : Table) (g : Frame) :=
   g.owner = g.codeAt ∧ (g.owner = root ∨ g.owner ∈ peers.map Prod.fst)
 
-private def rank (root : Address) (order : List Address) (a : Address) :=
-  if a = root then 0 else order.idxOf a + 1
+private def rank (peers : Table) (order : List Address) (a : Address) :=
+  if a ∈ peers.map Prod.fst then order.idxOf a + 1 else 0
 
 private theorem edge (ok : Checked j f peers order)
     (mem : Member f.owner peers g) (images : k.ledger.code = j.ledger.code)
     (path : Reached (start k g) p) (move : step p = .enter t) :
     t.child.owner = t.child.codeAt ∧ t.child.owner ∈ peers.map Prod.fst ∧
-      rank f.owner order g.owner < rank f.owner order t.child.owner := by
+      rank peers order g.owner < rank peers order t.child.owner := by
   have atPC : k.ledger.code g.codeAt = j.ledger.code g.owner := by rw [images, mem.1]
   have direct : plain (j.ledger.code g.owner) = true := by
     rcases mem.2 with eq|inside
@@ -104,19 +110,20 @@ private theorem edge (ok : Checked j f peers order)
     · exact (WriteSet.route move safe same rfl).symm
     exact (Gate.route (entered (entered_step move)).dispatch same rfl).symm
   have later : t.child.codeAt ∈ peers.map Prod.fst ∧
-      (g.owner = f.owner ∨ order.idxOf g.owner < order.idxOf t.child.codeAt) := by
-    rcases mem.2 with eq|inside
-    · exact ⟨Direct.target (by rw [atPC,eq,ok.owner]; exact ok.root.2.2) path move, .inl eq⟩
+      (g.owner ∉ peers.map Prod.fst ∨ order.idxOf g.owner < order.idxOf t.child.codeAt) := by
+    by_cases inside : g.owner ∈ peers.map Prod.fst
+    case neg =>
+      have eq := mem.2.resolve_right inside
+      exact ⟨Direct.target (by rw [atPC,eq,ok.owner]; exact ok.root.2.2) path move, .inl inside⟩
     have dest := Direct.target (keys := successors peers order g.owner)
       (by rw [atPC]; exact (ok.others _ inside).2) path move
     obtain ⟨yes,lt⟩ := List.mem_filter.mp dest
     exact ⟨yes,.inr (of_decide_eq_true lt)⟩
-  have away : t.child.codeAt ≠ f.owner := fun eq => ok.apart (eq ▸ later.1)
   refine ⟨own,own.symm ▸ later.1,?_⟩
-  simp only [own,rank,ite_eq_right away]
+  simp only [own,rank,ite_eq_left later.1]
   split
+  · exact Nat.succ_lt_succ (later.2.resolve_left (not_not_intro (by assumption)))
   · exact Nat.zero_lt_succ _
-  · exact Nat.succ_lt_succ (later.2.resolve_left (by assumption))
 
 private theorem member (ok : Checked j f peers order) (node : Descendant j f k g) :
     Member f.owner peers g := by
@@ -130,8 +137,8 @@ private theorem strict (ok : Checked j f peers order) (node : Descendant j f k g
     ¬Reenters k g s h := by
   rintro ⟨p,t,path,move,nested,back⟩
   have first := edge ok (member ok node) node.images path move
-  suffices Descendant j f s h ∧ rank f.owner order g.owner < rank f.owner order h.owner from
-    absurd (back ▸ this.2 : rank f.owner order g.owner < rank f.owner order g.owner) (Nat.lt_irrefl _)
+  suffices Descendant j f s h ∧ rank peers order g.owner < rank peers order h.owner from
+    absurd (back ▸ this.2 : rank peers order g.owner < rank peers order g.owner) (Nat.lt_irrefl _)
   clear back
   induction nested with
   | root => exact ⟨node.enter path move, first.2.2⟩
@@ -256,7 +263,7 @@ private theorem finish (net : Network j f) (node : Descendant j f k g)
 
 theorem sound (cert : valid client peers localKeys slots order = true) :
     Guarantee client peers localKeys slots := by
-  intro j f imageAt owner native installed apart k g node
+  intro j f owner installed
   simp only [valid,Direct.graph,Bool.and_eq_true] at cert
   obtain ⟨⟨⟨support,⟨⟨closed,plainClient⟩,targets⟩⟩,localPlan⟩,allPeers⟩ := cert
   have checked : ∀ a ∈ peers.map Prod.fst, plain (j.ledger.code a) = true ∧
@@ -267,19 +274,38 @@ theorem sound (cert : valid client peers localKeys slots order = true) :
     change x = a at eq
     rw [← eq,installed _ m]
     simpa only [Bool.and_eq_true,and_assoc] using List.all_eq_true.mp allPeers _ m
-  have ok : Checked j f peers order :=
-    ⟨owner,by rw [imageAt]; exact ⟨support,plainClient,targets⟩,native,installed,apart,closed,
-     fun a m => ⟨(checked a m).1,(checked a m).2.1⟩⟩
-  have stable : ∀ p, Reached (start k g) p → Preserved f.owner localKeys slots j p.journal := by
+  suffices general : ∀ writes, Checked j f peers order →
+      WriteSet.valid (j.ledger.code f.codeAt) (plan (j.ledger.code f.codeAt) writes) = true →
+      SafeEntry j f peers writes slots by
+    have edges := fun a m => And.intro (checked a m).1 (checked a m).2.1
+    constructor
+    · intro imageAt native _
+      apply general _ ⟨owner,by rw [imageAt]; exact ⟨support,plainClient,targets⟩,native,
+        installed,closed,edges⟩
+      rw [imageAt]
+      exact localPlan
+    · intro inside
+      have mem : f.codeAt ∈ peers.map Prod.fst := owner ▸ inside
+      have fact := Direct.network closed installed mem .root
+      have all : Direct.checks (peers.map Prod.fst) (j.ledger.code f.codeAt) = true := by
+        obtain ⟨⟨x,c⟩,m,eq⟩ := List.mem_map.mp mem
+        change x = f.codeAt at eq
+        rw [← eq,installed _ m]
+        exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp closed).2 _ m
+      apply general _ ⟨owner,⟨fact.1,(checked _ mem).1,all⟩,fact.2,installed,closed,edges⟩
+      rw [owner]
+      exact (checked _ mem).2.2
+  intro writes ok rootPlan k g node
+  have stable : ∀ p, Reached (start k g) p → Preserved f.owner writes slots j p.journal := by
     intro p path
-    suffices frame : ∀ a key, ¬Allowed f.owner localKeys slots a key →
+    suffices frame : ∀ a key, ¬Allowed f.owner writes slots a key →
         p.journal.ledger.state.current a key = j.ledger.state.current a key from
       ⟨frame,fun _ indep => indep _ _ frame⟩
     intro a key unwritten
     unfold Allowed at unwritten
     by_cases self : a = f.owner
     · rw [ite_eq_left self] at unwritten
-      exact WriteSet.prefixSound localPlan (by rw [self,owner,imageAt])
+      exact WriteSet.prefixSound rootPlan (by rw [self,owner])
         (fun h => owner.symm.trans h) node path key unwritten
     rw [ite_eq_right self] at unwritten
     by_cases peer : a ∈ peers.map Prod.fst

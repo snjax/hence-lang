@@ -82,8 +82,8 @@ end FormalEVM.FixedRequest
     report["network"] = {
         "peerWritableSlots": slots, "order": order,
         "entry": "non-precompile client at its own address, distinct from all installed peers",
-        "guarantees": ["no external frame", "no active owner reentered", "suspended storage frozen",
-                       "joint prefix frame",
+        "guarantees": ["independent peer entry", "no external frame", "no active owner reentered",
+                       "suspended storage frozen", "joint prefix frame",
                        "failed frame rolls back the entire journal"],
     }
     files["assumptions.json"] = json.dumps(report, indent=2, sort_keys=True)+"\n"
