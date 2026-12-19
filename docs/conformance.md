@@ -10,6 +10,7 @@ Fixed его можно прочитать в `Expected.lean` как `Delivery`.
 | --- | --- | --- | --- |
 | Auto | `Extension.SameReceipt` | `StorageMap` и `Footprint` | В этом профиле локальные методы |
 | Fixed, включая общую арифметику | `FixedEntry.TailIndependent` | `Timed.Framed` или `Batch.PairFramed` | `Interactions` и `Isolated` |
+| Fixed с публикацией (`--engine cei`) | `FixedEntry.TailIndependent` | `WriteSet.Confined`, `Sequence.Agrees` | `Publication.Linked` и `Coherent` либо `¬ Reenters` для установленной сети |
 | FullFlash, кредитор | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` и `WindowSpec` |
 
 Таблица относится к указанным профилям. У других специализированных сборок,
@@ -80,6 +81,8 @@ fallback этим утверждением не покрываются.
 комиссии и корректность расчёта требуют отдельных доказательств протокола.
 
 ## Повторный вход
+
+В [профиле публикации](reentrancy.md) проверка открытых чтений требует одного общего снимка. Для замкнутого графа проверяется отсутствие возврата к владельцу. Эти утверждения применимы к пакетам с `profile = publication` в `assumptions.json`.
 
 В Fixed компилятор выбирает один из следующих вариантов. Команда
 `python3 scripts/fem.py explain examples/fixed/OracleCache.lean --engine fixed`

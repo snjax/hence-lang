@@ -1,6 +1,8 @@
 import Lean
 import FormalEVM.IR.Auto.Extension
 import FormalEVM.IR.Interaction
+import FormalEVM.IR.Auto.Remote.Publication
+import FormalEVM.World.WriteSet
 import FormalEVM.IR.Auto.Footprint
 import FormalEVM.IR.Auto.Batch.StorageFrame
 import FormalEVM.IR.Auto.Batch.Layout
@@ -24,7 +26,7 @@ def events : List Event := declared_events Count
 def abi : Interface := ⟨Count.init.inputs, Count.methods.map Endpoint.header, events⟩
 end FormalEVM.AlphaCount
 
-/- These are the statement and ABI roots of the two alpha samples.
+/- These are the statement and ABI roots of the alpha samples and publication profile.
    Follow definitions, including the fields of structures, without following
    theorem proofs. The Python driver adds the approved Count source. -/
 open Lean FormalEVM
@@ -33,6 +35,9 @@ run_meta do
   let env ← getEnv
   let mut pending := [``DSL.Source.parse, ``DSL.Source.Program.abiJson,
     ``IR.Auto.Extension.SameReceipt, ``IR.Auto.StorageMap, ``IR.Auto.Footprint, ``IR.FixedEntry.TailIndependent,
+    ``IR.Auto.FrameProof.Remote.Publication.Coherent, ``IR.Auto.FrameProof.Remote.Publication.Linked, ``IR.Auto.Surface.Views,
+    ``World.Execution.Coverage.Reenters, ``World.Execution.Coverage.Direct.graph,
+    ``World.Execution.WriteSet.Confined,
     ``IR.FixedEntry.Interactions, ``IR.Auto.Batch.Timed.Framed,
     ``IR.Auto.Verified, ``IR.Auto.WorldReady, ``IR.Auto.WorldSpec, ``IR.Auto.WorldPost,
     ``IR.Auto.Explains, ``World.Execution.run, ``DSL.Fixed.Interface.json,

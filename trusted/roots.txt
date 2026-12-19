@@ -74,8 +74,10 @@ IR/Auto/History
 IR/Auto/Journal
 IR/Auto/Narrow
 IR/Auto/Pricing
+IR/Auto/ProjectionWidths
 IR/Auto/QueryLink
 IR/Auto/QueryPath
+IR/Auto/ReadTable
 IR/Auto/Reads
 IR/Auto/Remote/Budget
 IR/Auto/Remote/Call
@@ -83,6 +85,7 @@ IR/Auto/Remote/Core
 IR/Auto/Remote/Fault
 IR/Auto/Remote/Link
 IR/Auto/Remote/Memory
+IR/Auto/Remote/Publication
 IR/Auto/Remote/Schedule
 IR/Auto/Remote/Sequence/CallBudget
 IR/Auto/Remote/Sequence/Core
@@ -139,6 +142,7 @@ World/AbiCall
 World/Balance
 World/Calls
 World/CodeCoverage
+World/CodeDirect
 World/CodeImages
 World/CodeNetwork
 World/CodeProgress
@@ -149,13 +153,16 @@ World/ExecutionOps
 World/ExecutionPath
 World/Frame
 World/Gate
+World/GateFrame
 World/GateStatic
 World/GateTree
 World/GatedStorage
 World/InstructionSet
 World/Pure
+World/Reentry
 World/Reject
 World/Series
 World/StaticExact
 World/StaticInline
 World/StaticRead
+World/WriteSet

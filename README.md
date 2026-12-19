@@ -1,6 +1,6 @@
 # Formal EVM
 
-**[0.1.0-alpha.1](docs/alpha.md)** · [Язык](docs/language.md) · [Протокол разработки](docs/development.md) · [Границы доверия](docs/trust.md) · [Проверки и газ](docs/status.md)
+**[0.1.0-alpha.1](docs/alpha.md)** · [Язык](docs/language.md) · [Протокол разработки](docs/development.md) · [Повторный вход](docs/reentrancy.md) · [Границы доверия](docs/trust.md) · [Проверки и газ](docs/status.md)
 
 Исследовательская сборка для Lean 4.35.0 и подмножества Cancun. Основная проверка связывает конкретные байты с декларативной спецификацией. См. [архитектуру](ARCHITECTURE.md), [описание языка](FormalEVM/DSL/README.md) и [измерения](bench/results/README.md). Сборка предназначена для локального эксперимента. У неё нет сертификации для эксплуатации с реальными активами.
 

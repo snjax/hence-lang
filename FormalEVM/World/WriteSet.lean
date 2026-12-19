@@ -28,7 +28,9 @@ def check (code : Bytes) (plan : Plan) : Nat → Nat → Stack → Bool
     let op := (code[pc]?.getD 0).toNat
     let k := fun next ys => plan.cuts.contains next || check code plan fuel next ys
     (op != 0xf4) && (op != 0x55 || destination plan.slots xs) &&
-      (if op = 0x36 ∨ op = 0x5c then k (pc+1) [] else accepts code (2^256+32) pc xs k)
+      (if op = 0x56 ∧ (xs.head?.join).isNone then
+         (EVM.jumpdests code).all plan.cuts.contains
+       else if op = 0x36 ∨ op = 0x5c then k (pc+1) [] else accepts code (2^256+32) pc xs k)
 
 def valid (code : Bytes) (plan : Plan) :=
   (0 :: plan.cuts).all fun pc => check code plan plan.fuel pc []
@@ -42,6 +44,26 @@ def Ready (code : Bytes) (plan : Plan) (p : Process) :=
 private theorem initial (ok : valid code plan = true) (installed : j.ledger.code f.codeAt = code) :
     Ready code plan (start j f) :=
   ⟨installed,plan.fuel,[],List.all_eq_true.mp ok 0 (by simp),by simp [Fits]⟩
+
+/-- Dynamic JUMP in a table dispatcher. Every legal destination starts
+    a separately checked segment without assumptions on the stack. -/
+private theorem indirect {k : Nat → Stack → Bool}
+    (op : ((image p)[p.cpu.pc]?.getD 0).toNat = 0x56)
+    (all : ∀ d ∈ EVM.jumpdests (image p), k d [] = true) : Tail.After p k (step p) := by
+  rw [step,EVM.Storage.step,EVM.step]
+  dsimp only
+  rw [op]
+  cases p.cpu.stack with
+  | nil => exact True.intro
+  | cons dest rest =>
+    by_cases valid : dest ∈ EVM.jumpdests (image p)
+    · simp only [valid,↓reduceIte]
+      unfold advance
+      split
+      · trivial
+      exact ⟨rfl,[],all dest valid,by simp [Fits]⟩
+    simp only [valid,↓reduceIte]
+    exact True.intro
 
 private theorem progress (ok : valid code plan = true) (ready : Ready code plan p)
     (outside : key ∉ plan.slots) :
@@ -67,6 +89,11 @@ private theorem progress (ok : valid code plan = true) (ready : Ready code plan 
     exact outside (top.symm ▸ (List.contains_iff_mem.mp write : x ∈ plan.slots))
   let cont := fun next ys => plan.cuts.contains next || check (image p) plan fuel next ys
   have after : Tail.After p cont (step p) := by
+    split at branch
+    · rename_i jump
+      apply indirect jump.1
+      intro d mem
+      exact Bool.or_eq_true_iff.mpr (.inl (List.all_eq_true.mp branch d mem))
     split at branch
     · exact special (by assumption) branch
     · exact Tail.progress branch fit

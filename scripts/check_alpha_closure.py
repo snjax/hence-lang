@@ -39,7 +39,7 @@ def main():
     if args.details:
         for _, module, number, name in sorted(rows, key=lambda row: (row[1], int(row[2]), row[3])):
             print(f"{module.replace('.', '/')}.lean:{number} {name}")
-    print(f"Checked {len(modules)} Lean modules for the selected Claim and Count roots")
+    print(f"Checked {len(modules)} Lean modules for the selected Claim, Count and publication roots")
 
 
 if __name__ == "__main__":

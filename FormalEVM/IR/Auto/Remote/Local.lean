@@ -110,8 +110,8 @@ theorem Within.self (tail : Within j f held entry K budget (pc+1) (f.owner.val::
   rw [h.cpu,h.owner] at step
   exact step
 
-theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
-    (ready : Ready j f held)
+theorem Within.emitWritable {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (writable : held = true → f.readOnly = false)
     (safe : match op with | .store | .log _ | .logFrom .. => held = true | _ => True)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
@@ -135,7 +135,7 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
     rcases xs with _|⟨k,_|⟨v,xs⟩⟩ <;> try contradiction
     rw [EmitOp.eval] at proof
     split at proof <;> try contradiction
-    have rw := ready.writable safe
+    have rw := writable safe
     refine ((cont _ _ _ proof rfl).localOp (g := Storage.sstoreCost (t.warm k)
       ((context j f).original k) (t.current k) v) (guard := 2301) ?_
       (fun free => by simp [free] at safe) ?_ (by assumption)).weaken ?_
@@ -190,7 +190,7 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
       obtain ⟨rfl,rfl,present,lim⟩ := h
       subst held
       exact ((cont _ _ _ proof rfl).localOp
-        (payload_log_step (front:=[]) (ws:=ws) ok.1 ok.2 present (ready.writable rfl))
+        (payload_log_step (front:=[]) (ws:=ws) ok.1 ok.2 present (writable rfl))
         (by simp) (by omega) lim).weaken (by simp [emitLimit])
   case logFrom k start =>
     rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
@@ -200,7 +200,7 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
       obtain ⟨rfl,rfl,present,lim⟩ := h
       subst held
       have step := payload_log_step (front:=ws.take start) (ws:=ws.drop start) (t:=t)
-        (e:=context j f) (i:=Pure.input f) ok.1 ok.2 present (ready.writable rfl)
+        (e:=context j f) (i:=Pure.input f) ok.1 ok.2 present (writable rfl)
       rw [List.take_append_drop] at step
       exact ((cont _ _ _ proof rfl).localOp step (by simp) (by omega) lim).weaken
         (by simp [emitLimit])
@@ -238,6 +238,16 @@ theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → L
         obtain ⟨rfl,lim⟩ := h
         refine (cont _ _ _ proof rfl).pureOp (g:=8) ?_ (by decide) lim
         simp only [EVM.step,ok.1,ite_eq_left ok.2]
+
+theorem Within.emitScoped {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (ready : Ready j f held)
+    (safe : match op with | .store | .log _ | .logFrom .. => held = true | _ => True)
+    (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val tail xs t ws)
+    (cont : ∀ ys u zs, tail ys u zs → zs.length = emitWords ws.length op → Within j f held entry K budget (op.after pc) ys zs u locked) :
+    Within j f held entry K (emitLimit ws.length op + budget) pc xs ws t locked := by
+  exact Within.emitWritable ready.writable safe ok proof cont
 
 theorem Within.emitOp {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ready : Ready j f held)

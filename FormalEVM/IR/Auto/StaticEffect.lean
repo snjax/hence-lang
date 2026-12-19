@@ -25,7 +25,7 @@ def Flow.forcesWrite : Flow → Bool
   | .memory ops => MemoryPath.forcesWrite ops
   | _ => false
 
-private def Fault (j : State) (f : World.Frame) (pc : Nat) (xs : List Nat)
+def Fault (j : State) (f : World.Frame) (pc : Nat) (xs : List Nat)
     (t : Storage.State) (ws : List Nat) :=
   ∀ gas, eval j (proc f ⟨pc,xs,payload ws⟩ (patch j f.owner t) gas) = some ⟨j,.exception,0,[]⟩
 
@@ -102,7 +102,7 @@ private theorem Fault.log {off n k : Nat}
       and_self,ite_true,context,ro,Bool.true_or]
   exact Fault.exception h
 
-private theorem EmitOp.staticFault {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+theorem EmitOp.staticFault {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
     (ro : f.readOnly = true)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)

@@ -19,14 +19,14 @@ def groups (encode : σ → List Nat) (inv : σ → Prop)
     (typed : Bool := false) : List (Group σ) :=
   [⟨reads,.getter layout⟩,⟨writes,writer typed (fun a => Words encode a ∧ inv a)⟩]
 
-theorem readSet
-    (entries : FixedEntry.Checked rt router (ds.map Endpoint.header) rows)
+theorem readSet {guarded : Bool}
+    (entries : FixedEntry.Checked rt router (ds.map Endpoint.header) rows guarded)
     (scan : jumpdests rt = labels)
-    (paths : Surface.check rt router labels layout (pick tags reads) ts = true)
+    (paths : Surface.checkAt guarded rt router labels layout (pick tags reads) ts = true)
     (trace : semantics layout ts)
     (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
     (bind : layout.map FieldRead.endpoint = pick ds reads) :
-    Surface.Views rt router layout (pick ds reads) := by
+    Surface.Views rt router layout (pick ds reads) guarded := by
   rw [← bind]
   refine Surface.checked entries scan paths trace (fun _ h => h) ?_ ?_
   · change layout.map (Endpoint.header ∘ FieldRead.endpoint) ⊆ _

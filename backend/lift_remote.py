@@ -43,7 +43,7 @@ def strict_call(code, pc, stack):
     return bad, ret
 
 
-def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, arithmetic=False):
+def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, arithmetic=False, published=False):
     """Compute only control-flow hints. Lean checks all memory, stack and
     ABI equations against the DSL requests and both actual branch outcomes.
     As in lift.trace, kernels maps byte locations to (Lean name, arity).
@@ -77,6 +77,8 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
             extent = None
             out = stack[:-1-arity] + (None,)
             return f"(.kernel {name} {ret} {walk(ret, out, seen)})"
+        if published and code[pc] == 0:
+            return ".done"
         if effects and mixed and code.startswith(lift.RELEASE[:-1] + b"\xf3", pc):
             return ".reply"
         if effects and (code.startswith(lift.RELEASE, pc) or code[pc:] == lift.RELEASE[:-1]):
@@ -186,7 +188,7 @@ def trace(code, start, *, effects=False, fuel=512, mixed=False, kernels=None, ar
             raise ValueError(f"unsupported remote opcode {op:#x} at pc {pc}")
         return f"(.op {hint} {walk(nxt, tuple(out), seen)})"
 
-    if effects:
+    if effects and not published:
         if not code.startswith(lift.ACQUIRE, start):
             raise ValueError("expected transient acquire")
         start += len(lift.ACQUIRE)

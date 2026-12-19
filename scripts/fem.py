@@ -23,6 +23,7 @@ ENGINES = {
     "auto": "general DSL candidate for scalar and entity state",
     "bundle": "explicit CREATE plan and linked calls",
     "project": "Fixed client and local token contracts with joint settlement proofs",
+    "cei": "Fixed DSL with certified publication or conservative guarded fallback",
     "fixed": "trusted Lean Fixed DSL, flat Nat records, views, updates, events and external word reads",
 }
 
@@ -198,6 +199,8 @@ def method_weights(entries):
 
 
 def perform(args, source):
+    if getattr(args, "closed_peers", None) and args.engine != "cei":
+        raise ValueError("--closed-peers requires --engine cei")
     calls = getattr(args, "expected_calls", None)
     weights = method_weights(getattr(args, "call_weight", None))
     if weights and args.engine not in ("fixed", "accounts"):
@@ -220,7 +223,7 @@ def perform(args, source):
             raise ValueError("accounts uses kernel replay with the standard Ledger layout")
         return account_package.run(args.command, source, getattr(args, "package", None),
                                    expected_calls=calls, call_weights=weights)
-    if args.engine == "fixed":
+    if args.engine in ("fixed", "cei"):
         import fixed_views
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
                        "pack", "layout_from", "router", "smt")
@@ -228,6 +231,14 @@ def perform(args, source):
                for k in unsupported):
             raise ValueError("fixed accepts only --trust, --optimize, --expected-calls, --call-weight, --call-history, --zero-transfer-percent, --gas, --requests, --direct-entry, --mixed-jumps, --compact-debits, --fuse-widths, --compact-indexed, --compact-pairs, --skip-unlimited, --place-methods, --share-payments "
                              "and --allow-constructor-suffix")
+        if args.engine == "cei":
+            allowed = {"command", "engine", "source", "package", "trust", "closed_peers"}
+            for k, value in vars(args).items():
+                if k not in allowed and value is not None and value is not False:
+                    raise ValueError(f"cei does not support --{k.replace('_', '-')}")
+            import publication
+            return publication.run(args.command, source, getattr(args, "package", None),
+                                   getattr(args, "trust", None), args.closed_peers)
         requests = getattr(args, "requests", None)
         return fixed_views.run(args.command, source, getattr(args, "package", None),
                                getattr(args, "trust", None), expected_calls=calls, call_weights=weights,
@@ -411,6 +422,8 @@ def main():
                             ("verify", "check an existing package against the approved source")):
         cmd = actions.add_parser(name, help=help_text)
         cmd.add_argument("source", type=Path, help=".fem file, bundle manifest or explicit protocol directory")
+        cmd.add_argument("--closed-peers", type=Path, metavar="JSON",
+                         help="cei: require a closed call graph with pinned address and runtime pairs")
         if name == "explain":
             cmd.add_argument("--trust", choices=("native",), default=argparse.SUPPRESS,
                              help="market only: check equivalent DSL sources. Omit for byte-exact reference sources.")
