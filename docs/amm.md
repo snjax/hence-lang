@@ -19,7 +19,7 @@ Take an 18-decimal token and a fixed conversion rate of 1.0375. Use integer unit
 | Balance change `N(B) - N(B - q)` | 1,037,500,000,000,000,082 |
 | Shortfall in the quote | 1 |
 
-The same conversion function appears on both sides. Integer rounding breaks additivity. A test with `U + 80` instead would pass, since the extra 80 units convert to exactly 83. The chart and slider on the homepage subtract the common contribution of one token so you can see the last few units.
+The same conversion function appears on both sides. Integer rounding breaks additivity. A test with `U + 80` instead would pass, since the extra 80 units convert to exactly 83. The homepage isolates the extra 79 units. The whole token converts exactly.
 
 For any balance `B ≥ q` and nonnegative rate `r`, let `a = (B - q) * r` and `b = q * r`. The debit is `floor(a + b) - floor(a)`. Since the fractional part of `a` lies in `[0, 1)`, this debit is either `floor(b)` or `ceil(b)`. The smallest integer that always covers it is `ceil(b)`. A balance for which `B * r` is integral attains that upper bound.
 
@@ -89,4 +89,4 @@ paid after the claim = paid + minted
 
 Now compare any two successful claims with the same entitlement, attributable fees, prior payments and independent valuation. Let unrelated LP balances and temporary spot prices differ. The two claims must mint the same amount. Also check rejected claims for rollback and prove that a legitimate claim can complete. Otherwise a contract that always reverts could pass the comparison.
 
-This is a proposed protocol property. Proving it requires independent definitions of income and valuation, verified accounting across all issuance paths, and explicit [assumptions about external contracts](language.md#external-calls-and-trust). The alpha includes no certificate for PancakeBunny. See [coverage](status.md) and [trust assumptions](trust.md).
+This is a proposed protocol property. Proving it requires independent definitions of income and valuation, verified accounting across all issuance paths, and explicit [assumptions about external contracts](fixed.md#external-calls-and-trust). The alpha includes no certificate for PancakeBunny. See [proof coverage](verification.md).

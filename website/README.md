@@ -23,18 +23,20 @@ A successful build replaces `dist/site/`. The checker validates language metadat
 
 Under **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. The [workflow](../.github/workflows/pages.yml) tests pull requests and publishes from `main` on push or manual dispatch. It reads the Pages URL, including the repository prefix or custom domain, and uploads only `dist/site/`.
 
-To reproduce the workflow's commit-specific source links locally, set `--repository` to the HTTPS repository URL and `--revision` to the output of `git rev-parse HEAD`. Without a repository URL the generator includes local text copies of linked sources.
+To reproduce the workflow's commit-specific source links locally, set `--repository` to the HTTPS repository URL and `--revision` to the output of `git rev-parse HEAD`. With a repository URL the first guide links to a source archive for that revision. Local builds copy linked source files as text and include a source archive from Git HEAD or the unpacked release manifest. Commit changes before distributing a local preview.
 
 Canonical links, Open Graph metadata and `sitemap.xml` use `--base-url`. Sites under a repository prefix cannot set the host's root `robots.txt`. You can submit the sitemap URL directly to search engines.
 
-## Adding a page
+## Adding a guide
 
-Start a Markdown file under `docs/` with a level-one heading and a short introduction. The generator preserves subdirectories, so `docs/guides/pools.md` becomes `docs/guides/pools/`. Use relative links to Markdown pages and tracked files. Stage new sources in Git before building. The generator also includes documentation under `scripts/`, `examples/`, `bench/` and `experiment/`, and follows links to other Markdown pages.
+Add the Markdown path and short navigation title to `SECTIONS` in `website/build.py`. Only listed guides appear in navigation, search and the sitemap. Other files stay available as linked sources. Keep engineering notes in the repository. Stage new files before building.
 
-Second- and third-level headings populate the table of contents. Set the order of the main sections in `SECTIONS` in `website/build.py`. The sidebar picks up unlisted pages automatically. The renderer supports CommonMark, tables, strikethrough and standalone anchors. It escapes other embedded HTML.
+Open a guide with a level-one heading and the task the reader can complete. Show a runnable contract, a command, its expected result and a failure case. Second- and third-level headings form the table of contents. Relative links to guides become page links. The first guide links to the source archive through the repository root (`../`). The renderer supports CommonMark, tables, strikethrough and standalone anchors.
 
-## Landing page and search
+## Examples and benchmarks
 
-Edit `website/home.html` for the landing page and `website/layout.html` for shared markup. The landing page loads only the interactive rounding example in `assets/quote.js`. In the documentation, click Search or press `/`, `Ctrl K` or `⌘ K`. The browser loads `search.json` on first use and ranks results locally.
+The landing page uses static HTML and CSS. Edit `website/home.html` for the layout and Solidity snippet and `website/layout.html` for shared markup. JavaScript is confined to documentation. Press `/`, `Ctrl K` or `⌘ K` to load the local index on demand.
 
-The generator extracts the example from `examples/auto/curves/ExactOut.hence` and checks it against the [Balancer walkthrough](../docs/amm.md). After changing the example, run the verification commands in the walkthrough.
+The builder checks examples against tracked contracts and extracts the Hence snippet from [ExactOut.hence](../examples/auto/curves/ExactOut.hence). After changing it, run the verification commands in the [Balancer guide](../docs/amm.md).
+
+Run `python3 website/gas.py` to check the tables against recorded receipts. After refreshing the [benchmarks](../docs/gas.md), run `python3 website/gas.py --write` and review the totals, labels and copy before committing. The builder checks all eight workloads on every build. The landing table uses the same pool data as the guide.

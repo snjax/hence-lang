@@ -2,7 +2,7 @@
 
 This research alpha runs on Linux with Python 3.11 or later, Lean 4.35.0 and Lake. The [toolchain file](../lean-toolchain) pins Lean. The two reference contracts require no Z3, cvc5 or Anvil. Allow several minutes for the first build.
 
-Start with the [language guide](language.md) and the [development workflow](development.md). Review the [trust assumptions](trust.md) and [gas benchmarks](status.md).
+Start with the [language guide](language.md) and the [development workflow](development.md). Review the [trust assumptions](trust.md) and [gas benchmarks](gas.md).
 
 ## Verify the archive
 

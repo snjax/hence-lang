@@ -18,6 +18,7 @@ class Page(HTMLParser):
         self.in_title = False
         self.lang = None
         self.dialog = self.search = False
+        self.tags = []
         source = path.read_text()
         if re.search("[А-Яа-яЁё]", source):
             raise ValueError(f"Untranslated text in {path}")
@@ -25,6 +26,7 @@ class Page(HTMLParser):
         self.close()
 
     def handle_starttag(self, tag, attrs):
+        self.tags.append(tag)
         a = dict(attrs)
         if tag == "html":
             self.lang = a.get("lang")
@@ -57,6 +59,11 @@ class Page(HTMLParser):
 
 def check():
     pages = {str(f.relative_to(SITE))[:-len("index.html")]: Page(f) for f in SITE.rglob("index.html")}
+    home = pages[""].tags
+    if any(tag in home for tag in ("script", "input", "button", "dialog", "iframe", "form")):
+        raise ValueError("The landing page must be static")
+    if home.count("pre") != 2 or home.count("table") != 1:
+        raise ValueError("Expected the two code samples and the gas table on the landing page")
     base = pages[""].canonical
     if urlsplit(base).scheme not in ("https", "http") or not base.endswith("/"):
         raise ValueError(f"Invalid base URL {base}")

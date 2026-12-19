@@ -5,28 +5,32 @@ import posixpath
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from html import escape
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, indent
 from urllib.parse import quote, unquote, urlsplit
 
 from markdown_it import MarkdownIt
+
+if __package__:
+    from .gas import checked_tables
+else:
+    from gas import checked_tables
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUTPUT = ROOT / "dist/site"
 MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 SECTIONS = {
-    "Get started": {"docs/index.md": "Quickstart", "docs/language.md": "The Hence language",
-                    "docs/amm.md": "Balancer and Bunny", "scripts/hence.md": "CLI reference"},
-    "Guarantees": {"docs/conformance.md": "Bytecode conformance", "docs/reentrancy.md": "Reentrancy",
-                   "docs/flash-policy.md": "Flash loans", "docs/network.md": "Contract networks",
-                   "docs/trust.md": "Trust assumptions"},
-    "Development": {"docs/development.md": "Development workflow", "docs/status.md": "Coverage and gas",
-                    "docs/alpha.md": "Alpha release", "ARCHITECTURE.md": "Architecture"},
-    "Examples": {"examples/auto/README.md": "Auto", "examples/fixed/README.md": "Fixed",
-                 "examples/historical/Exchange.md": "Uniswap V1", "examples/historical/ThreePool.md": "Curve 3pool"},
+    "Start here": {"docs/index.md": "First contract", "docs/language.md": "Language guide",
+                   "docs/cli.md": "CLI commands"},
+    "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "Swap pricing",
+                 "docs/amm.md": "Balancer and Bunny", "docs/fixed.md": "Calling a token",
+                 "docs/flash-policy.md": "Flash loans"},
+    "Verification": {"docs/reentrancy-guide.md": "Reentrancy", "docs/network.md": "Linked contracts",
+                     "docs/verification.md": "Proof coverage", "docs/gas.md": "Gas benchmarks"},
 }
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')
 LAYOUT = (HERE / "layout.html").read_text()
@@ -68,13 +72,40 @@ def tracked():
             and (ROOT/f).resolve() == ROOT/f and (ROOT/f).is_file()}
 
 
+def check_examples(docs):
+    # Complete contracts and indented excerpts both come from runnable sources.
+    examples = {
+        "index": ["auto/Allocation.hence"],
+        "language": ["auto/Guardian.hence"],
+        "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
+        "pool": ["auto/curves/ProductBand.hence"],
+        "fixed": ["fixed/Collection.lean"],
+        "network": ["fixed/PublishBatch.lean"],
+        "flash-policy": ["flash/FullFlash.hence"],
+        "reentrancy-guide": ["fixed/PublishPair.lean"],
+    }
+    for name, sources in examples.items():
+        doc = docs[f"docs/{name}.md"]
+        blocks = [t.content.strip() for t in doc.tokens if t.type == "fence" and t.info in {"hence", "lean"}]
+        for src in sources:
+            code = (ROOT/"examples"/src).read_text()
+            if not any(block in code or indent(block, "  ") in code for block in blocks):
+                raise ValueError(f"Update the example from {src} in {doc.file}")
+
+
 def quote_example(docs):
     source = (ROOT/"examples/auto/curves/ExactOut.hence").read_text()
     snippet = dedent(source[source.index("  external quote"):source.index("  external view")]).strip()
     if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
                for t in docs["docs/amm.md"].tokens):
         raise ValueError("Update the example in docs/amm.md to match ExactOut.hence")
-    code = re.sub(r"\b(external|Nat|require|let)\b", r"<b>\1</b>", escape(snippet))
+    code = highlight(dedent(source[source.index("  state owed"):source.index("  external view")]).strip())
+    return re.sub(r"(?m)^    .*?(?:&lt;).*?$", lambda m: f"<mark>{m[0]}</mark>", code)
+
+
+def highlight(snippet):
+    code = re.sub(r"\b(external|view|uint256|Nat|bool|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
+                  r"<b>\1</b>", escape(snippet))
     return code.replace("?", "<strong>?</strong>")
 
 
@@ -82,7 +113,10 @@ class Document:
     def __init__(self, file):
         self.file = file
         self.path = route(file)
-        self.tokens = MD.parse((ROOT/file).read_text())
+        source = (ROOT/file).read_text()
+        if file == "docs/gas.md":
+            source = re.sub(r"^<!-- (pool|token|matrix|images|end) -->$", "", source, flags=re.M)
+        self.tokens = MD.parse(source)
         self.ids, self.toc, self.links, self.parts = set(), [], [], []
         self.title = self.description = ""
         heading = anchor = ""
@@ -130,31 +164,16 @@ class Document:
 
 
 def load_docs(files):
+    # An explicit reader's guide. Repository notes are sources, never search results.
     docs = {}
-    queue = [f for values in SECTIONS.values() for f in values]
-    queue += sorted(f for f in files if f.startswith(("docs/", "examples/", "scripts/", "bench/", "experiment/"))
-                    and f.endswith(".md") and Path(f).name != "LICENSE.md")
-    while queue:
-        f = queue.pop(0)
-        if f in docs:
-            continue
-        if f not in files:
-            raise ValueError(f"Missing Markdown page {f}")
-        doc = docs[f] = Document(f)
-        queue.extend(t for _, t, _ in doc.links if t.endswith(".md") and t not in docs)
+    for group in SECTIONS.values():
+        for f in group:
+            if f not in files or f in docs:
+                raise ValueError(f"Missing or duplicate Markdown page {f}")
+            docs[f] = Document(f)
     if len({doc.path for doc in docs.values()}) != len(docs):
         raise ValueError("Conflicting output routes")
     return docs
-
-
-def navigation(docs):
-    sections = {k:v.copy() for k,v in SECTIONS.items()}
-    known = set().union(*sections.values())
-    for f in sorted(docs.keys() - known):
-        group = {"docs": "Development", "examples": "More examples", "bench": "Benchmarks",
-                 "experiment": "Experiments"}.get(f.split("/")[0], "Reference")
-        sections.setdefault(group, {})[f] = docs[f].title
-    return sections
 
 
 def sidebar(sections, current, prefix):
@@ -164,12 +183,20 @@ def sidebar(sections, current, prefix):
         for f, title in pages.items():
             here = ' aria-current="page"' if current == f else ''
             links.append(f'<a href="{prefix}{quote(route(f))}"{here}>{escape(title)}</a>')
-        if group in SECTIONS:
-            lines.append(f'<h3>{group}</h3>' + "".join(links))
-        else:
-            opened = " open" if current in pages else ""
-            lines.append(f'<details{opened}><summary>{group}</summary>{"".join(links)}</details>')
+        lines.append(f'<h3>{group}</h3>' + "".join(links))
     return "".join(lines)
+
+
+def source_archive(out, files):
+    name = "hence-source.tar.gz"
+    if (ROOT/".git").exists():
+        subprocess.run(["git", "archive", "--prefix=hence/", "--format=tar.gz",
+                        "-o", out / name, "HEAD"], cwd=ROOT, check=True)
+    else:
+        with tarfile.open(out / name, "w:gz") as tar:
+            for f in sorted(files | {"alpha.json"}):
+                tar.add(ROOT/f, "hence/" + f, recursive=False)
+    return name
 
 
 def local_source(out, files, target):
@@ -188,7 +215,10 @@ def local_source(out, files, target):
 
 def render(doc, docs, files, out, repo, revision, prefix):
     for c, target, fragment in doc.links:
-        if target in docs:
+        if target == ".":
+            href = (f"{repo}/archive/{revision}.tar.gz" if repo
+                    else prefix + source_archive(out, files))
+        elif target in docs:
             if fragment and fragment not in docs[target].ids:
                 raise ValueError(f"{doc.file} links to missing {target}#{fragment}")
             href = prefix + quote(docs[target].path) if target != doc.file or not fragment else ""
@@ -202,8 +232,16 @@ def render(doc, docs, files, out, repo, revision, prefix):
                 href = prefix + quote(local_source(out, files, target))
                 fragment = ""
         c.attrSet("href", href + ("#" + quote(fragment) if fragment else ""))
+    for t in doc.tokens:
+        if t.type != "fence" or t.info not in {"hence", "lean"}:
+            continue
+        t.type = "html_block"
+        t.content = f'<pre><code class="language-{t.info}">{highlight(t.content.rstrip())}</code></pre>\n'
     content = MD.renderer.render(doc.tokens, MD.options, {})
     content = content.replace("<table>", '<div class="scroll-table" tabindex="0"><table>').replace("</table>", "</table></div>")
+    if doc.file == "docs/gas.md":
+        content = content.replace('<table>', '<table class="receipts">', 3)
+        content = content.replace('<table>', '<table class="receipts builds">')
     if not any(t.tag == "h1" for t in doc.tokens):
         content = "<h1>" + escape(doc.title) + "</h1>" + content
     return content
@@ -211,11 +249,9 @@ def render(doc, docs, files, out, repo, revision, prefix):
 
 def build(out, base, repo, revision):
     files = tracked()
-    files.update(str(f.relative_to(ROOT)) for f in (ROOT/"docs").rglob("*.md")
-                 if f.resolve() == f and not any(x.startswith(".") for x in f.relative_to(ROOT).parts))
     docs = load_docs(files)
-    sections = navigation(docs)
-    order = [f for pages in sections.values() for f in pages]
+    check_examples(docs)
+    order = list(docs)
     urls, search = [], []
     shutil.copytree(HERE/"assets", out/"assets")
 
@@ -228,20 +264,21 @@ def build(out, base, repo, revision):
         html = fill(DOC_LAYOUT if path else HOME_LAYOUT, ROOT=prefix,
                     TITLE=escape(title), DESCRIPTION=escape(desc),
                     URL=escape(canonical), BASE=escape(base), BODY=body, KIND=kind, REPO=repo_link,
-                    SCRIPT="site.js" if path else "quote.js",
                     ACTIVE=' aria-current="page"' if path else "")
         folder = out / path
         folder.mkdir(parents=True, exist_ok=True)
         (folder/"index.html").write_text(html)
 
-    landing = fill((HERE/"home.html").read_text(), QUOTE=quote_example(docs))
+    gas = checked_tables()
+    landing = fill((HERE/"home.html").read_text(), QUOTE=quote_example(docs),
+                   GAS=MD.render(gas["home"]), SAVING=gas["saving"])
     write("", "Hence — A declarative language for verified EVM contracts",
           "Specify contract behavior in Hence and verify EVM bytecode in Lean. Explore Balancer V2 rounding and PancakeBunny rewards through two DeFi case studies.",
           landing, "home")
     for i, f in enumerate(order):
         d = docs[f]
         prefix = "../" * d.path.count("/")
-        left = sidebar(sections, f, prefix)
+        left = sidebar(SECTIONS, f, prefix)
         right = "".join(f'<a href="#{anchor}" class="{tag}">{escape(s)}</a>' for anchor,s,tag in d.toc)
         content = render(d, docs, files, out, repo, revision, prefix)
         nav = "".join(f'<a href="{prefix}{quote(docs[order[j]].path)}"><small>{label}</small>{escape(docs[order[j]].title)}</a>'

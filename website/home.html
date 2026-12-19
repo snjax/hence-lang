@@ -1,165 +1,66 @@
 <main id="main">
-  <section class="hero container">
+  <section class="container hero">
     <div class="intro">
-      <a class="version" href="docs/status/"><i></i> EVM <span>/</span> 0.1.0-alpha.1</a>
-      <h1>Smart contracts<br><em>proved in Lean.</em></h1>
-      <p>Hence is a declarative language for the EVM. Describe how your contract can change and what must stay true. Hence compiles those rules and checks the resulting bytecode against them.</p>
+      <h1>Specify the contract.<br><em>Prove the bytecode.</em></h1>
+      <p>Hence is a declarative language for the EVM. You specify valid state changes. Lean checks that the compiled bytecode follows your rules.</p>
       <div class="actions">
-        <a class="primary" href="docs/">Get started <span>→</span></a>
-        <a href="#amm">Explore Balancer V2 <span>↓</span></a>
+        <a class="primary" href="docs/">First contract <span>→</span></a>
+        <a href="#amm">See the code <span>↓</span></a>
       </div>
+      <small>Linux · Python 3.11+ · Lean 4 &nbsp; <a href="docs/#build-and-verify">Setup ↗</a></small>
     </div>
-    <div class="plot">
-      <svg viewBox="0 0 500 420" role="img" aria-labelledby="diagram">
-        <title id="diagram">A continuous obligation of 81.9625 units falls between two integer values. Only 82 covers the obligation with less than one unit of excess.</title>
-        <defs>
-          <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse">
-            <path d="M-1 1L1 -1M0 7L7 0M6 8L8 6" stroke="#2548e7" stroke-width="1" opacity=".38"/>
-          </pattern>
-          <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse" x="5" y="6">
-            <circle cx="10" cy="10" r="1" fill="#b6c1d8"/>
-          </pattern>
-          <path id="band" d="M55 276 315 16H395L55 356Z"/>
-        </defs>
-        <rect x="34" y="15" width="441" height="361" fill="url(#dots)"/>
-        <use fill="#eef1ff" href="#band"/>
-        <use fill="url(#hatch)" href="#band"/>
-        <path d="M55 276 315 16M55 356 395 16" stroke="#2548e7" stroke-width="1.4" stroke-dasharray="5 5" opacity=".7"/>
-        <path d="M55 16V376H477" fill="none" stroke="#36466a" stroke-width="1.4"/>
-        <path d="M55 196H292V376M55 116H292" stroke="#7c8bae" stroke-dasharray="4 5" fill="none"/>
-        <path d="M55 356V276H135V196H215V116H295V36H375" stroke="#2548e7" stroke-linejoin="round" stroke-width="4" fill="none"/>
-        <path d="M292 196V116" stroke="#101e39" stroke-width="1.8"/>
-        <circle cx="292" cy="116" r="22" fill="#284fee" opacity=".12"/>
-        <circle cx="292" cy="116" r="9" fill="#284fee" stroke="white" stroke-width="3"/>
-        <circle cx="292" cy="196" r="7" fill="white" stroke="#17223a" stroke-width="3"/>
-        <g font-size="17" font-weight="700">
-          <text x="318" y="122" fill="#2548e7">Covers payout</text>
-          <text x="318" y="202" fill="#17223a">Underpriced</text>
-        </g>
-        <g font-size="16" font-family="monospace" fill="#475572">
-          <text x="23" y="122">82</text><text x="23" y="202">81</text>
-          <text x="292" y="404" text-anchor="middle">81.9625</text>
-        </g>
-        <text x="91" y="75" fill="#2548e7" font-size="29" font-family="Georgia,serif" font-style="italic">y = ⌈x⌉</text>
-      </svg>
-    </div>
+    <a class="figure" href="#amm">
+      <img src="assets/rounding.svg" alt="Only 82 is in the shaded interval from 81.9625 up to, but excluding, 82.9625. Paying 81 falls short." width="520" height="336">
+    </a>
   </section>
-  <section class="band" id="language">
+  <section id="amm" class="case">
     <div class="container">
-      <div class="kicker">01 &nbsp; / &nbsp; The language</div>
-      <h2>What could go wrong with rounding up?</h2>
-      <p class="lead">In a Balancer V2 exact-output swap, the trader chooses how many tokens to receive. The pool converts that amount into common units, solves for the price and rounds up the payment. Each step looks reasonable.</p>
+      <div class="kicker">Balancer V2 <span>/</span> Exact-output swaps</div>
+      <h2>Rounding up can still undercharge.</h2>
+      <p>Balancer rounded the final payment <em>up</em>. An earlier conversion rounded the requested payout <em>down</em>. Take 79 units with <code>rate = 10375</code> and <code>scale = 10000</code>. Once the pricing function sees 81 instead of 81.9625, it can’t recover the missing fraction.</p>
       <div class="pair">
-        <div>
-          <div class="sample">
-            <div class="file"><span>Solidity</span> Simplified swap logic</div>
-            <pre><code><b>function</b> quote(<b>uint</b> rawOut, <b>uint</b> rate)
-    <b>internal view returns</b> (<b>uint</b>)
-{
-    <b>uint</b> out = mulDown(rawOut, rate);
-    <b>uint</b> price = calcInGivenOut(out);
+        <div class="sample">
+          <div class="file"><b>Solidity</b> <span>Simplified conversion</span></div>
+          <pre><code><b>uint</b> owed;
 
-    <b>return</b> downscaleUp(price);
+<b>function</b> quote(<b>uint</b> rawOut, <b>uint</b> rate)
+    <b>external</b>
+{
+    <b>require</b>(rawOut &lt;= cap);
+    <b>require</b>(0 &lt; rate &amp;&amp; rate &lt;= cap);
+    <b>uint</b> exact = rawOut * rate;
+<mark>    owed = exact / scale;</mark>
 }</code></pre>
-          </div>
-          <h3>The loss happens on the first line</h3>
-          <p>Rounding a payout down usually protects the pool. Here the payout is fixed. Rounding down its <em>value</em> tells the pricing function to charge for less than the trader will receive. The final round-up has already lost that information.</p>
+          <div class="result"><span>79 × 1.0375</span><strong>81 · underpriced</strong></div>
         </div>
-        <div>
-          <div class="sample dark">
-            <div class="file"><span><img src="assets/mark.svg" width="17" height="17" alt=""> Hence</span> <a href="docs/amm/#exactout-in-hence">ExactOut.hence ↗</a></div>
-            <pre><code>@@QUOTE@@</code></pre>
-          </div>
-          <h3>Specify what the quote must cover</h3>
-          <p>The two inequalities pin down the smallest integer that covers the full payout value. Hence solves for <code>owed</code>. We changed the generated bytecode to round down and left the specification intact. Lean rejected the modified program.</p>
+        <div class="sample correct">
+          <div class="file"><b>Hence</b> <a href="docs/amm/#exactout-in-hence">ExactOut.hence ↗</a></div>
+          <pre><code>@@QUOTE@@</code></pre>
+          <div class="result"><span>79 × 1.0375</span><strong>82 · verified</strong></div>
         </div>
       </div>
-      <div class="principles">
+      <div class="proof">
         <div>
-          <h3>Exact arithmetic</h3>
-          <p>Write formulas over nonnegative integers. The verifier checks that the EVM’s bounded arithmetic implements the specified result.</p>
+          <h3>Only 82 satisfies both rules.</h3>
+          <p><code>?</code> asks Hence to find a value. It must cover the full payout and add less than one unit. For any valid inputs, a successful quote outside those bounds contradicts the proof.</p>
         </div>
         <div>
-          <h3>Explicit state changes</h3>
-          <p>Specify which fields can change. An update that corrupts a neighboring field in a packed slot violates the storage guarantee.</p>
-        </div>
-        <div>
-          <h3>Proof after optimization</h3>
-          <p>The certificate binds the specification to the creation and runtime bytes. An optimizer can choose a cheaper formula if the result still satisfies the rules.</p>
+          <h3>Change two bytes. Lose the proof.</h3>
+          <p>Set the rounding bias to zero in the 94-byte runtime. Lean rejects the modified bytecode against the same specification. This proof covers only the conversion.</p>
+          <a href="docs/amm/#exactout-in-hence" class="run"><code>python3 scripts/test_exact_out.py</code> ↗</a>
         </div>
       </div>
-      <a class="more" href="docs/language/">Read the language guide <span>→</span></a>
+      <div class="bunny"><strong>PancakeBunny</strong><p>A vault sends 2 LP tokens. The pair already holds 30 and burns all 32. The receipt is accurate. <a href="docs/amm/#pancakebunny">Which tokens earned the reward? →</a></p></div>
     </div>
   </section>
-  <section class="container block" id="amm">
-    <div class="kicker">02 &nbsp; / &nbsp; Balancer V2 &nbsp; · &nbsp; 2025</div>
-    <h2>One payout, two different debits</h2>
-    <div class="experiment">
-      <div>
-        <p>Suppose the pool holds 1,000 tokens. The trader asks for one token plus <span id="extra">79</span> wei. At a rate of 1.0375, the extra amount is worth <strong id="fraction">81.9625</strong> normalized units. Compare the standalone quote with the change in the pool’s normalized balance.</p>
-        <div class="slider" hidden>
-          <label for="amount">Extra wei in the payout <output id="amount-value" for="amount">79</output></label>
-          <input type="range" min="0" max="160" value="79" id="amount">
-          <div><span>0 wei</span><span>160 wei</span></div>
-        </div>
-        <a class="more" href="docs/amm/#balancer-v2">Follow the calculation <span>→</span></a>
-      </div>
-      <div class="calc" aria-live="polite">
-        <div class="calc-head">Normalized units above 1.0375 tokens</div>
-        <div data-round="down" class="loss">
-          <span>Quote for the extra wei</span>
-          <b id="floor">81</b>
-          <strong id="gap">1 unit short</strong>
-        </div>
-        <div data-round="up">
-          <span>Change in pool balance</span>
-          <b id="debit">82</b>
-          <strong>Fully covered by <code id="owed">82</code></strong>
-        </div>
-      </div>
+  <section class="container costs" id="gas">
+    <div>
+      <div class="kicker">Gas used <span>/</span> Anvil Cancun</div>
+      <h2>One pool. <br>Two tokens.</h2>
+      <p>Deployment and 62 calls cost @@SAVING@@ less gas with Hence than with solc. Solar won the standalone token benchmark.</p>
+      <p class="fine">One build per compiler. Selected transactions and totals for the full run, including five reverts. Lowest gas in <strong>bold</strong>.</p>
+      <a class="more" href="docs/gas/">Compare all eight workloads →</a>
     </div>
-    <p class="note">Try 80 wei. A test using only exact conversions would miss the difference. These numbers isolate the rounding step. In the affected pools, low liquidity could amplify the pricing error.</p>
-    <div class="incidents">
-      <div class="kicker">03 &nbsp; / &nbsp; PancakeBunny &nbsp; · &nbsp; 2021</div>
-      <h2>Whose fees did the pool redeem?</h2>
-      <p class="lead">A vault sends LP tokens to collect a fee. The router returns a receipt for the assets it recovered. The reward contract uses that receipt to calculate how much to mint. Even a perfectly accurate receipt can give the wrong answer.</p>
-      <div class="pair">
-        <div>
-          <h3>Same fee, different receipt</h3>
-          <p>Suppose the vault pays 2 LP tokens. If the pair holds no other LP tokens, it burns 2. If it already holds 30, it burns 32. The receipt measures the whole burn. A live pool price can further distort the reward.</p>
-        </div>
-        <div>
-          <h3>Compare two histories</h3>
-          <p>Fix the user’s entitlement, attributable fees and an independent valuation. Vary the unrelated LP balance and the spot price. A successful claim must pay the same reward in both histories. A proof of the swap invariant alone says nothing about this.</p>
-        </div>
-      </div>
-      <a class="more" href="docs/amm/#pancakebunny">Read the reward specification <span>→</span></a>
-      <p class="note">The alpha verifies the ExactOut conversion. Both case studies use illustrative values. The full Balancer and PancakeBunny contracts have no certificates here.</p>
-    </div>
-  </section>
-  <section class="band">
-    <div class="container cost">
-      <div>
-        <div class="kicker">04 &nbsp; / &nbsp; Gas</div>
-        <h2>Check the proof before deployment</h2>
-        <p>Lean runs during verification. On-chain, you pay for the bytecode. In this benchmark with a pool and two tokens, Hence used 7.7% less gas than solc overall. The result depends on the workload.</p>
-        <a class="more" href="docs/status/#gas-on-anvil-cancun">Compare benchmarks <span>→</span></a>
-      </div>
-      <div class="gas">
-        <h3>PoolLeanOps <small>Anvil Cancun</small></h3>
-        <p>Deployment and 62 calls</p>
-        <dl>
-          <dt>Hence · Fixed</dt><dd>3,929,322</dd>
-          <dt>Solar</dt><dd>3,962,461</dd>
-          <dt>Lithe</dt><dd>4,175,801</dd>
-          <dt>solc</dt><dd>4,257,161</dd>
-        </dl>
-      </div>
-    </div>
-  </section>
-  <section class="start container">
-    <h2>Verify your first contract</h2>
-    <p>Run the example locally with Python and Lean. No wallet required.</p>
-    <a class="primary" href="docs/">Open the quickstart <span>→</span></a>
+    <div class="numbers">@@GAS@@</div>
   </section>
 </main>

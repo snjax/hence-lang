@@ -2,7 +2,7 @@
 
 Hence is a declarative language for the EVM. Write the state transitions and invariants of a contract, compile it and verify the resulting bytecode in Lean. [Quickstart](docs/index.md) · [Balancer and PancakeBunny](docs/amm.md) · [Build the website](website/README.md)
 
-**[0.1.0-alpha.1](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Coverage and gas](docs/status.md)
+**[0.1.0-alpha.1](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
 
 This research alpha targets Lean 4.35.0 and a subset of Cancun. It is intended for local experiments. Review the [architecture](ARCHITECTURE.md), [DSL](Hence/DSL/README.md) and [benchmarks](bench/results/README.md) before evaluating the guarantees. Contracts handling real assets need an independent audit.
 

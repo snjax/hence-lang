@@ -1,56 +1,59 @@
-# Quickstart
+# Your first contract
 
-Hence is a declarative language for EVM contracts. Specify the state, the permitted changes and the invariants. The compiler proposes an implementation. The verifier checks the creation and runtime bytes against the source in Lean.
+Reserve 250 units from a budget of 10,000 and charge a fee of 3. How many storage slots do you need for the three balances? With Hence, **two**. The invariant determines the third.
 
-## Install the tools
+```hence
+contract Allocation {
+  state free, reserved, fees: Nat
+  constructor() { free = 10000 }
+  invariant free + reserved + fees == 10000
 
-On Linux, install Python 3.11 or later and [Elan](https://lean-lang.org/install/). From the project root, run
+  external allocate(amount: Nat, fee: Nat) {
+    require amount <= free
+    require fee <= free - amount
+    free -= amount + fee
+    reserved += amount
+    fees = ?
+  }
 
-```sh
-export PATH="$PWD/bin:$PATH"
-lake --version
-hence --help
+  external view available() = free
+}
 ```
 
-Elan selects the Lean and Lake versions in [lean-toolchain](../lean-toolchain). The first build may download tools and take several minutes to prepare the Lean modules. The examples below require no wallet, RPC node or external solver.
+`fees = ?` asks Hence to infer the new balance. The invariant leaves one answer, `10000 - (free + reserved)`. Anyone can call this example. It tracks a budget without moving ETH.
 
-## Verify a quote
+## Build and verify
 
-An exact-output swap has to charge for the full value of the tokens the trader will receive. In [ExactOut.hence](../examples/auto/curves/ExactOut.hence), two inequalities specify a tight price bound. A rate of 1.0375 and a payout of 79 units imply a liability of 81.9625, so the integer quote must be 82. Read [the Balancer case study](amm.md#balancer-v2) to see why the rounding direction matters.
+Use Linux, Python 3.11+ and [Elan](https://lean-lang.org/install/). Get the [source](../) and open a terminal in the project directory. The first run downloads the [pinned Lean toolchain](../lean-toolchain) and builds dependencies. No wallet or RPC endpoint is needed.
 
-```sh
-src=examples/auto/curves/ExactOut.hence
-hence explain "$src"
-hence build "$src" .work/ExactOut --engine auto
-hence verify "$src" .work/ExactOut --engine auto
-```
-
-Choose an unused directory for each build. Use the same path when you verify it. `explain` lists the methods. `build` generates and checks a package. `verify` checks it again against the specified source. Keep an approved copy of the specification outside the package.
-
-## Read the result
-
-| File | Contents |
-| --- | --- |
-| `creation.hex` | Deployment bytecode |
-| `runtime.hex` | Code installed at the contract address |
-| `abi.json` | Methods, events and errors |
-| `AutoProof.lean` | Generated Lean proof for the Auto profile |
-| `plan.json` | State representation and compilation plan |
-
-To see how a wrong implementation fails, run `python3 -B scripts/test_exact_out.py`. It changes the bytecode to round down while keeping the specification fixed. The test succeeds when Lean accepts the original and rejects the mutation.
-
-For a second example, [Claim.hence](../examples/auto/Claim.hence) starts with 10,000 units in reserve. A successful redemption debits the reserve and emits an event. An excessive claim returns the typed error `Insufficient(amount)`.
+The code above is already in [Allocation.hence](../examples/auto/Allocation.hence). Run it with a fresh output directory.
 
 ```sh
-hence explain examples/auto/Claim.hence
-hence build examples/auto/Claim.hence .work/Claim --engine auto
-hence verify examples/auto/Claim.hence .work/Claim --engine auto
+src=examples/auto/Allocation.hence
+out=.work/Allocation
+bin/hence build "$src" "$out" --engine auto
+bin/hence verify "$src" "$out" --engine auto
 ```
 
-## Choose a profile
+Look for `Verified Allocation`. The alpha produces 96 creation bytes and 78 runtime bytes. Open `plan.json` in the output directory. The `slots` object lists `free` and `reserved`. Look under `derived` for the formula for `fees`.
 
-- [Auto](../examples/auto/README.md) reads text files with a `.hence` extension. Use it for local transitions, integer formulas and balances.
-- [Fixed](language.md#your-first-fixed-contract) embeds the DSL in Lean. It supports external calls, events, errors and verification across multiple contracts. Only load trusted Lean sources, as they can execute code.
-- The [CLI reference](../scripts/hence.md) covers specialized profiles, commands and trust modes.
+## Follow a call
 
-This alpha is for experiments. Review the [certificate guarantees](conformance.md), [trust assumptions](trust.md) and [coverage](status.md) before relying on any result.
+| Request | Free | Reserved | Fees | Outcome |
+|---|---:|---:|---:|---|
+| Deploy | 10,000 | 0 | 0 | Ready |
+| `allocate(250, 3)` | 9,747 | 250 | 3 | Success |
+| `allocate(9747, 1)` | 9,747 | 250 | 3 | Revert |
+| `available()` | 9,747 | 250 | 3 | Returns 9,747 |
+
+The second request fits the amount check. Its fee would put the budget one unit over the limit. The second `require` fails and all three balances stay unchanged.
+
+## Prove an extra rule
+
+Can another successful call reduce fees? Check this property separately, keeping the same package.
+
+```sh
+bin/hence prove "$src" --nondecreasing fees --package "$out"
+```
+
+The rule compares the fee balance before and after each allowed transition. It says nothing about who can spend the budget. Learn [how to restrict the caller](language.md#caller-and-abi) or [how to split a payment](transfers.md#split-a-payment).
