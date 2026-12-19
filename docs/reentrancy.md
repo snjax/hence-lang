@@ -104,6 +104,24 @@ runtime и зависимости в `Expected.lean`. Lean проверяет д
 подтверждает отсутствие `TLOAD` и `TSTORE` во всём опубликованном runtime.
 Операнды `PUSHn` пропускаются.
 
+### Локальный токен
+
+Если в контракте с таблицей пар адресов нет внешних вызовов и обновления
+поддерживают прямой вход, `--engine cei` выбирает его автоматически.
+У [Token](../examples/fixed/Token.lean) это касается всех шести методов.
+`totalSupply()` не читает замок. В байткоде остаются две инструкции
+`TSTORE` с нулём в изменяющих методах. Они заставляют статический вызов
+завершиться ошибкой до обработки перевода, даже если сумма равна нулю.
+
+Верификатор проверяет `Delivery ∧ LocalDelivery`. Предикат `localOnly`
+исключает передачу управления, сканирование исключает `TLOAD`,
+`Direct.clearOnly` разрешает записывать во временное хранилище только ноль.
+Из `Direct.graph` с пустым набором адресатов получается `¬ Reenters`
+для любого входного кадра с этим кодом. Для корректности таблицы разрешений
+по-прежнему нужны `LP.Separate` и `PairHistory.Covers`. Первая предпосылка
+требует различных ключей для разных пар в рассматриваемой области.
+Вторая требует, чтобы область покрывала все обращения истории.
+
 ### Один открытый вызов
 
 В [Settlement](../examples/fixed/Settlement.lean) конец метода задаёт два
@@ -180,10 +198,38 @@ external record(n : uint256) => do
 этой фазы. Достаточный частный случай — чистая константа или локальный
 геттер с неизменной областью чтения и доказанной независимостью от
 изменяемых полей. При упаковке важны пересечения битовых масок.
+
+В режиме `--engine cei` компилятор отдельно вычисляет список неизменных
+локальных чтений. Для публикации и простых защищённых вызовов со скалярными
+записями он добавляет к `Delivery` обязательство `PrefixDelivery`. Список
+`writableSlots` и имена `stableLocalReads` в `assumptions.json` можно
+сопоставить с утверждением в `Expected.lean`. Верификатор строит
+оба заново. У сложных профилей, которые целиком перешли на Fixed,
+этого дополнительного сертификата может не быть.
+
+Пусть `W` — проверенное надмножество слотов записи и `J₀` — журнал входа.
+При установленном runtime и корректном адресе кода корня
+[`PrefixConfined`](../FormalEVM/World/WriteSet.lean) утверждает для любого
+достижимого префикса `p` любого потомка, включая корень,
+
+```text
+∀ k ∉ W, storage(p, owner, k) = storage(J₀, owner, k)
+```
+
+Поэтому даже запись, которую позже откатит `REVERT`, мешает доказать
+независимость. [`StableReads`](../FormalEVM/IR/Auto/Remote/Publication.lean)
+переносит представление выбранных полей из `J₀` в каждый такой префикс.
+Lean проверяет непересечение всего диапазона поля с `W`, проекцию на
+слоты, имена и равенство соответствующих методов DSL. Сертификат касается
+значения поля, доступность метода проверяется отдельно.
+
 В режиме публикации все локальные чтения уже свободны от замка.
 В смешанном защищённом Fixed общий пролог пока закрывает в том числе
-независимые геттеры. Например, `OracleCache.asset()` всё ещё платит за
-проверку при входе. Простое перемещение такого селектора перед прологом
+независимые геттеры. Например, у [OracleCache](../examples/fixed/OracleCache.lean)
+список записей равен `[1]`. Метод `asset()` читает слот 0 и получает
+доказательство неизменности, `stored()` читает слот 1, а `live()` зависит от
+ответа внешнего контракта. Все три пока платят за проверку при входе.
+Простое перемещение такого селектора перед прологом
 нарушило бы текущую теорему об отказе **любого** входа.
 
 [FullFlash](flash-policy.md) явно связывает `during flash` с
@@ -200,6 +246,9 @@ external record(n : uint256) => do
 
 ```sh
 python3 scripts/fem.py explain examples/fixed/Settlement.lean --engine cei
+python3 scripts/fem.py build examples/fixed/Token.lean .work/local-token --engine cei --trust native
+python3 scripts/fem.py verify examples/fixed/Token.lean .work/local-token --engine cei --trust native
+python3 scripts/fem.py build examples/fixed/OracleCache.lean .work/guarded-cache --engine cei --trust native
 python3 scripts/fem.py build examples/fixed/Settlement.lean .work/pub --engine cei --trust native
 python3 scripts/fem.py verify examples/fixed/Settlement.lean .work/pub --engine cei --trust native
 python3 scripts/fem.py build examples/fixed/PublishBatch.lean .work/batch --engine cei --trust native --closed-peers examples/fixed/PublishBatch.peers.json
@@ -233,19 +282,45 @@ python3 scripts/test_publication.py --anvil
 затем подтверждает или отвергает операцию. Отдельный тест проверяет порядок
 двух вызовов на одном адресате и оба варианта отказа.
 
+В [тесте на Anvil](../scripts/test_publication_anvil.py) один и тот же
+наблюдатель повторно входит в каждую из двух версий `Settlement`.
+Под замком отклонены и чтение, и запись. При публикации наблюдатель
+читает 8, записывает 9, и после возврата у контракта остаётся 9.
+Для `PublishPair` проверяются все четыре упорядоченные пары методов
+`publish` и `reverse` и оба геттера в каждом режиме. Здесь устранение замка
+не даёт выигрыша в размере. Runtime занимает 272 байта против 271 у Fixed.
+При одинаковом адресате, возвращающем `true`, развёртывание стоит
+135017 газа против 134813. Для первого `publish(17,19)` затраты снижаются
+с 70795 до 70461. В этом сценарии экономия на одном вызове покрывает
+дополнительные 204 единицы газа за развёртывание.
+
+Для `Token` тест проверяет, что `STATICCALL` к `totalSupply()` возвращает
+исходное предложение. Перевод нулевой суммы самому себе с теми же
+аргументами и отправителем проходит через `CALL` и отклоняется через
+`STATICCALL`.
+
 ## Как это проверяет Certora
 
 Изучены документация и исходники Certora Prover в ревизии
 `86fda496a86b2a1fcf48daaf8bfb828d162d0eee`. Здесь важны три разных механизма.
 
 1. [Встроенное правило viewReentrancy](https://docs.certora.com/en/latest/docs/cvl/builtin.html)
-   применяется к наблюдениям. [ViewReentrancyChecker](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyChecker.kt#L39-L106)
+   применяется к наблюдениям. [Генератор CVL](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/spec/genericrulegenerators/ViewReentrancyGenerator.kt#L27-L53)
+   берёт меняющий состояние метод текущего контракта как внешний сценарий.
+   [ViewReentrancyChecker](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyChecker.kt#L39-L106)
    выбирает публичные методы чтения и места неразрешённых вызовов.
+   [CallAttributes](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/vc/data/taccmdutils/CallAttributes.kt#L35-L53)
+   считает вызов неразрешённым при неизвестной сигнатуре, символическом
+   или неизвестном адресате. Даже точная сигнатура не исключает обратный вызов.
    [Инструментирование](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L541-L608)
    сравнивает весь вектор с началом либо концом. Опция exhaustive разбивает
    условие на пары. [При вставке чтений](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L717-L761)
-   эта версия предполагает успешность вставленного вызова. Свойство
-   обязательного отказа под замком заслуживает отдельной проверки.
+   эта версия предполагает успешность вставленного вызова.
+   Кроме того, [сам неразрешённый вызов](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L766-L778)
+   получает ограничение на успешный код возврата. По [умолчанию](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/config/Config.kt#L3819-L3835)
+   вставка идёт после него. Флаг `vr_checkBeforeUnresolved` переносит
+   [точку наблюдения](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/rules/genericrulecheckers/ViewReentrancyInstrumenting.kt#L143-L156) перед ним.
+   Обязательный отказ под замком проверяется отдельно.
    У нас положительный результат для открытого входа закреплён общим
    свидетелем `Coherent`, для закрытого — проверкой исхода в `GateTree`.
 2. [StrongInvariantInliner](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/instrumentation/transformers/StrongInvariantInliner.kt#L49-L60)
@@ -262,6 +337,39 @@ python3 scripts/test_publication.py --anvil
    Исключение хранилища из множества произвольных изменений само по себе
    не доказывает отсутствия обратного пути. В режиме закрытой сети
    сохранность приостановленного аккаунта выводится из кода адресатов.
+
+Важная деталь для воспроизводимого сравнения с Certora.
+[Настройки этой ревизии](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/lib/Shared/src/main/kotlin/config/Config.kt#L1525-L1545)
+задают `havocAllByDefault = false` и `havocUnresolvedCalleeBalance = false`.
+Для обычного неизвестного `CALL` без явного описания это оставляет
+состояние вызывающего контракта защищённым по предположению.
+Кроме того, [реализация моделирования баланса](https://github.com/Certora/CertoraProver/blob/86fda496a86b2a1fcf48daaf8bfb828d162d0eee/src/main/kotlin/analysis/icfg/Havocer.kt#L166-L175)
+описывает дополнительное оптимистическое допущение о балансе ETH адресата.
+При проверке следует записывать конфигурацию, явные
+[описания вызовов](https://docs.certora.com/en/latest/docs/cvl/methods.html)
+и [сильные инварианты](https://docs.certora.com/en/latest/docs/cvl/invariants.html).
+Для сопоставления с открытым адресатом в CEI надо допускать изменения
+у самого вызывающего контракта через допустимые вложенные операции.
+
+### Приёмы из примеров Certora
+
+В [Reentrancy.spec](https://github.com/Certora/Examples/blob/6348aa1c33585bf08bdb3b49bdb781f165335095/CVLByExample/Reentrancy/certora/spec/Reentrancy.spec#L4-L37)
+правило выбирает пару изменяющих методов `f, g`. При выполнении `CALL`
+из первого метода перехватчик пытается вызвать второй и проверяет отказ.
+Это даёт систематическую проверку перекрёстных входов. В примере тело
+перехватчика перечисляет два метода вручную, для прочих селекторов
+признак отказа выставляется без вызова. При расширении ABI такой список
+нужно обновлять. У нас отказ защищённого входа доказывается до разбора
+селектора. Для открытого входа отдельно проверяется полнота разбиения ABI.
+
+В [NoGuardSafety.spec](https://github.com/Certora/Examples/blob/6348aa1c33585bf08bdb3b49bdb781f165335095/CVLByExample/Reentrancy/certora/spec/NoGuardSafety.spec#L6-L40)
+флаги отмечают чтения и записи хранилища по обе стороны первого `CALL`.
+Так можно быстро отсеять некоторые опасные продолжения. Например,
+`CALL₁ → SSTORE → CALL₂` не ставит флаг доступа до первого вызова.
+Для этой формы по одним флагам нельзя заключить, что второму адресату
+доступен согласованный снимок. Поэтому для серии вызовов проверяем все
+рёбра, сохранность состояния и порядок продолжений. Примеры CVL здесь
+использованы при проектировании тестов. Certora Prover в сборке не запускается.
 
 Для сравнения [Lithe](https://github.com/celestiaorg/lithe/blob/c8c56a4c680610d6309eb1600bac29ef39867ae5/docs/src/pages/language/reentrancy.mdx)
 удерживает замок во время отложенных вызовов и продолжений, оставляя

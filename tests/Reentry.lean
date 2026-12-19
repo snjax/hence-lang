@@ -1,3 +1,4 @@
+import FormalEVM.IR.Auto.Remote.Publication
 import FormalEVM.World.Reentry
 import FormalEVM.World.WriteSet
 
@@ -27,6 +28,10 @@ example : graph client [(a,toPeer 0xf1 1),(b,back)] = false := by native_decide
 example : isolated pool client ((pool,leaf) :: peers back) = false := by native_decide
 example : graph client [(a,toPeer 0xfa 1)] = false := by native_decide
 example : graph client [(a,[0x62,0xf4,0xfa,0xf1,0])] = true := by native_decide
+example : clearOnly [0x5f,0x5f,0x5d,0] = true := by native_decide
+example : clearOnly [0x60,1,0x5f,0x5d,0] = false := by native_decide
+example : scan (fun op => op != 0x5c) 0 [0x60,0x5c,0] = true := by native_decide
+example : scan (fun op => op != 0x5c) 0 [0x5f,0x5c,0] = false := by native_decide
 end FormalEVM.World.Execution.Coverage
 
 namespace FormalEVM.World.Execution.WriteSet
@@ -37,4 +42,15 @@ example : valid dyn ⟨[1,2],[2,7],20⟩ = true := by native_decide
 example : valid dyn ⟨[1,2],[2],20⟩ = false := by native_decide
 example : valid dyn ⟨[1],[2,7],20⟩ = false := by native_decide
 example : valid [0x60,1,0x33,0x56,0x5b,0x55,0] ⟨[1],[4],20⟩ = false := by native_decide
+-- SSTORE followed by REVERT still invalidates a stable prefix.
+private def rolledBack : Bytes := [0x60,1,0x5f,0x55,0x5f,0x5f,0xfd]
+example : valid rolledBack ⟨[],[],16⟩ = false := by native_decide
+example : valid rolledBack ⟨[0],[],16⟩ = true := by native_decide
 end FormalEVM.World.Execution.WriteSet
+
+namespace FormalEVM.IR.Auto.Surface
+private def reads : List (FieldRead Nat) := [⟨"values",2,.uint,some 3,fun s k => s+k⟩]
+example : separateReads reads [0,1,5] = true := by native_decide
+example : separateReads reads [2] = false := by native_decide
+example : separateReads reads [4] = false := by native_decide
+end FormalEVM.IR.Auto.Surface

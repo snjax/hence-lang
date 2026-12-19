@@ -15,12 +15,60 @@ pragma solidity ^0.8.24;
 interface Pair {
     function left() external view returns (uint256);
     function right() external view returns (uint256);
+    function publish(uint256, uint256) external;
     function reverse(uint256, uint256) external;
 }
 contract Observer {
     bool private inside;
     uint public visits;
+    uint public outcomes;
+    bool public matrix;
+    bool public reverse;
+    function configure(bool order) external {
+        matrix = true;
+        reverse = order;
+        outcomes = 0;
+    }
+    function probe(uint256 a, uint256 b) private returns (bool) {
+        if (inside) return true;
+        (bool l, bytes memory x) = msg.sender.staticcall(abi.encodeWithSelector(Pair.left.selector));
+        (bool r, bytes memory y) = msg.sender.staticcall(abi.encodeWithSelector(Pair.right.selector));
+        require(l == r);
+        if (l) require(abi.decode(x, (uint256)) == a && abi.decode(y, (uint256)) == b);
+        else require(x.length == 0 && y.length == 0);
+        inside = true;
+        bytes4 sel = reverse ? Pair.reverse.selector : Pair.publish.selector;
+        (bool wrote, bytes memory ret) = msg.sender.call(abi.encodeWithSelector(sel, 41, 43));
+        inside = false;
+        require(ret.length == 0);
+        outcomes = 4 + (l ? 1 : 0) + (wrote ? 2 : 0);
+        return true;
+    }
+    function settle(address, uint256 n) external returns (bool) {
+        (bool seen, bytes memory word) = msg.sender.staticcall(abi.encodeWithSignature("settled()"));
+        if (seen) require(word.length == 32 && abi.decode(word, (uint256)) == n);
+        else require(word.length == 0);
+        if (inside) return seen;
+        inside = true;
+        (bool changed, bytes memory data) = msg.sender.call(abi.encodeWithSignature("record(uint256)", n + 1));
+        inside = false;
+        require(data.length == 0);
+        outcomes = 4 + (seen ? 1 : 0) + (changed ? 2 : 0);
+        return true;
+    }
+    function zeroTransfer(address token) external {
+        (bool ok, bytes memory word) = token.call(abi.encodeWithSignature("transfer(address,uint256)", address(this), 0));
+        require(ok && abi.decode(word, (bool)));
+    }
+    function staticToken(address token) external view returns (uint256) {
+        (bool read, bytes memory word) = token.staticcall(abi.encodeWithSignature("totalSupply()"));
+        require(read && word.length == 32);
+        (bool wrote,) = token.staticcall(abi.encodeWithSignature("transfer(address,uint256)", address(this), 0));
+        require(!wrote);
+        return abi.decode(word, (uint256));
+    }
     function accept(uint256 a, uint256 b) external returns (bool) {
+        if (matrix) return probe(a, b);
         Pair pair = Pair(msg.sender);
         require(pair.left() == a && pair.right() == b);
         ++visits;
@@ -58,10 +106,10 @@ def opcodes(raw):
         i += 1 + (op-95 if 96 <= op <= 127 else 0)
 
 
-def exercise(pair, publication, guarded, batch):
+def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None):
     with chain.anvil() as rpc:
         alice = rpc.call("eth_accounts")[0]
-        base = {"from": alice, "gas": hex(900000)}
+        base = {"from": alice, "gas": hex(2000000)}
 
         def deploy(code):
             receipt = rpc.send(base | {"data": "0x"+code})
@@ -109,9 +157,49 @@ def exercise(pair, publication, guarded, batch):
             assert [read(at, v) for v in ("left", "right")] == [9, 7]
             assert read(observer, "visits") == 2
         print("Callback observed one pair. Nested change persisted. Four rejected replies rolled back.")
+        if guarded_pair is not None:
+            for folder, lock in ((guarded_pair, True), (pair, False)):
+                address, _ = install(folder, observer, lock)
+                for outer in ("publish", "reverse"):
+                    for reverse in (0, 1):
+                        configured = rpc.send(base | invoke(observer, "configure(bool)", reverse))
+                        assert configured["status"] == "0x1"
+                        method = outer + "(uint256,uint256)"
+                        receipt = rpc.send(base | invoke(address, method, 17, 19))
+                        assert receipt["status"] == "0x1"
+                        assert read(observer, "outcomes") == (4 if lock else 7)
+                        values = [17, 19] if lock else [41, 43]
+                        reversed_order = outer == "reverse" if lock else bool(reverse)
+                        if reversed_order:
+                            values.reverse()
+                        assert [read(address, v) for v in ("left", "right")] == values
+            print("Checked all four ordered pairs of writers and both getters under each entry policy.")
+        for folder, lock in ((guarded, True), (publication, False)):
+            address, _ = install(folder, observer, lock)
+            receipt = rpc.send(base | invoke(address, "record(uint256)", 8))
+            assert receipt["status"] == "0x1"
+            assert read(observer, "outcomes") == (4 if lock else 7)
+            assert read(address, "settled") == (8 if lock else 9)
+        print("Guard blocked both nested reads and writes. CEI exposed 8 and retained 9.")
+        if token is not None:
+            address, _ = deploy(image(token, "creation") + args(37))
+            assert rpc.call("eth_getCode", address, "latest") == "0x" + image(token, "runtime")
+            assert 0x5c not in opcodes(image(token, "runtime"))
+            ok, result = rpc.query(invoke(observer, "staticToken(address)", int(address, 16)))
+            assert ok and int(result, 16) == 37
+            receipt = rpc.send(base | invoke(observer, "zeroTransfer(address)", int(address, 16)))
+            assert receipt["status"] == "0x1"
+            print("Static totalSupply returned 37. Only the static zero transfer failed.")
         target = rpc.call("eth_accounts")[5]
         # The same strict true reply for both gas measurements.
         rpc.call("anvil_setCode", target, "0x60015f5260205ff3")
+        if guarded_pair is not None:
+            for folder, lock in ((guarded_pair, True), (pair, False)):
+                address, deployment = install(folder, target, lock)
+                receipt = rpc.send(base | invoke(address, "publish(uint256,uint256)", 17, 19))
+                assert receipt["status"] == "0x1"
+                assert [read(address, v) for v in ("left", "right")] == [17, 19]
+                print(folder.name, "deploy, publish", deployment, int(receipt["gasUsed"], 16))
         for folder, lock in ((guarded, True), (publication, False)):
             address, deployment = install(folder, target, lock)
             record = invoke(address, "record(uint256)", 8)

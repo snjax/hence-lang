@@ -4,7 +4,7 @@
 
 В [условиях соответствия байткода](conformance.md) указано, как для каждого профиля проверяются хвост calldata, сохранность состояния и повторный вход.
 
-Для [публикации](reentrancy.md) изучите `obligations` в [publication.py](../scripts/publication.py), в том числе зафиксированные образы адресатов. Новые корни проверки зависимостей включают `Coherent`, `Linked`, `Reenters`, `Direct.graph` и `WriteSet.Confined`. Каталог подтверждает свойство указанных байтов. За соответствие развернутой сети каталогу отвечает оператор.
+Для [публикации](reentrancy.md) изучите `obligations`, `prefix_certificate`, `local_pair` и `attach` в [publication.py](../scripts/publication.py), в том числе зафиксированные образы адресатов. Новые корни проверки зависимостей включают `Coherent`, `Linked`, `Reenters`, `Direct.graph`, `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Surface.StableReads`, `localOnly` и `Direct.clearOnly`. Каталог подтверждает свойство указанных байтов. За соответствие развернутой сети каталогу отвечает оператор.
 
 ## Каталоги в архиве
 

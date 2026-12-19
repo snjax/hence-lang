@@ -95,6 +95,111 @@ end FormalEVM.Request
     return expected, binding.replace("PROTECTION", checked)
 
 
+def attach(files, goal, term):
+    """Add an independent obligation to the audited root of a freshly generated package."""
+    if (files["Request.lean"].count("theorem delivered : Delivery :=") != 1 or
+            files["Request.lean"].count("#print axioms delivered") != 1):
+        raise ValueError(f"cannot attach {goal} to the client theorem")
+    files["Request.lean"] = files["Request.lean"].replace(
+        "theorem delivered : Delivery :=", "theorem baseDelivered : Delivery :=").replace(
+        "#print axioms delivered", f"""theorem delivered : Delivery ∧ {goal} :=
+  ⟨baseDelivered, {term}⟩
+#print axioms delivered""")
+
+
+def prefix_certificate(files, ns, writes, getters, methods, trust, *, guarded):
+    """Check the whole image, then bind the unchanged projections to the DSL.
+    Never use exported proof text as input. Both profiles call this on freshly
+    generated files. The stronger goal is a conjunct of the audited delivery.
+    """
+    code = bytes.fromhex(files["runtime.hex"])
+    check = "native_decide" if trust else "decide +kernel"
+    ids = [list(methods).index(r.name) for r in getters.rows]
+    stable = [i for i, r in enumerate(getters.rows)
+              if not any(r.slot <= k < r.slot + (r.count or 1) for k in writes)]
+    names = [getters.rows[i].name for i in stable]
+    methods_expr = f"(pick _root_.{ns}.methods {ids})"
+    if guarded:
+        files["Expected.lean"] = "import FormalEVM.IR.Auto.Remote.Publication\n" + files["Expected.lean"]
+    files["Expected.lean"] += f"""
+namespace FormalEVM.Request
+open IR.Auto IR.Auto.FrameProof FixedRequest
+def PrefixDelivery : Prop :=
+  World.Execution.WriteSet.PrefixConfined pinnedRuntime {writes} ∧
+  ∃ layout router,
+    Surface.Views pinnedRuntime router layout {methods_expr} {str(guarded).lower()} ∧
+    layout.map Surface.FieldRead.endpoint = {methods_expr} ∧
+    Surface.Projection layout slots ∧
+    (pick layout {stable}).map Surface.FieldRead.name = {json.dumps(names)} ∧
+    Surface.StableReads pinnedRuntime (pick layout {stable})
+end FormalEVM.Request
+"""
+    projection = ("theorem layoutProjection : Surface.Projection fields slots := by verify_projection fields"
+                  if guarded else "")
+    files["Certificate.lean"] += f"""
+namespace FormalEVM.FixedRequest
+open IR.Auto IR.Auto.FrameProof
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+{projection}
+theorem prefixFrame : World.Execution.WriteSet.PrefixConfined code {writes} :=
+  World.Execution.WriteSet.prefixSound
+    (plan := ⟨{writes}, {generate.jumpdests(code)}, {len(code)*2}⟩) (by {check})
+theorem stableFields : Surface.StableReads code (pick fields {stable}) :=
+  Surface.stableReads prefixFrame (by {check})
+end FormalEVM.FixedRequest
+"""
+    attach(files, "PrefixDelivery", """FixedRequest.prefixFrame, _, _, FixedRequest.queries, rfl,
+   FixedRequest.layoutProjection, rfl, FixedRequest.stableFields""")
+    report = json.loads(files["assumptions.json"])
+    report.update(writableSlots=writes, stableLocalReads=names, guardedEntry=guarded)
+    files["assumptions.json"] = json.dumps(report, indent=2, sort_keys=True)+"\n"
+
+
+def local_pair(action, path, directory, trust, files):
+    files["Expected.lean"] = "import FormalEVM.World.Reentry\n" + files["Expected.lean"] + """
+namespace FormalEVM.Request
+open World.Execution.Coverage
+def LocalDelivery : Prop :=
+  localOnly pinnedRuntime = true ∧
+  scan (fun op => op != 0x5c) 0 pinnedRuntime = true ∧
+  Direct.clearOnly pinnedRuntime = true ∧
+  (∀ (j : World.Execution.State) (f : World.Frame) k g, j.ledger.code f.codeAt = pinnedRuntime →
+    ¬Reenters j f k g)
+end FormalEVM.Request
+"""
+    check = "native_decide" if trust else "decide +kernel"
+    files["Certificate.lean"] += f"""
+namespace FormalEVM.FixedRequest
+open World.Execution.Coverage
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+theorem localEntry : FormalEVM.Request.LocalDelivery := by
+  refine ⟨by {check}, by {check}, by {check}, ?_⟩
+  exact fun _ _ _ _ h => Direct.graph.sound (table := []) (client := code) (by {check})
+    h (by simp [Direct.Installed]) (by simp)
+end FormalEVM.FixedRequest
+"""
+    attach(files, "LocalDelivery", "FixedRequest.localEntry")
+    report = json.loads(files["assumptions.json"])
+    report.update(guardedEntry=False, transient="zero-writes-only", noReentry=True)
+    files["assumptions.json"] = json.dumps(report, indent=2, sort_keys=True)+"\n"
+    return checked_package(action, path, directory, trust, files)
+
+
+def checked_package(action, path, directory, trust, files):
+    if action == "verify":
+        for name, data in files.items():
+            if (directory / name).read_bytes() != data.encode():
+                raise ValueError(f"{name} differs from local compilation")
+    result = v.finish(action, path, directory, trust, files, v.replay(files, trust))
+    info = json.loads(files["assumptions.json"])
+    if names := info.get("stableLocalReads"):
+        mode = " (guarded)" if info["guardedEntry"] else ""
+        print(f"Prefix-stable local getters{mode}: " + ", ".join(names))
+    return result
+
+
 def run(action, path, directory, trust, closed_peers=None):
     v.validate(action, path, directory, trust)
     targets, peers = catalog(closed_peers)
@@ -102,15 +207,39 @@ def run(action, path, directory, trust, closed_peers=None):
     if v.shared_modules(program) or v.address_modules(program):
         if peers:
             raise ValueError("this contract cannot use a closed publication certificate")
+        if v.pair_layout(program) and not v.shared_modules(program):
+            v.build_modules(*MODULES, "IR.Auto.Batch.PairHistory", *v.address_modules(program))
+            source = v.prelude(path)
+            proposal = v.Proposal(path.stem, source, v.propose(source, path.stem))
+            _, _, updates, _, _, remotes, sends, _ = proposal.result
+            if not remotes and not sends and not any(
+                    v.fixed_updates.needs_sequence(r) for r in updates.rows.values()):
+                print("Local pair storage. Direct entry, no external calls, no transient reads.", flush=True)
+                if action == "explain":
+                    return
+                files = v.generate_package("build", path, directory, trust, program,
+                                           mixed_built=True, proposal=proposal, optimize=True)
+                return local_pair(action, path, directory, trust, files)
         print("No publication candidate for this method set. Using Fixed.")
         return v.run(action, path, directory, trust)
     v.build_modules(*MODULES)
     source = v.prelude(path)
-    plan, getters, updates, methods, abi, remotes, sends, calls = v.propose(source, path.stem)
+    proposal = v.Proposal(path.stem, source, v.propose(source, path.stem))
+    plan, getters, updates, methods, abi, remotes, sends, calls = proposal.result
     if not fixed_cei.eligible(updates, getters, remotes, sends, targets):
         if peers:
             raise ValueError("this contract cannot use a closed publication certificate")
         print("No publication candidate for this method set. Using Fixed.")
+        # A guarded scalar package can still certify stable observations.
+        # Derive candidate keys from the DSL. Lean checks all SSTORE paths.
+        if (action != "explain" and (remotes or sends) and not updates.rows
+                and not any(row.get("effect") for row in sends)):
+            writes = sorted({k for row in sends for k, _ in row["writes"]} |
+                            {row["output"] for row in remotes if row["output"] is not None})
+            files = v.generate_package("build", path, directory, trust, program,
+                                       proposal=proposal, mixed_built=True)
+            prefix_certificate(files, path.stem, writes, getters, methods, trust, guarded=True)
+            return checked_package(action, path, directory, trust, files)
         return v.run(action, path, directory, trust)
     out = fixed_cei.compile_runtime(updates, getters, methods, remotes, sends, plan, targets=targets)
     print("Ordered strict CALLs with pinned peers. Closed graph required." if peers else
@@ -152,8 +281,5 @@ theorem FormalEVM.FixedRequest.graphChecked :
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
              "Expected.lean": expected, "Request.lean": binding,
              "assumptions.json": json.dumps(assumptions, indent=2, sort_keys=True)+"\n"}
-    if action == "verify":
-        for name, data in files.items():
-            if (directory / name).read_bytes() != data.encode():
-                raise ValueError(f"{name} differs from local compilation")
-    return v.finish(action, path, directory, trust, files, v.replay(files, trust))
+    prefix_certificate(files, path.stem, writes, getters, methods, trust, guarded=False)
+    return checked_package(action, path, directory, trust, files)

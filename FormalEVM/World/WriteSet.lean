@@ -1,5 +1,5 @@
 import FormalEVM.World.WriteProgress
-import FormalEVM.World.WriteRoute
+import FormalEVM.World.Reentry
 import FormalEVM.World.WriteStep
 
 /-! A finite over-approximation of all persistent writes by an installed
@@ -200,5 +200,68 @@ def Confined (runtime : Bytes) (slots : List Nat) : Prop :=
 
 theorem sound (ok : valid code plan = true) : Confined code plan.slots :=
   fun installed entry ran => preserves ok installed entry ran
+
+/-- The frame property also holds *during* execution. This includes every
+    call site and subcall, even when its parent has no successful outcome. -/
+def PrefixConfined (runtime : Bytes) (slots : List Nat) : Prop :=
+  ∀ {j : State} {pool : Address} {f : Frame} {k : State} {g : Frame} {p : Process},
+    j.ledger.code pool = runtime → (f.owner = pool → f.codeAt = pool) →
+    Coverage.Descendant j f k g → Coverage.Reached (start k g) p →
+    ∀ key ∉ slots, p.journal.ledger.state.current pool key = j.ledger.state.current pool key
+
+private theorem childEntry {t : Call} (ok : valid code plan = true) (outside : key ∉ plan.slots)
+    (ready : p.env.owner = pool → Ready code plan p) (move : step p = .enter t)
+    (here : t.child.owner = pool) : t.child.codeAt = pool := by
+  by_cases owner : p.env.owner = pool
+  · exact route move (progress ok (ready owner) outside).1 owner here
+  exact Gate.route (entered (entered_step move)).dispatch owner here
+
+private theorem prefixState (ok : valid code plan = true) (outside : key ∉ plan.slots)
+    (installed : j.ledger.code pool = code) (entry : f.owner = pool → f.codeAt = pool)
+    (path : Coverage.Reached (start j f) p) :
+    p.journal.ledger.state.current pool key = j.ledger.state.current pool key ∧
+    (p.env.owner = pool → Ready code plan p) := by
+  induction path with
+  | start => exact ⟨rfl, fun h => initial ok (by rw [entry h, installed])⟩
+  | @next p q _ move ih =>
+    have facts := Gate.localStep move
+    constructor
+    · refine Eq.trans ?_ ih.1
+      by_cases here : p.env.owner = pool
+      · rw [← here]
+        exact current move (progress ok (ih.2 here) outside).2.1
+      exact congrFun (facts.foreign pool (Ne.symm here)).persistent key
+    · intro here
+      exact (progress ok (ih.2 (facts.owner ▸ here)) outside).2.2 q (next_image move) (.inl move)
+  | @returned p t b reached move child ih =>
+    have facts := entered (entered_step move)
+    have result := preserves ok (pool:=pool) (by rw [child_code move,reached.images]; exact installed)
+      (childEntry ok outside ih.2 move) child key outside
+    constructor
+    · refine Eq.trans ?_ ih.1
+      change (b.finish t.suspended.journal).ledger.state.current pool key = _
+      unfold Attempt.finish
+      split
+      · exact result.trans (congrFun (Gate.entry_frozen facts (Gate.Intact.refl pool _).toFrozen).persistent key)
+      rw [facts.touch]
+      rfl
+    · intro here
+      have owner : (resume t b).env.owner = p.env.owner := facts.owner
+      exact (progress ok (ih.2 (owner ▸ here)) outside).2.2 _ (resume_image move child)
+        (.inr ⟨t,b,move,rfl⟩)
+
+theorem prefixSound (ok : valid code plan = true) : PrefixConfined code plan.slots := by
+  intro j pool f k g p installed entry node path key outside
+  suffices pair : k.ledger.state.current pool key = j.ledger.state.current pool key ∧
+      (g.owner = pool → g.codeAt = pool) from
+    (prefixState ok outside (by rw [node.images]; exact installed) pair.2 path).1.trans pair.1
+  clear path
+  induction node with
+  | root => exact ⟨rfl,entry⟩
+  | @enter k g p t parent reached move ih =>
+    have inv := prefixState ok outside (pool:=pool) (by rw [parent.images]; exact installed) ih.2 reached
+    have facts := entered (entered_step move)
+    exact ⟨(congrFun (Gate.entry_frozen facts (Gate.Intact.refl pool _).toFrozen).persistent key).trans
+      (inv.1.trans ih.1), childEntry ok outside inv.2 move⟩
 
 end FormalEVM.World.Execution.WriteSet

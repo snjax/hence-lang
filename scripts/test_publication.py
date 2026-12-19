@@ -57,13 +57,27 @@ def run(root, anvil):
         fem("build", name, directory, peers=peers)
         fem("verify", name, directory, peers=peers)
         report = json.loads((directory / "assumptions.json").read_text())
+        assert "Delivery ∧ PrefixDelivery" in (directory / "Request.lean").read_text()
+        assert report["stableLocalReads"] == {"OracleCache": ["asset"],
+                                               "PublishBatch": ["serviceAddress"]}.get(name, [])
+        assert report["guardedEntry"] == (name in ("BatchPay", "OracleCache"))
         if name in ("BatchPay", "OracleCache"):
             assert report["totality"] == "Timed.TotalWithPeers"
         else:
             assert report["profile"] == "publication"
             assert report["peer"] == ("closed" if peers else "abi-only")
+    token = root / "Token"
+    fem("build", "Token", token)
+    fem("verify", "Token", token)
+    assert "Delivery ∧ LocalDelivery" in (token / "Request.lean").read_text()
+    report = json.loads((token / "assumptions.json").read_text())
+    assert not report["guardedEntry"] and report["noReentry"]
+    assert report["transient"] == "zero-writes-only"
     subprocess.run(["lake", "env", "lean", "tests/Reentry.lean"], cwd=ROOT, check=True)
     mutations(root / "Settlement")
+    path = root / "OracleCache" / "Expected.lean"
+    path.write_text(path.read_text().replace('["asset"]', '["stored"]'))
+    fem("verify", "OracleCache", path.parent, reject="Expected.lean differs")
     unsafe = json.loads(PEERS.read_text())
     unsafe["code"]["1024"] = "5f5f5f5f5f335af100"  # CALLER as the next destination
     bad = root / "dynamic.json"
@@ -71,8 +85,10 @@ def run(root, anvil):
     fem("build", "PublishBatch", root / "unsafe", peers=bad, reject="Direct.graph code peers = true")
     if anvil:
         fem("build", "Settlement", root / "guard", engine="fixed")
+        fem("build", "PublishPair", root / "guard-pair", engine="fixed")
         subprocess.run([sys.executable, "scripts/test_publication_anvil.py",
-                        root / "PublishPair", root / "Settlement", root / "guard", root / "PublishBatch"],
+                        root / "PublishPair", root / "Settlement", root / "guard", root / "PublishBatch",
+                        token, root / "guard-pair"],
                        cwd=ROOT, check=True)
     path = root / "Settlement" / "Expected.lean"
     path.write_text(path.read_text().replace("World.Execution.WriteSet.Confined pinnedRuntime [1]", "True"))

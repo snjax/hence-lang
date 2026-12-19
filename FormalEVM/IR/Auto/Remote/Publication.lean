@@ -1,7 +1,7 @@
 import FormalEVM.IR.Auto.Remote.Sequence.Table
 import FormalEVM.IR.Auto.Remote.Sequence.LocalBound
 import FormalEVM.IR.Auto.HistoryBounds
-import FormalEVM.World.Reentry
+import FormalEVM.World.WriteSet
 import FormalEVM.IR.Auto.ProjectionWidths
 
 /-! A single publication, optionally after a sequence of closed strict calls.
@@ -487,3 +487,31 @@ theorem coherent {σ : Type} {fields : List (Surface.FieldRead σ)} {encode : σ
   exact commonView boundary.unpinned layout inv bounded start words
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Publication
+
+namespace FormalEVM.IR.Auto.Surface
+open World World.Execution
+
+/-- Stability of the selected projections from entry, even if control is
+    inside a foreign frame and the whole attempt will eventually revert. -/
+def StableReads {σ : Type} (code : Bytes) (rs : List (FieldRead σ)) : Prop :=
+  ∀ {j : State} {pool : Address} {f : World.Frame} {k : State} {g : World.Frame}
+    {p : Process} {a : σ}, j.ledger.code pool = code →
+    (f.owner = pool → f.codeAt = pool) → Coverage.Descendant j f k g →
+    Coverage.Reached (start k g) p → Represents rs a (project j pool) →
+    Represents rs a (project p.journal pool)
+
+def separateReads {σ : Type} (rs : List (FieldRead σ)) (slots : List Nat) : Bool :=
+  rs.all fun r => slots.all fun i => decide (i < r.slot ∨ r.slot + r.count.getD 1 ≤ i)
+
+theorem stableReads {σ : Type} {code : Bytes} {slots : List Nat} {rs : List (FieldRead σ)}
+    (frame : WriteSet.PrefixConfined code slots) (ok : separateReads rs slots = true) :
+    StableReads code rs := by
+  intro j pool f k g p a installed entry node path initial r mem i lt
+  have outside : r.slot + i ∉ slots := by
+    intro inside
+    have disjoint := of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp ok r mem) _ inside)
+    omega
+  exact ⟨(frame installed entry node path _ outside).trans (initial r mem i lt).1,
+    (initial r mem i lt).2⟩
+
+end FormalEVM.IR.Auto.Surface
