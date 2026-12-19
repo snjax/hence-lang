@@ -69,7 +69,7 @@ def exercise(folder):
         ("units[msg.sender] += n", "units[msg.sender] += n, units[msg.sender] -= n",
          "<stdin>", "expected checked arithmetic, got transferUnits"),
         ("units[dst] += n", "units[dst] += 1", "<stdin>", "both balance changes must use the same amount"),
-        ("units[dst] += n", "units[msg.sender] += n", "Certificate.lean", "FrameProof.obligations"),
+        ("units[dst] += n", "units[msg.sender] += n", "Certificate.lean", 'replay failed for method "send"'),
         ("sumsTo s.units s.issued", "s.issued = 0", "Request.lean", "invariantOfSource s"),
         ("issued -= n", "issued += n", "Certificate.lean", "omega could not prove the goal"),
     ):
