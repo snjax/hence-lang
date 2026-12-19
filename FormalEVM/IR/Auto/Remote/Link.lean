@@ -29,11 +29,12 @@ def Receipt (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
   ∀ gas, Handles j f held Q [] prog (run j {f with gas})
 
 theorem Receipt.guarded {gas : Nat} {out : Outcome} (receipt : Receipt j f true Q prog)
+    (strict : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
     (actual : run j {f with gas} = some out) :
     ∀ o ∈ out.observed, Gate.Blocked f.owner o := by
   have h := receipt gas
   rw [actual] at h
-  exact h.guarded (by simp)
+  exact h.guarded strict (by simp)
 
 theorem fromPrefix (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false)
@@ -75,6 +76,7 @@ theorem acquire (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
 Otherwise the dispatch price composes with the first local region. -/
 structure PricedReceipt (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition σ)
     (prog : DSL.Fixed.Flow (Result σ)) : Prop where
+  strict : held = true → ∃ dest, Gate.Installed (j.ledger.code f.owner) dest
   receipt : Receipt j f held Q prog
   tariff : (held = true ∧ f.readOnly = true ∧ ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩) ∨
     ((held = false ∨ f.readOnly = false) ∧ Schedule j f held Q [] prog (fun gas => run j {f with gas}))
@@ -97,7 +99,7 @@ theorem pricedView (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false)
     (tail : Priced j f false Q pc [] [] (project j f.owner) prog) :
     PricedReceipt j f false Q prog := by
-  refine ⟨fromPrefix path native (withoutLock (forgetPrice tail)),.inr ⟨.inl rfl,?_⟩⟩
+  refine ⟨by simp,fromPrefix path native (withoutLock (forgetPrice tail)),.inr ⟨.inl rfl,?_⟩⟩
   rw [invoice path native]
   exact (tail (proc f ⟨pc,[],[]⟩ j 0)
     ⟨rfl,rfl,(congrArg (·.ledger) (patch_project j f.owner)).symm,rfl,rfl⟩
@@ -124,12 +126,13 @@ theorem acquireStatic (path : Prefix p h pc j f extra)
   · exact Gate.Acquire.static (p:=proc f ⟨pc,[],[]⟩ j (gas-(FixedEntry.fee p f h + extra))) lock
       (by simp [proc]) ro j
 
-theorem pricedAction (path : Prefix p h pc j f extra)
+theorem pricedAction (strict : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
+    (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (tail : f.readOnly = false → Priced j f true Q (pc+4) [] [] (project j f.owner) prog) :
     PricedReceipt j f true Q prog := by
-  refine ⟨fromPrefix path native (acquire lock fun rw => forgetPrice (tail rw)),?_⟩
+  refine ⟨fun _ => strict,fromPrefix path native (acquire lock fun rw => forgetPrice (tail rw)),?_⟩
   let start := proc f ⟨pc,[],[]⟩ j
   by_cases rw : f.readOnly = false
   · refine .inr ⟨.inr rw,?_⟩
@@ -187,7 +190,7 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
       Bool.false_eq_true,↓reduceIte,Bool.and_eq_true] at valid proof ⊢
     · have lock := acquireOf valid.1
       rw [← img] at lock
-      exact pricedAction route native lock fun rw => Trace.pricedSound img scan ⟨free,fun _ => rw,fun _ => gateAtOwner view⟩ valid.2 proof
+      exact pricedAction (gateAtOwner view) route native lock fun rw => Trace.pricedSound img scan ⟨free,fun _ => rw,fun _ => Gate.screenOf (gateAtOwner view)⟩ valid.2 proof
     · exact pricedView route native (Trace.pricedSound img scan ⟨free,by simp,by simp⟩ valid proof)
   next bad => exact ok.malformed img native free mem hit bad
 

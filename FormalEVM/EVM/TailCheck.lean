@@ -21,7 +21,7 @@ theorem Fits.unknown {xs : Stack} {ys : List Nat} (h : Fits xs ys) (n : Nat) :
 def extra (op : Nat) (xs : Stack) (cont : Stack → Bool) : Bool :=
   match op with
   | 0x30 | 0x3d | 0x42 | 0x47 | 0x5a => cont (none::xs)
-  | 0x31 | 0x3b => cont (none::xs.drop 1)
+  | 0x31 | 0x3b | 0x5c => cont (none::xs.drop 1)
   | 0x3e => cont (xs.drop 3)
   | 0x5d => cont (xs.drop 2)
   | 0xf1 => cont (none::xs.drop 7)

@@ -28,7 +28,7 @@ theorem invoke (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs)
   split
   · exact .exhausted
   next enough =>
-    obtain ⟨locked,cut,gate⟩ := h.protected ready rfl
+    obtain ⟨locked,gate⟩ := h.protected ready rfl
     have sent : Sent j f p.observations req p target .read :=
       ⟨rfl,rfl,⟨_,_,_,_,h,journal⟩,locked,abi,Nat.le_of_not_lt enough,_,site⟩
     split
@@ -41,8 +41,11 @@ theorem invoke (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs)
       | none => exact .unsupported sent fits ran
       | some a =>
         apply Handles.answered sent fits ran
-        · rw [←h.owner]
-          exact StaticRead.blocked gate locked ran
+        · rintro ⟨d,strict⟩
+          have g : Gate.Installed (p.journal.ledger.code p.env.owner) d := by
+            rw [h.owner,h.ledger]; exact strict
+          rw [←h.owner]
+          exact StaticRead.blocked g locked ran
         · let q := StaticRead.finish p target (calldata req) (ret.rest xs) a
           change Handles init f Q j q.observations (resume (decode a.exit)) (ret.strict init q xs a.exit)
           unfold StaticRead.Resume.strict decode

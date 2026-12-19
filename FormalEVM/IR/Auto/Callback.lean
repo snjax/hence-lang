@@ -68,13 +68,14 @@ theorem Classification.reentry (h : Classification p ds gs encode j a f guarded)
       cases mode with
       | sequence _ =>
         exact Remote.Sequence.Receipt.guarded (gas := f.gas)
-          (Remote.Sequence.PricedReceipt.receipt checked) actual
+          (Remote.Sequence.PricedReceipt.receipt checked) (Remote.Sequence.PricedReceipt.strict checked) actual
       | remote _ =>
+        have strict := Remote.PricedReceipt.strict checked
         have receipt := Remote.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
         cases isView : d.header.view <;> simp only [Mode.snapshot,isView,Bool.not_true,
           Bool.not_false,Bool.false_eq_true,↓reduceIte] at receipt ⊢
-        · exact receipt.guarded (by simp)
+        · exact receipt.guarded (strict (by simp [isView])) (by simp)
         · exact SnapshotCalls.extend receipt .nil
       | _ => contradiction
     | false =>

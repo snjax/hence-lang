@@ -87,10 +87,6 @@ theorem sequenceSchedule {labels tags indices : List Nat} {ts : List Trace} {ds 
     obligations (SequenceFunded c p pre encode) (pick ds indices) ts := by
   apply certifyRows (bySize Remote.Sequence.check) ok scan wire bytes proofs
   intro d tag t h m s id checked imp j f a b img native hit allow ready rep price gas high
-  have linked := Remote.Sequence.link h m s id imp.1 checked imp.2
-  have receipt := (linked.2 j f a img native (ready.gated rfl) hit rep).2
-    (fun bad => bad ready.free)
-  rw [ite_eq_left allow] at receipt
   have model := imp.2 j f a _ rfl rep
   change Remote.Sequence.check c p labels tag d.header.size t = true at checked
   simp only [Remote.Sequence.check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at checked
@@ -114,7 +110,9 @@ theorem sequenceSchedule {labels tags indices : List Nat} {ts : List Trace} {ds 
       Remote.debit,ite_eq_right (by omega),Remote.debit,ite_eq_right (by omega),Remote.debit,ite_eq_right (by omega)]
   obtain ⟨o,ran,good⟩ := paidTerminal ready closed edge
     (gas:=gas - (FixedEntry.fee p f d.header + 0) - 105 - g) (by omega)
-  have post := receipt.receipt gas
+  have post := Remote.Sequence.fromPrefix route native
+    (Remote.Sequence.acquire (acquireOf lock) fun rw =>
+      Remote.Sequence.forgetPrice (Trace.pricedSound img s ready valid model)) gas
   rw [execute,ran] at post
   exact ⟨o,execute.trans ran,good,post⟩
 

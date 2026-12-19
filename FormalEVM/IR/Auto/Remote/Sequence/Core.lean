@@ -81,7 +81,8 @@ inductive Handles (entry : State) (f : World.Frame) (Q : Postcondition σ) :
   | answered {j obs req resume p target kind a out}
       (site : Sent j f obs req p target kind) (fits : j.depth+1 ≤ 1024)
       (actual : run (kind.entry p target) (kind.child p target req) = some a)
-      (safe : ∀ o ∈ kind.visits p target req a, Gate.Blocked f.owner o)
+      (safe : (∃ dest, Gate.Installed (j.ledger.code f.owner) dest) →
+        ∀ o ∈ kind.visits p target req a, Gate.Blocked f.owner o)
       (sub : Handles entry f Q (kind.after j f a)
         (obs ++ kind.visits p target req a) (resume (kind.reply a.exit)) out) :
       Handles entry f Q j obs (.call req resume) out
@@ -91,6 +92,7 @@ variable {entry j : State} {f : World.Frame} {Q : Postcondition σ}
   {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
 
 theorem Handles.guarded {a : Outcome} (ok : Handles entry f Q j obs prog (some a))
+    (strict : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
     (initial : ∀ o ∈ obs, Gate.Blocked f.owner o) :
     ∀ o ∈ a.observed, Gate.Blocked f.owner o := by
   generalize h : some a = out at ok
@@ -98,12 +100,21 @@ theorem Handles.guarded {a : Outcome} (ok : Handles entry f Q j obs prog (some a
   | exhausted | denied | explained | returned =>
     cases h
     exact initial
-  | deep _ _ _ ih => exact ih initial h
+  | deep _ _ _ ih => exact ih strict initial h
   | unsupported => contradiction
-  | answered _ _ _ safe _ ih =>
-    apply ih _ h
+  | @answered j _ _ _ p target kind a _ site _ ran safe _ ih =>
+    have eq : (kind.after j f a).ledger.code = j.ledger.code := by
+      cases kind
+      · rfl
+      · obtain ⟨_,_,_,_,pt,_⟩ := site.before
+        have kept := (watchRun (protect := fun _ _ _ => True) (fun _ _ => trivial) rfl ran).2.2
+        change a.pending.ledger.code = p.journal.ledger.code at kept
+        change a.pending.ledger.code = _
+        rw [kept,pt.ledger]
+        rfl
+    apply ih (by rw [eq]; exact strict) _ h
     intro o mem
-    exact (List.mem_append.mp mem).elim (initial o) (safe o)
+    exact (List.mem_append.mp mem).elim (initial o) (safe strict o)
 
 theorem Handles.rejected (h : prog = .fail) (n : Nat) :
     Handles entry f Q j p.observations prog (Gate.rejected entry p n) := by

@@ -14,7 +14,7 @@ def afterWords (req : Request) (scratch : List Nat) (e : Exit) :=
 def visits (p : Process) (target : Address) (req : Request) (a : Outcome) : List Observation :=
   ⟨.call 0,child p target (calldata req),a.exit,a.gasLeft⟩ :: a.observed
 
-variable {p : Process} {req : Request} {mode : Ack} {pc d ret cut : Nat}
+variable {p : Process} {req : Request} {mode : Ack} {pc d ret : Nat}
     {xs scratch : List Nat} {ex : Exit} {a : Outcome} {target : Address}
 
 private theorem afterCopy {tag : Nat} {args : List Nat} (raw : p.cpu.memory = payload (tag::args))
@@ -53,7 +53,6 @@ structure Answer (p : Process) (target : Address) (req : Request) (mode : Ack)
   pending : q.journal = {a.pending with depth := p.journal.depth}
   intact : Gate.Intact p.env.owner p.journal.ledger q.journal.ledger
   locked : Gate.locked q.journal p.env.owner
-  safe : ∀ o ∈ visits p target req a, Gate.Blocked p.env.owner o
   obs : q.observations = p.observations ++ visits p target req a
   data : q.returnData = Calls.data a.exit
   cpu : q.cpu = ⟨ret,xs,payload (afterWords req scratch a.exit)⟩
@@ -63,7 +62,7 @@ structure Answer (p : Process) (target : Address) (req : Request) (mode : Ack)
     p.env.gas
 
 theorem Site.answer (site : Site p req mode pc d ret xs scratch)
-    (gate : Gate.Installed (p.journal.ledger.code p.env.owner) cut)
+    (gate : Gate.Screened (p.journal.ledger.code p.env.owner))
     (busy : Gate.locked p.journal p.env.owner)
     (addr : req.target = target.val)
     (entered : fee p target ≤ p.env.gas ∧ p.journal.depth+1 ≤ 1024)
@@ -75,13 +74,13 @@ theorem Site.answer (site : Site p req mode pc d ret xs scratch)
   have good : a.exit.success = true := ((Bool.and_eq_true _ _).mp accepted).1
   let rest := mode.rest req.target ret xs
   let b := finish p target (calldata req) rest a
-  have guarded := AbiCall.guarded gate busy actual rest
-  refine ⟨addr,entered,actual,good,(allowed mode _).symm.trans accepted,?_,guarded.1,?_,
-    guarded.2,rfl,rfl,?_,rfl,image_eq actual rest,?_⟩
+  have guarded := AbiCall.screened gate busy actual rest
+  refine ⟨addr,entered,actual,good,(allowed mode _).symm.trans accepted,?_,guarded,?_,
+    rfl,rfl,?_,rfl,image_eq actual rest,?_⟩
   · change {a.finish _ with depth := p.journal.depth} = _
     rw [Attempt.finish,ite_eq_left good]
   · change b.journal.ledger.state.transient p.env.owner 0 ≠ 0
-    rw [guarded.1.transient];exact busy
+    rw [guarded.transient];exact busy
   · change (⟨ret,xs,memory p a.exit⟩ : EVM.Frame) = _
     rw [afterMemory (p:=p) (req:=req) (scratch:=scratch) (by rw [site.cpu]) accepted]
   · have reserve : grant p target ≤ p.env.gas - fee p target := Balance.grant_le p target
@@ -110,7 +109,7 @@ def invoke (j : State) (p : Process) (target : Address) (req : Request) (mode : 
     dispatch mode j (finish p target (calldata req) rest a) ret xs a.exit k
 
 theorem Site.fold (site : Site p req mode pc d ret xs scratch)
-    (gate : Gate.Installed (p.journal.ledger.code p.env.owner) cut)
+    (gate : Gate.Screened (p.journal.ledger.code p.env.owner))
     (busy : Gate.locked p.journal p.env.owner) (j : State) (k : Continuation)
     (tail : ∀ a q, Answer p ⟨req.target,site.bound⟩ req mode ret xs scratch a q →
        eval j q = k (decode a.exit) q) :

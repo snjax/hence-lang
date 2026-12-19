@@ -40,7 +40,7 @@ theorem rebase {stack : List Nat}
   refine ⟨⟨?_,ready.writable,fun _ => ?_⟩,?_,?_,?_,env,?_,?_,rfl,ans.cpu⟩
   · rw [anchor];simp [writeTransient]
   · rw [anchor]
-    change ∃ d, Gate.Installed (q.journal.ledger.code f.owner) d
+    change Gate.Screened (q.journal.ledger.code f.owner)
     rw [intact.code,h.ledger]
     exact ready.gated rfl
   · rw [anchor]
@@ -72,7 +72,7 @@ theorem move (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs) (
   split
   · exact .exhausted
   next enough =>
-    obtain ⟨locked,cut,gate⟩ := h.protected ready rfl
+    obtain ⟨locked,gate⟩ := h.protected ready rfl
     have sent : Sent j f p.observations req p target (.move mode) :=
       ⟨rfl,rfl,⟨_,_,_,_,h,journal⟩,locked,Nat.le_of_not_lt enough,_,_,_,_,_,site⟩
     split
@@ -89,7 +89,10 @@ theorem move (ready : Ready j f true) (journal : t.logs = j.ledger.state.logs) (
       | none => exact .unsupported sent limit ran
       | some a =>
         apply Handles.answered sent limit ran
-        · rw [←h.owner];exact (guarded gate locked ran rest).2
+        · rintro ⟨d,strict⟩
+          have g : Gate.Installed (p.journal.ledger.code p.env.owner) d := by
+            rw [h.owner,h.ledger];exact strict
+          rw [←h.owner];exact (guarded g locked ran rest).2
         · let b := finish p target (calldata req) rest a
           change Handles init f Q ((Kind.move mode).after j f a) b.observations (resume (Token.decode a.exit))
             (mode.settle init b ret xs a.exit)

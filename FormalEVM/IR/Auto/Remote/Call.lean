@@ -117,7 +117,10 @@ theorem At.invokeScratch (ready : Ready j f held) (abi : readOK req)
       | some a =>
         apply Handles.answered sent fits ran
         · intro busy
-          obtain ⟨locked,d,gate⟩ := h.protected ready busy
+          have locked := (h.protected ready busy).1
+          rintro ⟨d,gate⟩
+          have gate : Gate.Installed (p.journal.ledger.code p.env.owner) d := by
+            rw [h.owner,h.ledger]; unfold base; split <;> exact gate
           rw [←h.owner]
           exact StaticRead.blocked gate locked ran
         · let q := StaticRead.finish p target (calldata req) (ret.rest xs) a

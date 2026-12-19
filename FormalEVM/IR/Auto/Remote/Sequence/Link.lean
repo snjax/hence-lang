@@ -32,11 +32,12 @@ def Receipt (j : State) (f : World.Frame)  (Q : Postcondition σ)
   ∀ gas, Handles j f Q j [] prog (run j {f with gas})
 
 theorem Receipt.guarded {gas : Nat} {out : Outcome} (receipt : Receipt j f Q prog)
+    (strict : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
     (actual : run j {f with gas} = some out) :
     ∀ o ∈ out.observed, Gate.Blocked f.owner o := by
   have h := receipt gas
   rw [actual] at h
-  exact h.guarded (by simp)
+  exact h.guarded strict (by simp)
 
 theorem fromPrefix (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false)
@@ -72,6 +73,7 @@ theorem acquire (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
 violations. For a writable frame its tariff follows each accepted reply. -/
 structure PricedReceipt (j : State) (f : World.Frame) (Q : Postcondition σ)
     (prog : DSL.Fixed.Flow (Result σ)) : Prop where
+  strict : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest
   receipt : Receipt j f Q prog
   tariff : (f.readOnly = true ∧ ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩) ∨
     (f.readOnly = false ∧ Tariff j f Q j [] prog (fun gas => run j {f with gas}))
@@ -79,12 +81,13 @@ structure PricedReceipt (j : State) (f : World.Frame) (Q : Postcondition σ)
 instance : CoeFun (PricedReceipt j f Q prog) (fun _ => Receipt j f Q prog) :=
   ⟨PricedReceipt.receipt⟩
 
-theorem pricedAction (path : Prefix p h pc j f extra)
+theorem pricedAction (strict : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
+    (path : Prefix p h pc j f extra)
     (native : Calls.precompile f.codeAt = false)
     (lock : Gate.Acquire (j.ledger.code f.codeAt) pc)
     (tail : f.readOnly = false → Priced j j f Q (pc+4) [] [] (project j f.owner) prog) :
     PricedReceipt j f Q prog := by
-  refine ⟨fromPrefix path native (acquire lock fun rw => forgetPrice (tail rw)),?_⟩
+  refine ⟨strict,fromPrefix path native (acquire lock fun rw => forgetPrice (tail rw)),?_⟩
   by_cases rw : f.readOnly = false
   · refine .inr ⟨rw,?_⟩
     rw [invoice path native,acquireBill lock rw]
@@ -137,7 +140,7 @@ theorem link {tag : Nat} (ok : FixedEntry.Checked c p hs rows)
     have proof := model j f a _ rfl rep
     have acq := acquireOf lock
     rw [←img] at acq
-    exact pricedAction route native acq fun rw => Trace.pricedSound img scan ⟨free,fun _ => rw,fun _ => gateAtOwner⟩ valid proof
+    exact pricedAction gateAtOwner route native acq fun rw => Trace.pricedSound img scan ⟨free,fun _ => rw,fun _ => Gate.screenOf gateAtOwner⟩ valid proof
   next bad => exact ok.malformed img native free mem hit bad
 
 end FormalEVM.IR.Auto.FrameProof.Remote.Sequence

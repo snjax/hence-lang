@@ -78,7 +78,7 @@ theorem ReadPeer.moveRule (peer : ReadPeer Scope) (stable : peer.Stable scope)
     ⟨by unfold AbiCall.fee; omega,dep,ran,by rw [exit]; cases mode <;> rfl,by omega⟩
   have site' : Remote.Token.Site q req mode pc d ret xs scratch :=
     ⟨site.code,site.typed,site.cpu,site.room⟩
-  obtain ⟨locked,_,gate⟩ := (pt.fund g).protected ready rfl
+  obtain ⟨locked,gate⟩ := (pt.fund g).protected ready rfl
   have answer := site'.answer gate locked address ⟨accepted.paid,dep⟩ ran accepted.allowed accepted.budget
   obtain ⟨ready',img,ctx,slots,pt'⟩ := Remote.Sequence.rebase (pt.fund g) ready answer
   have repr := summary.post

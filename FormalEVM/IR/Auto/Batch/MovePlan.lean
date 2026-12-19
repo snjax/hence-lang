@@ -162,7 +162,7 @@ theorem Planned.rule
   intro g a paid
   have site' : Remote.Token.Site (fund p g) req mode pc d ret xs scratch :=
     ⟨site.code,site.typed,site.cpu,site.room⟩
-  obtain ⟨locked,_,gate⟩ := (pt.fund g).protected ready rfl
+  obtain ⟨locked,gate⟩ := (pt.fund g).protected ready rfl
   have ans := site'.answer gate locked step.address ⟨paid.paid,paid.depth⟩ paid.ran paid.allowed paid.budget
   obtain ⟨ready',img,ctx,slots,pt'⟩ := Remote.Sequence.rebase (pt.fund g) ready ans
   exact next _ ready' ⟨preserved (pt.fund g) mode paid.summary.isolated,

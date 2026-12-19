@@ -1,3 +1,4 @@
+import FormalEVM.World.Window
 import FormalEVM.IR.Auto.Remote.Memory
 import FormalEVM.IR.Auto.FrameLink
 
@@ -8,6 +9,11 @@ namespace FormalEVM.IR.Auto.FrameProof.Remote
 open EVM World World.Execution DSL.Fixed
 set_option maxHeartbeats 1200000
 set_option maxRecDepth 12000
+
+theorem _root_.FormalEVM.World.Execution.Gate.screenOf {c : EVM.Bytes}
+    (strict : ∃ d, Gate.Installed c d) : Gate.Screened c := by
+  obtain ⟨_,gate⟩ := strict
+  exact gate.screened
 
 def base (j : State) (f : World.Frame) (held : Bool) :=
   if held then writeTransient j f.owner 0 1 else j
@@ -25,7 +31,7 @@ structure Point (j : State) (f : World.Frame) (held : Bool) (pc : Nat)
 structure Ready (j : State) (f : World.Frame) (held : Bool) : Prop where
   free : j.ledger.state.transient f.owner 0 = 0
   writable : held = true → f.readOnly = false
-  gated : held = true → ∃ d, Gate.Installed (j.ledger.code f.owner) d
+  gated : held = true → Gate.Screened (j.ledger.code f.owner)
 
 /-- The exact instruction site that materialized a DSL request. The proof
     of `site` checks the actual memory slice, stack, and opcode bytes. -/
@@ -81,7 +87,8 @@ inductive Handles (j : State) (f : World.Frame) (held : Bool) (Q : Postcondition
   | answered {obs req resume p target a out}
       (site : Sent j f held obs req p target) (fits : j.depth+1 ≤ 1024)
       (actual : run (StaticRead.entry p target) (StaticRead.child p target (calldata req)) = some a)
-      (safe : held = true → ∀ o ∈ visits p target req a, Gate.Blocked f.owner o)
+      (safe : held = true → (∃ dest, Gate.Installed (j.ledger.code f.owner) dest) →
+        ∀ o ∈ visits p target req a, Gate.Blocked f.owner o)
       (sub : Handles j f held Q (obs ++ visits p target req a) (resume (decode a.exit)) out) :
       Handles j f held Q obs (.call req resume) out
 
@@ -90,6 +97,7 @@ variable {j : State} {f : World.Frame} {held : Bool} {Q : Postcondition σ}
   {t : Storage.State} {prog : DSL.Fixed.Flow (Result σ)}
 
 theorem Handles.guarded {a : Outcome} (ok : Handles j f true Q obs prog (some a))
+    (strict : ∃ dest, Gate.Installed (j.ledger.code f.owner) dest)
     (initial : ∀ o ∈ obs, Gate.Blocked f.owner o) :
     ∀ o ∈ a.observed, Gate.Blocked f.owner o := by
   generalize h : some a = out at ok
@@ -102,7 +110,7 @@ theorem Handles.guarded {a : Outcome} (ok : Handles j f true Q obs prog (some a)
   | answered _ _ _ safe _ ih =>
     apply ih _ h
     intro o mem
-    exact (List.mem_append.mp mem).elim (initial o) (safe rfl o)
+    exact (List.mem_append.mp mem).elim (initial o) (safe rfl strict o)
 
 theorem Handles.rejected (h : prog = .fail) (n : Nat) :
     Handles j f held Q p.observations prog (Gate.rejected j p n) := by
@@ -129,7 +137,7 @@ theorem Point.ctx (h : Point j f held pc xs ws t p) : context p.journal p.env = 
 
 theorem Point.protected (h : Point j f held pc xs ws t p)
     (ready : Ready j f held) (busy : held = true) :
-    Gate.locked p.journal p.env.owner ∧ ∃ d, Gate.Installed (p.journal.ledger.code p.env.owner) d := by
+    Gate.locked p.journal p.env.owner ∧ Gate.Screened (p.journal.ledger.code p.env.owner) := by
   subst held
   rw [h.owner,Gate.locked,h.ledger]
   exact ⟨by simp [patch,base,writeTransient],ready.gated rfl⟩

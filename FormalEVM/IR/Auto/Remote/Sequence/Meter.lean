@@ -149,7 +149,7 @@ theorem pricedMove (ready : Ready j f true) (journal : t.logs = j.ledger.state.l
   have site : Token.Site p req mode pc d ret xs scratch := ⟨by rw [h.code];exact ok,abi,h.cpu,room⟩
   let target : Address := ⟨req.target,site.bound⟩
   let c : Call := ⟨.move mode,p,target,req,.jump ret,xs⟩
-  obtain ⟨locked,cut,gate⟩ := h.protected ready rfl
+  obtain ⟨locked,gate⟩ := h.protected ready rfl
   have point : c.verified j f := by
     exact ⟨rfl,locked,pc,d,scratch,t,h,site⟩
   rw [moveBill.eq init site,← debit.zero (pay:=moveBill init p target req ret xs mode)

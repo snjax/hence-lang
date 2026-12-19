@@ -411,9 +411,9 @@ theorem dispatch (ok : check c p = true) (code : j.ledger.code f.codeAt = c)
 
 /-- For an unknown selector with no applicable receive arm, the whole
     frame is resolved, including the last REVERT and any OOG. -/
-theorem denied (ok : check c p sized guarded = true) (code : j.ledger.code f.codeAt = c)
+theorem deniedAt (ok : check c p sized guarded = true) (code : j.ledger.code f.codeAt = c)
     (native : World.Calls.precompile f.codeAt = false)
-    (free : j.ledger.state.transient f.owner 0 = 0)
+    (free : guarded = true → j.ledger.state.transient f.owner 0 = 0)
     (unknown : select p (World.Pure.input f) = none)
     (nonempty : f.data.length ≠ 0 ∨ p.fallback = none) :
     World.Execution.run j f =
@@ -428,7 +428,13 @@ theorem denied (ok : check c p sized guarded = true) (code : j.ledger.code f.cod
       simpa only [g,startPC,cost,rejectPC,enc,pk,Bool.false_eq_true,↓reduceIte] using
         Packed.unknown h unknown
   obtain ⟨s,room,travel⟩ := travel
-  have path := prependAt ok code free travel
+  have path : Gate.Linear (start j f) (gateFee guarded + cost p i)
+      (next (start j f) (gateFee guarded + cost p i) ⟨rejectPC p guarded,s,[]⟩ j) := by
+    cases guarded
+    · subst c
+      rw [show gateFee false = 0 from rfl,Nat.zero_add]
+      exact Gate.Linear.pure (p := start j f) travel
+    · exact prependAt ok code (free rfl) travel
   have bad := rejection ok
   rw [← code] at bad
   rw [World.Execution.run,native]
@@ -437,5 +443,15 @@ theorem denied (ok : check c p sized guarded = true) (code : j.ledger.code f.cod
   have visible : Gate.Deny (image q) (rejectPC p guarded) := by
     simp only [image,q,next,World.Execution.start]; exact bad
   exact Gate.Deny.linear (q := q) (s := s) (m := []) visible path rfl room j
+
+theorem denied (ok : check c p sized guarded = true) (code : j.ledger.code f.codeAt = c)
+    (native : World.Calls.precompile f.codeAt = false)
+    (free : j.ledger.state.transient f.owner 0 = 0)
+    (unknown : select p (World.Pure.input f) = none)
+    (nonempty : f.data.length ≠ 0 ∨ p.fallback = none) :
+    World.Execution.run j f =
+      if f.gas < fee p f guarded + 5 then some ⟨j,.exception,0,[]⟩
+      else some ⟨j,.reverted [],f.gas - (fee p f guarded + 5),[]⟩ :=
+  deniedAt ok code native (fun _ => free) unknown nonempty
 
 end FormalEVM.IR.GatedBucket
