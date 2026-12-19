@@ -65,7 +65,8 @@ def specialization(work):
     import pool_workspace as ws
     import verify_three_pool as pool
 
-    def sources(root, package):
+    def sources(root, package, *, market):
+        assert not market
         (root / ws.SOURCE).mkdir(parents=True)
         (root / ws.SOURCE / pool.RATE).write_bytes((THREE / pool.RATE).read_bytes())
 
