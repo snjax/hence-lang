@@ -1,0 +1,31 @@
+contract Join {
+  state x, y, s: Nat
+  const cap = 2^60 - 1
+  constructor() { x = 100 y = 150 s = 100 }
+  invariant 0 < x
+  invariant 0 < s
+  invariant x <= cap
+  invariant y <= cap
+  invariant s <= cap
+
+  external mint(dx: Nat, m: Nat) {
+    require dx <= cap - x
+    require m <= cap - s
+    require dx * s <= x * m
+    let t = s + m
+    let target = x * y * t * t
+    let unit = (x + dx) * s * s
+    require target <= cap * unit
+
+    y = ? {
+      target <= y * unit &&
+      y * unit < target + unit
+    }
+    x += dx
+    s = t
+  }
+
+  external view reserveX() = x
+  external view reserveY() = y
+  external view totalShares() = s
+}

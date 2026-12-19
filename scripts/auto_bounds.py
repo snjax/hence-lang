@@ -6,8 +6,7 @@ MAX = 2**256 - 1
 
 # Before generalization a read is a compound Lean expression. Associate
 # products to the right so ordered rewriting exposes n * (read * read)
-# as a linear multiple of the same monomial on both sides. The later
-# polynomial() pass instead orders fresh local atoms before numerals.
+# as a linear multiple of the same monomial on both sides.
 PRODUCTS = ("Nat.mul_add, Nat.add_mul, Nat.mul_one, Nat.one_mul, "
             "Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc")
 
@@ -76,6 +75,15 @@ class Hints:
         items = list(rules(method["body"]))
         self.bound_pair = any(op == "require" and t[0] == "le" and t[2][0] != "lit"
                               for op, _, t in items)
+        # For a guarded result t <= cap * d, the inferred ceiling of t / d
+        # also fits cap. Match against the divisor from the actual DIV.
+        self.caps = {}
+        for op, _, t in items:
+            if op == "require" and t[0] == "le" and t[2][0] == "mul":
+                a, b = t[2][1:]
+                for c, d in ((a, b), (b, a)):
+                    if c[0] == "lit":
+                        self.caps[d] = c[1]
         self.local = any(op == "check" and t[0] == "div" for op, _, t in items)
         self.inferred = self.local or any(op == "unknown" for op, _, _ in items)
         self.constrained = any(op == "constrain" for op, _, _ in items)
@@ -129,6 +137,10 @@ class Hints:
             if not y.isdigit():
                 yield f"try have nz{pc} : {y} ≠ 0 := by omega"
                 if self.inferred:
+                    if u in self.caps:
+                        cap = self.caps[u]
+                        yield (f"try have cap{pc} : {out} < {cap} + 1 := by "
+                               f"apply Nat.div_lt_of_lt_mul; rw [Nat.mul_add {y} {cap} 1, Nat.mul_one, Nat.mul_comm {y} {cap}]; omega")
                     yield from self.rounded(pc, x, y, out)
             if self.local:
                 # Keep both orientations. The source guards may use q*d
@@ -267,21 +279,34 @@ class Hints:
         end up on the outside of each monomial, where omega recognizes them.
         """
         fields = {f"field{slot}": f"s.current {slot}" for slot in slots}
-        yield from polynomial(self.quotients, fields, ["inv"], both=self.inferred)
+        product_divisor = any(d in self.products for _, d in self.quotients.values())
+        yield from polynomial(self.quotients, fields, ["inv"], both=self.inferred,
+                              product_divisor=product_divisor)
 
 
-def polynomial(quotients, atoms, premises, *, both=False):
+def polynomial(quotients, atoms, premises, *, both=False, product_divisor=False):
     """Prove a Nat polynomial bound with a floor lemma for each quotient."""
     for pc, (x, y) in quotients.items():
         yield f"have floor{pc} := Nat.div_mul_le_self {x} {y}"
         if both and not y.isdigit():
             yield f"have ceil{pc} := Nat.lt_mul_div_succ {x} (b := {y})"
+            # Products may only be known positive in the original coordinates.
+            # Use that fact before generalization severs the connection.
+            if product_divisor:
+                yield f"try specialize ceil{pc} (by omega)"
     at = " ".join([*premises, *(f"floor{pc}" for pc in quotients),
                    *(f"ceil{pc}" for pc, (_, y) in quotients.items() if both and not y.isdigit()), "⊢"])
     for pc, (x, y) in reversed(quotients.items()):
         yield f"generalize ({x}/{y}) = quotient{pc} at {at}"
     for label, atom in atoms.items():
         yield f"generalize ({atom}) = {label} at {at}"
-    yield ("simp only [Nat.mul_sub, Nat.sub_mul, Nat.add_mul, Nat.mul_add, "
-           f"← Nat.mul_assoc, Nat.mul_comm, Nat.mul_right_comm] at {at}")
+    if product_divisor:
+        # The divisor can repeat three or more factors across both bounds.
+        # Keep the right-associated order to avoid a rewrite cycle.
+        yield f"simp only [Nat.mul_sub, Nat.sub_mul, {PRODUCTS}] at {at}"
+    else:
+        # For weighted sums, keep numeric coefficients on the outside
+        # of the generalized monomials so omega can compare fee weights.
+        yield ("simp only [Nat.mul_sub, Nat.sub_mul, Nat.add_mul, Nat.mul_add, "
+               f"← Nat.mul_assoc, Nat.mul_comm, Nat.mul_right_comm] at {at}")
     yield "omega"
