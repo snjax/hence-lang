@@ -290,7 +290,7 @@ def method_semantics(dsl, indices, tactic, *, reads, split, local_rules=""):
     return "".join(lemmas) + f"{full} :=\n  {proof}\n"
 
 
-def remote_methods(dsl, out, methods, remotes, *, split=True, address=False):
+def remote_methods(dsl, out, methods, remotes, *, split=True, address=False, window=False):
     # Kernel reduction of Keccak inside an open VM path is expensive. Check each
     # external selector once in a closed theorem, then rewrite the symbolic paths.
     names, tags = [], []
@@ -309,6 +309,7 @@ def remote_methods(dsl, out, methods, remotes, *, split=True, address=False):
         view = list(methods.values())[index][2]
         path = lift_remote.trace(out.code, out.body_pc[index], effects=not view, arithmetic=computed)
         hints.append(f"({str(view).lower()}, {path})")
+    link = "Remote.Window.Linked code" if window else "Remote.Linked code router"
     if not hints:
         return f"""
 def remoteIds : List Nat := []
@@ -317,7 +318,7 @@ theorem readSemantics : obligations (Remote.Semantics
     (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots)
     (pick {dsl}.methods remoteIds) remoteTraces := True.intro
 theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
-    ∀ d ∈ pick {dsl}.methods remoteIds, Remote.Linked code router
+    ∀ d ∈ pick {dsl}.methods remoteIds, {link}
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   simp [remoteIds, pick]
 """
@@ -336,20 +337,23 @@ theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
         replay = "replay_checked_reads"
         rules += ", FrameProof.Words"
     semantics = method_semantics(dsl, out.remote_indices, f"{replay} [{rules}]", reads=True, split=split)
+    certify = ("Remote.Window.certifyRead (traces := remoteTraces)" if window else
+               "Remote.certify (ts := remoteTraces)")
+    validate = "decide +kernel" if window else "verify_remote_paths"
     return f"""
 {lemmas}
 def remoteIds : List Nat := {list(out.remote_indices)}
 def remoteTraces : List Remote.Hint := [{", ".join(hints)}]
 {scope}{semantics}{close}theorem remotes : (pick {dsl}.methods remoteIds).length = remoteIds.length ∧
-    ∀ d ∈ pick {dsl}.methods remoteIds, Remote.Linked code router
+    ∀ d ∈ pick {dsl}.methods remoteIds, {link}
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
-  apply Remote.certify (ts := remoteTraces) (indices := remoteIds) entries destinations wired
-    rfl (by verify_remote_paths)
+  apply {certify} (indices := remoteIds) entries destinations wired
+    rfl (by {validate})
   exact readSemantics
 """
 
 
-def call_methods(dsl, out, sends, *, published=False, split=True, failures=(), book=False, native_hashes=False):
+def call_methods(dsl, out, sends, *, published=False, window=False, split=True, failures=(), book=False, native_hashes=False):
     hints = [lift_remote.trace(out.code, out.body_pc[i], effects=True, mixed=True, arithmetic=True,
                                published=published) for i in out.send_indices]
     narrow = any("address" in r["types"] for r in (*sends, *failures))
@@ -413,6 +417,12 @@ def call_methods(dsl, out, sends, *, published=False, split=True, failures=(), b
         certify = """apply Remote.Publication.certify (peers := peers) (ts := callTraces) (indices := sendIds) entries destinations wired
     rfl (by decide +kernel)
   exact moveSemantics"""
+    link = f"Remote.{profile}.Linked {'peers ' if published else ''}code router"
+    if window:
+        link = "Remote.Window.SendLinked code"
+        certify = """apply Remote.Window.certifySend (traces := callTraces) (indices := sendIds) entries destinations wired
+    rfl (by decide +kernel)
+  exact moveSemantics"""
     catalog = (f"declared_errors {dsl.removeprefix('_root_.')}"
                if any("moveBase" in row for row in failures) else f"{dsl}.errors")
     errors = f"def errors : List ErrorDecl := {catalog}\n" if failures else ""
@@ -420,13 +430,13 @@ def call_methods(dsl, out, sends, *, published=False, split=True, failures=(), b
 {scope}{errors}def sendIds : List Nat := {list(out.send_indices)}
 def callTraces : List Remote.Sequence.Trace := [{", ".join(hints)}]
 {semantics}theorem calls : (pick {dsl}.methods sendIds).length = sendIds.length ∧
-    ∀ d ∈ pick {dsl}.methods sendIds, Remote.{profile}.Linked {"peers " if published else ""}code router
+    ∀ d ∈ pick {dsl}.methods sendIds, {link}
       (Eventful.Ready (fun a => Words slots a ∧ Safe a) slots) slots d := by
   {certify}{end}
 """
 
 
-def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False, failures=(), native_hashes=True, published=False):
+def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=False, *, split=True, pairs=None, book=False, failures=(), native_hashes=True, published=False, window=None):
     if not out.guarded and not published:
         if pairs is None or out.remote_indices or out.send_indices or remotes or sends:
             raise ValueError("direct entry requires a local pair profile")
@@ -455,9 +465,10 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
     remote = pairs is not None or bool(out.remote_indices or out.send_indices)
     remote_proof = ""
     if remote:
-        if not published:
-            remote_proof = remote_methods(dsl, out, methods, remotes, split=split, address=address)
-        remote_proof += call_methods(dsl, out, sends, published=published, split=split, failures=failures,
+        if not published or window is not None:
+            remote_proof = remote_methods(dsl, out, methods, remotes, split=split, address=address, window=window is not None)
+        remote_proof += call_methods(dsl, out, sends, published=published and window is None,
+                                     window=window is not None, split=split, failures=failures,
                                      book=book, native_hashes=native_hashes and tactics.closed == "native_decide")
     profile = "Mixed" if remote else "Local"
     ids = " remoteIds sendIds" if remote else ""
@@ -537,7 +548,32 @@ theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots Safe :
     verify_address_invariant condition finish {tactics.arithmetic}"""
         bounds = "verify_address_bounds slots, scalarSlots, accountBase"
         lengths = "(by intro s; simp [slots, scalarSlots, EVM.modulus]) (by intros; simp [slots, scalarSlots])"
-    if published:
+    queries = f"""theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds){mode} :=
+  Batch.{read_set}.readSet (tags := tags) (ts := paths) entries destinations
+    (by verify_read_paths) (by replay_reads) wired rfl
+"""
+    if window is not None:
+        queries = f"""theorem partition : (readIds ++ remoteIds ++ sendIds).Perm (List.range {dsl}.methods.length) :=
+  by decide +kernel
+theorem getters : ∀ d ∈ pick {dsl}.methods readIds,
+    Surface.View code router d (Surface.Represents fields) false ∧
+    Remote.Window.Entry code (Remote.Window.exposed fields {window}) d.header := by
+  have known : fields.map (fun r => r.endpoint.header) ⊆ {dsl}.methods.map Endpoint.header := by
+    rw [show fields.map (fun r => r.endpoint.header) = (pick {dsl}.methods readIds).map Endpoint.header from rfl]
+    exact List.map_subset _ (pick_subset _)
+  have result := Remote.Window.getters (layout := fields) (ts := paths)
+    (tags := pick tags readIds) (writes := {window}) entries destinations
+    (by decide +kernel) (by replay_reads) (fun _ h => h) known
+    (by rw [←wired, pick_map]; rfl)
+  exact result
+theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds) false :=
+  fun d h => (getters d h).1
+theorem policy : Remote.Window.Policy code (Remote.Window.exposed fields {window}) :=
+  Remote.Window.complete entries partition (fun d h => (getters d h).2)
+    (fun d h => (remotes.2 d h).1) (fun d h => (calls.2 d h).1)
+"""
+        completion = f"theorem layoutProjection : Surface.Projection fields slots := by {projection}"
+    elif published:
         completion = f"""theorem layoutProjection : Surface.Projection fields slots := by {projection}
 theorem partition : (readIds ++ sendIds).Perm (List.range {dsl}.methods.length) := by decide +kernel"""
     elif pairs is not None:
@@ -590,10 +626,7 @@ theorem entries : FixedEntry.Checked code router ({dsl}.methods.map Endpoint.hea
 {runtime_checks(dsl, code, published=published)}
 def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 {deployment}
-{remote_proof}{groups}theorem queries : Surface.Views code router fields (pick {dsl}.methods readIds){mode} :=
-  Batch.{read_set}.readSet (tags := tags) (ts := paths) entries destinations
-    (by verify_read_paths) (by replay_reads) wired rfl
-{update_block}theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
+{remote_proof}{groups}{queries}{update_block}theorem preserved : DSL.Fixed.Stable Safe {dsl}.methods :=
   {preserve}
 theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
   {bounds}

@@ -6,7 +6,7 @@ import fixed_views as v
 from backend import fixed_cei, generate
 
 
-MODULES = (*v.MIXED, "IR.Auto.Remote.Publication", "World.WriteSet")
+MODULES = (*v.MIXED, "IR.Auto.Remote.Publication", "IR.Auto.Remote.Window", "World.WriteSet", "World.NetworkFrame")
 
 
 def catalog(path):
@@ -37,7 +37,7 @@ def catalog(path):
     return {int(k): v for k, v in data["targets"].items()}, peers
 
 
-def obligations(source, ns, boot, code, peers, writes):
+def obligations(source, ns, boot, code, peers, writes, *, selective=False):
     imports = "".join(f"import FormalEVM.{name}\n" for name in MODULES)
     declarations, images = v.image_literals(boot, code, False)
     dsl = "_root_." + ns
@@ -47,30 +47,48 @@ def obligations(source, ns, boot, code, peers, writes):
       World.Execution.Coverage.Direct.Installed peers j → f.owner ∉ peers.map Prod.fst →
       ¬World.Execution.Coverage.Reenters j f k g)""" if peers else
         f"""(∀ d ∈ pick {dsl}.methods sendIds, Remote.Publication.Coherent fields slots condition d)""")
+    scan = "World.Execution.Coverage.scan (fun op => op != 0x5c && op != 0x5d) 0 pinnedRuntime = true"
+    groups = "readIds ++ sendIds"
+    ids = "readIds sendIds"
+    links = f"""(pick {dsl}.methods sendIds).length = sendIds.length ∧
+    ∀ d ∈ pick {dsl}.methods sendIds, Remote.Publication.Linked peers pinnedRuntime router
+      (Eventful.Ready (fun a => Words slots a ∧ inv a) slots) slots d"""
+    if selective:
+        ids = "readIds remoteIds sendIds"
+        groups = "readIds ++ remoteIds ++ sendIds"
+        protection = f"""Remote.Window.Policy pinnedRuntime (Remote.Window.exposed fields {writes}) ∧
+    fields.map Surface.FieldRead.endpoint = pick {dsl}.methods readIds ∧
+    World.Execution.Gate.Screened pinnedRuntime"""
+        scan = f"Surface.StableReads pinnedRuntime (Remote.Window.exposed fields {writes})"
+        links = " ∧\n    ".join(
+            f"""((pick {dsl}.methods {group}).length = {group}.length ∧
+    ∀ d ∈ pick {dsl}.methods {group}, Remote.Window.{link} pinnedRuntime
+      (Eventful.Ready (fun a => Words slots a ∧ inv a) slots) slots d ∧
+    Remote.Window.CheckedCalls pinnedRuntime
+      (Eventful.Ready (fun a => Words slots a ∧ inv a) slots) d)"""
+            for group, link in (("remoteIds", "Linked"), ("sendIds", "SendLinked")))
     expected = imports + source + f"""
 def FormalEVM.FixedRequest.peers : FormalEVM.IR.Auto.FrameProof.Remote.Publication.Peers := [{rows}]
 namespace FormalEVM.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof FixedRequest
 set_option maxRecDepth 64000
 {declarations}def Delivery : Prop :=
-  ∃ p inv router rows fields readIds sendIds,
+  ∃ p inv router rows fields {ids},
     {protection} ∧
     World.Execution.Coverage.accepts pinnedRuntime = true ∧
-    World.Execution.Coverage.scan (fun op => op != 0x5c && op != 0x5d) 0 pinnedRuntime = true ∧
+    {scan} ∧
     World.Execution.WriteSet.Confined pinnedRuntime {writes} ∧
     Timed.Verified {images} p {dsl}.init slots inv ∧
     p.allowSuffix = false ∧
     FixedEntry.Checked pinnedRuntime router ({dsl}.methods.map Endpoint.header) rows false ∧
     FixedEntry.TailIndependent pinnedRuntime ({dsl}.methods.map Endpoint.header) ∧
-    (readIds ++ sendIds).Perm (List.range {dsl}.methods.length) ∧
+    ({groups}).Perm (List.range {dsl}.methods.length) ∧
     Surface.Views pinnedRuntime router fields (pick {dsl}.methods readIds) false ∧
     Surface.Projection fields slots ∧
     inv = (fun a => Surface.Narrow fields a ∧ condition a) ∧
     DSL.Fixed.Stable inv {dsl}.methods ∧
     DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods ∧
-    (pick {dsl}.methods sendIds).length = sendIds.length ∧
-    ∀ d ∈ pick {dsl}.methods sendIds, Remote.Publication.Linked peers pinnedRuntime router
-      (Eventful.Ready (fun a => Words slots a ∧ inv a) slots) slots d
+    {links}
 #eval IO.println ("ABI " ++ abi.json.compress)
 end FormalEVM.Request
 """
@@ -92,6 +110,14 @@ end FormalEVM.Request
         """fun d h => IR.Auto.FrameProof.Remote.Publication.coherent FixedRequest.layoutProjection
       (FixedRequest.preserved d (IR.Auto.FrameProof.pick_subset _ h))
       (FixedRequest.bounded d (IR.Auto.FrameProof.pick_subset _ h))""")
+    if selective:
+        checked = "_, FixedRequest.policy, rfl, FixedRequest.policy.screened"
+        checked_groups = ",\n    ".join(
+            f"""⟨FixedRequest.{name}.1, fun d h =>
+      ⟨FixedRequest.{name}.2 d h, (FixedRequest.{name}.2 d h).checked FixedRequest.policy.screened⟩⟩"""
+            for name in ("remotes", "calls"))
+        binding = binding.replace("FixedRequest.unlocked", "FixedRequest.exposedStable").replace(
+            "FixedRequest.calls", checked_groups)
     return expected, binding.replace("PROTECTION", checked)
 
 
@@ -195,12 +221,13 @@ def checked_package(action, path, directory, trust, files):
     result = v.finish(action, path, directory, trust, files, v.replay(files, trust))
     info = json.loads(files["assumptions.json"])
     if names := info.get("stableLocalReads"):
-        mode = " (guarded)" if info["guardedEntry"] else ""
+        mode = (" (open while locked)" if info.get("openWhileLocked") else
+                " (guarded)" if info["guardedEntry"] else "")
         print(f"Prefix-stable local getters{mode}: " + ", ".join(names))
     return result
 
 
-def run(action, path, directory, trust, closed_peers=None):
+def run(action, path, directory, trust, closed_peers=None, *, optimize=False):
     v.validate(action, path, directory, trust)
     targets, peers = catalog(closed_peers)
     program = path.read_text()
@@ -221,7 +248,7 @@ def run(action, path, directory, trust, closed_peers=None):
                                            mixed_built=True, proposal=proposal, optimize=True)
                 return local_pair(action, path, directory, trust, files)
         print("No publication candidate for this method set. Using Fixed.")
-        return v.run(action, path, directory, trust)
+        return v.run(action, path, directory, trust, optimize=optimize)
     v.build_modules(*MODULES)
     source = v.prelude(path)
     proposal = v.Proposal(path.stem, source, v.propose(source, path.stem))
@@ -229,37 +256,57 @@ def run(action, path, directory, trust, closed_peers=None):
     if not fixed_cei.eligible(updates, getters, remotes, sends, targets):
         if peers:
             raise ValueError("this contract cannot use a closed publication certificate")
-        print("No publication candidate for this method set. Using Fixed.")
-        # A guarded scalar package can still certify stable observations.
-        # Derive candidate keys from the DSL. Lean checks all SSTORE paths.
-        if (action != "explain" and (remotes or sends) and not updates.rows
-                and not any(row.get("effect") for row in sends)):
+        out = None
+        if (remotes or sends) and not updates.rows and not any(row.get("effect") for row in sends):
             writes = sorted({k for row in sends for k, _ in row["writes"]} |
                             {row["output"] for row in remotes if row["output"] is not None})
-            files = v.generate_package("build", path, directory, trust, program,
-                                       proposal=proposal, mixed_built=True)
-            prefix_certificate(files, path.stem, writes, getters, methods, trust, guarded=True)
-            return checked_package(action, path, directory, trust, files)
-        return v.run(action, path, directory, trust)
-    out = fixed_cei.compile_runtime(updates, getters, methods, remotes, sends, plan, targets=targets)
-    print("Ordered strict CALLs with pinned peers. Closed graph required." if peers else
-          "Publication before one strict CALL, local views open. ABI-only peer.", flush=True)
+            out = fixed_cei.selective(updates, getters, methods, remotes, sends, plan, writes)
+            if out is None and action != "explain":
+                print("Full guard. Checking the storage frame for all prefixes.", flush=True)
+                files = v.generate_package("build", path, directory, trust, program,
+                                           proposal=proposal, mixed_built=True)
+                prefix_certificate(files, path.stem, writes, getters, methods, trust, guarded=True)
+                return checked_package(action, path, directory, trust, files)
+        if out is None:
+            print("No publication candidate for this method set. Using Fixed.")
+            return v.run(action, path, directory, trust, optimize=optimize)
+        selective = True
+        print("Selective guard. Open while locked: " +
+              ", ".join(r.name for r in getters.rows if r.slot not in writes), flush=True)
+    else:
+        selective = False
+        out = fixed_cei.compile_runtime(updates, getters, methods, remotes, sends, plan, targets=targets)
+        writes = sorted({k for row in sends for k, _ in row["writes"]})
+        print("Ordered strict CALLs with pinned peers. Closed graph required." if peers else
+              "Publication before one strict CALL, local views open. ABI-only peer.", flush=True)
     if action == "explain":
+        for read in remotes:
+            policy = "static snapshot" if methods[read["name"]][2] else "guard through commit"
+            for step in v.fixed_remote.steps([read]):
+                print(f"  {read['name']} → STATICCALL {step['method']} ({policy})")
         for call in calls:
-            print(f"  {call['name']} → {call['signature']}")
+            for i, step in enumerate((call, *call.get("following", []))):
+                kind = "STATICCALL" if i in call.get("reads", []) else "CALL"
+                print(f"  {call['name']} → {kind} {step['signature']}")
+        if selective:
+            print("  Blocked while locked: " + ", ".join(
+                name for name in methods if not any(
+                    r.name == name and r.slot not in writes for r in getters.rows)))
         return
     boot, proof = v.certificate(path.stem, dict(plan, allow_suffix=False), out, trust,
-                                methods, remotes, sends, published=True)
-    writes = sorted({k for row in sends for k, _ in row["writes"]})
-    expected, binding = obligations(source, path.stem, boot, out.code, peers, writes)
+                                methods, remotes, sends, published=True,
+                                window=writes if selective else None)
+    expected, binding = obligations(source, path.stem, boot, out.code, peers, writes, selective=selective)
     check = "native_decide" if trust else "decide +kernel"
+    lock = (f"""theorem exposedStable : IR.Auto.Surface.StableReads code
+    (IR.Auto.FrameProof.Remote.Window.exposed fields {writes}) :=
+  IR.Auto.Surface.stableReads prefixFrame (by {check})""" if selective else f"""theorem unlocked : World.Execution.Coverage.scan
+    (fun op => op != 0x5c && op != 0x5d) 0 code = true := by {check}""")
     proof += f"""
 namespace FormalEVM.FixedRequest
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 theorem supported : World.Execution.Coverage.accepts code = true := by {check}
-theorem unlocked : World.Execution.Coverage.scan
-    (fun op => op != 0x5c && op != 0x5d) 0 code = true := by {check}
 theorem confined : World.Execution.WriteSet.Confined code {writes} :=
   World.Execution.WriteSet.sound (plan := ⟨{writes}, {generate.jumpdests(out.code)}, {len(out.code)*2}⟩)
     (by {check})
@@ -281,5 +328,23 @@ theorem FormalEVM.FixedRequest.graphChecked :
              "abi.json": json.dumps(abi, indent=2)+"\n", "Certificate.lean": proof,
              "Expected.lean": expected, "Request.lean": binding,
              "assumptions.json": json.dumps(assumptions, indent=2, sort_keys=True)+"\n"}
+    if peers:
+        import network_certificate
+        network_certificate.attach(files, peers, writes, trust)
     prefix_certificate(files, path.stem, writes, getters, methods, trust, guarded=False)
+    files["Certificate.lean"] += f"""
+namespace FormalEVM.FixedRequest
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+{lock}
+end FormalEVM.FixedRequest
+"""
+    if selective:
+        report = json.loads(files["assumptions.json"])
+        report.pop("acknowledgement")
+        report.update(profile="selective", guardedEntry=True,
+                      openWhileLocked=report["stableLocalReads"],
+                      history="per-frame replay with supported children",
+                      totality="Remote.Window.CheckedCalls", reads=remotes)
+        files["assumptions.json"] = json.dumps(report, indent=2, sort_keys=True)+"\n"
     return checked_package(action, path, directory, trust, files)

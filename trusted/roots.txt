@@ -10,6 +10,7 @@ DSL/Fixed/Json
 DSL/Fixed/Post
 DSL/Fixed/Preservation
 DSL/Fixed/Protocol
+DSL/Fixed/Requests
 DSL/Fixed/Trace
 DSL/Json
 DSL/Semantics
@@ -91,8 +92,10 @@ IR/Auto/Remote/Sequence/CallBudget
 IR/Auto/Remote/Sequence/Core
 IR/Auto/Remote/Sequence/Link
 IR/Auto/Remote/Sequence/Meter
+IR/Auto/Remote/Support
 IR/Auto/Remote/Token
 IR/Auto/Remote/TokenFold
+IR/Auto/Remote/Window
 IR/Auto/ServiceAuto
 IR/Auto/ServiceJournal
 IR/Auto/ServiceProjection
@@ -158,6 +161,7 @@ World/GateStatic
 World/GateTree
 World/GatedStorage
 World/InstructionSet
+World/NetworkFrame
 World/Pure
 World/Reentry
 World/Reject
@@ -165,4 +169,5 @@ World/Series
 World/StaticExact
 World/StaticInline
 World/StaticRead
+World/Window
 World/WriteSet

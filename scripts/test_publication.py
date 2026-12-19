@@ -71,9 +71,28 @@ end FormalEVM.PublicationTest
     subprocess.run(["lake", "env", "lean", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
 
 
+def selective_mutations(directory):
+    # Ask Lean about altered bytecode and a forged write footprint directly.
+    expected = (directory / "Expected.lean").read_text()
+    witness = (directory / "Certificate.lean").read_text()
+    prefix = witness.split("theorem destinations", 1)[0].removeprefix("import Expected")
+    runtime = bytes.fromhex((directory / "runtime.hex").read_text())
+    locked = runtime.index(bytes.fromhex("5f5c")) + 1
+    check = expected + "\n" + prefix + f"""
+def validViews (c : Bytes) (w : List Nat) :=
+  Remote.Window.checkReads c router (jumpdests c) w fields (pick tags readIds) paths
+example : validViews code [1] = true := by native_decide
+example : validViews code [] = false := by native_decide
+example : validViews code [0,1] = false := by native_decide
+example : validViews (code.set {locked} 0x50) [1] = false := by native_decide
+end FormalEVM.FixedRequest
+"""
+    subprocess.run(["lake", "env", "lean", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
+
+
 def run(root, anvil):
     policy_flags(root)
-    for name in ("Settlement", "PublishPair", "PublishBatch", "BatchPay", "OracleCache"):
+    for name in ("Settlement", "PublishPair", "PublishBatch", "BatchPay", "OracleCache", "SelectivePay"):
         directory = root / name
         peers = PEERS if name == "PublishBatch" else None
         fem("build", name, directory, peers=peers)
@@ -81,10 +100,15 @@ def run(root, anvil):
         fem("verify", name, directory, peers=peers, engine=engine)
         report = json.loads((directory / "assumptions.json").read_text())
         assert "Delivery ∧ PrefixDelivery" in (directory / "Request.lean").read_text()
-        assert report["stableLocalReads"] == {"OracleCache": ["asset"],
+        assert report["stableLocalReads"] == {"OracleCache": ["asset"], "SelectivePay": ["asset"],
                                                "PublishBatch": ["serviceAddress"]}.get(name, [])
-        assert report["guardedEntry"] == (name in ("BatchPay", "OracleCache"))
-        if name in ("BatchPay", "OracleCache"):
+        assert report["guardedEntry"] == (name in ("BatchPay", "OracleCache", "SelectivePay"))
+        if name in ("OracleCache", "SelectivePay"):
+            assert report["profile"] == "selective"
+            assert report["openWhileLocked"] == ["asset"]
+            assert report["totality"] == "Remote.Window.CheckedCalls"
+            assert "Remote.Window.CheckedCalls" in (directory / "Expected.lean").read_text()
+        elif name == "BatchPay":
             assert report["totality"] == "Timed.TotalWithPeers"
         else:
             assert report["profile"] == "publication"
@@ -100,6 +124,7 @@ def run(root, anvil):
     fem("verify", "Token", token, flags=("--guarded",), reject="--guarded rejects direct entry")
     subprocess.run(["lake", "env", "lean", "tests/Reentry.lean"], cwd=ROOT, check=True)
     mutations(root / "Settlement")
+    selective_mutations(root / "OracleCache")
     path = root / "OracleCache" / "Expected.lean"
     path.write_text(path.read_text().replace('["asset"]', '["stored"]'))
     fem("verify", "OracleCache", path.parent, reject="Expected.lean differs")
@@ -114,9 +139,10 @@ def run(root, anvil):
     assert "guardedEntry" not in json.loads((guard / "assumptions.json").read_text())
     if anvil:
         fem("build", "PublishPair", root / "guard-pair", engine="fixed", flags=("--guarded",))
+        fem("build", "OracleCache", root / "guard-cache", engine="fixed", flags=("--guarded",))
         subprocess.run([sys.executable, "scripts/test_publication_anvil.py",
                         root / "PublishPair", root / "Settlement", root / "guard", root / "PublishBatch",
-                        token, root / "guard-pair"],
+                        token, root / "guard-pair", root / "OracleCache", root / "SelectivePay", root / "guard-cache"],
                        cwd=ROOT, check=True)
     path = root / "Settlement" / "Expected.lean"
     path.write_text(path.read_text().replace("World.Execution.WriteSet.Confined pinnedRuntime [1]", "True"))

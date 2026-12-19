@@ -290,7 +290,7 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
           reuse_checks=True, cache_books=True, pair_effects=True, cache_args=True,
           retain_indexed=False, joins=None, direct=(), compact_debits=False, fuse_widths=False,
           defer_pairs=False, quotient=False, compact_sequences=False, guard_costs=None, size_keys=False,
-          skip_unlimited=False, invert_max=False):
+          skip_unlimited=False, invert_max=False, open_getters=None):
     generate.OPS.setdefault("LOG1", 0xa1)
     image = generate.Image()
     # Only mutable methods that acquire the lock need a release.
@@ -338,6 +338,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
     names = {name: f"arm{i}" for i, name in enumerate(methods)}
 
     def arm(name, checks=""):
+        if open_getters is not None and name not in open_getters:
+            checks = "0 TLOAD @reject JUMPI " + checks
         local = not lock_local and name in updates.rows and not fixed_updates.needs_sequence(updates.rows[name])
         arm_gate(image, names, methods, name, checks, local=local, direct=name in direct)
 

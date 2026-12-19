@@ -2,6 +2,8 @@ import Lean
 import FormalEVM.IR.Auto.Extension
 import FormalEVM.IR.Interaction
 import FormalEVM.IR.Auto.Remote.Publication
+import FormalEVM.IR.Auto.Remote.Window
+import FormalEVM.World.NetworkFrame
 import FormalEVM.World.WriteSet
 import FormalEVM.IR.Auto.Footprint
 import FormalEVM.IR.Auto.Batch.StorageFrame
@@ -36,8 +38,11 @@ run_meta do
   let mut pending := [``DSL.Source.parse, ``DSL.Source.Program.abiJson,
     ``IR.Auto.Extension.SameReceipt, ``IR.Auto.StorageMap, ``IR.Auto.Footprint, ``IR.FixedEntry.TailIndependent,
     ``IR.Auto.FrameProof.Remote.Publication.Coherent, ``IR.Auto.FrameProof.Remote.Publication.Linked, ``IR.Auto.Surface.Views,
+    ``IR.Auto.FrameProof.Remote.Window.Policy, ``IR.Auto.FrameProof.Remote.Window.Linked,
+    ``IR.Auto.FrameProof.Remote.Window.CheckedCalls, ``IR.Auto.FrameProof.Remote.Window.SendLinked, ``IR.Auto.FrameProof.Remote.Window.exposed,
     ``World.Execution.Coverage.localOnly, ``World.Execution.Coverage.Direct.clearOnly,
     ``World.Execution.Coverage.Reenters, ``World.Execution.Coverage.Direct.graph,
+    ``World.Execution.NetworkFrame.Guarantee, ``World.Execution.NetworkFrame.History,
     ``World.Execution.WriteSet.Confined, ``World.Execution.WriteSet.PrefixConfined, ``IR.Auto.Surface.StableReads,
     ``IR.FixedEntry.Interactions, ``IR.Auto.Batch.Timed.Framed,
     ``IR.Auto.Verified, ``IR.Auto.WorldReady, ``IR.Auto.WorldSpec, ``IR.Auto.WorldPost,

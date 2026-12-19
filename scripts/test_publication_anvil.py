@@ -18,7 +18,36 @@ interface Pair {
     function publish(uint256, uint256) external;
     function reverse(uint256, uint256) external;
 }
+contract Relay {
+    function check(address client, bool split) external view {
+        (bool ok, bytes memory data) = client.staticcall(
+            bytes.concat(abi.encodeWithSignature("asset()"), hex"deadbeef"));
+        require(ok && data.length == 32 && abi.decode(data, (address)) == msg.sender);
+        (ok, data) = client.staticcall(abi.encodeWithSignature("stored()"));
+        require(!ok && data.length == 0);
+        (ok, data) = client.staticcall(hex"deadbeef");
+        require(!ok && data.length == 0);
+        if (!split) {
+            (ok, data) = client.staticcall{gas: 30000}(abi.encodeWithSignature("live()"));
+            require(!ok && data.length == 0);
+        }
+    }
+}
 contract Observer {
+    Relay private immutable relay = new Relay();
+    uint public accepted;
+    function balanceOf(address) external view returns (uint256) {
+        relay.check(msg.sender, false);
+        return 73;
+    }
+    function transferFrom(address from, address to, uint n) external returns (bool) {
+        relay.check(msg.sender, true);
+        (bool ok, bytes memory ret) = msg.sender.call{gas: 50000}(
+            abi.encodeWithSignature("split(address,address,uint256,uint256)", from, to, 2, 3));
+        require(!ok && ret.length == 0);
+        ++accepted;
+        return n != 0;
+    }
     bool private inside;
     uint public visits;
     uint public outcomes;
@@ -106,7 +135,8 @@ def opcodes(raw):
         i += 1 + (op-95 if 96 <= op <= 127 else 0)
 
 
-def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None):
+def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None,
+             cache=None, pay=None, guard_cache=None):
     with chain.anvil() as rpc:
         alice = rpc.call("eth_accounts")[0]
         base = {"from": alice, "gas": hex(2000000)}
@@ -148,6 +178,27 @@ def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None):
         print("Closed peer recorded 5 then 11. Both rejection paths preserved both states.")
 
         observer, _ = deploy(compile_observer())
+        if cache is not None:
+            costs = []
+            for folder in (guard_cache, cache):
+                client, deployment = install(folder, observer, True)
+                receipt = rpc.send(base | invoke(client, "asset()"))
+                assert receipt["status"] == "0x1"
+                costs.append(int(receipt["gasUsed"], 16))
+                assert read(client, "asset") == int(observer, 16)
+                receipt = rpc.send(base | invoke(client, "sync()"))
+                assert receipt["status"] == hex(int(folder == cache))
+                assert read(client, "stored") == (73 if folder == cache else 0)
+                print(folder.name, "deploy, asset", deployment, costs[-1])
+            assert costs[0] > costs[1]
+            client, _ = install(pay, observer, True)
+            for b in (7, 0, 9):
+                tx = invoke(client, "split(address,address,uint256,uint256)", 47, 59, 2, b)
+                receipt = rpc.send(base | tx)
+                assert receipt["status"] == hex(int(bool(b)))
+                assert read(client, "stored") == (b or 7)
+                assert read(observer, "accepted") == (4 if b == 9 else 2)
+            print("Indirect callbacks read asset only. Second CALL rejection rolled back both contracts.")
         at, _ = install(pair, observer, False)
         for a in (5, 1, 2, 3, 4):
             tx = invoke(at, "publish(uint256,uint256)", a, 11)

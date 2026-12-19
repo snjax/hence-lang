@@ -81,3 +81,28 @@ def compile_runtime(updates, getters, methods, remotes, sends, plan, *,
     ids = tuple(i for i, name in enumerate(methods) if not methods[name][2])
     return fixed_update_image.Runtime(code, mode, arms, (), encoding=encoding, send_indices=ids,
                                       dispatch_tags=tags, guarded=False)
+
+
+def selective(updates, getters, methods, remotes, sends, plan, writes):
+    """Propose per-entry guards. The verifier derives exemptions from the final SSTORE frame."""
+    from . import fixed_remote
+    exposed = {r.name for r in getters.rows if r.count is None and r.slot not in writes}
+    if (not exposed or updates.rows or any(r.count is not None for r in getters.rows)
+            or not (sends or any(r["output"] is not None for r in remotes))):
+        return None
+    reads = tuple(fixed_remote.Read.parse(r) for r in fixed_remote.plans(remotes))
+    calls = tuple(fixed_sends.Send.parse(r) for r in sends)
+    body, names = fixed_update_image._body(
+        updates, getters, methods, reads, calls, lock_local=True, open_getters=exposed,
+        inline_reads=True, inline_calls=True)
+    code, mode, arms, encoding, tags = fixed_update_image._link(
+        body, methods, names, None, None, plan, None, guarded=False)
+    # Only trace extraction skips the 5-byte test. The checker starts at the
+    # actual dispatch destination, and validates the test and its rejection path.
+    paths = tuple((tag, pc, start + (0 if name in exposed else 5), size)
+                  for name, (tag, pc, start, size) in zip(methods, arms, strict=True))
+    ids = {name: i for i, name in enumerate(methods)}
+    return fixed_update_image.Runtime(
+        code, mode, paths, (), remote_indices=tuple(sorted(ids[r.name] for r in reads)),
+        encoding=encoding, send_indices=tuple(sorted(ids[r.name] for r in calls)),
+        dispatch_tags=tags, guarded=False)
