@@ -37,6 +37,6 @@ Open a guide with a level-one heading and the task the reader can complete. Show
 
 The landing page uses static HTML and CSS. Edit `website/home.html` for the layout and Solidity snippet and `website/layout.html` for shared markup. JavaScript is confined to documentation. Press `/`, `Ctrl K` or `⌘ K` to load the local index on demand.
 
-The builder checks examples against tracked contracts and extracts the Hence snippet from [ExactOut.hence](../examples/auto/curves/ExactOut.hence). After changing it, run the verification commands in the [Balancer guide](../docs/amm.md).
+The builder checks examples against tracked contracts and extracts the Hence snippet from [Join.hence](../examples/auto/curves/Join.hence). After changing it, run the verification commands in the [AMM guide](../docs/pool.md).
 
 Run `python3 website/gas.py` to check the tables against recorded receipts. After refreshing the [benchmarks](../docs/gas.md), run `python3 website/gas.py --write` and review the totals, labels and copy before committing. The builder checks all eight workloads on every build. The landing table uses the same pool data as the guide.

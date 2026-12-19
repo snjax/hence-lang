@@ -43,7 +43,7 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .intro small a {color:var(--blue);font-weight:650}
 .figure img {display:block;width:100%;height:auto}
 .actions {display:flex;align-items:center;gap:26px;margin-top:26px}
-.actions a,.more,.bunny a {display:inline-flex;align-items:center;gap:12px;font-weight:740}
+.actions a,.more,.studies a {display:inline-flex;align-items:center;gap:12px;font-weight:740}
 .primary,.primary:hover {background:var(--blue);color:white;border-radius:7px;padding:11px 18px}
 .primary:hover {background:#1738c6}
 .actions span {font:21px/1 system-ui}
@@ -53,13 +53,15 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .home h3 {font-size:23px;margin-bottom:10px}
 .case {background:#f5f7fc;border-block:1px solid var(--line);padding:54px 0 36px}
 .case .container>p {max-width:875px}
+.equation {display:flex;gap:6px 20px;flex-wrap:wrap;align-items:center;margin-top:16px;font:italic clamp(18px,1.75vw,24px)/1.3 Georgia,serif}
+.equation span:last-child {color:var(--blue)}
 .pair,.proof {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px;margin-top:30px}
 .sample {background:#fff;border:1px solid #d3dbea;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 5px #20357a05}
 .file,.result {display:flex;align-items:center;justify-content:space-between;padding:12px 22px;font-size:14px;color:var(--muted)}
 .file {border-bottom:1px solid var(--line)}
 .file b {color:var(--ink);font-size:17px}
 .file a {color:var(--blue)}
-.file a:hover,.more:hover,.run:hover,.bunny a:hover {text-decoration:underline;text-underline-offset:4px}
+.file a:hover,.more:hover,.run:hover,.studies a:hover {text-decoration:underline;text-underline-offset:4px}
 .sample pre {flex:1;line-height:1.54;font-size:clamp(14px,1.19vw,16px);padding:18px 22px;--highlight:#ffe7de}
 .sample pre b {font-weight:550;color:#5d3ace}
 .sample mark {background:var(--highlight);box-shadow:6px 0 var(--highlight),-6px 0 var(--highlight);color:inherit}
@@ -72,10 +74,11 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .correct pre b,article pre b {color:#a7baff}
 .correct strong,article pre strong {color:#79f3d3}
 .proof>div {padding-right:3%}
-.proof p,.bunny p {font-size:17px}
-.bunny {display:flex;gap:25px;align-items:baseline;margin-top:30px;border-top:1px solid #d5dcec;padding-top:24px}
-.bunny strong {font-size:19px;letter-spacing:-.03em}
-.bunny a,.more,.run {color:var(--blue)}
+.proof p,.studies p {font-size:17px}
+.studies {display:flex;gap:25px;align-items:baseline;margin-top:30px;border-top:1px solid #d5dcec;padding-top:24px}
+.studies p {display:flex;flex-wrap:wrap;gap:7px 28px}
+.studies strong {font-size:19px;letter-spacing:-.03em}
+.studies a,.more,.run {color:var(--blue)}
 .run {display:inline-block;margin-top:10px}
 .costs {padding:66px 0;display:grid;grid-template-columns:1fr 1.9fr;gap:6%;align-items:center}
 .costs p {margin:16px 0}
@@ -163,8 +166,8 @@ body:has(dialog[open]) {overflow:hidden}
   .pair,.proof,.costs {grid-template-columns:minmax(0,1fr);gap:24px}
   .sample pre {padding:17px;font-size:15px}
   .costs h2 br {display:none}
-  .bunny {display:block}
-  .bunny p {margin-top:6px}
+  .studies {display:block}
+  .studies p {margin-top:6px}
   .docs {display:block}
   .manual .container {width:90%}
   #sidebar {position:static;max-height:none;border-right:none;border-bottom:1px solid var(--line)}
@@ -186,11 +189,12 @@ body:has(dialog[open]) {overflow:hidden}
   .hero p {margin-top:15px}
   .home p {font-size:16px}
   .home p code {white-space:nowrap}
+  .equation {flex-direction:column;align-items:start}
   .actions {font-size:14px;gap:16px;flex-wrap:wrap;margin-top:22px}
   .actions a {gap:6px}
   .actions .primary {padding:11px 14px}
   .kicker {font-size:11px}
-  .sample pre {font-size:clamp(10.6px,3.25vw,15px);white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 10px}
+  .sample pre {font-size:clamp(12px,3.8vw,15px);white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 10px}
   .file,.result {padding:10px 13px;font-size:13px}
   .file b {font-size:15px}
   .home h3 {font-size:21px}

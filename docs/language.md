@@ -65,4 +65,4 @@ bin/hence explain examples/auto/Guardian.hence --engine auto
 
 Use `Nat` in the model and inspect `abi.json` for the encoded types. In [ExactOut](amm.md#exactout-in-hence) both inputs are ABI `uint256` values. Two guards bound them to 112 bits each, leaving room for the product and the rounding adjustment. The proof must still cover rejection outside that range.
 
-For a result that needs division, state the whole acceptable interval. A one-sided lower bound leaves the compiler free to charge too much. See the [swap pricing example](pool.md).
+For a result that needs division, state the whole acceptable interval. A one-sided lower bound leaves the compiler free to charge too much. See the [swap pricing example](pool.md#swaps-at-fixed-supply).

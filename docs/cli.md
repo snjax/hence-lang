@@ -36,7 +36,7 @@ Supply the source you reviewed independently. The verifier uses that file to rec
 bin/hence prove "$src" --nondecreasing fees --package "$out"
 ```
 
-This asks whether the fees can decrease across an allowed transition and ties the result to this package. For a model-only check omit `--package "$out"`. For an example with two variables see [swap pricing](pool.md).
+This asks whether the fees can decrease across an allowed transition and ties the result to this package. For a model-only check omit `--package "$out"`. For an example with two variables see [swap pricing](pool.md#swaps-at-fixed-supply).
 
 ## Change a requirement
 

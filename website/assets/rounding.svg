@@ -1,44 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="520" height="336" viewBox="0 0 520 336" fill="none">
-  <title>Rounding an exact-output quote</title>
-  <desc>The hatched band contains all payments from the exact liability up to, but excluding, one unit above it. Its integer staircase selects 82 for 81.9625. Paying 81 falls below the band.</desc>
+  <title>Rounding a proportional liquidity deposit</title>
+  <desc>Each share has one X. The solid line preserves 1.5 Y per share. The hatched region permits less than one additional Y in the entire pool. At 101 shares only 152 Y lies in that band.</desc>
   <defs>
     <pattern id="lines" width="6" height="6" patternUnits="userSpaceOnUse">
       <path d="M0 0V6" stroke="#627ffe" stroke-width="1.65"/>
     </pattern>
-    <pattern id="grid" x="63" y="24" width="30" height="30" patternUnits="userSpaceOnUse">
+    <pattern id="grid" x="104" y="34" width="30" height="35" patternUnits="userSpaceOnUse">
       <circle cx="1" cy="1" r="1" fill="#c4cee5"/>
     </pattern>
   </defs>
-  <path fill="url(#grid)" d="M55 15H489V295H55z"/>
-  <path d="M64 265H454M64 145H454M64 25H454M154 25V295M274 25V295M394 25V295" stroke="#dce3f4"/>
-  <path d="M64 295V235L274 25H394L124 295Z" fill="#f1f4ff"/>
-  <path d="M64 295V235L274 25H394L124 295Z" fill="url(#lines)"/>
-  <path d="M64 235L274 25" stroke="#5270f6" stroke-dasharray="4 4"/>
-  <path d="M124 295L394 25" stroke="#415fdf" stroke-width="1.5"/>
-  <path d="M64 265H154V145H274V25H394" stroke="#2449ed" stroke-width="4" stroke-linejoin="round"/>
-  <g stroke="#2449ed" stroke-width="2.5" fill="white">
-    <circle cx="154" cy="145" r="5"/>
-    <circle cx="274" cy="25" r="5"/>
+  <path fill="url(#grid)" d="M75 10H495V266H75z"/>
+  <path d="M75 245H484M75 175H484M75 105H484M75 35H484M105 15V266M405 15V266" stroke="#dce3f4"/>
+  <path d="M75 266V196L333.57 15H433.57Z" fill="#eef2ff"/>
+  <path d="M75 266V196L333.57 15H433.57Z" fill="url(#lines)"/>
+  <path d="M75 196L333.57 15" stroke="#5774f6" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <path d="M75 266L433.57 15" stroke="#2449ed" stroke-width="2.5"/>
+  <path d="M255 15V266" stroke="#253860" stroke-dasharray="4 5" stroke-width="1.6"/>
+  <g fill="#2449ed" stroke="white" stroke-width="3">
+    <circle cx="105" cy="245" r="7"/>
+    <circle cx="255" cy="105" r="10"/>
+    <circle cx="405" cy="35" r="7"/>
   </g>
-  <g fill="#2449ed">
-    <circle cx="154" cy="265" r="5"/>
-    <circle cx="394" cy="25" r="5"/>
+  <path d="M149 70H255M149 140H255" stroke="#243760" stroke-width="1.7" stroke-dasharray="4 4"/>
+  <circle cx="255" cy="70" r="4" stroke="#243760" stroke-width="2" fill="white"/>
+  <circle cx="255" cy="140" r="5" fill="#243760"/>
+  <g font-family="monospace" font-size="20" fill="#243760" text-anchor="end">
+    <text x="143" y="77">152.5</text>
+    <text x="143" y="147">151.5</text>
+  </g>
+  <path d="M262 107L298 129H318" stroke="#2449ed" stroke-width="1.6"/>
+  <path d="M264 179L298 210H318" stroke="#ae3c10" stroke-width="1.6"/>
+  <path d="M248 168L262 182M262 168L248 182" stroke="#ae3c10" stroke-width="4"/>
+  <g font-family="Georgia,serif" font-size="26" font-style="italic">
+    <text x="326" y="137" fill="#2449ed">152 fits</text>
+    <text x="326" y="218" fill="#a03712">151 dilutes</text>
   </g>
   <g font-family="monospace" font-size="20" fill="#566587" text-anchor="end">
-    <text x="49" y="31">83</text><text x="49" y="151">82</text><text x="49" y="271">81</text>
+    <text x="65" y="42">153</text><text x="65" y="112">152</text>
+    <text x="65" y="182">151</text><text x="65" y="252">150</text>
+    <g text-anchor="middle">
+      <text x="105" y="292">100</text>
+      <text x="255" y="292" fill="#121c32" font-weight="bold">101</text>
+      <text x="405" y="292">102</text>
+    </g>
   </g>
-  <path d="M269.5 145V299" stroke="#243760" stroke-dasharray="4 5" stroke-width="1.8"/>
-  <path d="M269.5 145L321 93H346" stroke="#2449ed" stroke-width="1.5"/>
-  <circle cx="269.5" cy="145" r="9" fill="#2449ed" stroke="white" stroke-width="3"/>
-  <path d="M283 265L316 232H346" stroke="#be491e" stroke-width="1.5"/>
-  <path d="M262.5 258L276.5 272M276.5 258L262.5 272" stroke="#be491e" stroke-width="4"/>
-  <g font-family="Georgia,serif" font-size="27" font-style="italic">
-    <text x="355" y="100" fill="#2449ed">82 covers</text>
-    <text x="355" y="239" fill="#aa380f">81 falls short</text>
+  <g font-family="sans-serif" font-size="19" fill="#566587" text-anchor="middle">
+    <text transform="translate(16 140) rotate(-90)">Y reserve</text>
+    <text x="255" y="324">LP shares</text>
   </g>
-  <g font-family="sans-serif" font-size="19" fill="#566587">
-    <text transform="translate(14 145) rotate(-90)" text-anchor="middle">Integer quote</text>
-    <text x="211" y="323" text-anchor="end">Exact value</text>
-  </g>
-  <text x="269.5" y="323" font-family="monospace" font-size="21" font-weight="bold" fill="#121c32" text-anchor="middle">81.9625</text>
 </svg>

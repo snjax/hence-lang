@@ -10,47 +10,52 @@
       <small>Linux · Python 3.11+ · Lean 4 &nbsp; <a href="docs/#build-and-verify">Setup ↗</a></small>
     </div>
     <a class="figure" href="#amm">
-      <img src="assets/rounding.svg" alt="Only 82 is in the shaded interval from 81.9625 up to, but excluding, 82.9625. Paying 81 falls short." width="520" height="336">
+      <img src="assets/rounding.svg" alt="At 101 shares, only a reserve of 152 Y fits the allowed interval from 151.5 up to, but excluding, 152.5. A reserve of 151 dilutes LPs." width="520" height="336">
     </a>
   </section>
   <section id="amm" class="case">
     <div class="container">
-      <div class="kicker">Balancer V2 <span>/</span> Exact-output swaps</div>
-      <h2>Rounding up can still undercharge.</h2>
-      <p>Balancer rounded the final payment <em>up</em>. An earlier conversion rounded the requested payout <em>down</em>. Take 79 units with <code>rate = 10375</code> and <code>scale = 10000</code>. Once the pricing function sees 81 instead of 81.9625, it can’t recover the missing fraction.</p>
+      <div class="kicker">Constant product AMM <span>/</span> Minting LP shares</div>
+      <h2>Both reserves grew. Each share got less.</h2>
+      <p>A pool holds 100 X and 150 Y across 100 shares. Alice brings 1 X (<code>dx</code>) for one new share (<code>m</code>). How much Y does she owe? To protect existing LPs, <strong>xy / s² must never decrease</strong>. As supply rises from <em>s</em> to <em>t</em>, the new reserve <em>Y</em> must keep that ratio at or above 1.5.</p>
+      <div class="equation">
+        <span>(x + dx) · Y / t² ≥ xy / s²</span>
+        <span>⟹ &nbsp; Y · (x + dx) · s² ≥ xy · t²</span>
+        <span>⟹ &nbsp; Y · unit ≥ target</span>
+      </div>
       <div class="pair">
         <div class="sample">
-          <div class="file"><b>Solidity</b> <span>Simplified conversion</span></div>
-          <pre><code><b>uint</b> owed;
+          <div class="file"><b>Solidity</b> <span>Mint calculation</span></div>
+          <pre><code><b>uint</b> t = s + m;
+<b>uint</b> target = x * y * t * t;
+<b>uint</b> unit = (x + dx) * s * s;
+<b>require</b>(target &lt;= cap * unit);
 
-<b>function</b> quote(<b>uint</b> rawOut, <b>uint</b> rate)
-    <b>external</b>
-{
-    <b>require</b>(rawOut &lt;= cap);
-    <b>require</b>(0 &lt; rate &amp;&amp; rate &lt;= cap);
-    <b>uint</b> exact = rawOut * rate;
-<mark>    owed = exact / scale;</mark>
-}</code></pre>
-          <div class="result"><span>79 × 1.0375</span><strong>81 · underpriced</strong></div>
+<b>uint</b> k = x * y;
+<mark>y = target / unit;</mark>
+x += dx;
+s = t;
+<b>require</b>(x * y &gt;= k);</code></pre>
+          <div class="result"><span>+1 Y → 151 Y</span><strong>xy / s² ≈ 1.495 ↓</strong></div>
         </div>
         <div class="sample correct">
-          <div class="file"><b>Hence</b> <a href="docs/amm/#exactout-in-hence">ExactOut.hence ↗</a></div>
-          <pre><code>@@QUOTE@@</code></pre>
-          <div class="result"><span>79 × 1.0375</span><strong>82 · verified</strong></div>
+          <div class="file"><b>Hence</b> <a href="docs/pool/#minting-shares">Full mint function ↗</a></div>
+          <pre><code>@@JOIN@@</code></pre>
+          <div class="result"><span>+2 Y → 152 Y</span><strong>xy / s² ≈ 1.505 ↑</strong></div>
         </div>
       </div>
       <div class="proof">
         <div>
-          <h3>Only 82 satisfies both rules.</h3>
-          <p><code>?</code> asks Hence to find a value. It must cover the full payout and add less than one unit. For any valid inputs, a successful quote outside those bounds contradicts the proof.</p>
+          <h3>The product check passes.</h3>
+          <p>Integer division rounds 151.5 down to 151. Alice adds just 1 Y and <em>xy</em> grows from 15,000 to 15,251. Each share still claims 1 X, but its claim on Y falls from 1.5 to 151/101. Rounding up fixes this calculation in Solidity.</p>
         </div>
         <div>
-          <h3>Change two bytes. Lose the proof.</h3>
-          <p>Set the rounding bias to zero in the 94-byte runtime. Lean rejects the modified bytecode against the same specification. This proof covers only the conversion.</p>
-          <a href="docs/amm/#exactout-in-hence" class="run"><code>python3 scripts/test_exact_out.py</code> ↗</a>
+          <h3>Only 152 fits. Alice owes 2 Y.</h3>
+          <p>Hence chooses <code>?</code> so Alice pays less than one extra unit. Here that means <strong>151.5 ≤ Y &lt; 152.5</strong>. Lean checks both bounds on the bytecode for every allowed mint. Change one byte to overcharge on exact division and the proof fails.</p>
+          <a href="docs/pool/#verify-the-bytecode" class="run"><code>python3 scripts/test_join.py</code> ↗</a>
         </div>
       </div>
-      <div class="bunny"><strong>PancakeBunny</strong><p>A vault sends 2 LP tokens. The pair already holds 30 and burns all 32. The receipt is accurate. <a href="docs/amm/#pancakebunny">Which tokens earned the reward? →</a></p></div>
+      <div class="studies"><strong>Case studies</strong><p><a href="docs/amm/#balancer-v2">Balancer V2 and the missing fraction →</a> <a href="docs/amm/#pancakebunny">PancakeBunny and the extra LP tokens →</a></p></div>
     </div>
   </section>
   <section class="container costs" id="gas">

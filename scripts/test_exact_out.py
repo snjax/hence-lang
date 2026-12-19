@@ -1,4 +1,4 @@
-"""Check the exact-output example used in the documentation and on the homepage."""
+"""Check the exact-output example used in the documentation."""
 import argparse
 from tempfile import TemporaryDirectory
 from pathlib import Path

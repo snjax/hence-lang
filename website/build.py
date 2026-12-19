@@ -26,7 +26,7 @@ MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"]
 SECTIONS = {
     "Start here": {"docs/index.md": "First contract", "docs/language.md": "Language guide",
                    "docs/cli.md": "CLI commands"},
-    "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "Swap pricing",
+    "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "AMM invariants",
                  "docs/amm.md": "Balancer and Bunny", "docs/fixed.md": "Calling a token",
                  "docs/flash-policy.md": "Flash loans"},
     "Verification": {"docs/reentrancy-guide.md": "Reentrancy", "docs/network.md": "Linked contracts",
@@ -79,6 +79,7 @@ def check_examples(docs):
         "language": ["auto/Guardian.hence"],
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
         "pool": ["auto/curves/ProductBand.hence"],
+        "amm": ["auto/curves/ExactOut.hence"],
         "fixed": ["fixed/Collection.lean"],
         "network": ["fixed/PublishBatch.lean"],
         "flash-policy": ["flash/FullFlash.hence"],
@@ -93,14 +94,14 @@ def check_examples(docs):
                 raise ValueError(f"Update the example from {src} in {doc.file}")
 
 
-def quote_example(docs):
-    source = (ROOT/"examples/auto/curves/ExactOut.hence").read_text()
-    snippet = dedent(source[source.index("  external quote"):source.index("  external view")]).strip()
+def join_example(docs):
+    source = (ROOT/"examples/auto/curves/Join.hence").read_text()
+    snippet = dedent(source[source.index("  external mint"):source.index("  external view")]).strip()
     if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
-               for t in docs["docs/amm.md"].tokens):
-        raise ValueError("Update the example in docs/amm.md to match ExactOut.hence")
-    code = highlight(dedent(source[source.index("  state owed"):source.index("  external view")]).strip())
-    return re.sub(r"(?m)^    .*?(?:&lt;).*?$", lambda m: f"<mark>{m[0]}</mark>", code)
+               for t in docs["docs/pool.md"].tokens):
+        raise ValueError("Update the example in docs/pool.md to match Join.hence")
+    arithmetic = dedent(snippet[snippet.index("  let t ="):snippet.rindex("}")]).strip()
+    return re.sub(r"(?m)^  .*?&lt;.*?$", lambda m: f"<mark>{m[0]}</mark>", highlight(arithmetic))
 
 
 def highlight(snippet):
@@ -270,10 +271,10 @@ def build(out, base, repo, revision):
         (folder/"index.html").write_text(html)
 
     gas = checked_tables()
-    landing = fill((HERE/"home.html").read_text(), QUOTE=quote_example(docs),
+    landing = fill((HERE/"home.html").read_text(), JOIN=join_example(docs),
                    GAS=MD.render(gas["home"]), SAVING=gas["saving"])
     write("", "Hence — A declarative language for verified EVM contracts",
-          "Specify contract behavior in Hence and verify EVM bytecode in Lean. Explore Balancer V2 rounding and PancakeBunny rewards through two DeFi case studies.",
+          "Specify contract behavior in Hence and verify EVM bytecode in Lean. See how an AMM invariant sets the price of new LP shares and limits rounding error.",
           landing, "home")
     for i, f in enumerate(order):
         d = docs[f]
