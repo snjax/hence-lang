@@ -934,7 +934,7 @@ python3 scripts/hence.py build examples/fixed/Settlement.lean .work/Settlement -
 
 В `assumptions.json` для каждого `CALL` указаны полная сигнатура, селектор, поле с адресом и источники значений. Для `Settlement` проверяется, что запись происходит только после подтверждения. О том, что именно сделал сервис, из его ответа ничего не следует.
 
-## Связь с проверенным ERC‑20
+## Связь с проверенным ERC-20
 
 Для `Collection`, `Deposits`, `Treasury`, `Product` и `BatchPay` можно проверить запросы к конкретному [токену](../../Hence/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
 

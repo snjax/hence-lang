@@ -1,0 +1,94 @@
+"""Check the generated static site, including URL resolution under a repository prefix."""
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import quote, unquote, urljoin, urlsplit
+import json
+import xml.etree.ElementTree as ET
+
+SITE = Path(__file__).resolve().parents[1] / "dist/site"
+
+
+class Page(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+        self.links, self.ids, self.meta = [], set(), {}
+        self.title = self.canonical = ""
+        self.in_title = False
+        self.feed(path.read_text())
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "title" and not self.title:
+            self.in_title = True
+        if tag == "meta":
+            self.meta[a.get("name") or a.get("property")] = a.get("content")
+        if tag == "link" and a.get("rel") == "canonical":
+            self.canonical = a["href"]
+        if "id" in a:
+            if a["id"] in self.ids:
+                raise ValueError(f"Duplicate id '{a['id']}' in {self.path}")
+            self.ids.add(a["id"])
+        for attr in ("src", "href"):
+            if attr in a:
+                self.links.append(a[attr])
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data.strip()
+
+
+def check():
+    pages = {str(f.relative_to(SITE))[:-len("index.html")]: Page(f) for f in SITE.rglob("index.html")}
+    base = pages[""].canonical
+    if urlsplit(base).scheme not in ("https", "http") or not base.endswith("/"):
+        raise ValueError(f"Invalid base URL {base}")
+    urls = [loc.text for loc in ET.parse(SITE/"sitemap.xml").iterfind(".//{*}loc")]
+    if sorted(urls) != sorted(base + quote(route) for route in pages):
+        raise ValueError("Sitemap differs from published HTML")
+    if f"Sitemap: {base}sitemap.xml" not in (SITE/"robots.txt").read_text().splitlines():
+        raise ValueError("Missing robots.txt sitemap reference")
+
+    def link(route, ref):
+        url = urljoin(base + quote(route), ref)
+        parts = urlsplit(url)
+        if not url.startswith(base):
+            if not urlsplit(ref).netloc and parts.scheme != "mailto":
+                raise ValueError(f"Link leaves deployment prefix: {route} -> {ref}")
+            return
+        path = unquote(parts.path[len(urlsplit(base).path):])
+        if path in pages:
+            if parts.fragment and unquote(parts.fragment) not in pages[path].ids:
+                raise ValueError(f"Missing fragment: {route} -> {ref}")
+        elif not (SITE/path).is_file() or not (SITE/path).resolve().is_relative_to(SITE):
+            raise ValueError(f"Missing file: {route} -> {ref}")
+
+    titles = set()
+    for route, page in pages.items():
+        meta = page.meta
+        if page.canonical != base + quote(route) or meta.get("og:url") != page.canonical:
+            raise ValueError(f"Inconsistent canonical at {route}")
+        if (not page.title or page.title in titles or not meta.get("description")
+                or "index" not in meta.get("robots", "").split(",")
+                or meta.get("og:title") != page.title or meta.get("og:description") != meta["description"]
+                or meta.get("og:image") != base + "assets/social.png"):
+            raise ValueError(f"Invalid title or metadata at {route}")
+        titles.add(page.title)
+        for ref in set(page.links + [meta["og:image"]]):
+            link(route, ref)
+
+    index = json.loads((SITE/"search.json").read_text())
+    if {unquote(ref.split("#")[0]) for ref, *_ in index} != pages.keys() - {""}:
+        raise ValueError("Search coverage differs from published documentation")
+    for ref, *_ in index:
+        link("", ref)
+    print(f"Validated metadata, links and fragments of {len(pages)} pages and {len(index)} search results")
+
+
+if __name__ == "__main__":
+    check()

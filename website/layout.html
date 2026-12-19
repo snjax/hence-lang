@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="@@LANG@@">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>@@TITLE@@</title>
+  <meta name="description" content="@@DESCRIPTION@@">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <meta name="theme-color" content="#f9fafc">
+  <link rel="canonical" href="@@URL@@">
+  <meta property="og:site_name" content="Hence">
+  <meta property="og:locale" content="@@LOCALE@@">
+  <meta property="og:title" content="@@TITLE@@">
+  <meta property="og:description" content="@@DESCRIPTION@@">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="@@URL@@">
+  <meta property="og:image" content="@@BASE@@assets/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="@@ROOT@@assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="@@ROOT@@assets/site.css">
+  <script defer src="@@ROOT@@assets/site.js"></script>
+</head>
+<body class="@@KIND@@" data-root="@@ROOT@@">
+<a class="skip" href="#main">К содержанию</a>
+<header>
+  <div class="container bar">
+    <a class="logo" href="@@ROOT@@"><img alt="" width="34" height="34" src="@@ROOT@@assets/mark.svg">Hence</a>
+    <nav aria-label="Основное меню">
+      <a class="wide" href="@@ROOT@@#language">Язык</a>
+      <a class="wide" href="@@ROOT@@#amm">Пример AMM</a>
+      <a href="@@ROOT@@docs/"@@ACTIVE@@>Документация</a>
+      @@REPO@@
+    </nav>
+    @@MENU@@
+    <button id="find" aria-label="Поиск по документации" aria-haspopup="dialog" hidden>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <span>Поиск</span><kbd>Ctrl K</kbd>
+    </button>
+  </div>
+</header>
+@@BODY@@
+<footer><div class="container">
+  <a class="logo" href="@@ROOT@@"><img alt="" width="25" height="25" src="@@ROOT@@assets/mark.svg">Hence</a>
+  <a href="@@ROOT@@docs/status/">Статус альфы</a>
+  <a href="@@ROOT@@docs/trust/">Границы доверия</a>
+  <a href="@@ROOT@@docs/ref/scripts/hence/">CLI</a>
+</div></footer>
+<dialog aria-label="Поиск по документации">
+  <div class="query">
+    <input type="search" placeholder="Поиск по документации" aria-label="Поиск по документации" autocomplete="off" autofocus>
+    <button aria-label="Закрыть поиск">Esc</button>
+  </div>
+  <div id="hence-results" aria-live="polite"></div>
+</dialog>
+</body>
+</html>
