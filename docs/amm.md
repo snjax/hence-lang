@@ -99,3 +99,5 @@ paid after the claim = paid + minted
 Now compare any two successful claims with the same entitlement, attributable fees, prior payments and independent valuation. Let unrelated LP balances and temporary spot prices differ. The two claims must mint the same amount. Also check rejected claims for rollback and prove that a legitimate claim can complete. Otherwise a contract that always reverts could pass the comparison.
 
 This is a proposed protocol property. Proving it requires independent definitions of income and valuation, verified accounting across all issuance paths, and explicit [assumptions about external contracts](fixed.md#external-calls-and-trust). The alpha includes no certificate for PancakeBunny. See [proof coverage](verification.md).
+
+For runnable examples, compare [Euler, Hundred Finance, Beanstalk and Opyn](incidents.md). Each case includes a small contract and a faulty version that violates its specification.

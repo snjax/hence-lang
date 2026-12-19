@@ -43,7 +43,7 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .intro small a {color:var(--blue);font-weight:650}
 .figure img {display:block;width:100%;height:auto}
 .actions {display:flex;align-items:center;gap:26px;margin-top:26px}
-.actions a,.more,.studies a {display:inline-flex;align-items:center;gap:12px;font-weight:740}
+.actions a,.more {display:inline-flex;align-items:center;gap:12px;font-weight:740}
 .primary,.primary:hover {background:var(--blue);color:white;border-radius:7px;padding:11px 18px}
 .primary:hover {background:#1738c6}
 .actions span {font:21px/1 system-ui}
@@ -77,13 +77,14 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .correct pre b,article pre b {color:#a7baff}
 .correct strong,article pre strong {color:#79f3d3}
 .proof>div {padding-right:3%}
-.proof p,.studies p {font-size:17px}
+.proof p {font-size:17px}
 .case .container>.pool-rule {margin-top:22px;max-width:none;font-size:16px}
 .pool-rule a {color:var(--blue);font-weight:700;text-decoration:underline;text-underline-offset:4px}
-.studies {display:flex;gap:25px;align-items:baseline;margin-top:30px;border-top:1px solid #d5dcec;padding-top:24px}
-.studies p {display:flex;flex-wrap:wrap;gap:7px 28px}
-.studies strong {font-size:19px;letter-spacing:-.03em}
-.studies a,.more,.run {color:var(--blue)}
+.studies {margin-top:30px;border-top:1px solid #d5dcec;padding-top:24px}
+.studies>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 26px}
+.studies a {display:grid;grid-template-columns:9em 1fr auto;align-items:baseline;gap:10px;line-height:1.45;padding:9px 0;color:#36435c}
+.studies a::after {content:"→";font-family:system-ui;color:var(--blue)}
+.studies strong,.more,.run {color:var(--blue)}
 .run {display:inline-block;margin-top:10px}
 .costs {padding:66px 0;display:grid;grid-template-columns:1fr 1.9fr;gap:6%;align-items:center}
 .costs p {margin:16px 0}
@@ -171,8 +172,7 @@ body:has(dialog[open]) {overflow:hidden}
   .pair,.proof,.costs {grid-template-columns:minmax(0,1fr);gap:24px}
   .sample pre {padding:17px;font-size:15px}
   .costs h2 br {display:none}
-  .studies {display:block}
-  .studies p {margin-top:6px}
+  .studies>div {grid-template-columns:1fr}
   .docs {display:block}
   .manual .container {width:90%}
   #sidebar {position:static;max-height:none;border-right:none;border-bottom:1px solid var(--line)}
@@ -203,6 +203,8 @@ body:has(dialog[open]) {overflow:hidden}
   .file,.result {padding:10px 13px;font-size:13px}
   .file b {font-size:15px}
   .home h3 {font-size:21px}
+  .studies a {grid-template-columns:1fr auto;gap:2px;font-size:15px}
+  .studies a::after {grid-area:1/2}
   .case,.costs {padding:36px 0}
   article table {font-size:clamp(12px,3.45vw,15px)}
   article :is(th,td) {padding:9px 5px}

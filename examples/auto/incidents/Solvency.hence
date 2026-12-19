@@ -1,0 +1,16 @@
+contract Solvency {
+  state collateral, debt, reserves, headroom: Nat
+  constructor() { collateral = 100 debt = 80 headroom = 20 }
+
+  invariant collateral + reserves == 100
+  invariant collateral == debt + headroom
+
+  external donate(amount: Nat) {
+    headroom -= amount
+    collateral = ?
+    reserves = ?
+  }
+
+  external view backing() = collateral
+  external view donated() = reserves
+}

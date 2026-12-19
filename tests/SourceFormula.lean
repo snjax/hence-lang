@@ -61,9 +61,23 @@ private def minima : IO Unit := do
         unless ok == (y == (q*r+99)/100) do throw (IO.userError s!"wrong minimum for {q} {r} {y}")
   same (entry ++ domain ++ "{ " ++ rule ++ " }")
     (entry ++ "{ require fits(uint112, q, r) && r > 0 invariant q * r <= WAD * due minimize due }")
+  let priced ← readOk (Source.parse (bytes ("contract C { " ++ entry ++
+    "{ invariant due * r >= q minimize due } }")))
+  let some price := priced.contract.method "quote" | throw (IO.userError "missing priced quote")
+  for (q,r) in [(0,0),(1,0),(0,3),(9,3),(10,3),(2,100)] do
+    let some plan := price.execute {args := [q,r]} | throw (IO.userError "no priced plan")
+    if r == 0 then
+      unless plan.result == .failure .empty do throw (IO.userError "accepted zero scale")
+    else
+      let eq := equation (.scalar "due") plan.updates
+      unless plan.result == .success 0 && eq.constraints.length == 2 do
+        throw (IO.userError "missing variable bounds")
+      for y in [:12] do
+        let ok := eq.constraints.all fun (args,test) => test.eval {args := y :: args} == some 1
+        unless ok == (y == (q+r-1)/r) do throw (IO.userError s!"wrong price for {q} {r} {y}")
   for bad in ["invariant due * WAD >= q", "minimize due", "invariant due * WAD <= q minimize due",
       "invariant due * WAD >= due + q minimize due", "invariant due * 0 >= q minimize due",
-      "invariant q * WAD >= r minimize q", "invariant due * r >= q minimize due",
+      "invariant q * WAD >= r minimize q", "invariant due * (r + 1) >= q minimize due",
       "invariant due * WAD >= q minimize r", "invariant due * WAD >= q minimize missing"] do
     reject (entry ++ "{ " ++ bad ++ " }")
 

@@ -14,6 +14,8 @@ A successful verification ties the source you approved to specific creation and 
 
 ## Test a bad implementation
 
+Try the [four DeFi cases](incidents.md#run-the-checks) to compare implementations at the source level. To test a change to a single bytecode operand, use the rounding example below.
+
 Run the [exact-output example](amm.md#exactout-in-hence) from the source directory.
 
 ```sh

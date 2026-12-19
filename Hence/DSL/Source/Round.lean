@@ -67,7 +67,8 @@ def minimum (z unit target : Expr) : Parsing (List Rule) := do
     return Rule.mk [] (.write z (.constrain [unit,target] p))
 
 /-- A method invariant may bind one result. Every other operand comes
-    from the entry frame. A positive constant unit ensures feasibility. -/
+    from the entry frame. A zero scale cannot define a price, even if
+    the target is zero. Reject it before evaluating the result. -/
 def minimumP (types : Catalog) (env : Bindings) (ts : Tokens) :
     Parsing (List Rule × Tokens) := do
   let (_, "minimize" :: name :: rest) ← conditionP types env ts
@@ -77,10 +78,13 @@ def minimumP (types : Catalog) (env : Bindings) (ts : Tokens) :
   let (.le target scaled,_) ← conditionP types inner ts
     | throw "expected a lower bound on the minimized field"
   let some unit := factor scaled | throw "expected a multiple of the minimized field"
-  let .lit (_+1) := unit | throw "expected a positive constant scale"
+  let domain : List Rule ← match unit with
+    | .lit (_+1) => pure []
+    | .arg _ => pure [⟨[],.require (.lt (.lit 0) unit) none⟩]
+    | _ => throw "expected a positive constant or input scale"
   unless independent target do throw "the lower bound must be independent of the result"
   let z := Expr.scalar k
-  return (⟨[],.write z .unknown⟩ :: (← minimum z unit target),rest)
+  return (domain ++ (⟨[],.write z .unknown⟩ :: (← minimum z unit target)),rest)
 
 end Hence.DSL.Source.Round
 

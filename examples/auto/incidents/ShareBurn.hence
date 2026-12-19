@@ -1,0 +1,13 @@
+contract ShareBurn {
+  state burned: Nat
+
+  external quote(amount: Nat, assets: Nat, shares: Nat)
+    where fits(uint112, amount, assets, shares)
+       && shares > 0 && amount <= assets
+  {
+    invariant burned * assets >= amount * shares
+    minimize burned
+  }
+
+  external view sharesToBurn() = burned
+}

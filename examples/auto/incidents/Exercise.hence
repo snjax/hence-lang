@@ -1,0 +1,15 @@
+contract Exercise {
+  state unspent, first, second: Nat
+  constructor() { unspent = 10 }
+
+  invariant unspent + first + second == 10
+
+  external exercise(a: Nat, b: Nat) {
+    unspent -= a
+    unspent -= b
+    first += a
+    second += b
+  }
+
+  external view remaining() = unspent
+}

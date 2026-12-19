@@ -19,10 +19,14 @@ def sample(name):
 
 
 def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could not prove",
-          smt=None, creation_fault=None, router=None, failures=None, tails=False):
+          smt=None, creation_fault=None, router=None, failures=None, tails=False, candidate=None):
     data = parse(raw)
     folder.mkdir()
-    auto.prepare(folder, raw, data, smt=smt, router=router, failures=failures, tails=tails)
+    # Compile an alternative implementation, but always check its ABI, layout,
+    # deployment and runtime against the original specification.
+    source = raw if candidate is None else candidate
+    plan = data if candidate is None else parse(source)
+    auto.prepare(folder, source, plan, smt=smt, router=router, failures=failures, tails=tails)
     image = checked_image(folder, data)
     init = literal(folder, "creation.hex", 49152)
     if fault:

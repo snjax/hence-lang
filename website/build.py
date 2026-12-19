@@ -27,7 +27,8 @@ SECTIONS = {
     "Start here": {"docs/index.md": "First contract", "docs/language.md": "Language guide",
                    "docs/cli.md": "CLI commands"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "AMM invariants",
-                 "docs/amm.md": "Balancer and Bunny", "docs/fixed.md": "Calling a token",
+                 "docs/amm.md": "Balancer and Bunny", "docs/incidents.md": "DeFi incidents",
+                 "docs/fixed.md": "Calling a token",
                  "docs/flash-policy.md": "Flash loans"},
     "Verification": {"docs/reentrancy-guide.md": "Reentrancy", "docs/network.md": "Linked contracts",
                      "docs/verification.md": "Proof coverage", "docs/gas.md": "Gas benchmarks"},
@@ -80,6 +81,8 @@ def check_examples(docs):
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
         "pool": ["auto/curves/Join.hence", "auto/curves/ProductBand.hence"],
         "amm": ["auto/curves/ExactOut.hence"],
+        "incidents": ["auto/incidents/" + name + ".hence"
+                      for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
         "fixed": ["fixed/Collection.lean"],
         "network": ["fixed/PublishBatch.lean"],
         "flash-policy": ["flash/FullFlash.hence"],

@@ -43,7 +43,7 @@ external quote(amountOut: Nat, rate: Nat)
 
 `where` restricts the inputs at entry. Invalid inputs revert. `scaledOut` denotes the final value of the field. The right-hand side uses the arguments of the current call. With `WAD = 10^18`, the two lines inside the method select the least integer covering the scaled payout. This gives both bounds without prescribing any division instructions.
 
-Auto currently supports this method form for one writable `Nat` field multiplied by a positive constant. The lower bound must be independent of that field. Changing the chosen field or dropping the bound is a source error.
+Auto supports this method form for one writable `Nat` field multiplied by a positive constant or a `Nat` argument. A zero scale reverts, even when the target is zero. The lower bound must be independent of that field. Changing the chosen field or dropping the bound is a source error. See [redeeming shares](incidents.md#hundred-finance) for a variable scale.
 
 ### Preserving a fraction
 
