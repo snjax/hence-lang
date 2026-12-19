@@ -44,8 +44,8 @@ def step(image, pc, path, gas, end, stack):
             push, key = ("Proof.Steps.push1", "a") if op == 0x60 else ("Region.push2", "value")
             n = int.from_bytes(image.runtime[pc+1:end], "big")
             rule = f"Storage.step_next ({push} ({key} := {n}) (by rfl) (by rfl))"
-        elif 0x62 <= op <= 0x7f:
-            rule = f"Region.push{op-0x5f} (by rfl)"
+        # For PUSH3..PUSH32 use tick below. Region.Steps has no width-specific
+        # lemmas for these opcodes. Lean reduces the read from the actual code.
     if rule is not None:
         return f"instruction {path} {end} {seq(stack)} ({rule}) (of_decide_eq_true rfl)"
     return f"tick {path} {gas} {end} {seq(stack)} (by rfl) (by simp)"

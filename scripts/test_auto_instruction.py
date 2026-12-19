@@ -53,6 +53,10 @@ def exercise(root):
                 raise AssertionError("accepted a stale certificate")
         first = cert
 
+    # Exercise PUSH14 in the precondition with instruction sharing enabled.
+    wide = trial(root / "wide", "112-bit limit", sample("curves/ProductBand"))
+    assert any(wide.runtime[pc] == 0x6d for pc in boundaries(wide.runtime) if pc < len(wide.runtime))
+
     def change(image):
         start = image.starts[0]
         pc = next(pc for pc in boundaries(image.runtime)
