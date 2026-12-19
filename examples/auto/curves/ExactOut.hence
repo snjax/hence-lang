@@ -1,0 +1,17 @@
+contract ExactOut {
+  const scale = 10000
+  const cap = 2^112 - 1
+  state owed: Nat
+
+  external quote(rawOut: Nat, rate: Nat) {
+    require rawOut <= cap
+    require 0 < rate && rate <= cap
+    let exact = rawOut * rate
+    owed = ? {
+      exact <= owed * scale &&
+      owed * scale < exact + scale
+    }
+  }
+
+  external view normalized() = owed
+}
