@@ -42,6 +42,24 @@ A fully guarded Fixed contract rejects reentrant calls, including `view` calls, 
 
 For eligible `requireTrue` calls the compiler can [publish the completed update](reentrancy-guide.md) before the external call. The callee can read the new state and perform a nested transition. Check that your protocol allows this order. A failed call restores the journal at entry. The [flash loan example](flash-policy.md) allows the borrower to invoke one named handler during a specific phase.
 
+## Arithmetic
+
+Write an invariant directly over the state. For example, a vault can track its remaining capacity with `invariant s.capacity - s.used = s.remaining`. Hence also requires `s.used ≤ s.capacity`. A vault with capacity 3, usage 5 and zero remaining capacity fails this invariant.
+
+Subtraction, division and remainder in an invariant add proof obligations. Every subtraction needs enough units and every divisor must be positive. The obligations apply to the whole invariant, even under multiplication by zero, negation or a disjunction. They add no EVM instructions. To allow an empty pool, express its price bound without division, for example `invariant s.reserve ≤ s.maxPrice * s.shares` if an empty pool must have zero reserves.
+
+In executable code use `-=` for a debit or bind a checked result. A failed check reverts. [Amounts.lean](../examples/fixed/Amounts.lean) includes both a checked binding and a computed view.
+
+```lean
+view left(a : uint256) : uint256 => do
+  let v ← checked (s.base - a)
+  return v
+```
+
+`--post` checks every subtraction and division on successful calls. `--sends` checks subtraction in every argument of every listed transfer. Division is unavailable in `--sends`. A proof of `token.transfer(msg.sender, total - result.total)` also proves that the total did not increase.
+
+The Fixed syntax checks direct arithmetic and rejects local helpers that hide raw operators. Imported Lean definitions and handwritten Lean specifications outside this syntax retain Lean's own semantics, including `(3 - 5 : Nat) = 0` and `(3 / 0 : Nat) = 0`. Review those definitions separately.
+
 ## Build the example
 
 ```sh

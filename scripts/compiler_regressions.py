@@ -304,6 +304,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_peer.py")
         run(sys.executable, "-B", "scripts/test_fixed_deposits.py")
         anvil = ["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []
+        run(sys.executable, "-B", "scripts/test_partial_arithmetic.py", *anvil)
         run(sys.executable, "-B", "scripts/test_fixed_forecast_plans.py")
         run(sys.executable, "-B", "scripts/test_forecast_transcripts.py")
         run(sys.executable, "-B", "scripts/test_fixed_predictions.py", *anvil)

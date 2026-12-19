@@ -25,6 +25,21 @@ def expected := fixed_sends Convert.State using Convert.methods "trade" from
 example : Sends.Claim Convert.invariant Convert.methods "trade" expected := by
   verify_fixed_sends with [Convert.invariant, expected] finish omega
 
+-- Both traces would match if a truncated difference counted as zero.
+def underflow := fixed_sends Convert.State using Convert.methods "trade" from
+  "input.transferFrom(msg.sender, msg.self, args.amount), output.transfer(msg.sender, args.amount + (3 - 5))"
+def hidden := fixed_sends Convert.State using Convert.methods "trade" from
+  "input.transferFrom(msg.sender + 0 * (args.amount - (args.amount + 1)), msg.self, args.amount), output.transfer(msg.sender, args.amount)"
+
+#guard_msgs (drop info) in
+#check_failure (show Sends.Claim Convert.invariant Convert.methods "trade" underflow from by
+  verify_fixed_sends with [Convert.invariant, underflow] finish omega)
+#guard_msgs (drop info) in
+#check_failure (show Sends.Claim Convert.invariant Convert.methods "trade" hidden from by
+  verify_fixed_sends with [Convert.invariant, hidden] finish omega)
+#guard_msgs (drop info) in
+#check_failure (fixed_sends Convert.State using Convert.methods "trade" from "input.transfer(msg.sender, 3 / 0)")
+
 def reversed := fixed_sends Convert.State using Convert.methods "trade" from
   "output.transfer(msg.sender, args.amount), input.transferFrom(msg.sender, msg.self, args.amount)"
 def wrongRecipient := fixed_sends Convert.State using Convert.methods "trade" from

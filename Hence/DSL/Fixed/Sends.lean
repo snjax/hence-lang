@@ -6,7 +6,7 @@ check may not skip any producer that might issue a call. Every listed send
 must have received the single ABI word true on a successful path. -/
 namespace Hence.DSL.Fixed.Sends
 
-abbrev Spec (σ : Type) := σ → Context → List Nat → σ → List Request
+abbrev Spec (σ : Type) := σ → Context → List Nat → σ → PostExpr.Expected
 variable {α σ : Type} {P : σ → Prop} {ds : List (Endpoint σ)} {name : String}
   {spec : Spec σ} {d : Endpoint σ} {Q : List Request → α → Prop}
 
@@ -18,7 +18,9 @@ def All (Q : List Request → α → Prop) (flow : Flow α) :=
 
 def Check (P : σ → Prop) (d : Endpoint σ) (spec : Spec σ) : Prop :=
   ∀ s c xs, P s → c.Canonical →
-    All (fun calls r => calls = spec s c xs r.state) (d.admit s c xs)
+    All (fun calls r =>
+      let expected := spec s c xs r.state
+      expected.defined ∧ calls = expected.calls) (d.admit s c xs)
 
 def Claim (P : σ → Prop) (ds : List (Endpoint σ)) (name : String) (spec : Spec σ) : Prop :=
   ∃ d, ds.filter (fun e => e.header.name == name) = [d] ∧ Check P d spec
@@ -98,7 +100,9 @@ theorem All.branch {p : Prop} [Decidable p] {yes no : Flow α}
 
 theorem actionCheck {ts : List Field} {f : σ → Context → Args ts (Flow (Result σ))}
     (safe : ∀ s c, P s → c.Canonical → Post.Words (ts.flatMap Field.layout) (fun xs =>
-      All (fun calls r => calls = spec s c xs r.state) (applyArgs ts (f s c) xs))) :
+      All (fun calls r =>
+        let expected := spec s c xs r.state
+        expected.defined ∧ calls = expected.calls) (applyArgs ts (f s c) xs))) :
     Check P (action name ts f) spec := by
   intro s c xs init env
   unfold Endpoint.admit

@@ -84,8 +84,8 @@ def Outgoing (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)) (grou
   ∀ ⦃j : State⦄ ⦃a⦄ ⦃f : World.Frame⦄ ⦃o b⦄, j.ledger.code f.codeAt = rt →
     f.codeAt = f.owner → ready a (project j f.owner) → StrictStep router ds groups encode j a f o b →
     ∀ d ∈ ds, d.header.name = name → Hit f d → o.exit.success = true →
-      let calls := spec a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) b
-      ∃ anchor t, Calls.Path f anchor j [] (calls.map Sends.ack) ∧
+      let expected := spec a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) b
+      expected.defined ∧ ∃ anchor t, Calls.Path f anchor j [] (expected.calls.map Sends.ack) ∧
         o.pending.ledger = (patch anchor f.owner t).ledger
 
 /-- A receipt fixes the encoded post-state. A claim may inspect it only
@@ -117,14 +117,15 @@ theorem Certified.outgoingCongr
     obtain ⟨anchor,r,t,done,_,_,patching,_,_,post⟩ :=
       proof.result success (Classical.byContradiction free)
     obtain ⟨tr,path,replay⟩ := Calls.transcript done
-    obtain ⟨calls,trace,sends⟩ := methods.atMethod mem method a (Surface.message j f)
+    obtain ⟨calls,trace,defined,sends⟩ := methods.atMethod mem method a (Surface.message j f)
       (Surface.params d.header (World.Pure.input f)) (pre _ _ start) (canonical j f) replay
     have same := Calls.sameEncoding (b := r.state) certified.width change (by
       change o.pending.ledger.state.current f.owner = _
       rw [patching]
       simpa only [patch,ite_true] using post.2.2.2)
-    rw [trace,sends,← respects _ _ _ _ _ same] at path
-    exact ⟨anchor,t,path,patching⟩
+    rw [← respects _ _ _ _ _ same] at defined sends
+    rw [trace,sends] at path
+    exact ⟨defined,anchor,t,path,patching⟩
 
 theorem Certified.outgoing
     (certified : Certified init rt plan ctor encode inv router events ds groups ready)

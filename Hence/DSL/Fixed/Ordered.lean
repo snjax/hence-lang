@@ -12,7 +12,7 @@ def predicted : Flow α → List Request
   | _ => []
 
 def inferred (d : Endpoint σ) : Spec σ :=
-  fun s c xs _ => predicted (d.admit s c xs)
+  fun s c xs _ => ⟨True, predicted (d.admit s c xs)⟩
 
 /-- Mutable requests only. Reject ignored and non-canonical replies. -/
 inductive Strict : Flow α → Prop where
@@ -106,8 +106,11 @@ theorem Ordered.action {name : String} {ts : List Field}
 
 theorem Ordered.claim {ds : List (Endpoint σ)} {d : Endpoint σ}
     (h : Ordered d) (unique : ds.filter (fun e => e.header.name == d.header.name) = [d]) :
-    Claim (fun _ => True) ds d.header.name (inferred d) :=
-  ⟨d,unique,fun s c xs _ _ => (h s c xs).ordered⟩
+    Claim (fun _ => True) ds d.header.name (inferred d) := by
+  refine ⟨d, unique, ?_⟩
+  intro s c xs _ _ tr r ok
+  obtain ⟨calls, trace, eq⟩ := (h s c xs).ordered ok
+  exact ⟨calls, trace, True.intro, eq⟩
 
 macro "verify_ordered_action" : tactic =>
   `(tactic| (

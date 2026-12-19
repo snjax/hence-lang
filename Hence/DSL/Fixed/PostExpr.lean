@@ -46,10 +46,10 @@ private def Scope.value (ctx : Scope) : DSL.Expr → MetaM Lean.Expr
     return mkApp2 (mkConst ``Nat.div) (← ctx.value a) (← ctx.value b)
   | _ => throwError "expected a Nat field, result.field, decimal literal, +, -, * or /"
 
--- Postconditions are relations over unbounded Nat. Every subtraction and
+-- Assertions use unbounded Nat. Every subtraction and
 -- division must be defined on a successful transition, including operands
 -- inside a larger product. Never allow a truncated difference or a zero
--- denominator to turn a wrong quote into an equality. Sends retain Nat.sub.
+-- denominator to turn a wrong quote into an equality.
 private def Scope.domain (ctx : Scope) : DSL.Expr → MetaM (List Lean.Expr)
   | .sub a b => do
     let guard := mkApp4 (mkConst ``LE.le [.zero]) (mkConst ``Nat)
@@ -149,7 +149,7 @@ private def messageTokens : Source.Tokens → Source.Tokens
   | [] => []
 
 /-- Closed ABI constructors keep the expected calls independent of the
-    interface used by the implementation. Amount differences are Nat.sub. -/
+    interface used by the implementation. -/
 def payment (token dst amount : Nat) : Request :=
   ⟨token, ⟨"transfer", [.scalar .address, .scalar .uint], [.scalar .bool], false⟩, [dst, amount]⟩
 
@@ -157,20 +157,28 @@ def collect (token src dst amount : Nat) : Request :=
   ⟨token, ⟨"transferFrom", [.scalar .address, .scalar .address, .scalar .uint],
     [.scalar .bool], false⟩, [src, dst, amount]⟩
 
-private def Scope.requests (ctx : Scope) : Nat → Source.Tokens → MetaM (List Lean.Expr)
+/-- A successful trace must establish the domain of every argument, even
+    when its value cancels out of the final ABI word. -/
+structure Expected where
+  defined : Prop
+  calls : List Request
+
+private def Scope.requests (ctx : Scope) : Nat → Source.Tokens → MetaM (List Lean.Expr × List Lean.Expr)
   | 0, _ => throwError "too many sends"
   | n+1, target :: "." :: method :: ts => do
     let token ← ctx.project ctx.input target
     let .ok (args, tail) := Source.arguments (Source.value ctx.types ctx.names) ts
       | throwError "expected send arguments"
+    let guards := (← args.mapM fun v => ctx.domain v.expr).flatten
     let words ← args.mapM fun v => ctx.value v.expr
     let req ← match method, words with
       | "transfer", [dst, amount] => pure (mkApp3 (mkConst ``payment) token dst amount)
       | "transferFrom", [src, dst, amount] => pure (mkApp4 (mkConst ``collect) token src dst amount)
       | _, _ => throwError "expected transfer(to, amount) or transferFrom(from, to, amount)"
-    if tail.isEmpty then return [req]
+    if tail.isEmpty then return (guards, [req])
     let "," :: rest := tail | throwError "expected , between sends"
-    return req :: (← ctx.requests n rest)
+    let (more, calls) ← ctx.requests n rest
+    return (guards ++ more, req :: calls)
   | _, _ => throwError "expected token.transfer or token.transferFrom"
 
 private def compile (σ : Ident) (q : StrLit) (call : Option (Ident × StrLit))
@@ -208,8 +216,10 @@ private def compile (σ : Ident) (q : StrLit) (call : Option (Ident × StrLit))
           ("args", ⟨.entity "args", .arg 1, false⟩) :: names
         let full := {ctx with types, names, actuals, message := some c, sends}
         if sends then
-          let calls ← full.requests 16 (messageTokens ts)
-          return ← mkLambdaFVars #[s, c, xs, t] (← mkListLit (mkConst ``Request) calls)
+          let (guards, calls) ← full.requests 16 (messageTokens ts)
+          let expected := mkApp2 (mkConst ``Expected.mk) (guards.foldr mkAnd (mkConst ``True))
+            (← mkListLit (mkConst ``Request) calls)
+          return ← mkLambdaFVars #[s, c, xs, t] expected
         let (p, []) ← full.read 64 (messageTokens ts) | throwError "trailing input in postcondition"
         mkLambdaFVars #[s, c, xs, t] p
 

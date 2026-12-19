@@ -145,7 +145,7 @@ example : ReplyBound setters 36 := by verify_reply_bound
 example : Dependencies (fun _ _ => False) setters := by verify_requests setters with []
 example : ∀ d ∈ setters, Dialogue.Ordered d := by verify_dialogues setters
 example : Sends.Ordered setters[0] := by verify_ordered_action
-example : Sends.Claim narrow setters "set" (fun _ _ _ _ => []) := by
+example : Sends.Claim narrow setters "set" (fun _ _ _ _ => ⟨True, []⟩) := by
   verify_fixed_sends with [] finish omega
 
 -- Accepting the largest address as input lets the sum carry into bit 160.

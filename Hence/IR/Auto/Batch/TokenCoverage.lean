@@ -141,7 +141,8 @@ def BoundTokenEffects (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint �
      ∀ ⦃j : State⦄ ⦃a⦄ ⦃f : World.Frame⦄ ⦃o b⦄, j.ledger.code f.codeAt = rt →
        f.codeAt = f.owner → ready a (project j f.owner) → StrictStep router ds groups encode j a f o b →
        Hit f d → o.exit.success = true →
-       let calls := Sends.inferred d a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) b
+       let calls := (Sends.inferred d a (Surface.message j f)
+         (Surface.params d.header (World.Pure.input f)) b).calls
        let peers := Calls.listed (targets a)
        ∀ extra book, let keys := Calls.scope f.owner calls extra
          Calls.Ready peers keys f.owner j book →
@@ -163,7 +164,7 @@ theorem AllTokenEffects.boundFor (effects : AllTokenEffects rt router ds groups 
   intro j a f o b image direct start step hit success calls peers extra book keys initial sep
   have covered := Calls.coveredPredictionFor routes mem ordered a
     (Surface.message j f) (Surface.params d.header (World.Pure.input f)) sep
-  exact ⟨covered,paid image direct start step d mem rfl hit success peers keys book initial covered⟩
+  exact ⟨covered,(paid image direct start step d mem rfl hit success).2 peers keys book initial covered⟩
 
 theorem AllTokenEffects.bound (effects : AllTokenEffects rt router ds groups encode ready hs)
     (fixed : FixedPeers targets ds) (interfaces : Interfaces hs ds) :

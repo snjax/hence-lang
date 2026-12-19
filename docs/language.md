@@ -10,7 +10,11 @@ constructor() { free = 10000 }
 invariant free + reserved + fees == 10000
 ```
 
-A `Nat` is a nonnegative integer. Uninitialized balances start at zero. The constructor runs once. The invariant must hold after deployment and after every successful change. A computed result must fit its chosen representation. A subtraction that needs more units than are available cannot wrap around to a large balance.
+A `Nat` is a nonnegative integer. Uninitialized balances start at zero. The constructor runs once. The invariant must hold after deployment and after every successful change. A computed result must fit its chosen representation.
+
+`a - b` requires `b ≤ a`. Integer division `a / b` requires `b > 0` and rounds down. Both `3 - 3` and `3 / 4` yield zero. Neither `3 - 5` nor `3 / 0` has a value. Even `0 * (3 - 5)` is undefined.
+
+An undefined calculation in a view or an update reverts the call. An undefined invariant fails the specification. The compiler must prove the invariant holds on deployment and after every successful transition. You can still use `require` to choose a specific error.
 
 ## Updates
 

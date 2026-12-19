@@ -65,6 +65,42 @@ def arithmetic (x y z : Nat) : Option Nat := do
 #guard (quote ⟨0, 100⟩ 0) matches .fail
 #guard (quote ⟨1, 2^255⟩ 2) matches .fail
 
+-- A zero product must not erase a domain obligation. A legitimate zero
+-- quotient and an exact debit are still valid.
+contract Domain (s, _msg) {
+  state a, b, d : Nat
+  invariant (let debit := s.b
+             (s.a - debit) * 0 = 0) ∧ s.a / s.d * 0 = 0
+  view stored() : uint256 => s.a
+}
+
+example : ¬ Domain.invariant ⟨3, 5, 1⟩ := by unfold Domain.invariant; decide
+example : ¬ Domain.invariant ⟨3, 3, 0⟩ := by unfold Domain.invariant; decide
+example : Domain.invariant ⟨3, 3, 4⟩ := by unfold Domain.invariant; decide
+example : ¬ (fixed_predicate% (True ∨ Nat.div 3 0 = 0)) := by decide
+example : ¬ (fixed_predicate% (¬ Nat.sub 3 5 = 1)) := by decide
+example : ¬ (fixed_predicate% (3 % 0 = 3)) := by decide
+
+def difference (x y : Nat) := x - y
+def indirect (x : Nat) := difference x 5
+
+#guard_msgs (drop info) in
+#check_failure (fixed_predicate% (indirect 3 = 0))
+#guard_msgs (drop info) in
+#check_failure (fixed_predicate% (let f := Nat.div; f 3 0 = 0))
+#guard_msgs (drop info) in
+#check_failure (fixed_predicate% (∀ x : Nat, 3 - x = 0))
+#guard_msgs (drop info) in
+#check_failure (show List (Endpoint Reserves) from api (s, _msg) {
+  view bad() : uint256 => s.x - s.y
+})
+#guard_msgs (drop info) in
+#check_failure (show List (Endpoint Reserves) from api (s, _msg) {
+  external bad(n : uint256) => update s { x = s.y / n }
+})
+#guard_msgs (drop info) in
+#check_failure (show Constructor Reserves from creation (_msg) () => pure ⟨3 / 0, 5⟩)
+
 -- No unchecked arithmetic hidden behind opaque function calls or operators.
 #guard_msgs (drop info) in
 #check_failure (do let n ← checked (3 + Nat.succ (1 - 2)); pure n : Flow Nat)

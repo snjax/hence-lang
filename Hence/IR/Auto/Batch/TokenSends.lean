@@ -396,7 +396,9 @@ def TokenOutgoing (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)) 
   ∀ ⦃j : State⦄ ⦃a⦄ ⦃f : World.Frame⦄ ⦃o b⦄, j.ledger.code f.codeAt = rt →
     f.codeAt = f.owner → ready a (project j f.owner) → StrictStep router ds groups encode j a f o b →
     ∀ d ∈ ds, d.header.name = name → Hit f d → o.exit.success = true →
-      let calls := spec a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) b
+      let expected := spec a (Surface.message j f) (Surface.params d.header (World.Pure.input f)) b
+      expected.defined ∧
+      let calls := expected.calls
       ∀ peers keys book, Calls.Ready peers keys f.owner j book →
         Calls.Covered hs peers keys f.owner calls →
         ∃ anchor t final, Calls.Path f anchor j [] (calls.map Sends.ack) ∧
@@ -408,8 +410,10 @@ def TokenOutgoing (rt : Bytes) (router : Bucket.Plan) (ds : List (Endpoint σ)) 
 theorem Outgoing.tokens (h : Outgoing rt router ds groups encode ready name spec)
     (effects : TokenPeer.Effects hs Token.code) :
     TokenOutgoing rt router ds groups encode ready name spec hs := by
-  intro j a f o b image direct start step d mem method hit success calls peers keys book initial covered
-  obtain ⟨anchor,t,path,ledger⟩ := h image direct start step d mem method hit success
+  intro j a f o b image direct start step d mem method hit success
+  obtain ⟨defined,anchor,t,path,ledger⟩ := h image direct start step d mem method hit success
+  refine ⟨defined,?_⟩
+  intro calls peers keys book initial covered
   obtain ⟨final,trace,post⟩ := path.tokens effects initial covered
   exact ⟨anchor,t,final,path,ledger,trace,post.reframe rfl rfl ledger,trace.net initial covered ledger⟩
 
